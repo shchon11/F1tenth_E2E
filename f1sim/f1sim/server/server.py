@@ -49,9 +49,11 @@ class RaceServer:
 
     def __init__(self, tr, device: str, record_dir: str = REPLAYS, record: bool = True):
         from .library import Library
+        from .courses import Courses
         self.tr = tr
         self.device = device
         self.lib = Library()
+        self.courses = Courses(self.lib)
         self.catalog = self.lib.catalog()
         self.sess = None
         self.status = "idle"
@@ -90,43 +92,117 @@ class RaceServer:
 
     # ------------------------------------------------------------------ 요청
     def preview(self, m: dict) -> dict:
-        """준비·메인 화면의 장면: 코스 기하(관·바닥·윤곽) + 상자 배치 + 출발 자세. 세션을 만들지 않는다(1초 안)."""
-        import math as _m
-        from . import course_geometry as CG
-        from . import layouts as LY
-        from .quali import place_gate_s
-        from .. import maps
+        """준비·코스·편집 화면의 장면(세션 없이): 코스 기하 + 재는 값 + 고정 출발선 + 고른 배치의 상자 + 검사.
+        기하는 디스크 캐시(`courses.Courses.view`). 앱이 같은 기하를 이미 가졌으면(have) 빼고 보낸다."""
+        from .quali import resolve_boxes, resolve_spec
         course = self.lib.get("course", m.get("course") or self.lib.courses[0]["id"])
-        key = course["id"]
-        if key not in self.preview_cache:
-            tr = maps.load(maps.smooth_name(course["track"]))
-            g = CG.build(tr, duct_diameter=float((course.get("duct_diameter") or {}).get("v", 0.30)), step=0.04)
-            self.preview_cache[key] = (tr, g)
-        tr, g = self.preview_cache[key]
+        v = self.courses.view(course)
+        key = f"{course['id']}:{self.courses._cache_path(course)[-16:-4]}"
+        out = {"course": course["id"], "name": course["name"], "geom_key": key, "stats": v["stats"],
+               "start": v["start"], "bounds": v["bounds"], "length_m": v["length_m"]}
+        if m.get("have") != key:
+            out.update(hoses=v["hoses"], walls_poly=v["walls_poly"], outline=v["outline"], lane=v["lane"],
+                       duct_height=v["duct_height"], centerline=v["centerline"])
         b = dict(m.get("boxes") or {})
-        try:
-            lay = LY.resolve(course, b, tr) if int(b.get("count", 0)) > 0 else {"pieces": [], "label": "상자 없음"}
-            pieces, note = lay["pieces"], lay.get("label", "")
-        except ValueError as exc:
-            pieces, note = [], str(exc)
-        box_s = LY.centerline_s(tr, pieces) if pieces else []
-        s0 = None
-        for behind, ahead in ((2.5, 3.5), (1.5, 2.0), (1.0, 1.0)):
-            s0 = place_gate_s(tr, 0.0, box_s, behind, ahead, 60.0)
-            if s0 is not None:
-                break
-        cl = np.asarray(tr.centerline, float)
-        seg = np.linalg.norm(np.diff(np.vstack([cl, cl[:1]]), axis=0), axis=1)
-        sc = np.concatenate([[0.0], np.cumsum(seg)])
-        sv = ((s0 or 0.0) - 1.0) % sc[-1]
-        j = int(np.searchsorted(sc, sv, side="right") - 1) % len(cl)
-        a_, b_ = cl[j], cl[(j + 1) % len(cl)]
-        p_ = a_ + (sv - sc[j]) / max(seg[j], 1e-9) * (b_ - a_)
-        start = {"x": float(p_[0]), "y": float(p_[1]), "yaw": float(_m.atan2(b_[1] - a_[1], b_[0] - a_[0]))}
-        return P.msg(P.K_PREVIEW, course=key, outline=g["outline"], bounds=g["content_bounds"], boxes=LY.describe(pieces),
-                     layout=note, length_m=g["length_m"], unchecked=bool(b.get("source") == "random"),
-                     hoses=g["hoses"], walls_poly=g["walls"], lane=g["lane"], duct_height=float(tr.duct_height),
-                     start=start, sectors=[])
+        if "list" in b:                                   # 편집 중인 상자(저장 전)
+            boxes, name = [_box(x) for x in b["list"]], ""
+        else:
+            try:
+                r = resolve_spec(self.lib, {"course": course["id"], "boxes": b})
+                lay = resolve_boxes(self.lib, course, r["boxes"], self.courses.track(course)
+                                    if r["boxes"]["source"] == "random" else None)
+                boxes, name = lay["boxes"], lay["name"]
+            except Exception as exc:
+                boxes, name = [], str(exc)
+        out["boxes"] = [dict(x, i=i) for i, x in enumerate(boxes)]
+        out["layout"] = name
+        if boxes and m.get("check", True):
+            try:
+                out["check"] = self.courses.checker(course).check(boxes)
+            except Exception as exc:
+                traceback.print_exc()
+                out["check"] = {"status": "unknown", "problems": [], "error": str(exc)}
+        else:
+            out["check"] = {"status": "ok", "problems": []}
+        return P.msg(P.K_PREVIEW, **out)
+
+    def layouts_message(self, course_id: str) -> dict:
+        from . import boxes as BX
+        course = self.lib.get("course", course_id)
+        lay = course.get("layouts") or {}
+        n_random = LY_bank_count(lay)
+        return P.msg("layouts", course=course["id"], items=[BX.summary(d) for d in BX.list_layouts(course["id"])],
+                     random=bool(lay.get("saved") or lay.get("random")), random_n=n_random,
+                     presets=BX.size_presets(), limits=BX.LIMITS, rule_max=list(BX.RULE_MAX), max_boxes=18,
+                     need_gap_m=None)
+
+    def handle_layout(self, cid, m: dict) -> None:
+        from . import boxes as BX
+        op = m["op"]
+        course = self.lib.get("course", m.get("course") or "")
+        if op == "layouts":
+            self.send(self.layouts_message(course["id"]), cid)
+        elif op == "layout_get":
+            doc = BX.load_layout(course["id"], str(m.get("id") or ""))
+            chk = self.courses.checker(course).check(doc["boxes"]) if doc["boxes"] else {"status": "ok", "problems": []}
+            self.send(P.msg("layout", course=course["id"], layout=_public(doc), check=chk), cid)
+        elif op == "layout_check":
+            boxes = [BX.clean_box(b) for b in (m.get("boxes") or [])]
+            chk = self.courses.checker(course).check(boxes) if boxes else {"status": "ok", "problems": []}
+            self.send(P.msg("check", course=course["id"], check=chk, seq=m.get("seq")), cid)
+        elif op == "layout_save":
+            doc = dict(m.get("layout") or {})
+            boxes = [BX.clean_box(b) for b in (doc.get("boxes") or [])]
+            if len(boxes) > 18:
+                raise BX.LibraryError("상자는 18개까지 놓을 수 있습니다")
+            if m.get("start"):
+                self._save_start(course, m["start"])
+                course = self.lib.get("course", course["id"])
+            chk = self.courses.checker(course).check(boxes) if boxes else {"status": "ok", "problems": []}
+            saved = BX.save_layout(course["id"], dict(doc, boxes=boxes), chk)
+            print("TENTH_LAYOUT_SAVED " + json.dumps({"course": course["id"], "id": saved["id"], "n": len(boxes),
+                                                      "status": chk["status"]}, ensure_ascii=False), flush=True)
+            self.send(P.msg("layout", course=course["id"], layout=_public(saved), check=chk, saved=True), cid)
+            self.send(self.layouts_message(course["id"]), cid)
+        elif op == "layout_copy":
+            saved = BX.copy_layout(course["id"], str(m.get("id") or ""))
+            self.send(P.msg("layout", course=course["id"], layout=_public(saved), check=saved.get("check") or {}), cid)
+            self.send(self.layouts_message(course["id"]), cid)
+        elif op == "layout_delete":
+            BX.delete_layout(course["id"], str(m.get("id") or ""))
+            self.send(self.layouts_message(course["id"]), cid)
+        elif op == "start_save":
+            self._save_start(course, m.get("start") or {})
+            course = self.lib.get("course", course["id"])
+            self.send(self.preview({"course": course["id"], "boxes": m.get("boxes") or {"source": "none"}}), cid)
+
+    def _save_start(self, course: dict, st: dict) -> None:
+        """출발선을 코스 파일에 고정값으로 쓴다(중심선에 투영한 점). 코스 목록·기하 캐시를 다시 읽는다."""
+        from .library import LIBRARY, dump
+        x, y = float(st["x"]), float(st["y"])
+        path = os.path.join(os.path.dirname(LIBRARY), course["_file"]) if not os.path.isabs(course["_file"]) else course["_file"]
+        if not os.path.isfile(path):
+            path = os.path.join(LIBRARY, "courses", os.path.basename(course["_file"]))
+        import yaml
+        with open(path, encoding="utf-8") as f:
+            doc = yaml.safe_load(f) or {}
+        doc["start"] = {"x": round(x, 3), "y": round(y, 3), "behind_m": float((doc.get("start") or {}).get("behind_m", 1.0))}
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            f.write(dump(doc))
+        os.replace(path + ".tmp", path)
+        from .library import Library
+        self.lib = Library()
+        self.courses.lib = self.lib
+        self.catalog = self.lib.catalog()
+
+    def replay_message(self, m: dict) -> dict:
+        from .replay import load_replay
+        path = str(m.get("path") or "")
+        if not path and self.last_result is not None:
+            path = (self.last_result.get("files") or {}).get("replay", "")
+        if not path or not os.path.isfile(path):
+            raise FileNotFoundError("다시 볼 기록이 없습니다")
+        return P.msg("replay", **load_replay(path))
 
     def start_session(self, spec: dict, autostart: bool) -> None:
         from .quali import QualiSession, SpecError
@@ -138,7 +214,7 @@ class RaceServer:
         self.send_state(force=True)
         t0 = time.perf_counter()
         try:
-            self.sess = QualiSession(self.lib, spec, self.device, stage=self.stage)
+            self.sess = QualiSession(self.lib, spec, self.device, stage=self.stage, courses=self.courses)
         except (SpecError, ValueError) as exc:
             self.status = "idle"
             self.error(str(exc))
@@ -220,6 +296,18 @@ class RaceServer:
                 except Exception as exc:
                     traceback.print_exc()
                     self.error(f"미리 보기를 만들지 못했습니다: {exc}", cid)
+            elif m["op"] == "replay":
+                try:
+                    self.send(self.replay_message(m), cid)
+                except Exception as exc:
+                    traceback.print_exc()
+                    self.error(f"다시 보기를 열지 못했습니다: {exc}", cid)
+            else:
+                try:
+                    self.handle_layout(cid, m)
+                except Exception as exc:
+                    traceback.print_exc()
+                    self.error(str(exc), cid)
             return
         if k == P.K_SESSION:
             self.send(wire_ack(m, "session"), cid)
@@ -296,7 +384,7 @@ class RaceServer:
         fr = P.state_frame(gen=self.gen, seq=self.seq, t=s.t, rt=self.rt if self.status == "running" else 0.0,
                            status=self.status, cars=[s.car_state(snap)], scans=[s.scan_message(snap)])
         fr.update(t_left=s.t_left(), duration_s=s.r["duration_s"], remove_at_s=s.r["remove_at_s"],
-                  boxes_on=bool(s.engine.boxes_on), boxes=s.engine.box_poses(), speed=self.speed,
+                  boxes_on=bool(s.engine.boxes_on), boxes=s.engine.box_poses(), alive=list(s.alive), speed=self.speed,
                   plan=plan if plan is not None else None, device=self.device)
         self.send(fr, reliable=False)
 
@@ -329,6 +417,25 @@ class RaceServer:
         self.send_state(force=n > 0)
         if s.done:
             self.finish()
+
+
+def _box(b: dict) -> dict:
+    from .boxes import clean_box
+    return clean_box(b)
+
+
+def _public(doc: dict) -> dict:
+    return {k: v for k, v in doc.items() if not k.startswith("_")}
+
+
+def LY_bank_count(lay: dict) -> int:
+    from . import layouts as LY
+    if lay.get("saved"):
+        try:
+            return LY.bank_count(lay["saved"]["bank"])
+        except Exception:
+            return 0
+    return 999 if lay.get("random") else 0
 
 
 def wire_ack(m: dict, op: str) -> dict:

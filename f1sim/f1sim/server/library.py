@@ -227,7 +227,7 @@ class Library:
         execs = [
             {"id": "real", "name": "실차 방식", "long": "실차 방식", "default": True,
              "summary": "드라이버가 낸 궤적을 실차와 같은 추종기(지도 기반 추종, MAP)가 따라가고, 차는 타이어·지연·서보가 있는 동역학으로 움직입니다."},
-            {"id": "ideal", "name": "이상 실행 (참고용)", "long": "이상 실행 (참고용)", "default": False,
+            {"id": "ideal", "name": "이상 실행", "long": "이상 실행", "default": False,
              "reference_only": True,
              "summary": "궤적을 계획대로 정확히 달립니다. 훈련 조건이며 실차에서는 일어나지 않으므로 참고용입니다."},
         ]

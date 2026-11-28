@@ -21,8 +21,17 @@ KIND_NAMES = {1: "wall", 2: "box", 3: "car"}
 KIND_LABEL = {"wall": "벽", "box": "상자", "car": "차"}
 
 
+#: [m/s] 이보다 느리게 들어온 접촉은 "스침": 세기 = 접촉 법선 방향으로 서로 다가간 속도(`contact_severity`)라서
+#: 벽을 따라 미끄러지며 닿으면 실제로 0에 가깝다(11-29 확인: 표기 "0.00 m/s"는 반올림이 아니라 그 값).
+GRAZE_MPS = 0.10
+
+
 def severity_label(sev: float, hard_mps: float) -> str:
-    return "세게 닿음" if sev >= hard_mps else "약하게 닿음"
+    if sev >= hard_mps:
+        return "세게 닿음"
+    if sev < GRAZE_MPS:
+        return "스침"
+    return "약하게 닿음"
 
 
 def streak(bad: List[float]) -> int:
@@ -123,7 +132,8 @@ class QualiScorer:
         hard = severity >= self.hard_mps
         sector = self.sector_of(s)
         ev = {"t": float(t), "kind": name, "kind_label": KIND_LABEL.get(name, name), "severity": float(severity),
-              "hard": bool(hard), "severity_label": severity_label(severity, self.hard_mps), "x": float(x), "y": float(y),
+              "hard": bool(hard), "graze": bool(severity < GRAZE_MPS),
+              "severity_label": severity_label(severity, self.hard_mps), "x": float(x), "y": float(y),
               "lap": len(self.laps) + 1 if self.t_lap0 is not None else 0, "sector": sector, "counted": counted}
         self.contacts.append(ev)
         if counted:
@@ -164,8 +174,11 @@ class QualiScorer:
         clean_rows = [r for r in rows if r["clean"]]
         before = [r["time"] for r in rows if r["boxes_on"]]
         after = [r["time"] for r in rows if not r["boxes_on"]]
+        # 한 단계 안쪽의 참고 값: 세게 닿은 것(hard_mps 이상)만 셌을 때의 무충돌 연속(대표 점수는 한 번이라도 닿으면 끊김)
+        hard_only = streak([1.0 if r["hard"] > 0 else 0.0 for r in rows])
         return {
             "score": {"best_clean_streak": int(self.best_streak), "best_lap": self.best_lap},
+            "score_hard_only": {"best_clean_streak": int(hard_only)},
             "streak_check": streak([0.0 if r["clean"] else 1.0 for r in rows]),
             "best_streak_end_lap": self.best_streak_end_lap,
             "laps": rows, "n_laps": len(rows), "n_clean": len(clean_rows),

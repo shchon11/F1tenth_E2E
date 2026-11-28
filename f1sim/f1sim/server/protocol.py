@@ -20,6 +20,15 @@ M1 추가(레이스 화면: 준비 -> 주행 -> 결과)
               session : 세션 정보(사람용 이름, 상자, 치우는 시각, 채점 항목, 물리 프로필 적용 확인)
               result  : 세션이 끝나면 대회 채점 결과(바퀴 표, 접촉 목록, 저장 경로)
               error   : 문장 하나(한국어)
+M2 추가(코스 고르기·장애물 편집·다시 보기)
+  앱 -> 서버  req {op: preview, course, boxes, have}   -> preview(코스 기하 + 재는 값 + 출발선 + 상자 + 검사). have = 이미 가진
+                                                        기하의 열쇠(같으면 기하를 빼고 보낸다)
+              req {op: layouts, course}              -> layouts(배치 목록, 크기 빠른 선택, 상자 수 상한)
+              req {op: layout_get|layout_copy|layout_delete, course, id} -> layout / layouts
+              req {op: layout_save, course, layout{id?, name, boxes}, start?{x, y}} -> layout(저장 + 검사 결과)
+              req {op: layout_check, course, boxes, start?} -> check(검사만)
+              req {op: start_save, course, start{x, y}} -> preview(출발선을 코스 파일에 저장)
+              req {op: replay, path?}                -> replay(기록 파일을 화면이 재생할 자세 줄로: 차·상자·사건)
 
 세대(gen): 리셋·새 세션마다 1 증가. 앱은 지난 gen의 state를 버린다(기존 콘솔 protocol.py와 같은 규칙).
 좌표: 시뮬 세계 좌표(x, y [m], yaw [rad], z 위). Godot 쪽에서 (x, z, -y)로 바꾼다.
@@ -35,7 +44,8 @@ K_HELLO, K_TRACK, K_STATE, K_EVENT, K_ACK, K_PONG, K_CMD, K_PING, K_ERROR = (
     "hello", "track", "state", "event", "ack", "pong", "cmd", "ping", "error")
 K_REQ, K_SESSION, K_CATALOG, K_PREVIEW, K_STAGE, K_RESULT = ("req", "session", "catalog", "preview", "stage", "result")
 OPS = ("start", "stop", "pause", "resume", "reset", "end", "speed")
-REQ_OPS = ("catalog", "preview")
+REQ_OPS = ("catalog", "preview", "layouts", "layout_get", "layout_save", "layout_copy", "layout_delete", "layout_check",
+           "start_save", "replay")
 SESSION_OPS = ("start",)
 STATUS = ("idle", "building", "ready", "running", "paused", "finished", "stopped")
 

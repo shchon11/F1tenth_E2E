@@ -3,9 +3,13 @@ class_name ValueRow
 extends Button
 
 signal stepped(key: String, delta: int)
+## 자유 입력: 초점이 있을 때 숫자를 치면 값 자리에 그대로 보이고, Enter로 확정(Esc 취소). 받는 쪽이 없으면 무시.
+signal typed(key: String, text: String)
 
 var key := ""
 var can_change := true
+var _typing := ""
+var _shown := ""
 
 
 func setup(p_key: String, name_text: String) -> void:
@@ -15,7 +19,9 @@ func setup(p_key: String, name_text: String) -> void:
 
 func set_value(text: String, p_can_change: bool = true) -> void:
 	can_change = p_can_change
-	(get_node("H/Value") as Label).text = text
+	_shown = text
+	if _typing == "":
+		(get_node("H/Value") as Label).text = text
 	_arrows()
 
 
@@ -28,7 +34,10 @@ func _ready() -> void:
 	(get_node("H/Next") as Button).pressed.connect(func(): _step(1))
 	focus_entered.connect(_arrows)
 	focus_exited.connect(_arrows)
-	mouse_entered.connect(_arrows)
+	mouse_entered.connect(func():
+		if not disabled:
+			grab_focus()
+		_arrows())
 	mouse_exited.connect(_arrows)
 	_arrows()
 
@@ -46,6 +55,32 @@ func _step(d: int) -> void:
 
 
 func _gui_input(ev: InputEvent) -> void:
+	if ev is InputEventKey and (ev as InputEventKey).pressed and typed.get_connections().size() > 0:
+		var k := ev as InputEventKey
+		var ch := char(k.unicode) if k.unicode > 0 else ""
+		if ch != "" and "0123456789. x×".contains(ch) and not (ch == " " and _typing == ""):
+			_typing += ch
+			(get_node("H/Value") as Label).text = _typing
+			accept_event()
+			return
+		if _typing != "":
+			if k.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+				var t := _typing
+				_typing = ""
+				(get_node("H/Value") as Label).text = _shown
+				typed.emit(key, t)
+				accept_event()
+				return
+			if k.keycode == KEY_BACKSPACE:
+				_typing = _typing.substr(0, _typing.length() - 1)
+				(get_node("H/Value") as Label).text = _typing if _typing != "" else _shown
+				accept_event()
+				return
+			if k.keycode == KEY_ESCAPE:
+				_typing = ""
+				(get_node("H/Value") as Label).text = _shown
+				accept_event()
+				return
 	if ev.is_action_pressed("ui_left"):
 		_step(-1)
 		accept_event()

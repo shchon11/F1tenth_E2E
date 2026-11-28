@@ -17,6 +17,8 @@ signal stage_received(stage: Dictionary)
 signal session_received(session: Dictionary)
 signal result_received(result: Dictionary)
 signal error_received(text: String)
+# M2: 배치 목록·배치·검사·다시 보기
+signal data_received(kind: String, msg: Dictionary)
 
 const SCHEMA_VERSION := 1
 
@@ -303,6 +305,8 @@ func _on_payload(p: PackedByteArray) -> void:
 			ack_received.emit(m)
 		"pong":
 			_push(stats.rtt_ms, (Time.get_unix_time_from_system() - float(m.get("t", 0.0))) * 1000.0)
+		"layouts", "layout", "check", "replay":
+			data_received.emit(String(m.get("k", "")), m)
 		"error":
 			push_warning("서버 오류: %s" % m.get("note", ""))
 			print("TENTH_SERVER_ERROR ", m.get("note", ""))

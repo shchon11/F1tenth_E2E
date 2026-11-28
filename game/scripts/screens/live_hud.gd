@@ -1,13 +1,22 @@
-## 주행 HUD 바인딩: 상태 프레임·사건을 받아 값만 넣는다. 배치는 scenes/screens/live_hud.tscn, 모양은 Look.
-## 기본으로 보이는 것(디자인 A안): 왼쪽 위 바퀴·시간·채점, 오른쪽 위 코스 지도, 아래 가운데 속도.
-## 멈추면(Space·Esc) 가로 낱말: 계속 / 다시 / 카메라 / 배속 / 표시 / 끝내기. 표시 = 바퀴 기록·계기·LiDAR 위·LiDAR 점·궤적.
+## 주행 HUD(round3 03~07). 기본은 세 덩어리:
+##   왼쪽 위  무충돌 연속(세션 최고 = 대회 점수) · 최고 랩 · 이번 랩
+##   가운데 위 남은 시간 + 세션 줄(지나온 만큼 채움, 상자 치움 눈금)
+##   가운데 아래 속도(m/s)
+## 층 다섯(일시정지 → 표시, 또는 숫자 키 1~5; 고른 것은 Prefs에 남아 다음 실행에도 유지):
+##   미니맵(오른쪽 위) · LiDAR(장면) · 드라이버 궤적(장면) · 조향·가감속(속도 양옆) · 바퀴 기록(점수 아래, 지금 연속 포함)
+## 상자가 치워지면 가운데에 "상자 치움" 2 s. 일시정지: 전체 막 + HUD 38 % + 낱말 목록(계속·다시 달리기·표시·설정·나가기).
+## 배치는 이 스크립트가 Kit으로 만든다(장면 파일은 뿌리 하나).
 extends Control
 
 signal camera_cycle
 signal layer_toggled(name: String, on: bool)
+signal exit_pressed
 
-const SPEEDS := [0.5, 1.0, 2.0, 4.0, 0.0]          # 0 = 가능한 한 빨리
-const VIEW_ITEMS := [["laps", "바퀴 기록"], ["gauge", "계기"], ["scope", "LiDAR 위"], ["lidar", "LiDAR 점"], ["plan", "궤적"]]
+const LAYERS := [["minimap", "미니맵"], ["lidar", "LiDAR"], ["plan", "드라이버 궤적"], ["gauge", "조향·가감속"], ["laps", "바퀴 기록"]]
+const SPEEDS := [0.5, 1.0, 2.0, 4.0, 0.0]
+const STEER_LEFT := 0.412        # 서보 창(실차 실측): 왼쪽 +0.412, 오른쪽 −0.254 rad
+const STEER_RIGHT := -0.254
+const ACC_RANGE := 6.0
 
 var session: Dictionary = {}
 var track: Dictionary = {}
@@ -15,86 +24,298 @@ var _state: Dictionary = {}
 var _accum := 1.0
 var _speed_i := 1
 var _laps: Array = []
-var _sector_labels: Array = []
-var view := {"laps": false, "gauge": false, "scope": false, "lidar": true, "plan": true}
+var layers := {"minimap": false, "lidar": false, "plan": false, "gauge": false, "laps": false}
 var stage_text := ""
+var input_enabled := true      # 다시 보기에서는 끔(재생 조작은 다시 보기 화면이 받는다)
+var _notice_until := -1.0
+var _pause_mode := ""          # "" | "menu" | "layers"
+
+var _hud: Control
+var _streak: Label
+var _best: Label
+var _lap: Label
+var _time: Label
+var _bar: Control
+var _tick_label: Label
+var _speed: Label
+var _unit: Label
+var _notice: Label
+var _banner: Label
+var _laps_box: VBoxContainer
+var _now_streak: Label
+var _lap_rows: GridContainer
+var _gauge_l: Control
+var _gauge_r: Control
+var _minimap: Minimap
+var _dim: ColorRect
+var _menu: Control
+var _menu_items: Array = []
+var _rate: Label
+var _last_rt := 0.0
+var _layers_screen: Control
+var _layer_rows := {}
+var _top_left: Control
 var minimap: Minimap:
 	get:
-		return %Minimap
+		return _minimap
+
+
+var _built := false
 
 
 func _ready() -> void:
-	%Resume.pressed.connect(toggle_pause)
-	%Restart.pressed.connect(restart)
-	%End.pressed.connect(end_session)
-	%SpeedBtn.pressed.connect(func(): cycle_speed(1, true))
-	%CamBtn.pressed.connect(func(): camera_cycle.emit())
-	var pm: PopupMenu = (%ViewBtn as MenuButton).get_popup()
-	pm.add_theme_font_size_override("font_size", 26)
-	for i in VIEW_ITEMS.size():
-		pm.add_check_item(VIEW_ITEMS[i][1], i)
-	pm.id_pressed.connect(func(i: int): set_view(VIEW_ITEMS[i][0], not bool(view[VIEW_ITEMS[i][0]])))
-	_apply_view()
+	_build()
+
+
+## 부품 만들기(시험이 트리 밖에서 불러도 되게 한 번만)
+func _build() -> void:
+	if _built:
+		return
+	_built = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for k in layers:
+		layers[k] = bool((Prefs.get_value("layers", {}) as Dictionary).get(k, false))
+	_hud = Control.new()
+	_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_hud)
+	Kit.band(_hud, true, 300, 0.75)
+	Kit.band(_hud, false, 300, 0.75)
+	# 왼쪽 위: 점수 둘 + 이번 랩
+	_top_left = VBoxContainer.new()
+	_top_left.position = Vector2(96, 54)
+	_top_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_top_left)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 0)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_left.add_child(h)
+	var a := Kit.stat("무충돌 연속", &"Hud")
+	var b := Kit.stat("최고 랩", &"Hud")
+	var c := Kit.stat("이번 랩", &"Hud")
+	(a[0] as Control).custom_minimum_size.x = 160
+	(b[0] as Control).custom_minimum_size.x = 234
+	for x in [a, b, c]:
+		h.add_child(x[0])
+	_streak = a[1]
+	_best = b[1]
+	_lap = c[1]
+	# 바퀴 기록 층: 점수 아래에 이어 붙음
+	_laps_box = VBoxContainer.new()
+	_laps_box.add_theme_constant_override("separation", 2)
+	_laps_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_left.add_child(Kit.gap(22))
+	_top_left.add_child(_laps_box)
+	var nh := HBoxContainer.new()
+	nh.add_theme_constant_override("separation", 16)
+	nh.add_child(Kit.label("지금 연속", &"HudName"))
+	_now_streak = Kit.label("0", &"HudSmall")
+	nh.add_child(_now_streak)
+	_laps_box.add_child(nh)
+	_lap_rows = GridContainer.new()
+	_lap_rows.columns = 3
+	_lap_rows.add_theme_constant_override("h_separation", 40)
+	_lap_rows.add_theme_constant_override("v_separation", 2)
+	_lap_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_laps_box.add_child(_lap_rows)
+	# 가운데 위: 남은 시간 + 세션 줄
+	var top := VBoxContainer.new()
+	top.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	top.offset_left = -240
+	top.offset_right = 240
+	top.offset_top = 54
+	top.alignment = BoxContainer.ALIGNMENT_BEGIN
+	top.add_theme_constant_override("separation", -6)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(top)
+	var tl := Kit.label("남은 시간", &"HudName")
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.add_child(tl)
+	_time = Kit.label("—", &"HudTime")
+	_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.add_child(_time)
+	_bar = Control.new()
+	_bar.custom_minimum_size = Vector2(480, 26)
+	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar.draw.connect(_draw_bar)
+	top.add_child(_bar)
+	_tick_label = Kit.label("상자 치움", &"HudName")
+	_tick_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tick_label.custom_minimum_size = Vector2(160, 0)
+	_tick_label.position = Vector2(0, 0)
+	_bar.add_child(_tick_label)
+	# 가운데 아래: 속도
+	var sp := HBoxContainer.new()
+	sp.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	sp.offset_left = -300
+	sp.offset_right = 300
+	sp.offset_top = -170
+	sp.offset_bottom = -40
+	sp.alignment = BoxContainer.ALIGNMENT_CENTER
+	sp.add_theme_constant_override("separation", 14)
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(sp)
+	_speed = Kit.label("0.0", &"HudSpeed")
+	sp.add_child(_speed)
+	_unit = Kit.label("m/s", &"HudName")
+	_unit.add_theme_font_size_override("font_size", 30)
+	_unit.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_unit.size_flags_vertical = Control.SIZE_SHRINK_END
+	sp.add_child(_unit)
+	# 조향·가감속 층: 속도 양옆
+	_gauge_l = _gauge("조향", -1)
+	_gauge_r = _gauge("가감속", 1)
+	# 미니맵 층: 오른쪽 위
+	_minimap = Minimap.new()
+	_minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_minimap.offset_left = -500
+	_minimap.offset_right = -96
+	_minimap.offset_top = 52
+	_minimap.offset_bottom = 212
+	_minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_minimap)
+	# 알림(상자 치움) · 준비 중
+	_notice = Kit.label("", &"Notice")
+	_notice.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_notice.offset_left = -400
+	_notice.offset_right = 400
+	_notice.offset_top = 320
+	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice.visible = false
+	add_child(_notice)
+	_banner = Kit.label("", &"Notice")
+	_banner.set_anchors_preset(Control.PRESET_CENTER)
+	_banner.offset_left = -500
+	_banner.offset_right = 500
+	_banner.offset_top = -50
+	_banner.offset_bottom = 50
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.visible = false
+	add_child(_banner)
+	# 일시정지 막 + 메뉴
+	_dim = ColorRect.new()
+	_dim.color = Color(0.035, 0.039, 0.047, 0.58)
+	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dim.visible = false
+	add_child(_dim)
+	_menu = Control.new()
+	_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.visible = false
+	add_child(_menu)
+	var mc := Kit.column(_menu, 286, 0)
+	for it in [["resume", "계속"], ["restart", "다시 달리기"], ["layers", "표시"], ["settings", "설정"], ["exit", "나가기"]]:
+		var wb := Kit.word(it[1])
+		wb.set_meta("id", it[0])
+		wb.disabled = it[0] == "settings"
+		wb.pressed.connect(func(): _menu_pick(String(it[0])))
+		wb.mouse_entered.connect(func(): if not wb.disabled: wb.grab_focus())
+		mc.add_child(wb)
+		_menu_items.append(wb)
+	Kit.fit_words(_menu_items)
+	# 배속 한 줄(일시정지 화면에서만): 실시간 대비 시뮬 진행. 멈춘 동안 서버는 0을 보내므로 마지막으로 달릴 때 값
+	var rh := HBoxContainer.new()
+	rh.add_theme_constant_override("separation", 16)
+	rh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mc.add_child(Kit.gap(42))
+	var rm := MarginContainer.new()
+	rm.add_theme_constant_override("margin_left", int(Kit.TEXT_X - Kit.COL_X))
+	rm.add_child(rh)
+	mc.add_child(rm)
+	rh.add_child(Kit.label("배속", &"Label22"))
+	_rate = Kit.label("—", &"Value28")
+	rh.add_child(_rate)
+	_layers_screen = Control.new()
+	_layers_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_layers_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_layers_screen.visible = false
+	add_child(_layers_screen)
+	Kit.veil(_layers_screen, 0.50)
+	Kit.title(_layers_screen, "표시")
+	var lc := Kit.column(_layers_screen, Kit.CONTENT_Y, 6)
+	for kv in LAYERS:
+		var r := Kit.value_row(kv[0], kv[1])
+		r.stepped.connect(func(k, _d): set_layer(k, not bool(layers[k])))
+		r.pressed.connect(func(): set_layer(String(kv[0]), not bool(layers[kv[0]])))
+		lc.add_child(r)
+		_layer_rows[kv[0]] = r
+	lc.add_child(Kit.gap(30))
+	var lw := Kit.words(["뒤로"])
+	lc.add_child(lw)
+	Kit.word_button(lw, "뒤로").pressed.connect(func(): _show_pause("menu"))
+	_apply_layers()
+
+
+func _gauge(name: String, side: int) -> Control:
+	var g := Control.new()
+	g.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	g.offset_left = -490 if side < 0 else 190
+	g.offset_right = g.offset_left + 300
+	g.offset_top = -120
+	g.offset_bottom = -70
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := Kit.label(name, &"HudName")
+	l.position = Vector2(0, -6)
+	g.add_child(l)
+	g.set_meta("kind", "steer" if side < 0 else "acc")
+	g.draw.connect(func(): _draw_gauge(g))
+	_hud.add_child(g)
+	return g
 
 
 # ------------------------------------------------------------------ 세션·코스
 func bind_session(s: Dictionary) -> void:
+	_build()
 	session = s
 	_laps.clear()
-	minimap.contacts = []
+	_minimap.contacts = []
 	_rebuild_laps()
 	show_banner("")
+	_show_pause("")
 
 
 func bind_track(t: Dictionary) -> void:
 	track = t
-	minimap.set_course(t.get("outline", []), t.get("bounds", []))
-	minimap.gates = t.get("sectors", [])
-	minimap.boxes = t.get("boxes", [])
-	for c in %Sectors.get_children():
-		c.queue_free()
-	_sector_labels.clear()
-	var n: int = maxi(1, t.get("sectors", []).size())
-	for k in n:
-		var v := VBoxContainer.new()
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var name_l := Label.new()
-		name_l.theme_type_variation = &"Name"
-		name_l.text = "구간 %d" % (k + 1)
-		var val := Label.new()
-		val.theme_type_variation = &"ValueNum"
-		val.text = "—"
-		val.custom_minimum_size = Vector2(110, 0)
-		v.add_child(name_l)
-		v.add_child(val)
-		%Sectors.add_child(v)
-		_sector_labels.append(val)
+	_minimap.set_course(t.get("outline", []), t.get("bounds", []))
+	_minimap.gates = []
+	_minimap.boxes = t.get("boxes", [])
 
 
 func show_banner(text: String) -> void:
 	stage_text = text
-	%Banner.visible = text != ""
-	%Banner.text = text
+	_banner.visible = text != ""
+	_banner.text = text
+
+
+func set_camera_label(_mode: String) -> void:
+	pass
 
 
 # ------------------------------------------------------------------ 상태·사건
 func on_state(st: Dictionary) -> void:
 	_state = st
+	if String(st.get("status", "")) == "running" and float(st.get("rt", 0.0)) > 0.0:
+		_last_rt = float(st.get("rt", 0.0))
 	var cars: Array = st.get("cars", [])
 	if cars.size() > 0:
 		var c: Dictionary = cars[0]
-		minimap.car = Vector3(float(c.x), float(c.y), float(c.yaw))
-		minimap.has_car = true
-	minimap.boxes_on = bool(st.get("boxes_on", false))
+		_minimap.car = Vector3(float(c.x), float(c.y), float(c.yaw))
+		_minimap.has_car = true
+	_minimap.boxes_on = bool(st.get("boxes_on", false))
+	var alive: Array = st.get("alive", [])
+	if not alive.is_empty():
+		var shown: Array = []
+		var all: Array = session.get("boxes", [])
+		for i in mini(all.size(), alive.size()):
+			if bool(alive[i]):
+				shown.append(all[i])
+		_minimap.boxes = shown
 	var paused := String(st.get("status", "")) == "paused"
-	if %PauseMenu.visible != paused:
-		%PauseMenu.visible = paused
-		if paused:
-			%Resume.grab_focus()
-	if view.scope:
-		var scans: Array = st.get("scans", [])
-		if scans.size() > 0:
-			(%Scope as LidarScope).set_scan(scans[0], track.get("lidar", {}))
+	if paused and _pause_mode == "":
+		_show_pause("menu")
+	elif not paused and _pause_mode != "" and String(st.get("status", "")) == "running":
+		_show_pause("")
 
 
 func on_event(ev: Dictionary) -> void:
@@ -104,103 +325,190 @@ func on_event(ev: Dictionary) -> void:
 			_rebuild_laps()
 		"contact":
 			if bool(ev.get("counted", true)):
-				minimap.contacts.append({"x": ev.get("x", 0.0), "y": ev.get("y", 0.0), "hard": ev.get("hard", false)})
-				minimap.queue_redraw()
+				_minimap.contacts.append({"x": ev.get("x", 0.0), "y": ev.get("y", 0.0), "hard": ev.get("hard", false)})
+				_minimap.queue_redraw()
+		"boxes_removed":
+			_notice.text = "상자 치움"
+			_notice.visible = true
+			_notice_until = App.elapsed_s() + 2.0
 
 
 func _rebuild_laps() -> void:
-	var g: GridContainer = %LapRows
-	for c in g.get_children():
+	for c in _lap_rows.get_children():
 		c.queue_free()
 	var best := INF
 	for e in _laps:
 		best = minf(best, float(e.time))
-	for e in _laps.slice(-10):
+	for e in _laps.slice(-8):
 		var bestrow := absf(float(e.time) - best) < 1e-6
-		for txt in [str(int(e.lap)), Fmt.lap(e.time), "" if bool(e.clean) else "접촉 %d" % int(e.contacts)]:
-			var l := Label.new()
-			l.theme_type_variation = &"ValueNum"
-			l.text = txt
-			l.add_theme_color_override("font_color", Look.WHITE if bestrow else Look.DIM)
-			g.add_child(l)
+		var col := Look.WHITE if bestrow else Look.DIM
+		_lap_rows.add_child(Kit.label(str(int(e.lap)), &"HudSmall", Look.DIM))
+		_lap_rows.add_child(Kit.label(Fmt.lap(e.time), &"HudSmall", col))
+		_lap_rows.add_child(Kit.label("" if bool(e.clean) else "접촉 %d" % int(e.contacts), &"HudName"))
 
 
 func _process(dt: float) -> void:
+	if _notice_until > 0.0 and App.elapsed_s() >= _notice_until:
+		_notice_until = -1.0
+		_notice.visible = false
 	_accum += dt
 	if _accum < 0.1:          # 숫자는 초당 10번
 		return
 	_accum = 0.0
 	var st := _state
-	var status := String(st.get("status", ""))
-	var rt := float(st.get("rt", 0.0))
-	%Rate.text = ("배속 %.2f×" % rt) if status == "running" else ""
-	%SpeedBtn.text = "배속 " + ("최대" if SPEEDS[_speed_i] == 0.0 else (str(SPEEDS[_speed_i]).trim_suffix(".0") + "×"))
 	var tl = st.get("t_left")
-	%TimeLeft.text = _clock(tl) if tl != null else "—"
-	var rm = st.get("remove_at_s")
-	if session.get("boxes", []).is_empty():
-		%BoxState.text = "없음"
-	elif bool(st.get("boxes_on", false)):
-		%BoxState.text = ("%s에 치움" % _clock(rm)) if rm != null else "있음"
-	else:
-		%BoxState.text = "치움"
+	_time.text = _clock(tl) if tl != null else "—"
+	_bar.queue_redraw()
 	var cars: Array = st.get("cars", [])
 	if cars.is_empty():
 		return
 	var c: Dictionary = cars[0]
-	# 채점 항목 = 무충돌 연속 바퀴의 최댓값. 지금 이어가는 연속은 아래 줄
-	%Streak.text = str(int(c.get("best_streak", 0)))
-	%StreakNow.text = str(int(c.get("clean_streak", 0)))
-	%Best.text = Fmt.lap(c.get("best_lap"))
-	var timing: bool = c.get("lap_t") != null
-	%Lap.text = str(int(c.get("lap", 0)) + 1) if timing else "—"
-	%LapTime.text = Fmt.lap(c.get("lap_t")) if timing else "—"
-	var last = c.get("last_lap")
-	%Last.text = Fmt.lap(last)
-	%Last.add_theme_color_override("font_color", Look.lap_color(last, c.get("best_lap")))
-	var cur: Array = c.get("cur_sectors", [])
-	var bests: Array = c.get("best_sectors", [])
-	for k in _sector_labels.size():
-		var l: Label = _sector_labels[k]
-		if k < cur.size():
-			l.text = Fmt.lap(cur[k])
-			var b = bests[k] if k < bests.size() else null
-			l.add_theme_color_override("font_color", Look.WHITE if b == null or float(cur[k]) <= float(b) + 1e-6 else Look.DIM)
-		elif k == cur.size() and timing:
-			l.text = Fmt.lap(c.get("sector_t"))
-			l.add_theme_color_override("font_color", Look.WHITE)
-		else:
-			l.text = "—"
-			l.add_theme_color_override("font_color", Look.DIM)
-	%Speed.text = "%.2f" % absf(float(c.get("v", 0.0)))
-	%Sub.text = "m/s   요구 %.2f" % float(c.get("cmd_v", 0.0))
-	if view.gauge:
-		%Steer.text = "%s° / %s°" % [Fmt.deg(float(c.get("steer", 0.0))), Fmt.deg(float(c.get("cmd_steer", 0.0)))]
-		%Accel.text = Fmt.signed(float(c.get("ax", 0.0)), 1)
-		%Lat.text = Fmt.signed(float(c.get("ay", 0.0)), 1)
-	minimap.queue_redraw()
+	_streak.text = str(int(c.get("best_streak", 0)))
+	_now_streak.text = str(int(c.get("clean_streak", 0)))
+	_best.text = Fmt.lap(c.get("best_lap"))
+	_lap.text = ("%.2f" % float(c.get("lap_t"))) if c.get("lap_t") != null else "—"
+	_speed.text = "%.1f" % absf(float(c.get("v", 0.0)))
+	if layers.gauge:
+		_gauge_l.queue_redraw()
+		_gauge_r.queue_redraw()
+	_minimap.queue_redraw()
 
 
 func _clock(t: Variant) -> String:
 	if t == null:
 		return "—"
 	var x := maxf(0.0, float(t))
-	return "%d:%04.1f" % [int(x) / 60, fmod(x, 60.0)]
+	return "%d:%02d" % [int(ceil(x - 1e-6)) / 60, int(ceil(x - 1e-6)) % 60]
 
 
-# ------------------------------------------------------------------ 조작
+func _draw_bar() -> void:
+	var w := _bar.size.x
+	var y := 8.0
+	var dur := float(_state.get("duration_s", session.get("duration_s", 0.0)))
+	var tl = _state.get("t_left")
+	var frac := 0.0
+	if dur > 0.0 and tl != null:
+		frac = clampf(1.0 - float(tl) / dur, 0.0, 1.0)
+	_bar.draw_line(Vector2(0, y), Vector2(w, y), Color(Look.WHITE, 0.3), 3.0)
+	_bar.draw_line(Vector2(0, y), Vector2(w * frac, y), Look.WHITE, 3.0)
+	var ticks: Array = session.get("remove_ticks", [])
+	_tick_label.visible = false
+	for i in ticks.size():
+		var f := clampf(float(ticks[i]) / maxf(dur, 1e-6), 0.0, 1.0)
+		_bar.draw_line(Vector2(w * f, y - 9), Vector2(w * f, y + 9), Look.WHITE, 3.0)
+		if i == 0:
+			_tick_label.visible = true
+			_tick_label.position = Vector2(w * f - 80, y + 14)
+
+
+func _draw_gauge(g: Control) -> void:
+	var cars: Array = _state.get("cars", [])
+	if cars.is_empty():
+		return
+	var c: Dictionary = cars[0]
+	var w := g.size.x
+	var y := g.size.y - 8
+	g.draw_line(Vector2(0, y), Vector2(w, y), Color(Look.WHITE, 0.3), 4.0)
+	if String(g.get_meta("kind")) == "steer":
+		# 서보 창 그대로: 왼쪽 끝 = +0.412, 오른쪽 끝 = −0.254 rad, 0은 가운데가 아님
+		var to_x := func(v: float) -> float: return w * (STEER_LEFT - clampf(v, STEER_RIGHT, STEER_LEFT)) / (STEER_LEFT - STEER_RIGHT)
+		var x0: float = to_x.call(0.0)
+		var x1: float = to_x.call(float(c.get("steer", 0.0)))
+		g.draw_line(Vector2(minf(x0, x1), y), Vector2(maxf(x0, x1), y), Look.WHITE, 8.0)
+		var xc: float = to_x.call(float(c.get("cmd_steer", 0.0)))
+		g.draw_line(Vector2(xc, y - 10), Vector2(xc, y + 10), Look.WHITE, 3.0)
+	else:
+		var to_x2 := func(v: float) -> float: return w * 0.5 + w * 0.5 * clampf(v / ACC_RANGE, -1.0, 1.0)
+		var x0b: float = to_x2.call(0.0)
+		var x1b: float = to_x2.call(float(c.get("ax", 0.0)))
+		g.draw_line(Vector2(minf(x0b, x1b), y), Vector2(maxf(x0b, x1b), y), Look.WHITE, 8.0)
+		g.draw_line(Vector2(x0b, y - 10), Vector2(x0b, y + 10), Look.WHITE, 3.0)
+
+
+# ------------------------------------------------------------------ 층
+func set_layer(name: String, on: bool) -> void:
+	layers[name] = on
+	var saved: Dictionary = (Prefs.get_value("layers", {}) as Dictionary).duplicate()
+	saved[name] = on
+	Prefs.set_value("layers", saved)
+	_apply_layers()
+	if name in ["lidar", "plan"]:
+		layer_toggled.emit(name, on)
+
+
+## 시험·캡처용: 층을 한꺼번에(저장하지 않음)
+func set_layers_temp(d: Dictionary) -> void:
+	for k in d:
+		layers[k] = bool(d[k])
+		if k in ["lidar", "plan"]:
+			layer_toggled.emit(k, bool(d[k]))
+	_apply_layers()
+
+
+func _apply_layers() -> void:
+	_minimap.visible = bool(layers.minimap)
+	_laps_box.visible = bool(layers.laps)
+	_gauge_l.visible = bool(layers.gauge)
+	_gauge_r.visible = bool(layers.gauge)
+	for k in _layer_rows:
+		(_layer_rows[k] as ValueRow).set_value("켬" if bool(layers[k]) else "끔")
+
+
+func emit_scene_layers() -> void:
+	for k in ["lidar", "plan"]:
+		layer_toggled.emit(k, bool(layers[k]))
+
+
+# ------------------------------------------------------------------ 일시정지
+func _show_pause(mode: String) -> void:
+	_pause_mode = mode
+	_dim.visible = mode == "menu"
+	_menu.visible = mode == "menu"
+	_layers_screen.visible = mode == "layers"
+	_hud.modulate.a = 0.38 if mode == "menu" else 1.0
+	if _rate != null:
+		_rate.text = ("%.2f×" % _last_rt) if _last_rt > 0.0 else "—"
+	if mode != "":
+		_notice.visible = false
+		_notice_until = -1.0
+	_top_left.visible = mode != "layers"
+	if mode == "menu":
+		_menu_items[0].grab_focus()
+	elif mode == "layers":
+		(_layer_rows["minimap"] as Control).grab_focus()
+
+
+func _menu_pick(id: String) -> void:
+	match id:
+		"resume":
+			toggle_pause()
+		"restart":
+			restart()
+		"layers":
+			_show_pause("layers")
+		"exit":
+			_show_pause("")
+			exit_pressed.emit()
+
+
+func pause_mode() -> String:
+	return _pause_mode
+
+
 func toggle_pause() -> void:
 	var s := String(_state.get("status", ""))
 	if s == "running":
 		SimLink.command("pause")
 	elif s in ["paused", "ready"]:
+		_show_pause("")
 		SimLink.command("resume")
 
 
 func restart() -> void:
 	_laps.clear()
 	_rebuild_laps()
-	minimap.contacts = []
+	_minimap.contacts = []
+	_show_pause("")
 	SimLink.command("reset")
 	SimLink.command("start")
 
@@ -209,38 +517,25 @@ func end_session() -> void:
 	SimLink.command("end")
 
 
-func cycle_speed(d: int, wrap: bool = false) -> void:
-	if wrap:
-		_speed_i = (_speed_i + d + SPEEDS.size()) % SPEEDS.size()
-	else:
-		_speed_i = clampi(_speed_i + d, 0, SPEEDS.size() - 1)
+func cycle_speed(d: int) -> void:
+	_speed_i = clampi(_speed_i + d, 0, SPEEDS.size() - 1)
 	SimLink.command_with("speed", {"x": SPEEDS[_speed_i]})
 
 
-func set_camera_label(_mode: String) -> void:
-	%CamBtn.text = "시점"
-
-
-func set_view(name: String, on: bool) -> void:
-	view[name] = on
-	_apply_view()
-	if name in ["lidar", "plan"]:
-		layer_toggled.emit(name, on)
-
-
-func _apply_view() -> void:
-	%LapsPanel.visible = bool(view.laps)
-	%GaugePanel.visible = bool(view.gauge)
-	%ScopePanel.visible = bool(view.scope)
-	var pm: PopupMenu = (%ViewBtn as MenuButton).get_popup()
-	for i in VIEW_ITEMS.size():
-		pm.set_item_checked(i, bool(view[VIEW_ITEMS[i][0]]))
-
-
 func _unhandled_input(ev: InputEvent) -> void:
-	if not visible:
+	if not visible or not input_enabled:
 		return
-	if ev.is_action_pressed("race_toggle") or ev.is_action_pressed("race_end"):
+	if _pause_mode == "layers":
+		if ev.is_action_pressed("ui_cancel"):
+			_show_pause("menu")
+			get_viewport().set_input_as_handled()
+		return
+	if _pause_mode == "menu":
+		if ev.is_action_pressed("ui_cancel") or ev.is_action_pressed("race_toggle"):
+			toggle_pause()
+			get_viewport().set_input_as_handled()
+		return
+	if ev.is_action_pressed("race_toggle") or ev.is_action_pressed("race_end") or ev.is_action_pressed("ui_cancel"):
 		toggle_pause()
 	elif ev.is_action_pressed("race_reset"):
 		restart()
@@ -250,13 +545,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		cycle_speed(1)
 	elif ev.is_action_pressed("speed_down"):
 		cycle_speed(-1)
-	elif ev.is_action_pressed("view_laps"):
-		set_view("laps", not view.laps)
-	elif ev.is_action_pressed("view_gauge"):
-		set_view("gauge", not view.gauge)
-	elif ev.is_action_pressed("view_scope"):
-		set_view("scope", not view.scope)
-	elif ev.is_action_pressed("lidar_toggle"):
-		set_view("lidar", not view.lidar)
-	elif ev.is_action_pressed("view_plan"):
-		set_view("plan", not view.plan)
+	else:
+		for i in LAYERS.size():
+			if ev.is_action_pressed("layer_%d" % (i + 1)):
+				set_layer(LAYERS[i][0], not bool(layers[LAYERS[i][0]]))
+				return

@@ -53,7 +53,7 @@ func _draw() -> void:
 		if bool(o.get("closed", false)) and pts.size() > 2:
 			pts.append(pts[0])
 		if pts.size() >= 2:
-			draw_polyline(pts, Look.DIM, 2.5, true)
+			draw_polyline(pts, Look.WHITE, 2.0, true)
 	for g in gates:
 		var yaw := float(g.yaw)
 		var n := Vector2(-sin(yaw), cos(yaw))
@@ -65,8 +65,8 @@ func _draw() -> void:
 	if boxes_on:
 		for bx in boxes:
 			var p := to_screen(float(bx.x), float(bx.y))
-			var s := maxf(5.0, 0.32 * _scale)
-			draw_rect(Rect2(p - Vector2(s, s) * 0.5, Vector2(s, s)), Look.ENT_BOX)
+			var s := maxf(7.0, 0.32 * _scale)
+			draw_rect(Rect2(p - Vector2(s, s) * 0.5, Vector2(s, s)), Color(Look.WHITE, 0.85))
 	for c in contacts:
 		var p := to_screen(float(c.x), float(c.y))
 		draw_arc(p, 9.0 if bool(c.get("hard", false)) else 6.0, 0.0, TAU, 20, Look.ENT_CONTACT, 2.5, true)
@@ -75,8 +75,7 @@ func _draw() -> void:
 		var yaw := car.z
 		var f := to_screen(car.x + cos(yaw), car.y + sin(yaw)) - p
 		f = f.normalized() * 11.0
-		var side := Vector2(-f.y, f.x) * 0.55
-		draw_colored_polygon(PackedVector2Array([p + f, p - f * 0.6 + side, p - f * 0.6 - side]), Look.ENT_EGO)
+		draw_circle(p, 7.0, Look.WHITE)
 
 
 func _notification(what: int) -> void:

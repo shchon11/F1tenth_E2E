@@ -163,6 +163,13 @@ func _burst_save() -> void:
 	_burst_imgs.clear()
 
 
+## 이름을 붙여 한 장(자동 흐름 --steps의 shot): <capture-dir>/<번호>_<이름>.png
+func shot(name: String) -> void:
+	_shots += 1
+	var d := String(args.get("capture-dir", "user://captures"))
+	_capture_to(d.path_join("%02d_%s.png" % [_shots, name]))
+
+
 ## 화면 이름이 바뀔 때 main.gd가 부른다(캡처 계획의 기준 시각).
 func screen_entered(name: String) -> void:
 	if not _entered.has(name):

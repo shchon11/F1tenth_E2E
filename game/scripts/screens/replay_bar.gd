@@ -1,0 +1,181 @@
+## 다시 보기: 서버가 리플레이 기록을 자세 줄로 보내면(replay) 시뮬 없이 재생한다. 주행 HUD와 3D 장면은 생방송과 같은
+## 코드로 그린다(이 화면이 상태 프레임을 만들어 넣는다). 조작: Space 재생·멈춤, ←/→ 5 s(Shift 1 s) 앞뒤, C 카메라,
+## Esc·뒤로 = 결과. 화면 아래: 진행 줄(지나온 만큼 채움) + 지금 시각 / 전체.
+extends Control
+
+signal back_pressed
+signal frame(state: Dictionary)
+signal camera_cycle
+
+var data: Dictionary = {}
+var t := 0.0
+var t0 := 0.0
+var t1 := 0.0
+var playing := true
+var _bar: Control
+var _time: Label
+var _words: MarginContainer
+var _fi := 0
+var _box_i := 0
+var _ev_i := 0
+var _last_emit_t := -1.0
+
+
+var _built := false
+
+
+func _ready() -> void:
+	_build()
+
+
+## 부품 만들기(시험이 트리 밖에서 불러도 되게 한 번만)
+func _build() -> void:
+	if _built:
+		return
+	_built = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bottom := VBoxContainer.new()
+	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom.offset_top = -110
+	bottom.offset_bottom = -40
+	bottom.offset_left = 96
+	bottom.offset_right = -96
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bottom)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 40)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_child(h)
+	_time = Kit.label("0:00 / 0:00", &"Value30")
+	h.add_child(_time)
+	_words = Kit.words(["뒤로"])
+	h.add_child(_words)
+	Kit.word_button(_words, "뒤로").pressed.connect(func(): back_pressed.emit())
+	_bar = Control.new()
+	_bar.custom_minimum_size = Vector2(0, 24)
+	_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bar.draw.connect(_draw_bar)
+	_bar.gui_input.connect(_bar_input)
+	bottom.add_child(_bar)
+
+
+func open(d: Dictionary) -> void:
+	_build()
+	data = d
+	var fr: Dictionary = d.get("frames", {})
+	var ts: PackedFloat32Array = fr.get("t", PackedFloat32Array())
+	t0 = float(ts[0]) if ts.size() > 0 else 0.0
+	t1 = float(ts[-1]) if ts.size() > 0 else 0.0
+	seek(t0)
+	playing = true
+	Kit.word_button(_words, "뒤로").grab_focus()
+
+
+func seek(to: float) -> void:
+	t = clampf(to, t0, t1)
+	_fi = 0
+	_box_i = 0
+	_ev_i = 0
+	_last_emit_t = -1.0
+	_emit()
+
+
+func _process(dt: float) -> void:
+	if not visible or data.is_empty():
+		return
+	if playing:
+		t = minf(t + dt, t1)
+		if t >= t1:
+			playing = false
+	_emit()
+	_time.text = "%s / %s" % [_clock(t - t0), _clock(t1 - t0)]
+	_bar.queue_redraw()
+
+
+func _emit() -> void:
+	var fr: Dictionary = data.get("frames", {})
+	var ts: PackedFloat32Array = fr.get("t", PackedFloat32Array())
+	if ts.is_empty():
+		return
+	while _fi + 1 < ts.size() and float(ts[_fi + 1]) <= t:
+		_fi += 1
+	while _fi > 0 and float(ts[_fi]) > t:
+		_fi -= 1
+	var i := _fi
+	var g := func(k: String) -> float:
+		var a: PackedFloat32Array = fr.get(k, PackedFloat32Array())
+		return float(a[i]) if i < a.size() else 0.0
+	var nanv := func(v: float) -> Variant: return null if is_nan(v) else v
+	var car := {"id": 0, "x": g.call("x"), "y": g.call("y"), "yaw": g.call("yaw"), "v": g.call("v"), "vy": g.call("vy"),
+		"steer": g.call("steer"), "cmd_steer": g.call("cmd_steer"), "cmd_v": g.call("cmd_v"), "lap": int(g.call("lap")),
+		"lap_t": nanv.call(g.call("lap_t")), "best_lap": nanv.call(g.call("best_lap")),
+		"clean_streak": int(g.call("clean_streak")), "best_streak": int(g.call("best_streak")),
+		"contact": g.call("contact") > 0.5}
+	# 상자: 이 시각까지 마지막으로 바뀐 자세
+	var bt: Array = data.get("boxes_track", [])
+	var poses: Array = []
+	for k in bt.size():
+		if float(bt[k][0]) <= float(ts[i]) + 1e-6:
+			poses = bt[k][1]
+		else:
+			break
+	var sess: Dictionary = data.get("session", {})
+	var st := {"t": float(ts[i]), "status": "running" if playing else "paused", "cars": [car], "scans": [],
+		"t_left": g.call("t_left"), "duration_s": float(sess.get("duration_s", t1)), "boxes": poses,
+		"boxes_on": not poses.is_empty(), "alive": _alive(poses), "plan": null}
+	if absf(float(ts[i]) - _last_emit_t) > 1e-6:
+		_last_emit_t = float(ts[i])
+		frame.emit(st)
+
+
+func _alive(poses: Array) -> Array:
+	var n: int = (data.get("session", {}) as Dictionary).get("boxes", []).size()
+	var out: Array = []
+	out.resize(n)
+	out.fill(false)
+	for p in poses:
+		if int(p[0]) < n:
+			out[int(p[0])] = true
+	return out
+
+
+func _clock(x: float) -> String:
+	x = maxf(0.0, x)
+	return "%d:%02d" % [int(x) / 60, int(x) % 60]
+
+
+func _draw_bar() -> void:
+	var w := _bar.size.x
+	var y := 12.0
+	var f := (t - t0) / maxf(t1 - t0, 1e-6)
+	_bar.draw_line(Vector2(0, y), Vector2(w, y), Color(Look.WHITE, 0.3), 3.0)
+	_bar.draw_line(Vector2(0, y), Vector2(w * f, y), Look.WHITE, 3.0)
+	_bar.draw_circle(Vector2(w * f, y), 8.0, Look.WHITE)
+
+
+func _bar_input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		seek(t0 + (t1 - t0) * clampf((ev as InputEventMouseButton).position.x / maxf(_bar.size.x, 1.0), 0.0, 1.0))
+	elif ev is InputEventMouseMotion and ((ev as InputEventMouseMotion).button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		seek(t0 + (t1 - t0) * clampf((ev as InputEventMouseMotion).position.x / maxf(_bar.size.x, 1.0), 0.0, 1.0))
+
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if not visible:
+		return
+	var step := 1.0 if Input.is_key_pressed(KEY_SHIFT) else 5.0
+	if ev.is_action_pressed("race_toggle") or ev.is_action_pressed("ui_primary"):
+		if t >= t1:
+			seek(t0)
+		playing = not playing
+	elif ev.is_action_pressed("ui_left"):
+		seek(t - step)
+	elif ev.is_action_pressed("ui_right"):
+		seek(t + step)
+	elif ev.is_action_pressed("camera_next"):
+		camera_cycle.emit()
+	elif ev.is_action_pressed("ui_cancel"):
+		back_pressed.emit()
+	else:
+		return
+	get_viewport().set_input_as_handled()

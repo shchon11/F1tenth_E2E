@@ -19,6 +19,26 @@ const ACTIONS := {
 	"view_scope": [[KEY_O], "LiDAR 위에서", "O"],
 	"view_plan": [[KEY_T], "궤적", "T"],
 	"ui_go": [[KEY_ENTER, KEY_KP_ENTER], "출발", "Enter"],
+	# M2: 주 버튼 바로 가기(SPEC §4-5, 화면에 안내 없음), 편집, 표시 층(SPEC §4-8)
+	"ui_primary": [[KEY_SPACE], "주 버튼", "Space"],
+	"edit_rot_left": [[KEY_Q], "왼쪽으로 돌리기", "Q"],
+	"edit_rot_right": [[KEY_E], "오른쪽으로 돌리기", "E"],
+	"edit_delete": [[KEY_DELETE], "지우기", "Delete"],
+	"layer_1": [[KEY_1], "미니맵", "1"],
+	"layer_2": [[KEY_2], "LiDAR", "2"],
+	"layer_3": [[KEY_3], "드라이버 궤적", "3"],
+	"layer_4": [[KEY_4], "조향·가감속", "4"],
+	"layer_5": [[KEY_5], "바퀴 기록", "5"],
+}
+
+## 게임패드 단추 -> 동작(같은 표)
+const PAD := {
+	"ui_primary": [JOY_BUTTON_START],
+	"edit_rot_left": [JOY_BUTTON_LEFT_SHOULDER],
+	"edit_rot_right": [JOY_BUTTON_RIGHT_SHOULDER],
+	"edit_delete": [JOY_BUTTON_X],
+	"race_toggle": [JOY_BUTTON_START],
+	"camera_next": [JOY_BUTTON_Y],
 }
 
 
@@ -31,3 +51,12 @@ static func install() -> void:
 			var ev := InputEventKey.new()
 			ev.physical_keycode = k
 			InputMap.action_add_event(action, ev)
+		for b in PAD.get(action, []):
+			var jb := InputEventJoypadButton.new()
+			jb.button_index = b
+			InputMap.action_add_event(action, jb)
+	# Space는 주 버튼 바로 가기다. Godot 기본 ui_accept의 Space를 빼야 초점 단추가 Space를 먼저 먹지 않는다
+	if InputMap.has_action("ui_accept"):
+		for ev in InputMap.action_get_events("ui_accept"):
+			if ev is InputEventKey and ((ev as InputEventKey).keycode == KEY_SPACE or (ev as InputEventKey).physical_keycode == KEY_SPACE):
+				InputMap.action_erase_event("ui_accept", ev)

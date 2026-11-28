@@ -31,8 +31,26 @@ const FLOOR_LANE := Color(0.115, 0.122, 0.13)
 const FONT_FILE := "res://assets/fonts/PretendardVariable.ttf"
 
 # 형 변형 -> [굵기, 크기, 색, 고정폭 숫자]
+const HUD_LABEL := Color(0.957, 0.957, 0.945, 0.72)   # 주행 중 이름표(밝은 호스 위)
 const TYPES := {
 	"Name": [500, 24, DIM, false],         # 이름표
+	"Label22": [500, 22, DIM, false],      # 오른쪽 위 이름표, 펼친 줄 이름표
+	"Value30": [700, 30, WHITE, false],    # 오른쪽 위 값
+	"Value28": [700, 28, WHITE, false],    # 펼친 줄 값
+	"Measure": [700, 44, WHITE, false],    # 코스 편집의 재는 값
+	"ListL": [700, 62, DIM, false],        # 낱말 목록 L(5개 이하)
+	"HudName": [600, 22, HUD_LABEL, false],
+	"Hud": [700, 60, WHITE, true],         # 채점·랩
+	"HudTime": [700, 76, WHITE, true],     # 남은 시간
+	"HudSpeed": [700, 108, WHITE, true],   # 속도
+	"HudSmall": [600, 30, WHITE, true],    # 바퀴 기록 줄
+	"Notice": [700, 62, WHITE, false],     # 주행 중 알림(상자 치움)
+	"Score": [800, 132, WHITE, true],      # 결과의 두 점수
+	"Unit": [700, 34, WHITE, false],
+	"Row26": [500, 26, DIM, false],
+	"RowName": [500, 28, DIM, false],
+	"RowValue": [700, 34, WHITE, false],
+	"Cell30": [700, 30, WHITE, true],
 	"Value": [700, 32, WHITE, false],      # 값
 	"ValueNum": [700, 32, WHITE, true],    # 바뀌는 숫자 값
 	"Big": [700, 56, WHITE, true],         # 큰 숫자(채점·시간)
@@ -55,9 +73,13 @@ static func font(weight: int, tnum: bool = false) -> Font:
 		return _fonts[key]
 	var fv := FontVariation.new()
 	fv.base_font = load(FONT_FILE) as Font
-	fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
+	var ts := TextServerManager.get_primary_interface()
+	fv.variation_opentype = {ts.name_to_tag("wght"): weight}
+	# 합자를 끈다(SPEC §2): 켜 두면 Pretendard가 map12x16의 x를 ×로 바꾼다. 넷을 다 꺼야 한다
+	var feats := {ts.name_to_tag("liga"): 0, ts.name_to_tag("clig"): 0, ts.name_to_tag("calt"): 0, ts.name_to_tag("rlig"): 0}
 	if tnum:
-		fv.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("tnum"): 1}
+		feats[ts.name_to_tag("tnum")] = 1
+	fv.opentype_features = feats
 	_fonts[key] = fv
 	return fv
 
@@ -116,8 +138,27 @@ static func theme() -> Theme:
 	# 주 행동(출발): 늘 흰색으로 채운 가장 큰 버튼
 	_button(th, "Primary", 800, 44, WHITE, INK, WHITE, INK, INK)
 	th.set_stylebox("focus", "Primary", box(WHITE, Color(INK, 0.7), 36, 12, 3))
-	# 낱말 버튼(뒤로·설정·나가기 같은 덜 중요한 것)
-	_button(th, "Word", 600, 28, none, DIM, Color(WHITE, 0.10), WHITE, none, 18)
+	# 낱말 버튼(뒤로·설정·나가기 같은 덜 중요한 것): 초점 = 흰 글 + 아래 3px 줄(SPEC §3)
+	_button(th, "Word", 600, 28, none, Color(WHITE, 0.50), none, WHITE, none, 0)
+	var under := StyleBoxFlat.new()
+	under.bg_color = Color(0, 0, 0, 0)
+	under.border_color = WHITE
+	under.border_width_bottom = 3
+	under.content_margin_left = 0
+	under.content_margin_right = 0
+	under.content_margin_top = 6
+	under.content_margin_bottom = 6
+	var plain := StyleBoxEmpty.new()
+	plain.content_margin_top = 6
+	plain.content_margin_bottom = 6
+	th.set_stylebox("normal", "Word", plain)
+	th.set_stylebox("disabled", "Word", plain)
+	for k in ["hover", "pressed", "hover_pressed", "focus"]:
+		th.set_stylebox(k, "Word", under)
+	th.set_color("font_disabled_color", "Word", Color(WHITE, 0.30))
+	# 낱말 목록 L(코스 목록·일시정지 메뉴): 초점 = 흰 띠
+	_button(th, "ListItem", 700, 62, none, DIM, WHITE, INK)
+	th.set_color("font_disabled_color", "ListItem", Color(WHITE, 0.30))
 	# 줄 안의 화살표
 	_button(th, "Arrow", 700, 30, none, WHITE, Color(WHITE, 0.12), WHITE, none, 12)
 	_button(th, "Button", 600, 28, none, DIM, Color(WHITE, 0.12), WHITE)

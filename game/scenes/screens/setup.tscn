@@ -25,38 +25,46 @@ script = ExtResource("2_shade")
 [node name="Title" type="Label" parent="."]
 layout_mode = 0
 offset_left = 96.0
-offset_top = 96.0
+offset_top = 128.0
 offset_right = 696.0
-offset_bottom = 176.0
+offset_bottom = 218.0
 theme_type_variation = &"Title"
 text = "달리기"
 
 [node name="Column" type="VBoxContainer" parent="."]
 layout_mode = 0
 offset_left = 60.0
-offset_top = 206.0
+offset_top = 280.0
 offset_right = 696.0
 offset_bottom = 1170.0
-theme_override_constants/separation = 6
+theme_override_constants/separation = 0
 
 [node name="Rows" type="VBoxContainer" parent="Column"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/separation = 4
+theme_override_constants/separation = 6
 
 [node name="Gap" type="Control" parent="Column"]
-custom_minimum_size = Vector2(0, 22)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 
 [node name="Go" type="Button" parent="Column"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(636, 108)
+custom_minimum_size = Vector2(636, 112)
 layout_mode = 2
 theme_type_variation = &"Primary"
 disabled = true
 text = "출발"
 
-[node name="Back" type="Button" parent="Column"]
+[node name="Gap2" type="Control" parent="Column"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+
+[node name="Words" type="MarginContainer" parent="Column"]
+layout_mode = 2
+theme_override_constants/margin_left = 36
+
+[node name="Back" type="Button" parent="Column/Words"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 0

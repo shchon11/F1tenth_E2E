@@ -10,7 +10,7 @@
 extends Camera3D
 
 const MODES := ["follow", "full", "chase"]          # 주행 중 순환
-const MENU_MODES := ["show", "overview", "top"]
+const MENU_MODES := ["show", "overview", "top", "plan", "result"]
 const BLEND_S := 0.4
 # 따라가기: 차가 화면 높이의 약 8 %가 되는 거리(시험 캡처로 확인)
 const FOLLOW_DIST := 5.6
@@ -59,7 +59,7 @@ func set_mode(m: String, instant: bool = false) -> void:
 	var nm := m if (m in MODES or m in MENU_MODES) else "follow"
 	var was := mode
 	mode = nm
-	if instant or not is_inside_tree() or projection == PROJECTION_ORTHOGONAL or nm == "top":
+	if instant or not is_inside_tree() or projection == PROJECTION_ORTHOGONAL or nm in ["top", "plan"]:
 		_blend_t = 1.0
 		_snap = true
 	elif was != nm:
@@ -68,6 +68,8 @@ func set_mode(m: String, instant: bool = false) -> void:
 		_blend_t = 0.0
 	if nm in ["follow", "chase"] and was != nm:
 		_snap = true
+	if nm == "result" and was != nm:
+		orbit_yaw = 0.9
 	_apply_static()
 
 
@@ -77,7 +79,28 @@ func next_mode() -> String:
 
 
 ## 차가 없는 고정 구도(전체·조감·위)는 여기서 바로 정한다.
+## plan: 바로 위(정사영), 왼쪽 기둥(x 0~700)을 비켜 오른쪽 영역(x 720~1880, y 70~1130)에 코스를 맞춘다. 코스가 시뮬 y로
+## 길면 90° 돌려 긴 축을 화면 가로로(편집·바퀴 기록 화면).
 func _apply_static() -> void:
+	if mode == "plan":
+		projection = PROJECTION_ORTHOGONAL
+		var rot := track_rect.size.y > track_rect.size.x * 1.1
+		var w := track_rect.size.y if rot else track_rect.size.x
+		var h := track_rect.size.x if rot else track_rect.size.y
+		var area := Vector2(1160.0, 1060.0)
+		size = maxf(h * 1200.0 / area.y, w * 1200.0 / area.x) * 1.06
+		var px := size / 1200.0                     # 화면 1 px의 m
+		var c := track_rect.get_center()
+		var shift := (1300.0 - 960.0) * px          # 영역 가운데(1300)가 코스 가운데에 오도록 카메라를 왼쪽으로
+		var basis := Basis.from_euler(Vector3(-PI / 2.0, 0, 0))
+		if rot:
+			basis = Basis(Vector3.UP, -PI / 2.0) * basis
+		var right := basis.x
+		var eye := Geo.to_godot(c.x, c.y, 30.0) - right * shift
+		global_transform = Transform3D(basis, eye)
+		near = 0.1
+		far = 100.0
+		return
 	if mode == "top":
 		projection = PROJECTION_ORTHOGONAL
 		var vp := get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1920, 1200)
@@ -92,18 +115,21 @@ func _apply_static() -> void:
 
 
 func _static_target(m: String) -> Array:
+	# 코스의 긴 축이 화면 가로에 눕게(따라가기와 같은 방위), 비스듬히 위에서. overview(준비·결과·코스 목록)는 왼쪽
+	# 기둥을 비켜 화면 오른쪽에 코스가 오게 바라보는 점을 옮긴다. full(주행 중 전체)은 가운데.
 	var c := track_rect.get_center()
-	var span := maxf(track_rect.size.x, track_rect.size.y)
-	if m == "overview":
-		# 화면 오른쪽 넓은 쪽에 코스가 오도록 시점을 왼쪽으로 비켜 둔다(준비·결과 화면)
-		var eye := Geo.to_godot(c.x - span * 0.10, c.y - span * 0.62, span * 0.78)
-		return [Transform3D(Basis(), eye).looking_at(Geo.to_godot(c.x - span * 0.20, c.y, 0.0), Vector3.UP), 40.0]
-	# full: 가운데 정렬, 긴 축이 화면 가로
 	var f := Vector2(_azimuth.x, -_azimuth.z)                  # 시뮬 좌표의 보는 방향
+	var r := Vector2(f.y, -f.x)                                 # 화면 오른쪽
 	var long_span := maxf(track_rect.size.x, track_rect.size.y)
-	var d := long_span * 0.80
-	var eye2 := Geo.to_godot(c.x - f.x * d * 0.62, c.y - f.y * d * 0.62, d * 0.78)
-	return [Transform3D(Basis(), eye2).looking_at(Geo.to_godot(c.x, c.y, 0.0), Vector3.UP), 40.0]
+	var short_span := minf(track_rect.size.x, track_rect.size.y)
+	# 화면 가로 시야 약 60°: 긴 축이 화면 폭의 ~90 %(전체) 또는 ~60 %(조감, 오른쪽 영역)가 되는 거리
+	var d := maxf(long_span * 1.0, short_span * 1.6)
+	var tgt := c
+	if m == "overview":
+		d = maxf(long_span * 1.5, short_span * 2.0)
+		tgt = c - r * long_span * 0.33
+	var eye := Vector2(tgt.x, tgt.y) - f * d * 0.62
+	return [Transform3D(Basis(), Geo.to_godot(eye.x, eye.y, d * 0.80)).looking_at(Geo.to_godot(tgt.x, tgt.y, 0.0), Vector3.UP), 40.0]
 
 
 func _unhandled_input(ev: InputEvent) -> void:
@@ -130,7 +156,7 @@ func _car_vel() -> Vector3:
 
 
 func _process(dt: float) -> void:
-	if mode == "top":
+	if mode in ["top", "plan"]:
 		return
 	dt = clampf(dt, 0.0, 0.1)
 	var target: Transform3D
@@ -141,6 +167,18 @@ func _process(dt: float) -> void:
 		tfov = st[1]
 		near = 0.1
 		far = 200.0
+	elif mode == "result":
+		# 결과: 차 뒤 3/4 자리에서 천천히 돈다(초당 4°)
+		orbit_yaw += dt * deg_to_rad(4.0)
+		var car2 := follow.global_transform if follow else Transform3D()
+		var fwd2 := car2.basis.x.normalized()
+		var side2 := car2.basis.z.normalized()
+		var d2 := -fwd2 * cos(orbit_yaw) + side2 * sin(orbit_yaw)
+		var eye2 := car2.origin + d2 * 1.25 + Vector3.UP * 0.42
+		target = Transform3D(Basis(), eye2).looking_at(car2.origin + Vector3.UP * 0.06 - side2 * 0.28, Vector3.UP)
+		tfov = 46.0
+		near = 0.03
+		far = 80.0
 	elif mode == "show":
 		var car := follow.global_transform if follow else Transform3D()
 		var fwd := car.basis.x.normalized()

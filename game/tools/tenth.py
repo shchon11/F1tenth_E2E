@@ -436,8 +436,12 @@ def cmd_flow(a) -> int:
     spec = {"course": a.course, "driver": a.driver, "exec": a.exec_mode, "physics": a.physics, "rules": a.rules,
             "duration_s": a.seconds, "remove_at_s": a.remove if a.remove > 0 else None, "boxes": boxes}
     plan = a.plan or f"setup:3,live:{a.live1:g},live:{a.live2:g},result:4"
-    app = start_app([f"--server=127.0.0.1:{a.port}", "--transport=tcp", f"--spec={json.dumps(spec, ensure_ascii=False)}",
-                     f"--go-after={a.go_after}", f"--capture-plan={plan}", f"--capture-dir={out}",
+    if a.steps:
+        # M2 자동 흐름: 단계 파일(화면 기다리기·클릭·끌기·키·글자·캡처)을 앱이 차례로 밟는다
+        flow_args = [f"--steps={os.path.abspath(a.steps)}"] + (["--debug-overlay"] if os.environ.get("TENTH_DEBUG_OVERLAY") else [])
+    else:
+        flow_args = [f"--spec={json.dumps(spec, ensure_ascii=False)}", f"--go-after={a.go_after}", f"--capture-plan={plan}"]
+    app = start_app([f"--server=127.0.0.1:{a.port}", "--transport=tcp"] + flow_args + [f"--capture-dir={out}",
                      f"--metrics={os.path.join(OUT, 'flow_metrics.json')}"] + (["--camera=" + a.camera] if a.camera else [])
                     + ([f"--burst={a.burst}"] if a.burst else []),
                     name="godot_flow")
@@ -478,7 +482,7 @@ def cmd_flow(a) -> int:
     if summary.get("verify"):
         vv = summary["verify"]
         log(f"독립 검산: 일치 {vv.get('agree')} · 바퀴 시간 최대 차 {vv.get('lap_time_max_abs_diff_s')} s")
-    if len(caps) < 3:
+    if len(caps) < (1 if a.steps else 3):
         log("캡처가 모자랍니다. 앱 로그 끝:\n" + app.text()[-3000:] + "\n서버 로그 끝:\n" + srv.text()[-2000:])
         return 1
     return 0
@@ -510,6 +514,7 @@ def main(argv=None) -> int:
     f.add_argument("--live2", type=float, default=45.0)
     f.add_argument("--plan", default="", help="캡처 계획을 직접: setup:3,live:15,result:4")
     f.add_argument("--camera", default="")
+    f.add_argument("--steps", default="", help="M2 자동 흐름 단계 파일(json)")
     f.add_argument("--burst", default="", help="연속 캡처: live:<시작 초>:<길이 초>:<간격 초>[:<가로 픽셀>]")
     f.add_argument("--out", default=os.path.join(OUT, "flow"))
     for name in ("shot", "bench", "probe"):

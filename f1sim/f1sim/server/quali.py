@@ -2,7 +2,9 @@
 
 세션 구성(spec, 앱이 `session.start`로 보냄)
   course   코스 id                 driver  드라이버 id           exec  real | ideal
-  physics  물리 프로필 id          rules   규칙 id               duration_s, boxes{source, index|seed, count}, remove_at_s
+  physics  물리 프로필 id          rules   규칙 id               duration_s, remove_at_s
+  boxes    {source: layout, id}(사람이 놓은 배치) | {source: random, seed, count}("무작위 #seed") | {source: none}
+           M1의 {source: saved, index}는 무작위 #(index + 1)로 읽는다(시험 세트 은행의 배치 = 무작위로 뽑아 통과 판정된 것)
 
 결과(`result`): 대회 채점 + 바퀴 표 + 접촉 목록 + 표기(실행 방식·물리 프로필·규칙) + 측정(배속·장치).
 `/data/tenth/results/<id>.json`(결과)과 `<id>.steps.npz`(제어 주기마다의 기록: 독립 검산용, `verify.py`)를 쓴다.
@@ -80,17 +82,52 @@ def resolve_spec(lib: Library, spec: dict) -> dict:
     dur = float(spec.get("duration_s") or rules["duration_s"]["v"])
     bx = dict(rules.get("boxes") or {})
     b = dict(spec.get("boxes") or {})
-    count = int(b.get("count", bx.get("count", 0)))
-    source = b.get("source") or ("saved" if (course.get("layouts") or {}).get("saved") else
-                                 ("random" if (course.get("layouts") or {}).get("random") else "none"))
-    if count > 0 and source == "none":
-        count = 0
+    lay = course.get("layouts") or {}
+    can_random = bool(lay.get("saved") or lay.get("random"))
+    source = b.get("source") or ("random" if can_random and int(bx.get("count", 0)) > 0 else "none")
+    seed = int(b.get("seed", 1))
+    if source == "saved":                                      # M1 구성: 은행 번호 -> 무작위 #(번호 + 1)
+        source, seed = "random", int(b.get("index", 0)) + 1
+    count = int(b.get("count", bx.get("count", 3)))
+    if source == "random" and (not can_random or count <= 0):
+        source = "none"
+    if source not in ("layout", "random", "none"):
+        raise SpecError(f"상자 배치 방식 {source!r}를 모릅니다")
+    if source == "layout" and not b.get("id"):
+        raise SpecError("고른 배치가 없습니다")
     rm = spec.get("remove_at_s", bx.get("remove_at_s"))
     rm = float(rm) if rm not in (None, "") else None
     return {"course": course, "driver": driver, "rules": rules, "physics": physics, "exec": exec_mode,
-            "duration_s": dur, "boxes": {"source": source, "count": count, "index": int(b.get("index", 0)),
-                                          "seed": int(b.get("seed", 1))},
-            "remove_at_s": rm if (rm is not None and count > 0 and rm < dur) else None}
+            "duration_s": dur, "boxes": {"source": source, "count": count, "seed": seed, "id": str(b.get("id") or "")},
+            "remove_at_s": rm if (rm is not None and source != "none" and rm < dur) else None}
+
+
+def resolve_boxes(lib: Library, course: dict, choice: dict, track) -> dict:
+    """{boxes: [{x, y, yaw, w, d, h, on, off}], name, source}: 사람이 놓은 배치 또는 무작위 #번호."""
+    from . import boxes as BX
+    src = choice.get("source", "none")
+    if src == "layout":
+        doc = BX.load_layout(course["id"], choice["id"])
+        return {"boxes": doc["boxes"], "name": doc["name"], "source": "layout", "id": doc["id"]}
+    if src == "random":
+        lay = course.get("layouts") or {}
+        seed = max(1, int(choice.get("seed", 1)))
+        n = int(choice.get("count", 3))
+        if lay.get("saved") and LY.bank_count(lay["saved"]["bank"]) > 0:
+            pieces = LY.bank_layout(lay["saved"]["bank"], seed - 1, n)
+        elif lay.get("random"):
+            pieces = LY.random_layout(track, lay["random"].get("refline", "centerline"), n, seed)
+        else:
+            pieces = []
+        cat = LY.catalogue()
+        out = []
+        for p in pieces:
+            dims = cat[int(p["sid"])]["dims"]
+            out.append({"x": p["x"], "y": p["y"], "yaw": p["yaw"], "w": float(dims.get("width", cat[int(p["sid"])]["w"])),
+                        "d": float(dims.get("depth", cat[int(p["sid"])]["d"])),
+                        "h": float(dims.get("height", cat[int(p["sid"])]["h"])), "on": 0.0, "off": "rule"})
+        return {"boxes": out, "name": f"무작위 #{seed}", "source": "random", "seed": seed}
+    return {"boxes": [], "name": "없음", "source": "none"}
 
 
 class Gate:
@@ -182,30 +219,33 @@ def place_gate_s(track, target_s: float, box_s: List[float], behind: float, ahea
 
 
 class QualiSession:
-    def __init__(self, lib: Library, spec: dict, device: str, stage: Optional[Callable[[str, str], None]] = None):
+    def __init__(self, lib: Library, spec: dict, device: str, stage: Optional[Callable[[str, str], None]] = None,
+                 courses=None):
+        from .courses import Courses
+        from . import boxes as BX
         self.lib = lib
+        self.courses = courses or Courses(lib)
         self.spec_in = dict(spec)
         self.r = resolve_spec(lib, spec)
         self.stage = stage or (lambda a, b: None)
         r = self.r
         course, driver = r["course"], r["driver"]
         self.stage("layout", "상자 배치")
-        from .. import maps
-        track_for_layout = maps.load(maps.smooth_name(course["track"]))
-        lay = LY.resolve(course, r["boxes"], track_for_layout) if r["boxes"]["count"] > 0 else \
-            {"pieces": [], "source": "none", "label": "상자 없음"}
+        track_for_layout = self.courses.track(course)
+        lay = resolve_boxes(lib, course, r["boxes"], track_for_layout)
         self.layout = lay
-        # 출발선(= 계시선): 코스 중심선 s = 0에서 가장 가까운, 곧고 선분이 차로를 막으며 상자가 근처(뒤 2.5 m ~ 앞 3.5 m)에
-        # 없는 곳. 시험 세트의 상자는 바퀴 전체에 퍼져 있어(64배치 192개) 모든 배치에 맞는 고정선이 없다 -> 배치마다 고른다
+        # 출발선(= 계시선): 코스의 고정 출발선(`courses.start_pose`). 배치가 출발 자리와 겹치면 검사가 막힘으로 알린다
         self.track0 = track_for_layout
-        self.box_s = LY.centerline_s(track_for_layout, lay["pieces"]) if lay["pieces"] else []
-        self.start_s = None
-        for behind, ahead in ((2.5, 3.5), (1.5, 2.0), (1.0, 1.0)):
-            self.start_s = place_gate_s(track_for_layout, 0.0, self.box_s, behind, ahead, 60.0)
-            if self.start_s is not None:
-                break
-        if self.start_s is None:
-            self.start_s = 0.0
+        behind_m = float((r["rules"].get("start") or {}).get("behind_m", 1.0))
+        self.start = self.courses.start(course, behind_m)
+        self.start_s = float(self.start["s"])
+        self.box_times = BX.resolve_times(lay["boxes"], r["remove_at_s"], r["duration_s"])
+        self.alive = [BX.alive_at(b, 0.0) for b in self.box_times]
+        try:
+            self.box_check = self.courses.checker(course, behind_m).check(lay["boxes"]) if lay["boxes"] else \
+                {"status": "ok", "problems": []}
+        except Exception as exc:          # 검사는 표기용: 세션은 그대로 만든다
+            self.box_check = {"status": "unknown", "problems": [], "error": str(exc)}
         if driver["kind"] == "learned":
             ckpt = os.path.expanduser(driver["checkpoint"]["path"])
             ego = None
@@ -224,9 +264,9 @@ class QualiSession:
         from .engine import Engine
         self.stage("engine", "세션 만들기")
         self.engine = Engine(ckpt=ckpt, track=course["track"], device=device, exec_mode=r["exec"], ego=ego,
-                             profile=r["physics"].get("profile"), pieces=lay["pieces"],
-                             start_behind_m=float((r["rules"].get("start") or {}).get("behind_m", 1.0)),
-                             start_s=self.start_s, stage=self.stage)
+                             profile=r["physics"].get("profile"), boxes=lay["boxes"], initial_alive=self.alive,
+                             start_behind_m=behind_m, start_xy=(self.start["x"], self.start["y"]), stage=self.stage)
+        self.start_s = float(self.engine.start_s)              # 시뮬 중심선의 s(계시선·구간선이 이것으로 놓인다)
         self.stage("geometry", "코스 그리기")
         from . import course_geometry as CG
         dd = float((course.get("duct_diameter") or {}).get("v", 0.30))
@@ -241,7 +281,9 @@ class QualiSession:
             self.sector_s.append(((got if got is not None else want) - self.start_s) % self.L)
         self.gates = self._gates()
         self.geom["sectors"] = [g.as_dict(k, ([0.0] + self.sector_s)[k]) for k, g in enumerate(self.gates)]
-        self.boxes = LY.describe(lay["pieces"])
+        self.boxes = [{"i": b["i"], "x": float(b["x"]), "y": float(b["y"]), "yaw": float(b["yaw"]), "w": float(b["w"]),
+                       "d": float(b["d"]), "h": float(b["h"]), "cx": 0.0, "cy": 0.0, "on": float(b["on"]),
+                       "off": b["off_t"], "style": "cardboard_box"} for b in self.box_times]
         self.id = time.strftime("%Y%m%d-%H%M%S") + f"-{driver['id']}"
         self.check = self.engine.applied_check()
         self.restart()
@@ -261,6 +303,9 @@ class QualiSession:
 
     # ------------------------------------------------------------------ 세션 시계
     def restart(self) -> None:
+        from . import boxes as BX
+        self.alive = [BX.alive_at(b, 0.0) for b in self.box_times]
+        self.engine.initial_alive = list(self.alive)
         self.engine.reset()
         self.prog = Progress(self.engine.track.centerline)
         self.engine.last["s"] = self.prog.locate(self.engine.last["x"], self.engine.last["y"])
@@ -296,11 +341,26 @@ class QualiSession:
         if self.done:
             return []
         evs: List[dict] = []
-        rm = self.r["remove_at_s"]
-        if rm is not None and self.engine.boxes_on and self.t >= rm:
-            self.engine.remove_boxes()
-            self.removed_at = self.t
-            evs.append({"type": "boxes_removed", "t": self.t})
+        if self.box_times:
+            from . import boxes as BX
+            want = [BX.alive_at(b, self.t) for b in self.box_times]
+            # 놓일 자리에 차가 있으면 차가 비킬 때까지 기다린다(차 안에 상자가 생기지 않게)
+            x, y = self.engine.last["x"], self.engine.last["y"]
+            for j, b in enumerate(self.box_times):
+                if want[j] and not self.alive[j] and math.hypot(b["x"] - x, b["y"] - y) < 0.6:
+                    want[j] = False
+            if want != self.alive:
+                went_off = [j for j in range(len(want)) if self.alive[j] and not want[j]]
+                came_on = [j for j in range(len(want)) if want[j] and not self.alive[j]]
+                self.engine.set_alive(want)
+                self.alive = want
+                for j in came_on:
+                    evs.append({"type": "box_on", "t": self.t, "i": j})
+                for j in went_off:
+                    evs.append({"type": "box_off", "t": self.t, "i": j})
+                if went_off:
+                    self.removed_at = self.t
+                    evs.append({"type": "boxes_removed", "t": self.t, "n": len(went_off), "left": sum(want)})
         a = time.perf_counter()
         prev = self.engine.last
         st = self.engine.step()
@@ -352,7 +412,7 @@ class QualiSession:
     # ------------------------------------------------------------------ 앱에 보낼 것
     def labels(self) -> dict:
         r = self.r
-        execs = {"real": "실차 방식", "ideal": "이상 실행 (참고용)"}
+        execs = {"real": "실차 방식", "ideal": "이상 실행"}
         drv = r["driver"]
         exec_label = execs[r["exec"]] if drv["kind"] == "learned" else "직접 명령"
         return {"course": r["course"]["name"], "driver": drv["name"], "driver_kind": drv["kind"],
@@ -360,13 +420,14 @@ class QualiSession:
                 "physics": r["physics"]["name"], "car": r["physics"].get("car_label", r["physics"]["name"]),
                 "rules": r["rules"]["name"], "rules_short": r["rules"].get("short", ""),
                 "rules_line": describe_rules(r["rules"], r["duration_s"], len(self.boxes), r["remove_at_s"]),
-                "layout": self.layout.get("label", ""), "layout_unchecked": bool(self.layout.get("unchecked")),
+                "layout": self.layout.get("name", ""), "layout_status": self.box_check.get("status", "ok"),
                 "walls": "매끄러운 판" if self.engine.facts()["walls"] == "smooth" else "격자"}
 
     def session_message(self) -> dict:
         r = self.r
+        ticks = sorted({round(float(b["off"]), 3) for b in self.boxes if b.get("off") is not None})
         return {"id": self.id, "labels": self.labels(), "duration_s": r["duration_s"], "remove_at_s": r["remove_at_s"],
-                "boxes": self.boxes, "scoring": r["rules"].get("scoring", []), "clean_lap": r["rules"].get("clean_lap", {}),
+                "remove_ticks": ticks, "box_check": self.box_check, "boxes": self.boxes, "scoring": r["rules"].get("scoring", []), "clean_lap": r["rules"].get("clean_lap", {}),
                 "facts": self.engine.facts(), "physics_check": self.check,
                 "detail": {"driver": {"run": (r["driver"].get("checkpoint") or {}).get("run", ""),
                                       "update": (r["driver"].get("checkpoint") or {}).get("update"),
@@ -377,6 +438,10 @@ class QualiSession:
                 "spec": {"course": r["course"]["id"], "driver": r["driver"]["id"], "rules": r["rules"]["id"],
                          "physics": r["physics"]["id"], "exec": r["exec"], "duration_s": r["duration_s"],
                          "remove_at_s": r["remove_at_s"], "boxes": r["boxes"]}}
+
+    def start_message(self) -> dict:
+        g = self.gates[0]
+        return {"x": float(g.c[0]), "y": float(g.c[1]), "yaw": float(math.atan2(g.t[1], g.t[0])), "wl": g.wl, "wr": g.wr}
 
     def track_message(self) -> dict:
         g = self.geom
@@ -389,7 +454,7 @@ class QualiSession:
                 "hoses": g["hoses"], "walls_poly": g["walls"], "outline": g["outline"], "lane": g["lane"],
                 "sectors": g["sectors"], "duct_diameter": g["duct_diameter"], "duct_height": float(tr.duct_height),
                 "centerline": cl, "bounds": g["content_bounds"],
-                "start": {"x": float(a[0]), "y": float(a[1]), "yaw": float(math.atan2(b[1] - a[1], b[0] - a[0]))},
+                "start": self.start_message(),
                 "lidar": {"n": int(lp.n_beams), "fov": float(lp.fov), "angle_min": -float(lp.fov) / 2.0,
                           "range_max": float(lp.range_max),
                           "mount": [float(self.engine.sim.P["mount_x"][0]), float(lp.mount_y), float(self.engine.sim.P["mount_z"][0])],
@@ -441,9 +506,27 @@ class QualiSession:
                "finished": bool(self.done), "t_end": self.t, "labels": self.labels(), "spec": self.session_message()["spec"],
                "detail": self.session_message()["detail"], "boxes": self.boxes, "remove_at_s": r["remove_at_s"],
                "removed_at": self.removed_at, "duration_s": r["duration_s"], "physics_check": self.check,
+               "remove_ticks": self.session_message()["remove_ticks"], "box_check": self.box_check,
+               "track_xy": self._track_xy(),
                "facts": self.engine.facts(), "scoring": r["rules"].get("scoring", []), "measured": measured or {}}
         out.update(res)
         return out
+
+    def _track_xy(self) -> dict:
+        """달린 선(바퀴 기록 화면): 0.1 s마다 x, y와 그때의 바퀴 번호(계시 전 0)."""
+        t = np.asarray(self.log["t"], float)
+        if len(t) == 0:
+            return {"t": [], "x": [], "y": [], "lap": []}
+        k = max(1, int(round(0.1 / max(float(self.engine.sim.control_dt), 1e-3))))
+        idx = np.arange(0, len(t), k)
+        laps = np.zeros(len(t), np.int32)
+        for lp in self.scorer.laps:
+            laps[(t >= lp.t_start) & (t < lp.t_end)] = lp.n
+        if self.scorer.t_lap0 is not None:
+            laps[t >= self.scorer.t_lap0] = np.where(laps[t >= self.scorer.t_lap0] == 0, len(self.scorer.laps) + 1,
+                                                     laps[t >= self.scorer.t_lap0])
+        return {"t": np.round(t[idx], 2).tolist(), "x": np.round(np.asarray(self.log["x"])[idx], 3).tolist(),
+                "y": np.round(np.asarray(self.log["y"])[idx], 3).tolist(), "lap": laps[idx].tolist()}
 
     def save(self, result: dict) -> Dict[str, str]:
         os.makedirs(RESULTS, exist_ok=True)

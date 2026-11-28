@@ -5,8 +5,10 @@
 1. 물리 프로필: `learn.watch.viewer_config`를 감싸 프로필 값(`f1sim.profiles.loader.overrides`)을 Config에 얹는다.
    세션을 만든 뒤 시뮬레이터 매개변수(`sim.P`)를 다시 읽어 프로필 값과 같은지 확인한다(`applied_check`).
 2. 출발: 출발선 1 m 뒤, 차로 가운데, 정지. `env.sim.sample_spawn`을 이 세션의 인스턴스에서만 바꿔 끼운다.
-3. 상자: 학습 생성기 슬롯에 고정 배치를 쥐여 둔다(`prop_layout.LayoutHold`, 콘솔과 같은 방법). 치우는 시각이 되면
-   `learn.state_rl.PropRemoval`과 같은 방식으로 슬롯을 비운다(빔·접촉·관측이 모두 그 텐서를 읽는다).
+3. 상자(M2): 학습 생성기 슬롯에 사람이 놓은 상자를 **정확한 크기**(가로·세로·높이)로 쓴다(`boxes.SlotWriter`).
+   상자마다 놓이는 시각·치우는 시각에 그 슬롯만 살리거나 비운다(빔·접촉·관측이 모두 그 텐서를 읽는다).
+4'. 메모리(M2, 11-29 측정): 실행기는 옛 콘솔에 보낼 3D 메시(`build_geometry`)를 만든다. ICCAS 2025에서 이 단계가 순간
+   2.2 GB를 더 써서(최고 4.4 GB) 3 GB 상한에 걸렸다. 새 서버는 그 메시를 쓰지 않으므로 이 인스턴스에서만 빈 것으로 바꾼다.
 4. 실행 방식: 실차 방식 = MAP 추종기(`plan_follower=map`), 이상 실행 = 계획대로 정확히(`plan_follower=ideal`).
 
 벽은 매끄러운 판이다: 실행기가 지도 이름에 `+smooth`를 붙인다(`maps.smooth_name`, 11-17). 이 모듈은 그 사실을
@@ -66,15 +68,17 @@ class Engine:
     """세션 하나: 만들기, 한 제어 주기 진행, 상태 읽기, 상자 치우기, 처음부터."""
 
     def __init__(self, *, ckpt: str, track: str, device: str, exec_mode: str = "real", ego: Optional[dict] = None,
-                 profile: Optional[str] = None, pieces: Optional[List[dict]] = None, start_behind_m: float = 1.0,
-                 start_s: float = 0.0, stage: Optional[Callable[[str, str], None]] = None):
+                 profile: Optional[str] = None, boxes: Optional[List[dict]] = None, start_behind_m: float = 1.0,
+                 start_s: float = 0.0, stage: Optional[Callable[[str, str], None]] = None,
+                 initial_alive: Optional[List[bool]] = None, start_xy: Optional[tuple] = None):
         import torch
         from ..learn import watch as _watch
         from ..viewer import sim_worker as W
         from ..viewer.console import protocol as CP
         self.torch = torch
         self.exec_mode = exec_mode
-        self.pieces = list(pieces or [])
+        self.boxes = list(boxes or [])
+        self.initial_alive = list(initial_alive) if initial_alive is not None else [True] * len(self.boxes)
         self.start_behind_m = float(start_behind_m)
         self.stage_cb = stage or (lambda name, note: None)
         self.profile_name = profile
@@ -89,11 +93,13 @@ class Engine:
         self.ctl = _Ctl(sink)
         self.worker = W.SimWorker(self.ctl, _Frames())
         self.worker.gen = 1
+        self.worker.build_geometry = lambda track, raceline=None: {}       # 옛 콘솔 메시: 안 씀(메모리 2.2 GB 순간 최고)
+        self.worker.build_dyn_props = lambda proc: []
         ego = dict(ego or {})
         cfg = CP.SessionConfig(
             run=ckpt, map_name=track, device=device, randomize=False, collision_mode="soft",
             plan_follower=("ideal" if exec_mode == "ideal" else "map"), mu_mode="random",
-            procedural=bool(self.pieces), layout_seed=(0 if self.pieces else None), episode_s=7200.0,
+            procedural=bool(self.boxes), prop_layout=([] if self.boxes else None), episode_s=7200.0,
             ego_kind=ego.get("kind", "policy"), ego_options=dict(ego.get("options") or {}),
             ego_tuned=bool(ego.get("tuned", False)), max_render_cars=1)
         self.cfg = cfg
@@ -123,6 +129,17 @@ class Engine:
         e.spawn_speed_max = 0.0
         e.stagger_first_episode = False
         orig_spawn = sim.sample_spawn
+        if start_xy is not None:
+            # 출발선 자리(x, y)를 시뮬레이터 자신의 중심선(`sim.track.cl`)에 투영한 s. 시뮬의 s는 지도 중심선 배열의
+            # 누적 거리와 시작점이 다르다(11-29 확인: 같은 s가 3 m 넘게 다른 곳) -> 반드시 시뮬 쪽에서 잰다
+            cl = sim.track.cl[0, : int(sim.track.n_cl)].detach().cpu().numpy().astype(np.float64)
+            cs_ = sim.track.cl_s[0, : int(sim.track.n_cl)].detach().cpu().numpy().astype(np.float64)
+            p = np.asarray(start_xy, np.float64)
+            a, b = cl, np.roll(cl, -1, 0)
+            ab = b - a
+            tt = np.clip(np.einsum("ij,ij->i", p - a, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12), 0, 1)
+            j = int(np.argmin(np.linalg.norm(a + ab * tt[:, None] - p, axis=1)))
+            start_s = float(cs_[j] + tt[j] * np.linalg.norm(ab[j]))
         self.start_s = float(start_s) % L
         s_start = (self.start_s - self.start_behind_m) % L
 
@@ -130,11 +147,18 @@ class Engine:
             kw.pop("lat", None)
             return orig_spawn(n, 0.0, 0.0, s=torch.full((n,), s_start, device=sim.device), lat=torch.zeros(n, device=sim.device), **kw)
         sim.sample_spawn = spawn_at_start
+        # 학습 env는 출발 자리 앞 spawn_runway[m]에 상자가 없어야 하고, 있으면 다른 곳에 차를 놓는다(11-29 확인: 출발선
+        # 2.2 m 앞에 상자를 두니 차가 4 m 뒤쪽 다른 자리에서 출발). 대회는 정해진 출발선에서 출발하므로 앞길 검사는 0.3 m만
+        # 남긴다. 출발 자리와 겹치는 상자는 배치 검사가 "막힘(출발 자리)"으로 알린다.
+        sim.spawn_runway = min(float(getattr(sim, "spawn_runway", 0.0)), 0.3)
         self.hold = s.get("layout_hold")
-        if self.pieces and self.hold is not None:
-            self.hold.set_pieces([{"sid": int(p["sid"]), "x": float(p["x"]), "y": float(p["y"]), "yaw": float(p["yaw"])}
-                                  for p in self.pieces])
-        self.boxes_on = bool(self.pieces)
+        self.slots = None
+        if self.boxes:
+            from .boxes import SlotWriter
+            if getattr(env, "procedural", None) is None:
+                raise RuntimeError("상자 자리(학습 생성기 슬롯)를 만들지 못했습니다")
+            self.slots = SlotWriter(env.procedural, self.boxes).install(self.initial_alive)
+        self.boxes_on = any(self.initial_alive) if self.boxes else False
         self.reset()
 
     # ------------------------------------------------------------------ 확인
@@ -178,7 +202,9 @@ class Engine:
     # ------------------------------------------------------------------ 진행
     def reset(self) -> None:
         self.worker._reset_episode(self.session)
-        self.boxes_on = bool(self.pieces)
+        if self.slots is not None:
+            self.slots.write(self.initial_alive, reset_pose=True)
+        self.boxes_on = any(self.initial_alive) if self.boxes else False
         self.t0 = float(self.env.last_result.t)
         self.prev_counts = np.zeros(6, np.float64)
         self.last = self.read()
@@ -212,30 +238,20 @@ class Engine:
                 "counts": counts, "new": new,
                 "cmd_steer": v[k], "cmd_v": v[k + 1], "ax": v[k + 2], "ay": v[k + 3]}
 
+    def set_alive(self, alive: List[bool]) -> None:
+        """상자마다 놓임/치움(그 슬롯만 다시 쓴다)."""
+        if self.slots is not None:
+            self.slots.write(alive)
+        self.boxes_on = any(alive) if self.boxes else False
+
     def remove_boxes(self) -> None:
-        po = getattr(self.env, "procedural", None)
-        if po is None:
-            self.boxes_on = False
-            return
-        with self.torch.no_grad():
-            po.p_sid[:] = -1
-            po.p_zhi[:] = po.p_zlo - 1.0
-            po.p_mass[:] = 0.0
-            po.p_vel[:] = 0.0
-        self.boxes_on = False
+        self.set_alive([False] * len(self.boxes))
 
     def box_poses(self) -> List[list]:
-        """지금 상자 자세(밀리면 움직인다): [[i, x, y, yaw], ...] -- 살아 있는 슬롯만."""
-        po = getattr(self.env, "procedural", None)
-        if po is None or not self.boxes_on:
+        """지금 상자 자세(밀리면 움직인다): [[i, x, y, yaw], ...] -- 살아 있는 상자만."""
+        if self.slots is None:
             return []
-        sid = po.p_sid[0].cpu().numpy()
-        pose = po.p_poses[0].cpu().numpy()
-        out = []
-        for j in range(min(len(self.pieces), len(sid))):
-            if int(sid[j]) >= 0:
-                out.append([j, float(pose[j, 0]), float(pose[j, 1]), float(pose[j, 2])])
-        return out
+        return self.slots.poses()
 
     def snapshot(self) -> dict:
         """앱에 그릴 것: LiDAR, 궤적. 실행기의 `_snapshot`(한 번 복사)을 그대로 쓴다."""

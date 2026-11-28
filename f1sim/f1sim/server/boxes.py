@@ -25,13 +25,16 @@ import yaml
 from .library import LIBRARY, LibraryError, dump
 
 SCHEMA = "tenth.layout/1"
-#: 대회장 bag 스캔 지도 4장에서 잰 상자 크기(`procedural_obstacles.REAL_BOX_SHAPES`, 11-23): 0.22~0.36 × 0.18~0.30 m
-MEASURED_SIZES = [(0.22, 0.18), (0.25, 0.20), (0.27, 0.22), (0.29, 0.23), (0.31, 0.25), (0.34, 0.27), (0.36, 0.30), (0.28, 0.28)]
+#: 대회장 bag 스캔 지도 4장에서 잰 상자 크기(`procedural_obstacles.REAL_BOX_SHAPES`, 11-23): 0.22~0.36 × 0.18~0.30 m.
+#: 빠른 선택은 그 범위의 대표 넷(가장 작은 것, 작은 쪽, 중앙값, 가장 큰 것) + 규정 최대(PM 11-29 확정)
+MEASURED_SIZES = [(0.22, 0.18), (0.25, 0.20), (0.29, 0.23), (0.36, 0.30)]
 MEASURED_H = 0.30
 RULE_MAX = (0.35, 0.32, 0.30)          # 규정 최대 가로 × 세로 × 높이 [m]
 LIMITS = {"w": (0.10, 0.45), "d": (0.10, 0.45), "h": (0.10, 0.40)}
 MASS_KG = 1.2                          # 골판지 상자(`procedural_obstacles.STYLE_MASS`)
 CAR_MARGIN = 0.05                      # 차 폭 양옆 여유 [m]: 틈 = 차 폭 + 2 × 0.05
+#: 배치 파일 뿌리(시험이 바꾼다). None = 자료 서비스의 library/
+LAYOUT_ROOT: Optional[str] = None
 
 
 def size_presets() -> List[dict]:
@@ -41,8 +44,8 @@ def size_presets() -> List[dict]:
 
 
 # ------------------------------------------------------------------ 파일
-def layout_dir(course_id: str, root: str = LIBRARY) -> str:
-    return os.path.join(root, "layouts", course_id)
+def layout_dir(course_id: str, root: Optional[str] = None) -> str:
+    return os.path.join(root or LAYOUT_ROOT or LIBRARY, "layouts", course_id)
 
 
 def _slug(name: str) -> str:
@@ -90,7 +93,7 @@ def validate_doc(doc: dict, fname: str = "?") -> None:
         raise LibraryError(f"{fname}: " + "; ".join(bad))
 
 
-def list_layouts(course_id: str, root: str = LIBRARY) -> List[dict]:
+def list_layouts(course_id: str, root: Optional[str] = None) -> List[dict]:
     d = layout_dir(course_id, root)
     out = []
     if not os.path.isdir(d):
@@ -107,7 +110,7 @@ def list_layouts(course_id: str, root: str = LIBRARY) -> List[dict]:
     return out
 
 
-def load_layout(course_id: str, layout_id: str, root: str = LIBRARY) -> dict:
+def load_layout(course_id: str, layout_id: str, root: Optional[str] = None) -> dict:
     path = os.path.join(layout_dir(course_id, root), f"{layout_id}.layout.yaml")
     if not os.path.isfile(path):
         raise LibraryError(f"배치 {layout_id!r}가 없습니다")
@@ -119,7 +122,7 @@ def load_layout(course_id: str, layout_id: str, root: str = LIBRARY) -> dict:
     return doc
 
 
-def save_layout(course_id: str, doc: dict, check: Optional[dict] = None, root: str = LIBRARY) -> dict:
+def save_layout(course_id: str, doc: dict, check: Optional[dict] = None, root: Optional[str] = None) -> dict:
     """저장(새 id면 이름에서 만든다). 같은 이름의 다른 배치가 있으면 이름 뒤에 번호를 붙이지 않고 거부한다."""
     name = str(doc.get("name") or "").strip()
     if not name:
@@ -158,14 +161,14 @@ def save_layout(course_id: str, doc: dict, check: Optional[dict] = None, root: s
     return out
 
 
-def delete_layout(course_id: str, layout_id: str, root: str = LIBRARY) -> None:
+def delete_layout(course_id: str, layout_id: str, root: Optional[str] = None) -> None:
     path = os.path.join(layout_dir(course_id, root), f"{layout_id}.layout.yaml")
     if not os.path.isfile(path):
         raise LibraryError(f"배치 {layout_id!r}가 없습니다")
     os.remove(path)
 
 
-def copy_layout(course_id: str, layout_id: str, root: str = LIBRARY) -> dict:
+def copy_layout(course_id: str, layout_id: str, root: Optional[str] = None) -> dict:
     src = load_layout(course_id, layout_id, root)
     names = {e["name"] for e in list_layouts(course_id, root)}
     k = 2
@@ -270,7 +273,7 @@ class Checker:
     def start_footprint(self) -> np.ndarray:
         """출발 자리의 차(출발선 뒤 behind, 차 길이 × 폭) 다각형."""
         st = self.start
-        b = {"x": st["spawn_x"], "y": st["spawn_y"], "yaw": st["yaw"], "w": self.car_length + 0.10,
+        b = {"x": st["spawn_x"], "y": st["spawn_y"], "yaw": st.get("spawn_yaw", st["yaw"]), "w": self.car_length + 0.10,
              "d": 2 * self.half}
         return corners(b)
 

@@ -6,6 +6,8 @@ extends RefCounted
 
 static var _data: Dictionary = {}
 static var _loaded := false
+## 시험 실행기가 켠다: 파일을 읽지도 쓰지도 않는다(사람의 선택이 시험 결과를 바꾸지 않게)
+static var memory_only := false
 
 
 static func _path() -> String:
@@ -19,6 +21,8 @@ static func _load() -> void:
 	if _loaded:
 		return
 	_loaded = true
+	if memory_only:
+		return
 	if FileAccess.file_exists(_path()):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(_path()))
 		if typeof(d) == TYPE_DICTIONARY:
@@ -33,6 +37,8 @@ static func get_value(key: String, default: Variant = null) -> Variant:
 static func set_value(key: String, value: Variant) -> void:
 	_load()
 	_data[key] = value
+	if memory_only:
+		return
 	var f := FileAccess.open(_path(), FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(_data, " "))

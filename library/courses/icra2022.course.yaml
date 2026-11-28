@@ -1,0 +1,16 @@
+schema: tenth.course/1
+id: icra2022
+name: ICRA 2022
+summary: ICRA 2022 F1TENTH 대회 코스. 팀이 SLAM으로 만든 지도(icra_2, 22.3×17.4 m). 원본 보존 사본은 library/course_maps/icra2022.
+order: 3
+track: real:icra2022+duct
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: as_mapped
+start: {at: centerline_s0, behind_m: 1.0}
+sectors: 3
+layouts:
+  random:
+    refline: centerline
+    note: 매끄럽게 한 중심선 위에 구간마다 하나씩 무작위로 놓음.
+trained_here: []

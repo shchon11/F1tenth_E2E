@@ -1,5 +1,7 @@
-## 앱의 흐름(M1): 메인 -> 레이스 준비 -> 주행 -> 결과. 화면 전환, 카메라, 서버 메시지 배달만 한다.
-## 장면(3D)은 모든 화면의 배경이다(디자인 A안): 메인 = 서 있는 차, 준비·결과 = 코스 조감, 주행 = 추격.
+## 앱의 흐름(M2): 메인 → 코스(고르기·편집) → 레이스 준비 → 주행 → 결과(바퀴 기록·다시 보기).
+## 화면 전환, 카메라, 서버 메시지 배달만 한다. 장면(3D)은 모든 화면의 배경이다(디자인 A안).
+## 주 버튼 바로 가기(Space·게임패드 시작, SPEC §4-5): 초점이 어디 있든 그 화면의 주 버튼. 화면에 안내 없음.
+## 자동 흐름(시험·캡처): --spec/--go-after(M1) 또는 --steps=<json>(M2: 화면 기다리기·클릭·끌기·키·글자·캡처를 차례로).
 extends Node
 
 @onready var world: Node3D = $World
@@ -7,6 +9,9 @@ extends Node
 @onready var setup: Control = $UI/Setup
 @onready var live: Control = $UI/Live
 @onready var result_screen: Control = $UI/Result
+@onready var courses: Control = $UI/Courses
+@onready var editor: Control = $UI/Edit
+@onready var replay: Control = $UI/Replay
 
 var screen := ""
 var last_spec: Dictionary = {}
@@ -16,12 +21,15 @@ var _flow_applied := false
 var _go_at := -1.0
 var _run_at := -1.0
 var _live_camera := "follow"
+var _steps: Array = []
+var _step_wait := -1.0
+var _events_seen := {}
+var _last_focus := {}
 
 
 func _ready() -> void:
-	# 모양은 Look 한 곳에서: 화면 넷의 뿌리에 테마를 건다(자식이 물려받는다)
 	get_tree().root.theme = Look.theme()
-	for c in [menu, setup, live, result_screen]:
+	for c in [menu, setup, live, result_screen, courses, editor, replay]:
 		(c as Control).theme = Look.theme()
 	Keys.install()
 	SimLink.connected.connect(_on_connected)
@@ -32,21 +40,44 @@ func _ready() -> void:
 	SimLink.session_received.connect(_on_session)
 	SimLink.track_received.connect(_on_track)
 	SimLink.state_received.connect(_on_state)
-	SimLink.event_received.connect(func(ev): live.on_event(ev))
+	SimLink.event_received.connect(_on_event)
 	SimLink.result_received.connect(_on_result)
 	SimLink.error_received.connect(_on_error)
+	SimLink.data_received.connect(_on_data)
 	menu.run_pressed.connect(func(): show_screen("setup"))
+	menu.courses_pressed.connect(func(): show_screen("courses"))
 	menu.quit_pressed.connect(func(): App.finish())
 	setup.go_pressed.connect(go)
 	setup.back_pressed.connect(func(): show_screen("main"))
 	setup.pick_changed.connect(_on_pick)
+	courses.focus_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
+	courses.picked.connect(func(cid):
+		setup.choose(cid)
+		show_screen("setup"))
+	courses.edit_pressed.connect(_open_editor)
+	courses.back_pressed.connect(func(): show_screen("main"))
+	editor.back_pressed.connect(func(): show_screen("courses"))
+	editor.boxes_changed.connect(func(b): world.set_edit_boxes(b))
+	editor.start_changed.connect(func(st): world.set_start_line(_start_line(st)))
+	editor.test_drive.connect(func(cid, lid):
+		setup.choose(cid, lid)
+		go(setup.spec()))
 	live.camera_cycle.connect(func():
 		_live_camera = world.next_camera()
 		Prefs.set_value("camera", _live_camera))
 	live.layer_toggled.connect(func(n, on): world.set_layer(n, on))
+	live.exit_pressed.connect(func(): SimLink.command("end"))
 	result_screen.again_pressed.connect(func(): go(last_spec))
 	result_screen.change_pressed.connect(func(): show_screen("setup"))
-	# 자동 흐름(시험·캡처): --spec=<json> 으로 고르고 --go-after=<초> 뒤 출발(메인에서 달리기를 먼저 누른다)
+	result_screen.laps_opened.connect(func(open): if screen == "result": world.set_camera("plan" if open else "result"))
+	result_screen.replay_pressed.connect(func(): SimLink.request("replay", {}))
+	replay.back_pressed.connect(func():
+		world.build(track)
+		show_screen("result"))
+	replay.frame.connect(func(st):
+		world.apply_state(st)
+		live.on_state(st))
+	replay.camera_cycle.connect(func(): _live_camera = world.next_camera())
 	if App.args.has("spec"):
 		var parsed = JSON.parse_string(String(App.args["spec"]))
 		if typeof(parsed) == TYPE_DICTIONARY:
@@ -54,6 +85,10 @@ func _ready() -> void:
 	_live_camera = String(Prefs.get_value("camera", "follow"))
 	if App.args.has("camera"):
 		_live_camera = String(App.args["camera"])
+	if App.args.has("steps"):
+		var st = JSON.parse_string(FileAccess.get_file_as_string(String(App.args["steps"])))
+		if typeof(st) == TYPE_ARRAY:
+			_steps = st
 	show_screen("main")
 	var ep := App.server_endpoint()
 	SimLink.open(String(App.arg("transport", "tcp")), ep[0], ep[1])
@@ -63,8 +98,14 @@ func show_screen(name: String) -> void:
 	screen = name
 	menu.visible = name == "main"
 	setup.visible = name == "setup"
-	live.visible = name == "live"
+	live.visible = name in ["live", "replay"]
+	live.input_enabled = name == "live"
 	result_screen.visible = name == "result"
+	courses.visible = name == "courses"
+	editor.visible = name == "edit"
+	replay.visible = name == "replay"
+	world.set_layer("lidar", name == "live" and bool(live.layers.lidar))
+	world.set_layer("plan", name == "live" and bool(live.layers.plan))
 	match name:
 		"main":
 			world.set_camera("show")
@@ -74,12 +115,31 @@ func show_screen(name: String) -> void:
 			world.set_camera("overview")
 			_reload_preview()
 			setup.focus_default()
+		"courses":
+			world.set_camera("overview")
+			courses.bind(SimLink.catalog.get("courses", []), String(setup.pick.course))
+			courses.focus_default()
+		"edit":
+			world.set_camera("plan")
 		"live":
 			world.set_camera(_live_camera)
 		"result":
-			world.set_camera("overview")
+			world.set_camera("plan" if result_screen.page() == "laps" else "result")
+		"replay":
+			world.set_camera(_live_camera)
 	App.screen_entered(name)
 	print("TENTH_SCREEN ", name)
+
+
+func current_screen() -> String:
+	return screen
+
+
+func _request_preview(course_id: String, boxes: Dictionary) -> void:
+	if SimLink.status != "connected" or course_id == "":
+		return
+	SimLink.request("preview", {"course": course_id, "boxes": boxes,
+		"have": App.get_meta("geom_key", "") if world.preview_course == course_id else ""})
 
 
 ## 메뉴·준비로 돌아오면 장면을 세션 코스에서 미리 보기 코스로 되돌린다.
@@ -89,11 +149,30 @@ func _reload_preview() -> void:
 		setup._request_preview()
 
 
+func _open_editor(cid: String) -> void:
+	var c := {}
+	for it in SimLink.catalog.get("courses", []):
+		if String(it.id) == cid:
+			c = it
+	if c.is_empty():
+		return
+	show_screen("edit")
+	var rm = setup.pick.remove_at_s
+	editor.open(c, float(rm) if rm != null else 0.0)
+	editor.focus_default()
+	_request_preview(cid, {"source": "none"})
+
+
+func _start_line(st: Dictionary) -> Dictionary:
+	var pv_st: Dictionary = world.track.get("start", {})
+	return {"x": st.x, "y": st.y, "yaw": st.yaw, "wl": pv_st.get("wl", 1.0), "wr": pv_st.get("wr", 1.0)}
+
+
 func go(spec: Dictionary) -> void:
 	if spec.is_empty():
 		return
 	last_spec = spec.duplicate(true)
-	live.show_banner("준비 중")
+	live.show_banner("")
 	show_screen("live")
 	SimLink.start_session(spec, true)
 
@@ -131,18 +210,39 @@ func _on_pick(p: Dictionary) -> void:
 
 
 func _on_preview(pv: Dictionary) -> void:
-	if screen in ["main", "setup"]:
-		world.build_preview(pv)
-		world.set_camera("show" if screen == "main" else "overview")
+	match screen:
+		"main", "setup":
+			if String(pv.get("course", "")) == String(setup.pick.course):
+				world.build_preview(pv)
+		"courses":
+			if String(pv.get("course", "")) == courses.focused_id():
+				world.build_preview(pv)
+				courses.set_stats(String(pv.course), pv.get("stats", {}))
+				world.set_camera("overview")
+		"edit":
+			world.build_preview(pv)
+			world.set_camera("plan")
+			editor.bind_view(pv)
+			world.set_edit_boxes(editor.doc.boxes)
+
+
+func _on_data(kind: String, m: Dictionary) -> void:
+	if kind == "replay":
+		var tr: Dictionary = m.get("track", {})
+		world.build(tr)
+		live.bind_session(m.get("session", {}))
+		live.bind_track(tr)
+		show_screen("replay")
+		replay.open(m)
 
 
 func _on_stage(_st: Dictionary) -> void:
-	if screen == "live":
-		live.show_banner("준비 중")
+	pass
 
 
 func _on_session(s: Dictionary) -> void:
 	live.bind_session(s)
+	_events_seen.clear()
 	if screen != "live":
 		show_screen("live")
 
@@ -152,8 +252,9 @@ func _on_track(t: Dictionary) -> void:
 		return
 	track = t
 	world.build(t)
-	world.set_camera(_live_camera)
+	world.set_camera(_live_camera, true)
 	live.bind_track(t)
+	live.emit_scene_layers()
 
 
 func _on_state(st: Dictionary) -> void:
@@ -162,10 +263,16 @@ func _on_state(st: Dictionary) -> void:
 	world.apply_state(st)
 	live.on_state(st)
 	var s := String(st.get("status", ""))
-	if s == "paused":
-		live.show_banner("일시정지")
-	elif s in ["running", "finished"]:
+	if s in ["running", "finished", "paused"]:
 		live.show_banner("")
+
+
+func _on_event(ev: Dictionary) -> void:
+	live.on_event(ev)
+	var k := String(ev.get("type", ""))
+	_events_seen[k] = App.elapsed_s()
+	if k == "contact" and bool(ev.get("counted", true)) and screen == "live":
+		world.contact_fx(float(ev.get("x", 0.0)), float(ev.get("y", 0.0)), bool(ev.get("hard", false)))
 
 
 func _on_result(res: Dictionary) -> void:
@@ -180,11 +287,39 @@ func _on_error(text: String) -> void:
 		setup.set_message(text)
 	elif screen == "main":
 		menu.set_message(text)
+	elif screen in ["edit", "courses", "result"]:
+		print("TENTH_UI_ERROR ", text)
 	else:
 		live.show_banner(text)
 
 
+## 초점(흰 띠)은 늘 한 곳에 보이게: 지금 화면 안에 초점이 없으면(빈 곳 클릭·창 전환 등) 그 화면의 마지막/기본 초점으로.
+func _keep_focus() -> void:
+	if screen == "main":                 # 메인 화면은 M1 그대로(PM 11-29 정정)
+		return
+	if screen in ["live", "replay"] and not (screen == "live" and live.pause_mode() != ""):
+		return
+	if screen == "edit" and (editor.in_map or editor._naming):
+		return
+	var root := _screen_root()
+	var fo := get_viewport().gui_get_focus_owner()
+	if fo != null and fo.is_visible_in_tree() and (root.is_ancestor_of(fo) or fo == root):
+		_last_focus[screen] = fo
+		return
+	var last: Control = _last_focus.get(screen)
+	if last != null and is_instance_valid(last) and last.is_visible_in_tree() and last.focus_mode != Control.FOCUS_NONE:
+		last.grab_focus()
+		return
+	match screen:
+		"setup": setup.focus_default()
+		"courses": courses.focus_default()
+		"edit": editor.focus_default()
+		"result": result_screen.show_page(result_screen.page())
+		"live": live._show_pause(live.pause_mode())
+
+
 func _process(_dt: float) -> void:
+	_keep_focus()
 	if _run_at > 0.0 and App.elapsed_s() >= _run_at:
 		_run_at = -1.0
 		show_screen("setup")
@@ -192,12 +327,191 @@ func _process(_dt: float) -> void:
 		_go_at = -1.0
 		print("TENTH_FLOW_GO ", JSON.stringify(setup.spec()))
 		go(setup.spec())
+	_run_steps()
+
+
+func _primary() -> Button:
+	match screen:
+		"main":
+			return menu.get_node("%Run")
+		"setup":
+			return setup.primary_button()
+		"edit":
+			return editor.primary_button()
+		"result":
+			return result_screen.primary_button()
+	return null
 
 
 func _unhandled_input(ev: InputEvent) -> void:
-	if screen == "setup" and (ev.is_action_pressed("ui_go") or ev.is_action_pressed("race_toggle")):
-		go(setup.spec())
-	elif screen == "setup" and ev.is_action_pressed("ui_cancel"):
+	if ev.is_action_pressed("ui_primary") and screen in ["main", "setup", "edit", "result"]:
+		var fo := get_viewport().gui_get_focus_owner()
+		if fo is LineEdit:
+			return
+		var b := _primary()
+		if b != null and not b.disabled and b.is_visible_in_tree():
+			b.emit_signal("pressed")
+			get_viewport().set_input_as_handled()
+			return
+	if screen == "setup" and ev.is_action_pressed("ui_cancel"):
+		show_screen("main")
+	elif screen == "courses" and ev.is_action_pressed("ui_cancel"):
 		show_screen("main")
 	elif ev.is_action_pressed("app_quit"):
 		App.finish()
+
+
+# ------------------------------------------------------------------ 자동 흐름(--steps)
+## 단계(차례로): {"wait_screen": 이름} {"wait_event": 종류} {"wait_status": 상태} {"sleep": 초} {"shot": 이름}
+## {"action": 동작} {"click": [x, y]} {"click_rel": [앞 m, 왼쪽 m]}(출발 자리 기준 코스 위 점) {"drag_rel": [[앞, 왼], [앞, 왼]]}
+## {"rdrag_rel": [[앞, 왼], 가로 px]} {"key": "Delete"} {"type": "글자"} {"layers": {...}} {"seek": 초} {"quit": true}.
+## 클릭·끌기는 실제 입력 이벤트로 넣는다(viewport.push_input, 1920×1200 화면 좌표). "then": 다음 단계까지 기다릴 초.
+func _run_steps() -> void:
+	if _steps.is_empty():
+		return
+	var now := App.elapsed_s()
+	if _step_wait > 0.0 and now < _step_wait:
+		return
+	_step_wait = -1.0
+	var s: Dictionary = _steps[0]
+	if s.has("wait_screen"):
+		if screen != String(s.wait_screen):
+			return
+	elif s.has("wait_event"):
+		if not _events_seen.has(String(s.wait_event)):
+			return
+	elif s.has("wait_status"):
+		if String(SimLink.state.get("status", "")) != String(s.wait_status):
+			return
+	elif s.has("sleep"):
+		_steps.pop_front()
+		_step_wait = now + float(s.sleep)
+		return
+	elif s.has("shot"):
+		App.shot(String(s.shot))
+	elif s.has("action"):
+		for pressed in [true, false]:
+			var e := InputEventAction.new()
+			e.action = String(s.action)
+			e.pressed = pressed
+			Input.parse_input_event(e)
+	elif s.has("click"):
+		_click(Vector2(float(s.click[0]), float(s.click[1])), MOUSE_BUTTON_LEFT)
+	elif s.has("move"):
+		var mm := InputEventMouseMotion.new()
+		mm.position = Vector2(float(s.move[0]), float(s.move[1]))
+		mm.global_position = mm.position
+		get_viewport().push_input(mm, true)
+	elif s.has("click_rel"):
+		_click(_rel(s.click_rel), MOUSE_BUTTON_LEFT)
+	elif s.has("drag_rel"):
+		_drag(_rel(s.drag_rel[0]), _rel(s.drag_rel[1]), MOUSE_BUTTON_LEFT)
+	elif s.has("rdrag_rel"):
+		var p := _rel(s.rdrag_rel[0])
+		_drag(p, p + Vector2(float(s.rdrag_rel[1]), 0), MOUSE_BUTTON_RIGHT)
+	elif s.has("key"):
+		var k := InputEventKey.new()
+		k.keycode = OS.find_keycode_from_string(String(s.key))
+		k.physical_keycode = k.keycode
+		k.pressed = true
+		Input.parse_input_event(k)
+		var ku := k.duplicate()
+		ku.pressed = false
+		Input.parse_input_event(ku)
+	elif s.has("type"):
+		for ch in String(s.type):
+			var k2 := InputEventKey.new()
+			k2.unicode = ch.unicode_at(0)
+			k2.pressed = true
+			Input.parse_input_event(k2)
+			var k3 := k2.duplicate()
+			k3.pressed = false
+			Input.parse_input_event(k3)
+	elif s.has("press"):
+		var b := _find_button(String(s.press))
+		if b == null:
+			print("TENTH_STEP_MISS ", JSON.stringify(s))
+		else:
+			_click(_center(b), MOUSE_BUTTON_LEFT)
+	elif s.has("press_row") or s.has("press_row_prev") or s.has("focus_row"):
+		var key := String(s.get("press_row", s.get("press_row_prev", s.get("focus_row", ""))))
+		var r := _find_row(key)
+		if r == null:
+			print("TENTH_STEP_MISS ", JSON.stringify(s))
+		elif s.has("focus_row"):
+			r.grab_focus()               # Tab으로 옮긴 것과 같다(줄을 누르면 값이 한 칸 넘어가므로 누르지 않는다)
+		else:
+			# 값 줄의 화살표(마우스를 올리면 보인다)를 실제 클릭으로 누른다
+			var arrow: Control = r.get_node("H/Next" if s.has("press_row") else "H/Prev")
+			for k in int(s.get("n", 1)):
+				_click(_center(arrow), MOUSE_BUTTON_LEFT)
+	elif s.has("layers"):
+		live.set_layers_temp(s.layers)
+	elif s.has("seek"):
+		replay.seek(replay.t0 + float(s.seek))
+		replay.playing = bool(s.get("play", false))
+	elif s.has("quit"):
+		App.finish()
+	print("TENTH_STEP ", JSON.stringify(s))
+	_steps.pop_front()
+	_step_wait = now + float(s.get("then", 0.25))
+
+
+func _screen_root() -> Control:
+	return {"main": menu, "setup": setup, "courses": courses, "edit": editor, "live": live, "result": result_screen,
+		"replay": replay}.get(screen, menu)
+
+
+func _find_button(text: String) -> Button:
+	for c in _screen_root().find_children("*", "Button", true, false):
+		var b := c as Button
+		if b.text == text and b.is_visible_in_tree() and not b.disabled:
+			return b
+	return null
+
+
+func _find_row(key: String) -> ValueRow:
+	for c in _screen_root().find_children("*", "Button", true, false):
+		if c is ValueRow and (c as ValueRow).key == key and (c as Control).is_visible_in_tree():
+			return c
+	return null
+
+
+func _center(c: Control) -> Vector2:
+	return c.get_global_rect().get_center()
+
+
+## 편집 화면: 출발 자리에서 앞 a[0] m, 왼쪽 a[1] m인 코스 위 점의 화면 좌표
+func _rel(a: Array) -> Vector2:
+	var st: Dictionary = world.track.get("start", {})
+	var yaw := float(st.get("spawn_yaw", st.get("yaw", 0.0)))
+	var base := Vector2(float(st.get("spawn_x", 0.0)), float(st.get("spawn_y", 0.0)))
+	var p := base + Vector2(cos(yaw), sin(yaw)) * float(a[0]) + Vector2(-sin(yaw), cos(yaw)) * float(a[1])
+	return editor._to_screen(p)
+
+
+func _click(p: Vector2, button: int) -> void:
+	_mouse(p, button, true)
+	_mouse(p, button, false)
+
+
+func _drag(a: Vector2, b: Vector2, button: int) -> void:
+	_mouse(a, button, true)
+	for k in range(1, 9):
+		var mm := InputEventMouseMotion.new()
+		var q := a.lerp(b, float(k) / 8.0)
+		mm.position = q
+		mm.global_position = q
+		mm.relative = (b - a) / 8.0
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT if button == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT
+		get_viewport().push_input(mm, true)
+	_mouse(b, button, false)
+
+
+func _mouse(p: Vector2, button: int, pressed: bool) -> void:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = button
+	mb.pressed = pressed
+	mb.position = p
+	mb.global_position = p
+	get_viewport().push_input(mb, true)

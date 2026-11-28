@@ -3,10 +3,12 @@ extends Control
 
 signal run_pressed
 signal quit_pressed
+signal courses_pressed
 
 
 func _ready() -> void:
 	%Run.pressed.connect(func(): run_pressed.emit())
+	$Menu/Courses.pressed.connect(func(): courses_pressed.emit())    # M2: 코스 화면이 생겨 켬
 	%Quit.pressed.connect(func(): quit_pressed.emit())
 
 

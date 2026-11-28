@@ -4,6 +4,8 @@ extends SceneTree
 
 
 func _initialize() -> void:
+	Prefs.memory_only = true
+	Prefs._loaded = true
 	var only := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):

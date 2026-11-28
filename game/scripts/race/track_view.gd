@@ -145,7 +145,7 @@ func _build_floor(lane: Dictionary) -> void:
 	var floor_mi := MeshInstance3D.new()
 	floor_mi.name = "floor"
 	var pm := PlaneMesh.new()
-	pm.size = bounds.size + Vector2(14, 14)
+	pm.size = bounds.size + Vector2(120, 120)          # 홀 바닥: 위에서 보는 화면에서도 끝이 보이지 않게
 	floor_mi.mesh = pm
 	var fm := ShaderMaterial.new()
 	fm.shader = FLOOR_LANE
@@ -240,3 +240,19 @@ func _build_spike(track: Dictionary) -> void:
 		line.material_override = lm
 		line.transform = start_xform
 		add_child(line)
+
+
+## 출발·결승선 하나만 다시 그린다(미리 보기·편집): st = {x, y, yaw, wl, wr}
+func set_start_line(st: Dictionary) -> void:
+	var old := get_node_or_null("start_line")
+	if old:
+		old.name = "start_line_old"
+		old.queue_free()
+	_build_gates([{"k": 0, "x": st.x, "y": st.y, "yaw": st.yaw, "wl": st.get("wl", 1.0), "wr": st.get("wr", 1.0)}])
+
+
+## 바닥 격자(위에서 보는 화면에서만)
+func set_grid(amount: float) -> void:
+	var f := get_node_or_null("floor") as MeshInstance3D
+	if f and f.material_override is ShaderMaterial:
+		(f.material_override as ShaderMaterial).set_shader_parameter("grid_amount", amount)

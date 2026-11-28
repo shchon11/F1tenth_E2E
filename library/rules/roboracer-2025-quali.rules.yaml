@@ -1,7 +1,7 @@
 schema: tenth.rules/1
 id: roboracer-2025-quali
 name: RoboRacer 2025 예선
-short: 예선
+short: RoboRacer 2025 예선
 format: qualifier
 order: 3
 summary: 5분 동안 혼자 달립니다. 무충돌 연속 바퀴가 많은 순, 같으면 최고 랩이 빠른 순입니다. 상자는 놓지 않습니다.

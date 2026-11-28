@@ -2,7 +2,7 @@ schema: tenth.course/1
 id: kr25-iccas
 name: ICCAS 2025
 summary: 2025 한국 대회(ICCAS) 코스. 팀이 SLAM으로 만든 지도(실제보다 20~25 % 작게 나온 것으로 알려짐).
-order: 4
+order: 2
 track: real:korea_2025_iccas+duct
 walls: smooth
 duct_diameter: {v: 0.30, u: m, src: assumed}

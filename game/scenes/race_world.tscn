@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scripts/race/world.gd" id="1_world"]
 [ext_resource type="Script" path="res://scripts/race/track_view.gd" id="2_track"]
@@ -7,22 +7,35 @@
 [ext_resource type="Script" path="res://scripts/race/race_camera.gd" id="5_cam"]
 [ext_resource type="Script" path="res://scripts/race/boxes_view.gd" id="6_boxes"]
 [ext_resource type="Script" path="res://scripts/race/plan_view.gd" id="7_plan"]
+[ext_resource type="Script" path="res://scripts/race/hall.gd" id="8_hall"]
 
 [sub_resource type="Environment" id="env_night"]
 background_mode = 1
-background_color = Color(0.027451, 0.031373, 0.031373, 1)
+background_color = Color(0.02, 0.022, 0.024, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.78, 0.8, 0.82, 1)
-ambient_light_energy = 0.38
-tonemap_mode = 2
+ambient_light_color = Color(0.74, 0.76, 0.8, 1)
+ambient_light_energy = 0.32
+tonemap_mode = 3
+tonemap_exposure = 1.05
+ssr_enabled = true
+ssr_max_steps = 48
+ssr_fade_in = 0.15
+ssr_fade_out = 2.0
+ssr_depth_tolerance = 0.2
+ssao_enabled = true
+ssao_radius = 0.6
+ssao_intensity = 1.6
+glow_enabled = true
+glow_intensity = 0.35
+glow_strength = 0.9
+glow_bloom = 0.02
+glow_hdr_threshold = 1.2
 fog_enabled = true
 fog_mode = 1
-fog_light_color = Color(0.027451, 0.031373, 0.031373, 1)
-fog_depth_begin = 8.0
-fog_depth_end = 32.0
+fog_light_color = Color(0.02, 0.022, 0.024, 1)
+fog_depth_begin = 14.0
+fog_depth_end = 46.0
 fog_depth_curve = 1.0
-ssao_enabled = true
-ssao_radius = 0.5
 
 [sub_resource type="BoxMesh" id="dummy"]
 
@@ -33,10 +46,14 @@ script = ExtResource("1_world")
 environment = SubResource("env_night")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
-rotation = Vector3(-0.959931, -0.610865, 0)
-light_energy = 0.95
+rotation = Vector3(-1.2, -0.45, 0)
+light_energy = 0.8
 shadow_enabled = true
-directional_shadow_max_distance = 25.0
+shadow_blur = 2.0
+directional_shadow_max_distance = 30.0
+
+[node name="Hall" type="Node3D" parent="."]
+script = ExtResource("8_hall")
 
 [node name="Fill" type="OmniLight3D" parent="."]
 light_energy = 0.0

@@ -23,44 +23,6 @@
    }
   },
   {
-   "id": "lab-12x16",
-   "name": "실측 12×16 m",
-   "summary": "대회 전 시험 장소의 실측 지도(12.3×16.4 m). 덕트 호스를 제자리에 다시 깔고 벽을 매끄러운 판으로 만듦.",
-   "walls": "smooth",
-   "sectors": 3,
-   "saved_layouts": 64,
-   "saved_name": "사전 시험장 시험 세트",
-   "saved_note": "매끄럽게 한 중심선 위에 상자 3개씩, 64가지. 지나갈 수 있다고 판정된 것만.",
-   "random_layouts": true,
-   "random_note": "기준 주행선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음.",
-   "no_boxes_reason": "",
-   "trained_here": [],
-   "detail": {
-    "track": "real:map12x16+duct",
-    "file": "library/courses/lab-12x16.course.yaml",
-    "bank": "/data/compbench/banks/labconf_map12x16"
-   }
-  },
-  {
-   "id": "lab-16x07",
-   "name": "실측 16×7 m",
-   "summary": "대회 전 시험 장소의 실측 지도(15.5×7.0 m, 헤어핀). 차로 폭 1.4 m로 가장 좁음.",
-   "walls": "smooth",
-   "sectors": 3,
-   "saved_layouts": 0,
-   "saved_name": "",
-   "saved_note": "",
-   "random_layouts": false,
-   "random_note": "",
-   "no_boxes_reason": "차로 폭 1.4 m에서 지나갈 수 있는 상자 배치가 64개 중 2개뿐이라 상자 규칙을 아직 정하지 않았습니다.",
-   "trained_here": [],
-   "detail": {
-    "track": "real:map16x07+duct",
-    "file": "library/courses/lab-16x07.course.yaml",
-    "bank": ""
-   }
-  },
-  {
    "id": "kr25-iccas",
    "name": "ICCAS 2025",
    "summary": "2025 한국 대회(ICCAS) 코스. 팀이 SLAM으로 만든 지도(실제보다 20~25 % 작게 나온 것으로 알려짐).",
@@ -290,7 +252,7 @@
   {
    "id": "roboracer-2025-quali",
    "name": "RoboRacer 2025 예선",
-   "short": "예선",
+   "short": "RoboRacer 2025 예선",
    "format": "qualifier",
    "summary": "5분 동안 혼자 달립니다. 무충돌 연속 바퀴가 많은 순, 같으면 최고 랩이 빠른 순입니다. 상자는 놓지 않습니다.",
    "available": true,
@@ -505,8 +467,8 @@
   },
   {
    "id": "ideal",
-   "name": "이상 실행 (참고용)",
-   "long": "이상 실행 (참고용)",
+   "name": "이상 실행",
+   "long": "이상 실행",
    "default": false,
    "reference_only": true,
    "summary": "궤적을 계획대로 정확히 달립니다. 훈련 조건이며 실차에서는 일어나지 않으므로 참고용입니다."

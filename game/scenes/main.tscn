@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/race_world.tscn" id="2_world"]
@@ -6,6 +6,9 @@
 [ext_resource type="PackedScene" path="res://scenes/screens/live_hud.tscn" id="4_live"]
 [ext_resource type="PackedScene" path="res://scenes/screens/result.tscn" id="5_result"]
 [ext_resource type="PackedScene" path="res://scenes/screens/main_menu.tscn" id="6_menu"]
+[ext_resource type="Script" path="res://scripts/screens/course_list.gd" id="7_courses"]
+[ext_resource type="Script" path="res://scripts/screens/course_edit.gd" id="8_edit"]
+[ext_resource type="Script" path="res://scripts/screens/replay_bar.gd" id="9_replay"]
 
 [node name="Main" type="Node"]
 script = ExtResource("1_main")
@@ -24,3 +27,27 @@ visible = false
 
 [node name="Result" parent="UI" instance=ExtResource("5_result")]
 visible = false
+
+[node name="Courses" type="Control" parent="UI"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("7_courses")
+
+[node name="Edit" type="Control" parent="UI"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("8_edit")
+
+[node name="Replay" type="Control" parent="UI"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("9_replay")
