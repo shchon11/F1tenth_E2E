@@ -125,3 +125,16 @@ func test_setup_car_row_blocks_incompatible_driver() -> void:
 	eq(String(s.pick.driver), "ftg", "드라이버 좌우 = 이 차로 달릴 수 있는 드라이버만")
 	eq(String(s.spec().car), "wide", "구성에 차")
 	s.queue_free()
+
+
+func test_garage_fan_follows_mount_pitch() -> void:
+	var g := Node3D.new()
+	g.set_script(load("res://scripts/race/garage_view.gd"))
+	(Engine.get_main_loop() as SceneTree).root.add_child(g)
+	g._ready()
+	g.set_lidar({"pitch": deg_to_rad(4.0), "mount_z": 0.11, "range_max": 10.0})
+	near(g.reach(0.0), 0.11 / tan(deg_to_rad(4.0)), 0.01, "앞이 4° 아래: 바닥에 닿는 1.57 m에서 시야가 끝남")
+	near(g.reach(PI), 10.0, 1e-6, "뒤쪽 빔은 위로: 최대 거리")
+	g.set_lidar({"pitch": 0.0})
+	near(g.reach(0.0), 10.0, 1e-6, "수평이면 최대 거리")
+	g.queue_free()

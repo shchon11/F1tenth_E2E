@@ -1,0 +1,17 @@
+[
+ {"wait_screen": "main"}, {"sleep": 3}, {"shot": "main_static"},
+ {"press": "달리기", "then": 2.0}, {"wait_screen": "setup"},
+ {"action": "ui_primary", "then": 1.0},
+ {"wait_screen": "live"}, {"wait_status": "running"}, {"sleep": 5},
+ {"camera": "wheel", "then": 0.6},
+ {"burst": [0.5, 0.0166, 960, "wheel_live"], "then": 1.2},
+ {"camera": "show", "then": 0.3},
+ {"burst": [8.0, 0.1, 960, "steer_run"], "then": 8.6},
+ {"action": "race_toggle", "then": 1.0}, {"press": "나가기", "then": 1.0},
+ {"wait_screen": "result"}, {"sleep": 2},
+ {"press": "다시 보기", "then": 1.0}, {"wait_screen": "replay"}, {"sleep": 1.0},
+ {"seek": 3, "play": true, "then": 0.6},
+ {"camera": "wheel", "then": 0.4},
+ {"burst": [0.5, 0.0166, 960, "wheel_replay"], "then": 1.0},
+ {"quit": true}
+]

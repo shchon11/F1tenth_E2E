@@ -1,0 +1,13 @@
+{
+ "name": "새로2",
+ "n": 100,
+ "x_mean": 969,
+ "y_mean": 854,
+ "x_sd_px": 11.1,
+ "y_sd_px": 2.2,
+ "max_from_mean_px": 26.1,
+ "max_step_px_per_0.1s": 18.1,
+ "lag_deg_median": 2.5,
+ "lag_deg_max": 10.6,
+ "speed_mean": 5.83
+}

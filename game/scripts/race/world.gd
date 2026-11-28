@@ -35,6 +35,14 @@ func enter_garage() -> void:
 	$WorldEnvironment.environment.fog_enabled = false
 
 
+## 차고 바닥이 먼 곳에서 어둠으로 사라지게(목업 10~12: 수평선 없이 차만): 안개를 가까이. 센서 갈래는 10 m 시야가 보이게 멀리
+func garage_fog(mode: String) -> void:
+	var env: Environment = $WorldEnvironment.environment
+	env.fog_enabled = true
+	env.fog_depth_begin = 6.0 if mode == "garage_sensor" else 1.2
+	env.fog_depth_end = 16.0 if mode == "garage_sensor" else 5.0
+
+
 func leave_garage() -> void:
 	if not in_garage:
 		return

@@ -1,0 +1,14 @@
+[
+ {"wait_screen": "main"}, {"sleep": 2},
+ {"press": "달리기", "then": 2.0}, {"wait_screen": "setup"}, {"spec": {"duration_s": 30}, "then": 0.5},
+ {"action": "ui_primary", "then": 1.0},
+ {"wait_screen": "live"}, {"wait_status": "running"},
+ {"layers": {"plan": true, "lidar": true}, "then": 0.3},
+ {"camera": "bev", "then": 2.0}, {"shot": "bev_a"},
+ {"sleep": 1.5}, {"shot": "bev_b"}, {"sleep": 1.5}, {"shot": "bev_c"}, {"sleep": 1.5}, {"shot": "bev_d"},
+ {"sleep": 1.5}, {"shot": "bev_e"}, {"sleep": 1.5}, {"shot": "bev_f"},
+ {"bev_heading": "car", "then": 1.5}, {"shot": "bev_car"},
+ {"bev_heading": "map", "then": 0.3}, {"camera": "follow", "then": 0.3},
+ {"wait_screen": "result"}, {"sleep": 2}, {"press": "바퀴 기록", "then": 2.5}, {"shot": "laps_top"},
+ {"quit": true}
+]

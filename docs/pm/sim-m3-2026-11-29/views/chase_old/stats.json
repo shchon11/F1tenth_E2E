@@ -1,0 +1,13 @@
+{
+ "name": "이전",
+ "n": 101,
+ "x_mean": 962,
+ "y_mean": 774,
+ "x_sd_px": 10.8,
+ "y_sd_px": 12.7,
+ "max_from_mean_px": 31.6,
+ "max_step_px_per_0.1s": 14.0,
+ "lag_deg_median": 21.3,
+ "lag_deg_max": 79.6,
+ "speed_mean": 5.81
+}

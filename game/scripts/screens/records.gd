@@ -3,7 +3,7 @@
 ## 화면. 위 두 값 줄 = 코스 · 드라이버로 좁혀 보기(전체 / 이름). 보조 낱말: 랩 비교 · 삭제(두 번) · 뒤로.
 ## 랩 비교(목업에 없음, 같은 문법): 세션 A에서 "랩 비교" -> 같은 코스의 세션 B를 골라 누름 -> 최고 랩끼리 코스 위 선 겹치기
 ## (흰 선 = A, 흐린 선 = B)와 구간별 시간 차(B − A) 줄들.
-## 수백 개여도: 서버가 요약을 캐시하고, 목록은 초점을 따라 굴리는 7줄 창(굴림막대 없음), PageUp/PageDown = 7줄씩.
+## 수백 개여도: 서버가 요약을 캐시하고, 목록은 초점을 따라 굴리는 6줄 창(굴림막대 없음), PageUp/PageDown = 6줄씩.
 extends Control
 
 signal back_pressed
@@ -11,7 +11,7 @@ signal open_result(rid: String)
 signal replay(rid: String)
 signal scene_course(course_id: String)
 
-const WINDOW_ROWS := 7
+const WINDOW_ROWS := 6           # 주 버튼·보조 낱말까지 1200 안에(7줄이면 보조 낱말이 화면 밖)
 const ROW_H := 72.0
 
 var data: Dictionary = {}            # records 메시지

@@ -1,0 +1,18 @@
+[
+ {"wait_screen": "main"}, {"sleep": 3},
+ {"press": "코스", "then": 3.0}, {"wait_screen": "courses"}, {"shot": "course_ifac"},
+ {"action": "ui_down", "then": 3.0}, {"shot": "course_iros2026"},
+ {"action": "ui_down", "then": 3.0}, {"shot": "course_iv2026"},
+ {"action": "ui_right", "then": 3.0}, {"shot": "course_next_year"},
+ {"key": "PageDown", "then": 3.0}, {"shot": "course_pagedown"},
+ {"key": "PageDown", "then": 3.0}, {"shot": "course_pagedown2"},
+ {"key": "PageUp", "then": 0.5}, {"key": "PageUp", "then": 1.0},
+ {"action": "ui_down", "then": 0.3}, {"action": "ui_down", "then": 0.3}, {"action": "ui_down", "then": 1.0},
+ {"shot": "course_iros_again"}, {"key": "Enter", "then": 3.0}, {"wait_screen": "setup"}, {"sleep": 2}, {"shot": "setup_iros2026"},
+ {"action": "ui_primary", "then": 1.0},
+ {"wait_screen": "live"}, {"wait_status": "running"}, {"sleep": 4},
+ {"layers": {"minimap": true, "lidar": false, "plan": false, "gauge": false, "laps": false}, "then": 0.5},
+ {"camera": "full", "then": 2.0}, {"shot": "live_full_minimap"},
+ {"camera": "follow", "then": 2.0}, {"shot": "live_follow_minimap"},
+ {"quit": true}
+]

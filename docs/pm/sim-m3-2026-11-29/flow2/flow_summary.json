@@ -1,0 +1,19 @@
+{
+ "captures": [
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/flow2/01_garage.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/flow2/02_garage_steer.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/flow2/03_garage_sensor.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/flow2/04_garage_sensor_tilt.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/flow2/05_records.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/flow2/06_records_compare_pick.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/flow2/07_records_compare.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 6.2,
+ "app_cpu_pct": 18.3,
+ "server_peak_rss_mb": 739,
+ "app_peak_rss_mb": 829,
+ "rt_running": [],
+ "session": null,
+ "result": null
+}

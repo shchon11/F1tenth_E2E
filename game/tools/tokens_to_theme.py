@@ -6,7 +6,7 @@
 
 규칙(02_direction.md, 05_components.md)
 - 컴포넌트는 의미 토큰(--c-*, --t-*, --s-*)만 쓴다. 원색(--p-*)은 Tokens.PALETTE에만 남긴다.
-- 글꼴 묶음(--font-*)은 글꼴 파일로 바꾼다. 라틴·숫자는 Saira, 한글은 Plex KR로 떨어지도록 fallbacks를 건다.
+- 글꼴 묶음(--font-*)은 모두 Pretendard 가변 글꼴 하나(굵기 = wght 축). 11-29: 옛 Saira·Plex는 쓰지 않는다.
 - CSS의 px = Godot의 px(1920×1200 기준 화면). 행간(line-height)은 Godot Label에 직접 대응이 없어 상수로만 남긴다.
 
 사용: python3 game/tools/tokens_to_theme.py [--css docs/pm/sim-design-2026-11-28/tokens.css]
@@ -23,14 +23,10 @@ GAME = os.path.dirname(HERE)
 REPO = os.path.dirname(GAME)
 DEFAULT_CSS = os.path.join(REPO, "docs", "pm", "sim-design-2026-11-28", "tokens.css")
 
-# 글꼴 묶음 -> (주 글꼴 파일 접두, {굵기: 파일 접미}, 한글 대체 여부)
-FONT_FAMILIES = {
-    "font-ui": ("IBMPlexSansKR", {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold"}, False),
-    "font-display": ("SairaCondensed", {500: "Medium", 600: "SemiBold", 700: "Bold"}, True),
-    "font-label": ("SairaSemiCondensed", {500: "Medium", 600: "SemiBold", 700: "Bold"}, True),
-    "font-data": ("IBMPlexMono", {400: "Regular", 500: "Medium", 600: "SemiBold"}, True),
-}
-KR_FALLBACK = ("IBMPlexSansKR", {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold"})
+# 글꼴: Pretendard 한 가족(round3 SPEC §1-8, 11-29). 옛 Saira·IBM Plex 파일은 프로젝트에서 뺐다(빌드 가져오기 오류).
+# 모든 묶음이 같은 가변 글꼴 파일을 쓰고, 굵기는 FontVariation의 wght 축으로 준다. 한글도 같은 파일이라 대체 글꼴이 없다.
+PRETENDARD = "res://assets/fonts/PretendardVariable.ttf"
+FONT_FAMILIES = {"font-ui": None, "font-display": None, "font-label": None, "font-data": None}
 TYPE_NAMES = {  # --t-* -> Godot 테마 형 변형 이름(Label 기반)
     "t-readout-xl": "ReadoutXL", "t-readout-l": "ReadoutL", "t-readout-m": "ReadoutM", "t-readout-s": "ReadoutS",
     "t-title-l": "TitleL", "t-title-m": "TitleM", "t-title-s": "TitleS", "t-body": "Body", "t-body-s": "BodyS",
@@ -79,9 +75,8 @@ def gd_color(c) -> str:
     return "Color(%.6g, %.6g, %.6g, %.6g)" % c
 
 
-def font_file(prefix: str, weights: dict, w: int) -> str:
-    best = min(weights, key=lambda k: abs(k - w))
-    return f"res://assets/fonts/{prefix}-{weights[best]}.woff2"
+def font_file(w: int) -> str:
+    return PRETENDARD
 
 
 def parse_font(v: str):
@@ -153,12 +148,9 @@ def main(argv=None) -> int:
         key = (fam, w)
         if key in fonts_for:
             return fonts_for[key]
-        prefix, weights, kr = FONT_FAMILIES[fam]
-        main_path = font_file(prefix, weights, w)
+        main_path = font_file(w)
         sid = f"fv_{fam.split('-')[1]}_{w}"
-        body = [f'base_font = ExtResource("{ext_id(main_path)}")']
-        if kr:
-            body.append(f'fallbacks = Array[Font]([ExtResource("{ext_id(font_file(*KR_FALLBACK, w))}")])')
+        body = [f'base_font = ExtResource("{ext_id(main_path)}")', f"variation_opentype = {{2003265652: {int(w)}}}"]
         subs.append((sid, "FontVariation", body))
         fonts_for[key] = sid
         return sid

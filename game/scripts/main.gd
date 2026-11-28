@@ -273,6 +273,8 @@ func _on_data(kind: String, m: Dictionary) -> void:
 	if kind == "record" and _record_open != "" and String(m.get("id", "")) == _record_open:
 		_record_open = ""
 		_result_from = "records"
+		if m.get("spec") is Dictionary:
+			last_spec = (m.spec as Dictionary).duplicate(true)       # 다시 달리기 = 그 세션의 구성 그대로
 		result_screen.bind(m, world.track)
 		show_screen("result")
 		return
@@ -293,6 +295,7 @@ func _on_garage_scene(mode: String, data: Dictionary) -> void:
 	if screen != "garage":
 		return
 	world.set_camera(mode)
+	world.garage_fog(mode)
 	world.garage.set_lidar({"mount_x": data.mount_x, "mount_z": data.mount_z, "pitch": data.pitch, "yaw": data.yaw,
 		"fov": data.fov, "range_max": data.range_max})
 	world.garage.set_fan_visible(mode == "garage_sensor")
@@ -523,6 +526,8 @@ func _run_steps() -> void:
 		live.set_layers_temp(s.layers)
 	elif s.has("spec"):
 		setup.apply_spec(s.spec)
+	elif s.has("screen"):
+		show_screen(String(s.screen))          # 자동 흐름: 메뉴가 흐린 화면(차고·기록 확인 전)도 바로 연다
 	elif s.has("diag"):
 		_diag(String(s.diag))
 	elif s.has("bev_heading"):

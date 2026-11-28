@@ -328,12 +328,14 @@ func _process(dt: float) -> void:
 		var look_g: Vector3
 		match mode:
 			"garage":
-				eye_g = cg.origin + fg * 0.78 - sg * 0.62 + Vector3.UP * 0.42
-				look_g = cg.origin + Vector3.UP * 0.07 + sg * 0.30 - fg * 0.02
+				# 목업 10: 차 앞 3/4, 차가 화면 오른쪽 2/3를 채움(왼쪽 기둥은 비움)
+				eye_g = cg.origin + fg * 0.60 - sg * 0.46 + Vector3.UP * 0.34
+				look_g = cg.origin + Vector3.UP * 0.05 + sg * 0.24 - fg * 0.10
 				tfov = 46.0
 			"garage_steer":
-				eye_g = cg.origin + fg * 0.95 - sg * 0.22 + Vector3.UP * 0.16
-				look_g = cg.origin + fg * 0.10 + sg * 0.28 + Vector3.UP * 0.07
+				# 목업 11: 앞에서 낮게, 앞바퀴(왼쪽 끝까지 꺾음)가 보이게
+				eye_g = cg.origin + fg * 1.05 - sg * 0.30 + Vector3.UP * 0.17
+				look_g = cg.origin + fg * 0.06 + sg * 0.26 + Vector3.UP * 0.05
 				tfov = 44.0
 			_:
 				eye_g = cg.origin - fg * 2.6 + sg * 0.0 + Vector3.UP * 3.4
