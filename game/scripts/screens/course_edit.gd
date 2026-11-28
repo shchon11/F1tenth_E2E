@@ -74,6 +74,7 @@ var _hstatus := {}
 var _hloading := false
 var draft := false
 var made_how := "drawn"
+var _kbd_cursor := false              # 십자는 키보드·게임패드로 움직였을 때만(마우스로 도구를 고른 뒤 화면 가운데 십자가 남지 않게)
 
 var _title: Label
 var _name_edit: LineEdit
@@ -763,6 +764,7 @@ func _map_input(ev: InputEvent) -> void:
 # ------------------------------------------------------------------ 지도 입력(키보드·게임패드)
 func _enter_map() -> void:
 	in_map = true
+	_kbd_cursor = false
 	grabbed = false
 	if sel >= 0 and sel < doc.boxes.size():
 		cursor = Vector2(float(doc.boxes[sel].x), float(doc.boxes[sel].y))
@@ -808,6 +810,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.is_action_pressed("ui_up", true): dv.y += 1
 		if ev.is_action_pressed("ui_down", true): dv.y -= 1
 		if dv != Vector2.ZERO:
+			_kbd_cursor = true
 			var step := STEP_MOVE * (0.4 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
 			dv = _screen_dir(dv) * step
 			if tool == "start":
@@ -891,6 +894,7 @@ func _hose_key(ev: InputEvent) -> bool:
 		if ev.is_action_pressed("ui_up", true): dv.y += 1
 		if ev.is_action_pressed("ui_down", true): dv.y -= 1
 		if dv != Vector2.ZERO:
+			_kbd_cursor = true
 			var step := STEP_MOVE * (0.4 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
 			dv = _screen_dir(dv) * step
 			cursor += dv
@@ -969,6 +973,7 @@ func _process(_dt: float) -> void:
 	if in_map:
 		var ax := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), -Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
 		if ax.length() > 0.2:
+			_kbd_cursor = true
 			var dv := _screen_dir(ax) * 1.2 * _dt
 			if tool == "start":
 				shift_start((ax.x + ax.y) * 2.0 * _dt)
@@ -1027,7 +1032,7 @@ func _draw_overlay() -> void:
 		var sp := _to_screen(start_xy)
 		_overlay.draw_circle(sp, 9.0, Look.WHITE)
 		_overlay.draw_arc(sp, 18.0, 0.0, TAU, 32, Look.WHITE, 3.0, true)
-	if in_map and tool == "box":
+	if in_map and tool == "box" and _kbd_cursor:
 		var p := _to_screen(cursor)
 		_overlay.draw_line(p + Vector2(-16, 0), p + Vector2(16, 0), Look.WHITE, 2.0)
 		_overlay.draw_line(p + Vector2(0, -16), p + Vector2(0, 16), Look.WHITE, 2.0)
@@ -1407,7 +1412,7 @@ func _draw_hoses_overlay() -> void:
 		if hcheck.has("radius_ok") and not bool(hcheck.get("radius_ok", true)) and hcheck.has("radius_at") and hcheck.has("radius_m"):
 			var ra: Dictionary = hcheck.radius_at
 			_overlay.draw_arc(_to_screen(Vector2(float(ra.x), float(ra.y))), 32.0, 0.0, TAU, 40, Look.WHITE, 3.0, true)
-	if in_map and tool == "hose":
+	if in_map and tool == "hose" and _kbd_cursor:
 		var p := _to_screen(cursor)
 		_overlay.draw_line(p + Vector2(-16, 0), p + Vector2(16, 0), Look.WHITE, 2.0)
 		_overlay.draw_line(p + Vector2(0, -16), p + Vector2(0, 16), Look.WHITE, 2.0)

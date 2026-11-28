@@ -21,7 +21,7 @@ from . import protocol as P
 from .library import DATA_ROOT, LibraryError
 
 CACHE = os.path.join(DATA_ROOT, "cache", "hoses")
-EXTRACT_VERSION = "m4-3"
+EXTRACT_VERSION = "m4-4"
 
 
 class M4:

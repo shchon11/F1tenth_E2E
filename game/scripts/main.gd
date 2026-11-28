@@ -14,6 +14,8 @@ extends Node
 @onready var replay: Control = $UI/Replay
 @onready var garage: Control = $UI/Garage
 @onready var records: Control = $UI/Records
+@onready var new_course: Control = $UI/NewCourse
+@onready var bag_import: Control = $UI/BagImport
 
 var screen := ""
 var last_spec: Dictionary = {}
@@ -35,7 +37,7 @@ var courses_current := ""
 
 func _ready() -> void:
 	get_tree().root.theme = Look.theme()
-	for c in [menu, setup, live, result_screen, courses, editor, replay, garage, records]:
+	for c in [menu, setup, live, result_screen, courses, editor, replay, garage, records, new_course, bag_import]:
 		(c as Control).theme = Look.theme()
 	Keys.install()
 	SimLink.connected.connect(_on_connected)
@@ -76,11 +78,22 @@ func _ready() -> void:
 		setup.choose(cid)
 		show_screen("setup"))
 	courses.edit_pressed.connect(_open_editor)
-	# M4: 새로 만들기·bag에서 가져오기는 그 화면이 들어오면 연결한다(그 전에는 흐리게)
-	for w in ["새로 만들기", "bag에서 가져오기"]:
-		var wb: Button = Kit.word_button(courses._words, w)
-		if wb != null and not (courses.new_pressed.get_connections().size() > 0 if w == "새로 만들기" else courses.bag_pressed.get_connections().size() > 0):
-			wb.disabled = true
+	# M4: 새로 만들기(빈 바닥 / 자동 생성 -> 편집), bag에서 가져오기
+	new_course.world = world
+	bag_import.world = world
+	courses.new_pressed.connect(func(): show_screen("new"))
+	courses.bag_pressed.connect(func(): show_screen("bag"))
+	new_course.back_pressed.connect(func(): show_screen("courses"))
+	new_course.edit_draft.connect(func(doc, how):
+		show_screen("edit")
+		editor.open_draft(doc, how)
+		editor.focus_default())
+	bag_import.back_pressed.connect(func(): show_screen("courses"))
+	bag_import.run_with.connect(func(cid, car_id):
+		setup.choose(cid)
+		if car_id != "":
+			setup.apply_spec({"car": car_id})
+		show_screen("setup"))
 	courses.back_pressed.connect(func(): show_screen("main"))
 	editor.back_pressed.connect(func(): show_screen("courses"))
 	editor.boxes_changed.connect(func(b): world.set_edit_boxes(b))
@@ -151,6 +164,10 @@ func show_screen(name: String) -> void:
 	replay.visible = name == "replay"
 	garage.visible = name == "garage"
 	records.visible = name == "records"
+	new_course.visible = name == "new"
+	bag_import.visible = name == "bag"
+	if not (name in ["edit", "new"]) and world.hose_editing:
+		world.edit_hoses(false)                   # 앱이 그리던 호스를 거두고 서버 기하로
 	if name != "garage":
 		world.leave_garage()
 	if name != "result" and name != "replay":
@@ -186,6 +203,13 @@ func show_screen(name: String) -> void:
 		"records":
 			world.set_camera("overview")
 			records.open()
+		"new":
+			world.set_camera("plan")
+			new_course.open()
+			new_course.focus_default()
+		"bag":
+			world.edit_hoses(false)
+			bag_import.open(SimLink.catalog.get("cars", []))
 	App.screen_entered(name)
 	print("TENTH_SCREEN ", name)
 
@@ -391,6 +415,8 @@ func _keep_focus() -> void:
 		return
 	if screen == "garage" and garage.is_naming():
 		return
+	if screen == "bag" and (bag_import.is_naming() or bag_import._dialog.visible):
+		return
 	var root := _screen_root()
 	var fo := get_viewport().gui_get_focus_owner()
 	if fo != null and fo.is_visible_in_tree() and (root.is_ancestor_of(fo) or fo == root):
@@ -407,6 +433,8 @@ func _keep_focus() -> void:
 		"result": result_screen.show_page(result_screen.page())
 		"garage": garage.focus_default()
 		"records": records.focus_default()
+		"new": new_course.focus_default()
+		"bag": bag_import.focus_default()
 		"live": live._show_pause(live.pause_mode())
 
 
@@ -436,11 +464,15 @@ func _primary() -> Button:
 			return garage.primary_button()
 		"records":
 			return records.primary_button()
+		"new":
+			return new_course.primary_button()
+		"bag":
+			return bag_import.primary_button()
 	return null
 
 
 func _unhandled_input(ev: InputEvent) -> void:
-	if ev.is_action_pressed("ui_primary") and screen in ["main", "setup", "edit", "result", "garage", "records"]:
+	if ev.is_action_pressed("ui_primary") and screen in ["main", "setup", "edit", "result", "garage", "records", "new", "bag"]:
 		var fo := get_viewport().gui_get_focus_owner()
 		if fo is LineEdit:
 			return
@@ -479,6 +511,9 @@ func _run_steps() -> void:
 	elif s.has("wait_event"):
 		if not _events_seen.has(String(s.wait_event)):
 			return
+	elif s.has("wait_bag"):
+		if bag_import.page != String(s.wait_bag):
+			return
 	elif s.has("wait_data"):
 		if not _events_seen.has("data:" + String(s.wait_data)):
 			return
@@ -514,6 +549,23 @@ func _run_steps() -> void:
 	elif s.has("drag_sim"):
 		_drag(editor._to_screen(Vector2(float(s.drag_sim[0][0]), float(s.drag_sim[0][1]))),
 			editor._to_screen(Vector2(float(s.drag_sim[1][0]), float(s.drag_sim[1][1]))), MOUSE_BUTTON_LEFT)
+	elif s.has("hose_click") or s.has("hose_point_drag"):
+		# 호스 조절점(호스 번호, 점 번호)을 실제 클릭·끌기로: 고르지 않은 호스는 첫 클릭이 호스를 고른다
+		var a: Array = s.get("hose_click", s.get("hose_point_drag", []))
+		var hp: Vector2 = (editor.hd.hoses[int(a[0])].pts as PackedVector2Array)[int(a[1])]
+		if s.has("hose_click"):
+			_click(editor._to_screen(hp), MOUSE_BUTTON_LEFT)
+		else:
+			_drag(editor._to_screen(hp), editor._to_screen(hp + Vector2(float(a[2]), float(a[3]))), MOUSE_BUTTON_LEFT)
+	elif s.has("setup_saved"):
+		# 방금 저장한 코스(편집 화면의 코스)를 준비 화면에서 고르고 구성 값을 넣는다
+		setup.choose(String(editor.course.get("id", "")))
+		setup.apply_spec(s.setup_saved)
+		show_screen("setup")
+	elif s.has("bag_path"):
+		bag_import.choose(String(s.bag_path))
+	elif s.has("bag_save_as"):
+		bag_import.save_as(String(s.bag_save_as[0]), String(s.bag_save_as[1]))
 	elif s.has("hose_drag"):
 		# 호스 통째 옮기기: (x, y) 가까운 호스 곡선의 조절점 사이 한 점을 잡아 (dx, dy)만큼 끈다(실제 끌기)
 		var a: Vector2 = editor.hose_grab_point(Vector2(float(s.hose_drag[0]), float(s.hose_drag[1])))
@@ -626,7 +678,7 @@ func _diag(name: String) -> void:
 
 func _screen_root() -> Control:
 	return {"main": menu, "setup": setup, "courses": courses, "edit": editor, "live": live, "result": result_screen,
-		"replay": replay, "garage": garage, "records": records}.get(screen, menu)
+		"replay": replay, "garage": garage, "records": records, "new": new_course, "bag": bag_import}.get(screen, menu)
 
 
 func _find_button(text: String) -> Button:

@@ -642,65 +642,55 @@ def _merge_through(branches, nlab):
     return out
 
 
-def control_points(xy: np.ndarray, closed: bool, tol: float = 0.04) -> List[List[float]]:
-    """빽빽한 선 -> 조절점(곡률이 크면 촘촘히 0.45 m, 곧으면 1.5 m 간격). Catmull-Rom이 원래 선에서 tol보다 멀면 그 사이에 점을 더한다."""
-    xy = resample(xy, closed, 0.02)
-    L = _length(xy, closed)
-    if L < 0.15:
-        return [list(map(float, xy[0])), list(map(float, xy[-1]))]
-    from scipy.ndimage import gaussian_filter1d, uniform_filter1d
-    k = curvature(resample(xy, closed, 0.10), closed)
-    k = uniform_filter1d(k, 5, mode="wrap" if closed else "nearest")
-    s10 = np.linspace(0, L, len(k), endpoint=not closed)
-    sp = np.clip(0.6 / np.maximum(k, 1e-3), 0.45, 1.5)
-    # 간격 함수로 점 고르기
-    pts_s = [0.0]
-    while True:
-        s = pts_s[-1]
-        step = float(np.interp(s, s10, sp))
-        nxt = s + step
-        if nxt >= L - (0.5 * step if closed else 0.05):
-            break
-        pts_s.append(nxt)
-    if not closed:
-        pts_s.append(L)
-    seg = np.linalg.norm(np.diff(np.vstack([xy, xy[:1]]) if closed else xy, axis=0), axis=1)
-    s_all = np.concatenate([[0.0], np.cumsum(seg)])
-    src = np.vstack([xy, xy[:1]]) if closed else xy
-
-    def at(s):
-        return [float(np.interp(s, s_all, src[:, 0])), float(np.interp(s, s_all, src[:, 1]))]
-
+def control_points(xy: np.ndarray, closed: bool, tol: float = 0.025, start_step: float = 2.0,
+                   min_gap: float = 0.35) -> List[List[float]]:
+    """빽빽한 선 -> 조절점. 성기게(2 m 간격) 시작해, 조절점 두 개 사이에서 Catmull-Rom 곡선이 원래 선에서 tol(2.5 cm)보다 먼
+    곳이 있으면 그 구간의 가장 먼 점 하나를 더한다(필요한 곳에만). 조절점끼리는 min_gap보다 가깝게 두지 않는다. 호스가 따라갈 수
+    없을 만큼 세게 꺾인 곳(반지름 0.3 m 아래, 스캔의 얇은 칸막이 끝)은 tol을 넉넉히 준다(점을 더해도 호스 모양이 그렇게 되지 않음)."""
+    from scipy.ndimage import uniform_filter1d
     from scipy.spatial import cKDTree
-    tree = cKDTree(xy)
-    for _ in range(4):
-        P = [at(s) for s in pts_s]
-        c = catmull_rom(P, closed, 0.02)
-        d, _ = tree.query(c)
-        if d.max() <= tol:
-            break
-        # 먼 곳이 속한 구간에 점 하나 더
-        far = c[d > tol]
-        add = set()
-        for q in far:
-            # 가장 가까운 원래 선의 s
-            _, j = tree.query(q)
-            s = float(s_all[min(j, len(s_all) - 1)])
-            for a in range(len(pts_s)):
-                b = pts_s[a + 1] if a + 1 < len(pts_s) else (L if closed else pts_s[-1])
-                if pts_s[a] <= s <= b and b - pts_s[a] > 0.12:
-                    add.add(a)
-                    break
+    xy = resample(xy, closed, 0.02)
+    n = len(xy)
+    L = _length(xy, closed)
+    if L < 0.15 or n < 4:
+        return [[round(float(xy[0, 0]), 3), round(float(xy[0, 1]), 3)], [round(float(xy[-1, 0]), 3), round(float(xy[-1, 1]), 3)]]
+    k = uniform_filter1d(curvature(xy, closed), 9, mode="wrap" if closed else "nearest")
+    tol_pt = np.where(k > 1.0 / MIN_BEND_R, 0.06, tol)
+    step = max(2, int(round(start_step / 0.02)))
+    idx = list(range(0, n, step))
+    if closed:
+        if len(idx) < 3:
+            idx = [0, n // 3, 2 * n // 3]
+    else:
+        if idx[-1] != n - 1:
+            if n - 1 - idx[-1] < step // 3 and len(idx) > 1:
+                idx[-1] = n - 1
+            else:
+                idx.append(n - 1)
+    gap = max(1, int(round(min_gap / 0.02)))
+    for _ in range(30):
+        P = xy[idx]
+        c = catmull_rom(P, closed, 0.01)
+        d, _ = cKDTree(c).query(xy)
+        over = d - tol_pt
+        add = []
+        spans = len(idx) if closed else len(idx) - 1
+        for a in range(spans):
+            i0 = idx[a]
+            i1 = idx[(a + 1) % len(idx)] if closed else idx[a + 1]
+            seg = np.arange(i0, i1 if i1 > i0 else i1 + n) % n
+            if len(seg) < 2 * gap:
+                continue
+            inner = seg[gap:-gap]
+            if not len(inner):
+                continue
+            j = int(inner[np.argmax(over[inner])])
+            if over[j] > 0:
+                add.append(j)
         if not add:
             break
-        new = []
-        for a in range(len(pts_s)):
-            new.append(pts_s[a])
-            if a in add:
-                b = pts_s[a + 1] if a + 1 < len(pts_s) else L
-                new.append(0.5 * (pts_s[a] + b))
-        pts_s = sorted(set(round(x, 4) for x in new))
-    return [[round(p[0], 3), round(p[1], 3)] for p in (at(s) for s in pts_s)]
+        idx = sorted(set(idx) | set(add))
+    return [[round(float(xy[i, 0]), 3), round(float(xy[i, 1]), 3)] for i in idx]
 
 
 def extract_from_lane(lane: np.ndarray, origin, res: float, d: float = HOSE_D, min_piece: float = 0.25) -> List[dict]:

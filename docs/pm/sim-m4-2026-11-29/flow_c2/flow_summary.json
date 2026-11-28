@@ -1,0 +1,145 @@
+{
+ "captures": [
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m4-2026-11-29/flow_c2/01_d1_result.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m4-2026-11-29/flow_c2/02_d2_missing.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m4-2026-11-29/flow_c2/03_d3_saved.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m4-2026-11-29/flow_c2/04_d4_setup.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m4-2026-11-29/flow_c2/05_d5_live.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m4-2026-11-29/flow_c2/06_d6_result.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 13.4,
+ "app_cpu_pct": 15.7,
+ "server_peak_rss_mb": 2111,
+ "app_peak_rss_mb": 823,
+ "rt_running": [
+  0.999,
+  0.999,
+  1.0,
+  1.0
+ ],
+ "session": {
+  "id": "20261129-065711-ftg",
+  "build_s": 10.25,
+  "facts": {
+   "track": "u-map12x16",
+   "resolution_m": 0.012500000186264515,
+   "walls": "smooth",
+   "device": "cuda",
+   "cuda_graphs": true,
+   "build_s": 9.99,
+   "mode": "plan",
+   "kind": "plan",
+   "ego": "ftg",
+   "policy_idle": true,
+   "exec": "real",
+   "steer_table": "neutral",
+   "plan_limits": "car",
+   "info": "내 차: Follow-the-Gap · a_brake=5.1081613419600975,gap_margin=0.4489814980562741,max_lidar_dist=3.1382778164984515,max_speed=7.872069177228438,r_max=3.786320984608612,r_min=0.7072088638255614,radius_mode=stopping_passable,safety_radius=30,scan_gain=0.7155824352490094,scan_quantile=0.6216506678147443,t_react=0.3991316926001904,target=weighted,track_width=3.1266716823009553 · 우리 정책 꺼짐",
+   "log": [
+    "레이싱 라인이 캐시에 없어 그리지 않습니다 — 주행에는 필요 없으므로 최적화하지 않습니다 (teacher 상대차를 넣으면 그때 만듭니다).",
+    "내 차: Follow-the-Gap · a_brake=5.1081613419600975,gap_margin=0.4489814980562741,max_lidar_dist=3.1382778164984515,max_speed=7.872069177228438,r_max=3.786320984608612,r_min=0.7072088638255614,radius_mode=stopping_passable,safety_radius=30,scan_gain=0.7155824352490094,scan_quantile=0.6216506678147443,t_react=0.3991316926001904,target=weighted,track_width=3.1266716823009553 — 우리 정책은 돌리지 않습니다 (고른 런은 센서·관측 구성에만 씁니다)"
+   ],
+   "car_check": {
+    "checked": 41,
+    "same": 41,
+    "differs": []
+   },
+   "obs_delay": {
+    "car_ms": {
+     "inference": [
+      3.0,
+      17.0
+     ],
+     "scan_rx": [
+      0.0,
+      11.6
+     ]
+    },
+    "installed": {
+     "kind": "command",
+     "steps": 0,
+     "delay_ms_mean": 0.0,
+     "steps_mean": 0.0
+    }
+   }
+  },
+  "physics_check": {
+   "profile": "params.py 기본값",
+   "checked": 0,
+   "same": 0,
+   "differs": [],
+   "not_in_P": [],
+   "values": {
+    "mu": 1.0,
+    "B_f": 2.8158750534057617,
+    "B_r": 5.452748775482178,
+    "h": 0.0,
+    "cmd_delay": 0.032999999821186066,
+    "servo_tau": 0.02981800027191639
+   }
+  }
+ },
+ "result": {
+  "id": "20261129-065711-ftg",
+  "score": {
+   "best_clean_streak": 1,
+   "best_lap": 10.516824684895859
+  },
+  "n_laps": 1,
+  "contacts": 0,
+  "files": {
+   "json": "/data/tenth/results/20261129-065711-ftg.json",
+   "steps": "/data/tenth/results/20261129-065711-ftg.steps.npz",
+   "replay": "/data/tenth/replays/20261129-065711-ftg.tenthrec"
+  },
+  "measured": {
+   "rt_mean": 2.928,
+   "step_ms_median": 8.8,
+   "step_ms_mean": 8.5,
+   "device": "cuda",
+   "speed_setting": 1.0
+  }
+ },
+ "verify": {
+  "server": {
+   "best_clean_streak": 1,
+   "best_lap": 10.516824684895859,
+   "n_laps": 1,
+   "contacts": 0,
+   "lap_times": [
+    10.516824684895859
+   ],
+   "contacts_per_lap": [
+    0
+   ]
+  },
+  "independent": {
+   "n_laps": 1,
+   "lap_times": [
+    10.522725888131593
+   ],
+   "best_lap": 10.522725888131593,
+   "best_clean_streak": 1,
+   "contacts_per_lap": [
+    0.0
+   ],
+   "hard_per_lap": [
+    0.0
+   ],
+   "contacts_total": 0.0,
+   "hard_total": 0.0,
+   "first_crossing_t": 0.9
+  },
+  "lap_time_max_abs_diff_s": 0.005901203235733732,
+  "lap1_abs_diff_s": 0.005901203235733732,
+  "later_laps_max_abs_diff_s": null,
+  "same_streak": true,
+  "same_streak_common_laps": true,
+  "same_contacts_per_lap": true,
+  "same_n_laps": true,
+  "n_laps_ok": true,
+  "best_lap_diff_s": 0.005901203235733732,
+  "agree": true
+ }
+}

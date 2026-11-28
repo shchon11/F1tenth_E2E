@@ -8,6 +8,7 @@
 """
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -31,6 +32,31 @@ def img_of(lane, occ=None):
     return out
 
 
+def canon(a):
+    """주축 맞추기: 차로 칸의 주성분이 가로가 되게 돌린다(스캔 지도의 SLAM 좌표계 방향을 지우고 모양만 견주려고). 실제·생성 똑같이."""
+    from scipy import ndimage
+    ii, jj = np.nonzero(a > 0.9)
+    if len(ii) < 10:
+        return a
+    # 가장 작은 둘레 상자(볼록 껍질 변 방향 중 넓이가 가장 작은 것)의 긴 변이 가로가 되게
+    from scipy.spatial import ConvexHull
+    P = np.stack([jj, ii], 1).astype(float)
+    hull = P[ConvexHull(P).vertices]
+    best = None
+    for k in range(len(hull)):
+        e = hull[(k + 1) % len(hull)] - hull[k]
+        th = math.atan2(e[1], e[0])
+        c_, s_ = math.cos(th), math.sin(th)
+        R = hull @ np.array([[c_, -s_], [s_, c_]])
+        w_ = R[:, 0].max() - R[:, 0].min()
+        h_ = R[:, 1].max() - R[:, 1].min()
+        area = w_ * h_
+        if best is None or area < best[0]:
+            best = (area, th if w_ >= h_ else th + math.pi / 2)
+    ang = math.degrees(best[1])
+    return ndimage.rotate(a, ang, order=0, reshape=True, cval=0.58)
+
+
 def trim(a, pad=8):
     m = a != 0.58
     ii, jj = np.nonzero(m)
@@ -43,7 +69,7 @@ def gallery(tiles, path, cols=6, scale_px_per_m=14.0, title=None):
     px = scale_px_per_m * 0.05
     ims = []
     for name, a in tiles:
-        a = np.flipud(trim(a))
+        a = np.flipud(trim(canon(a)))
         im = Image.fromarray((a * 255).astype(np.uint8))
         im = im.resize((max(1, int(im.width * px)), max(1, int(im.height * px))), Image.LANCZOS)
         ims.append((name, im))
@@ -88,14 +114,19 @@ def main():
     for seed in range(1, a.seeds + 1):
         p = dict(base)
         if a.vary:
+            # 실제 코스 13개의 범위에서 뽑음: 길이 35~95 m(실제 33.5~102.7), 바닥은 그 길이가 들어갈 넓이(긴 변 13~27 m,
+            # 짧은 변 7~20 m), 폭 하한 1.1~1.7 m, 헤어핀 0~3
             r = np.random.default_rng(1000 + seed)
-            W = float(r.choice([8, 10, 12, 14, 16, 18, 20, 22, 24]))
-            Hh = float(np.clip(W * r.uniform(0.35, 1.0), 6, 20))
+            L = float(round(r.uniform(35, 95) / 5) * 5)
+            wmin = float(round(r.uniform(1.1, 1.7), 1))
+            wmax = float(round(wmin + r.uniform(0.4, 1.0), 1))
+            pitch = 0.5 * (wmin + wmax) + 0.1
+            W = float(r.uniform(13, 27))
+            Hh = float(np.clip(max(L * pitch / 0.5 / W, W / r.uniform(1.0, 3.2)), 7, 20))
             if r.random() < 0.5:
                 W, Hh = Hh, W
-            wmin = float(r.uniform(1.1, 1.8))
-            p.update(width_m=W, height_m=Hh, w_min=wmin, w_max=wmin + float(r.uniform(0.4, 1.0)),
-                     hairpins=int(r.integers(1, 8)), length_m=float(np.clip(2.2 * (W + Hh) * r.uniform(0.9, 1.5), 30, 100)))
+            p.update(width_m=round(W), height_m=round(Hh), w_min=wmin, w_max=wmax, hairpins=int(r.choice([0, 0, 1, 1, 2, 2, 3])),
+                     length_m=L)
         t0 = time.time()
         try:
             g = CG.generate(p, seed)

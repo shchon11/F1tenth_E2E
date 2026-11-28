@@ -212,3 +212,50 @@ def test_generator_closed_realistic(seed):
     # 같은 시드 -> 같은 코스
     g2 = CG.generate({"width_m": 16, "height_m": 12, "length_m": 55, "w_min": 1.4, "w_max": 2.2, "hairpins": 2}, seed)
     assert HS.doc_hash(g["doc"]) == HS.doc_hash(g2["doc"])
+
+
+# ------------------------------------------------------------------ bag에서 가져오기
+SPIN_BAG = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "real_data", "02_pre-competition",
+                        "20260727-204907_map16x07_v6.3_18s_SPIN-AT-LIMIT+5s-standstill")
+
+
+def test_bag_import_matches_direct_bag_profile(tmp_path, monkeypatch):
+    """가져오기 작업(서버 뒤 프로세스 + 결과 읽기)의 값 = bag_profile 직접 실행의 값. 지도는 정리되어 닫힌 고리가 된다."""
+    import subprocess
+    import sys
+    import time
+    import yaml
+    from f1sim.server import bag_import as BI
+    bag = os.path.normpath(SPIN_BAG)
+    if not BI.is_bag(bag):
+        pytest.skip("실차 bag이 이 PC에 없음")
+    monkeypatch.setattr(BI, "JOBS", str(tmp_path / "jobs"))
+    job = BI.BagJob(bag)
+    job.start()
+    t_end = time.time() + 900
+    while job.state == "running" and time.time() < t_end:
+        job.poll()
+        time.sleep(0.5)
+    assert job.state == "done", (job.state, job.error, job.lines[-5:])
+    direct = tmp_path / "direct"
+    r = subprocess.run([sys.executable, "-m", "f1sim.bag_profile", bag, "--out", str(direct)], env=BI.ros_env(),
+                       capture_output=True, text=True, timeout=900)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    a = yaml.safe_load(open(os.path.join(job.out, "car_calibration.yaml")))
+    b = yaml.safe_load(open(direct / "car_calibration.yaml"))
+    for grp in ("car", "vehicle", "actuator", "lidar"):
+        for k, e in (b.get(grp) or {}).items():
+            assert (a[grp][k] or {}).get("value") == e.get("value"), (grp, k)
+    pub = job.result["public"]
+    shown = {r_["key"]: r_ for r_ in pub["rows_car"]}
+    want = b["vehicle"]["a_brake"]["value"] if b["vehicle"]["a_brake"].get("value") is not None else None
+    if want is not None:
+        assert shown["brake_max"]["v"] == want
+    assert shown["erpm_gain"]["v"] == b["car"]["erpm_gain"]["value"]
+    assert shown["servo_window"]["v"] == b["car"]["steer_window"]["value"]
+    # 이 bag(18 s)은 30 m를 못 달려 지도를 만들 수 없다: 지도 줄은 비고(—) 차·장소 값만 나온다
+    mp = job.result["map"]
+    assert not mp["ok"] and pub["rows_map"][0]["text"] == "—"
+    up = BI.car_updates(job.result["car"], job.name)
+    assert "steering.servo_window" in up and up["steering.servo_window"]["src"] == "measured"
+    assert pub["missing"]["not_from_driving"]                # 못 잰 것(주행으로는 안 나오는 것)이 있다

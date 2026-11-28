@@ -1,0 +1,158 @@
+[
+{
+"wait_screen": "main"
+},
+{
+"sleep": 3
+},
+{
+"press": "코스",
+"then": 2.5
+},
+{
+"shot": "b0_courses"
+},
+{
+"key": "PageDown",
+"then": 0.4
+},
+{
+"key": "PageDown",
+"then": 0.4
+},
+{
+"key": "PageDown",
+"then": 1.5
+},
+{
+"shot": "b0_user_group"
+},
+{
+"press": "새로 만들기",
+"then": 1.0
+},
+{
+"wait_data": "course_gen",
+"then": 2.0
+},
+{
+"shot": "b1_generated"
+},
+{
+"press": "다시 뽑기",
+"then": 1.0
+},
+{
+"wait_data": "course_gen",
+"then": 2.0
+},
+{
+"shot": "b2_reroll"
+},
+{
+"press": "편집",
+"then": 2.0
+},
+{
+"wait_data": "hose_check",
+"then": 1.5
+},
+{
+"shot": "b3_edit"
+},
+{
+"hose_click": [
+0,
+2
+],
+"then": 0.6
+},
+{
+"hose_point_drag": [
+0,
+2,
+0.0,
+-0.45
+],
+"then": 2.5
+},
+{
+"shot": "b4_tweak"
+},
+{
+"press": "저장",
+"then": 0.8
+},
+{
+"type": "내 연습 코스",
+"then": 0.3
+},
+{
+"key": "Enter",
+"then": 0.5
+},
+{
+"wait_data": "course_saved",
+"then": 3.0
+},
+{
+"shot": "b5_saved"
+},
+{
+"setup_saved": {
+"driver": "scan31b-u475",
+"exec": "real",
+"duration_s": 60,
+"boxes": {
+"source": "none",
+"count": 3
+}
+},
+"then": 3.0
+},
+{
+"shot": "b6_setup"
+},
+{
+"action": "ui_primary",
+"then": 1.0
+},
+{
+"wait_screen": "live"
+},
+{
+"wait_status": "running"
+},
+{
+"sleep": 12
+},
+{
+"shot": "b7_live"
+},
+{
+"sleep": 14
+},
+{
+"shot": "b8_live"
+},
+{
+"action": "race_toggle",
+"then": 1.0
+},
+{
+"press": "나가기",
+"then": 1.0
+},
+{
+"wait_screen": "result"
+},
+{
+"sleep": 3
+},
+{
+"shot": "b9_result"
+},
+{
+"quit": true
+}
+]
