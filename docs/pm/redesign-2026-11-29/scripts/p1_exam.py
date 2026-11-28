@@ -12,8 +12,10 @@ import os
 import runpy
 import sys
 
-TOOLS = "/home/shchon11/F1tenth_E2E/docs/research/plan-output-2026-11-01/tools"
-SRC = os.environ.get("F1SIM_SRC", "/home/shchon11/F1tenth_E2E/f1sim")
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
+TOOLS = os.environ.get("P1_TOOLS", os.path.join(_REPO, "docs", "research", "plan-output-2026-11-01", "tools"))
+SRC = os.environ.get("F1SIM_SRC", os.path.join(_REPO, "f1sim"))
+os.environ["F1SIM_SRC"] = SRC                     # exam_record.py reads the same tree
 sys.path.insert(0, TOOLS)
 sys.path.insert(0, SRC)
 import numpy as np
