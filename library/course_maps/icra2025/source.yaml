@@ -57,10 +57,11 @@ maps:
   cleaning_note: SLAM 바깥으로 뻗은 광선을 열림 0.15 m로 끊음. 중심선 = 팀이 직접 주행해 기록한 경로(manual_wp_spline, 시계)를 차로 가운데로 옮긴 것.
   direction:
     value: cw
-    evidence: AuRoRus info.json 출발·결승선(y축이 아래로 향함을 뒤집어 해석), Shreyas0812가 직접 주행해 기록한 manual_wp, PascalBjorstorp icra_2025.csv가 모두 시계
+    evidence: Shreyas0812가 이 지도 위에서 직접 주행해 기록한 manual_wp(시계), AuRoRus info.json 출발선, PascalBjorstorp icra_2025.csv도 시계. 중심선은 manual_wp_spline을
+      차로 가운데로 옮긴 것
   measured_cleaned:
     length_m: 102.7
-    width_min_m: 1.0
+    width_min_m: 1.01
     width_median_m: 1.47
     lane_area_m2: 167.4
     size_m:

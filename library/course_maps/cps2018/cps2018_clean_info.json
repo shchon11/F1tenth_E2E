@@ -4,11 +4,11 @@
  "src_res": 0.05,
  "scale": 1.0,
  "length_m": 30.9,
- "width_min_m": 1.29,
- "width_median_m": 1.61,
+ "width_min_m": 1.34,
+ "width_median_m": 1.6,
  "lane_area_m2": 54.1,
  "size_m": [
-  15.65,
+  15.7,
   5.35
  ],
  "holes_m2": [
@@ -28,5 +28,7 @@
    "sha256": "404a72551715fbf48ebcbd5b3b4093fcdf62934fb815898b144a017fe2c02efe",
    "from": "/data/tenth/map_candidates/github/CPS-Week-2018_felrock_racecar_simulator/porto.pgm"
   }
- ]
+ ],
+ "mode": "minimal (원본 격자·벽 그대로)",
+ "rim_cells_added": 9
 }

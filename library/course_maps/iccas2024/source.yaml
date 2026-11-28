@@ -6,17 +6,25 @@ maps:
   event: 3rd F1TENTH Korea Championship (ICCAS 2024), 제주신화월드, 2024-10-29~11-01
   course_name: ICCAS 2024
   grade: A
-  grade_reason: 참가 팀 BREATH(한동대)의 ICCAS2024 지도 + 다른 저장소(geonwoo-kim-2002 iccas2024_in)의 같은 트랙
+  grade_reason: '두 저장소의 같은 트랙: 팀 BREATH(참가 명단) ICCAS2024 + geonwoo-kim-2002 iccas2024_in(IoU 0.934, 1.00배)'
   source:
-    repo: livmeraki/backup_breath_autonomous_vehicle
+    repo: geonwoo-kim-2002/RL-SMPC
     branch: main
-    path: src/maps/ICCAS2024.pgm (+ .yaml)
-    tree_commit: b1590de1204963ed3d4a8ce14bec07861c256372
-    commit_date: '2025-09-06'
-    commit_message: f1tenth / capstone files 2024-2025
-    license: none declared
+    path: maps/iccas2024_in/iccas2024_in.{pgm,yaml} (+ iccas2024_in_centerline.csv)
+    tree_commit: 36ce87e2bfe2d16588c3c46e1e08ff675db11ce8
+    last_commit: 1658b02be97ec11f21fcd79ec01fe6de395b1c5f
+    commit_date: '2025-09-22'
+    license: MIT
   files:
     original:
+    - file: original/iccas2024/iccas2024_in.yaml
+      bytes: 129
+      sha256: cf845c36937849b9bd50c02f11cc69820d767c3eb51371cbf8c121d57ad09636
+      from: /data/tenth/map_candidates/github/ICCAS-2024_geonwoo-kim-2002_RL-SMPC/iccas2024_in.yaml
+    - file: original/iccas2024/iccas2024_in.pgm
+      bytes: 149415
+      sha256: 67bd26c5ea68de67d23d85a4fd82c16b41b37080d16d5321ac7519ab8dd68811
+      from: /data/tenth/map_candidates/github/ICCAS-2024_geonwoo-kim-2002_RL-SMPC/iccas2024_in.pgm
     - file: original/iccas2024/ICCAS2024.yaml
       bytes: 128
       sha256: 6ad5a058fc1fede242cee551f12688b0668d2a3861b3349b0224c99fab190933
@@ -25,18 +33,10 @@ maps:
       bytes: 184765
       sha256: d7bc73cb32640dce6a235485dbdc7632fe39373d2e27f75d7a78a5a9d8df574d
       from: /data/tenth/map_candidates/github/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/ICCAS2024.pgm
-    - file: original/iccas2024/ICCAS2024_inner.yaml
-      bytes: 134
-      sha256: 926c7170e9957bdd4f18fd7cd1ac6d061d1d0f227715245dee2e4c9b2a3b1ae2
-      from: /data/tenth/map_candidates/github/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/ICCAS2024_inner.yaml
-    - file: original/iccas2024/ICCAS2024_inner.pgm
-      bytes: 184765
-      sha256: 569b4e46e8e02100a06fe85a17dc3b5a3bcdb72992ce131098e99836bfbc25a4
-      from: /data/tenth/map_candidates/github/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/ICCAS2024_inner.pgm
-    - file: original/iccas2024/zip2024-10-29__ICCAS2024_inner__centerline.csv
-      bytes: 28234
-      sha256: d84547dece3b4678de902756d4a03fcaf83d2b48a3533805c13a4e4abe6a01b2
-      from: /data/tenth/map_paths/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/zip2024-10-29__ICCAS2024_inner__centerline.csv
+    - file: original/iccas2024/maps__iccas2024_in__iccas2024_in_centerline.csv
+      bytes: 2489
+      sha256: d0019d3edb68c9ad658e1fe2a375ffb58a7f65453a768f66faa5a0194aad203d
+      from: /data/tenth/map_paths/ICCAS-2024_geonwoo-kim-2002_RL-SMPC/maps__iccas2024_in__iccas2024_in_centerline.csv
     cleaned:
     - iccas2024.yaml
     - iccas2024.pgm
@@ -45,82 +45,55 @@ maps:
   scale:
     verdict: 1.00 (확인)
     evidence:
-    - 'geonwoo-kim-2002 iccas2024_in: 차로 IoU 0.934, 축척 1.000 (docs/pm/maps-register-2026-11-29/overlay/iccas2024_breath_vs_geonwoo.png). 같은 원본에서
-      나왔을 수 있음'
+    - 'BREATH ICCAS2024: 차로 IoU 0.934, 축척 1.000 (docs/pm/maps-register-2026-11-29/overlay/iccas2024_breath_vs_geonwoo.png)'
   cleaning:
-    block_with: /data/tenth/map_candidates/github/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/ICCAS2024_inner.yaml
-    guide: /data/tenth/map_paths/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/zip2024-10-29__ICCAS2024_inner__centerline.csv
+    guide: /data/tenth/map_paths/ICCAS-2024_geonwoo-kim-2002_RL-SMPC/maps__iccas2024_in__iccas2024_in_centerline.csv
     guide_recenter: false
-  cleaning_note: 팀이 대회 첫날 쓴 코스 지도 ICCAS2024_inner(같은 격자)가 왼쪽 띠(왼쪽 바깥 통로·왼쪽 빗살 기둥 바깥)와 아래쪽을 코스 밖으로 지움 -> 그 칸을 벽으로 하고(block_with) 홀 SLAM의 벽은 그대로.
-    중심선 = 그날 팀 중심선.
+  cleaning_note: 최소 정리(원본 격자·벽 그대로, 광선·잔점만 지움). 중심선 = 같은 저장소의 이 지도용 중심선(반시계).
   direction:
     value: ccw
-    evidence: 팀 BREATH의 대회 첫날(2024-10-29) 묶음 ICCAS2024_inner의 중심선·lane_optimal·traj_race_cl이 모두 반시계, 스택 설정 clockwise False. 날짜 없는 inner1_rev(시계)도
-      저장소에 있음. 중심선은 그 첫날 중심선을 그대로 씀
+    evidence: geonwoo-kim-2002 저장소의 같은 지도용 중심선(iccas2024_in_centerline.csv)이 반시계. 팀 BREATH의 대회 첫날 묶음(ICCAS2024_inner)의 중심선·lane_optimal·traj_race_cl도
+      반시계(clockwise False)
   measured_cleaned:
-    length_m: 46.4
-    width_min_m: 1.46
-    width_median_m: 2.24
-    lane_area_m2: 107.1
+    length_m: 42.4
+    width_min_m: 1.48
+    width_median_m: 2.35
+    lane_area_m2: 151.7
     size_m:
-    - 12.4
-    - 17.45
+    - 20.6
+    - 16.1
     holes_m2:
-    - 9.84
+    - 10.5
+    - 7.09
+    - 0.94
   search_record:
     maps:
     - event: 3rd F1TENTH Korea Championship (ICCAS 2024, Jeju)
-      nature: team SLAM map (Handong 'BREATH', listed participant), backup repo
+      nature: team map (source team unknown; also copied to kms8527)
       grade: A
-      evidence: file name ICCAS2024; team BREATH is on the ICCAS 2024 participant list; independent copy geonwoo-kim-2002 iccas2024_in matches
-        IoU 0.97 at scale 1.00
-      repo: livmeraki/backup_breath_autonomous_vehicle
+      evidence: name iccas2024; IoU 0.97 vs livmeraki ICCAS2024 at scale 1.00
+      repo: geonwoo-kim-2002/RL-SMPC
       branch: main
-      image_path: src/maps/ICCAS2024.pgm
-      yaml_path: src/maps/ICCAS2024.yaml
-      tree_commit: b1590de1204963ed3d4a8ce14bec07861c256372
-      last_commit_touching_image: b1590de1204963ed3d4a8ce14bec07861c256372
-      commit_date: '2025-09-06T05:27:15Z'
-      commit_message: f1tenth / capstone files 2024-2025
-      image_blob: a9d815aa654886509a3231e337184379bec038c2
-      license: none declared
+      image_path: maps/iccas2024_in/iccas2024_in.pgm
+      yaml_path: maps/iccas2024_in/iccas2024_in.yaml
+      tree_commit: 36ce87e2bfe2d16588c3c46e1e08ff675db11ce8
+      last_commit_touching_image: 1658b02be97ec11f21fcd79ec01fe6de395b1c5f
+      commit_date: '2025-09-22T08:37:34Z'
+      commit_message: add logging
+      image_blob: 282b0b2905afc35a2081f037f90b68712e8c42b0
+      license: MIT
       resolution_m: 0.05
       image_size_m:
-      - 19.2
-      - 24.05
+      - 20.75
+      - 18.0
       track_bbox_m:
-      - 13.1
-      - 20.4
-      free_area_m2: 148.9
+      - 20.65
+      - 16.1
+      free_area_m2: 151.7
       width_median_m: 2.08
-      scale_check: ref of the group
+      scale_check: IoU 0.97, scale 1.00 vs livmeraki ICCAS2024
       files:
-      - ICCAS2024.pgm
-      - ICCAS2024.yaml
-    - event: 3rd F1TENTH Korea Championship (ICCAS 2024, Jeju)
-      nature: edited variant (inner region)
-      grade: A
-      evidence: same repo variant
-      repo: livmeraki/backup_breath_autonomous_vehicle
-      branch: main
-      image_path: src/maps/ICCAS2024_inner.pgm
-      yaml_path: src/maps/ICCAS2024_inner.yaml
-      tree_commit: b1590de1204963ed3d4a8ce14bec07861c256372
-      last_commit_touching_image: b1590de1204963ed3d4a8ce14bec07861c256372
-      commit_date: '2025-09-06T05:27:15Z'
-      commit_message: f1tenth / capstone files 2024-2025
-      image_blob: 3d334b3fd17ae8f6a513134b09fd9061abf87e23
-      license: none declared
-      resolution_m: 0.05
-      image_size_m:
-      - 19.2
-      - 24.05
-      track_bbox_m:
-      - 12.5
-      - 17.45
-      free_area_m2: 107.0
-      width_median_m: 2.18
-      scale_check: ''
-      files:
-      - ICCAS2024_inner.pgm
-      - ICCAS2024_inner.yaml
+      - iccas2024_in.pgm
+      - iccas2024_in.yaml
+  notes: '11-29 거르기: 수색 보고서의 정본이던 BREATH ICCAS2024는 벽이 굵기 일정한 붓 선(약 0.2 m, 회색 212단계의 안티앨리어싱 가장자리)으로 다시 칠해져 ''그린 지도''에 가까움 -> 벽이 얇고 떨리는 스캔 판(geonwoo)을
+    정본으로. BREATH의 대회 첫날 코스 지도(ICCAS2024_inner)로 코스 밖을 막던 처리도 뺌(그것도 손으로 지운 판). BREATH 판은 original/iccas2024/에 대조용.'

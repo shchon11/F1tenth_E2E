@@ -22,6 +22,7 @@ const ON_CHOICES := [0.0, 5.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0]
 var world: Node3D
 var course: Dictionary = {}
 var view: Dictionary = {}               # 서버 미리 보기(기하·출발선·중심선·재는 값)
+var _rev_btn: Button
 var layouts: Dictionary = {}            # 서버 layouts 메시지
 var doc: Dictionary = {"id": "", "name": "", "boxes": []}
 var check: Dictionary = {}
@@ -123,7 +124,15 @@ func _build() -> void:
 		b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())
 		_tool_box.add_child(b)
 		_tools.append(b)
+	# 방향 뒤집기(11-29 PM: 일부 코스는 주행 방향 근거가 없음): 출발선 옆. 누르면 바로 코스 파일에 반영(서버가 지도 이름에 ~rev)
+	_rev_btn = Kit.word("방향 뒤집기", 92)
+	_rev_btn.add_theme_font_size_override("font_size", 52)
+	_rev_btn.pressed.connect(func(): SimLink.request("course_reverse", {"course": String(course.get("id", ""))}))
+	_rev_btn.mouse_entered.connect(func(): _rev_btn.grab_focus())
+	_tool_box.add_child(_rev_btn)
+	_tools.append(_rev_btn)
 	Kit.fit_words(_tools)
+	_tools.erase(_rev_btn)
 	_box_box = VBoxContainer.new()
 	_box_box.add_theme_constant_override("separation", 4)
 	_box_box.visible = false

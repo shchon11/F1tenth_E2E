@@ -12,6 +12,8 @@ extends Node
 @onready var courses: Control = $UI/Courses
 @onready var editor: Control = $UI/Edit
 @onready var replay: Control = $UI/Replay
+@onready var garage: Control = $UI/Garage
+@onready var records: Control = $UI/Records
 
 var screen := ""
 var last_spec: Dictionary = {}
@@ -25,11 +27,14 @@ var _steps: Array = []
 var _step_wait := -1.0
 var _events_seen := {}
 var _last_focus := {}
+var _record_open := ""             # 기록에서 고른 세션: 그 결과가 오면 결과 화면으로
+var _result_from := ""             # 결과 화면을 연 곳(records면 나가기·뒤로가 기록으로)
+var _replay_from := ""
 
 
 func _ready() -> void:
 	get_tree().root.theme = Look.theme()
-	for c in [menu, setup, live, result_screen, courses, editor, replay]:
+	for c in [menu, setup, live, result_screen, courses, editor, replay, garage, records]:
 		(c as Control).theme = Look.theme()
 	Keys.install()
 	SimLink.connected.connect(_on_connected)
@@ -46,6 +51,21 @@ func _ready() -> void:
 	SimLink.data_received.connect(_on_data)
 	menu.run_pressed.connect(func(): show_screen("setup"))
 	menu.courses_pressed.connect(func(): show_screen("courses"))
+	menu.garage_pressed.connect(func(): show_screen("garage"))
+	menu.records_pressed.connect(func(): show_screen("records"))
+	garage.back_pressed.connect(func(): show_screen("main"))
+	garage.scene_changed.connect(_on_garage_scene)
+	garage.cars_changed.connect(func():
+		setup.set_cars(garage.cars)
+		_on_pick(setup.pick))
+	records.back_pressed.connect(func(): show_screen("main"))
+	records.scene_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
+	records.open_result.connect(func(rid):
+		_record_open = rid
+		SimLink.request("record_get", {"id": rid}))
+	records.replay.connect(func(rid):
+		_replay_from = "records"
+		SimLink.request("replay", {"id": rid}))
 	menu.quit_pressed.connect(func(): App.finish())
 	setup.go_pressed.connect(go)
 	setup.back_pressed.connect(func(): show_screen("main"))
@@ -66,12 +86,18 @@ func _ready() -> void:
 		_live_camera = world.next_camera()
 		Prefs.set_value("camera", _live_camera))
 	live.layer_toggled.connect(func(n, on): world.set_layer(n, on))
+	live.bev_heading_changed.connect(func(h): world.cam.set_bev_heading(h))
 	live.exit_pressed.connect(func(): SimLink.command("end"))
 	result_screen.again_pressed.connect(func(): go(last_spec))
-	result_screen.change_pressed.connect(func(): show_screen("setup"))
+	result_screen.change_pressed.connect(func(): show_screen("records" if _result_from == "records" else "setup"))
 	result_screen.laps_opened.connect(func(open): if screen == "result": world.set_camera("plan" if open else "result"))
-	result_screen.replay_pressed.connect(func(): SimLink.request("replay", {}))
+	result_screen.replay_pressed.connect(func():
+		_replay_from = "result"
+		SimLink.request("replay", {"path": String((result_screen.result.get("files", {}) as Dictionary).get("replay", ""))}))
 	replay.back_pressed.connect(func():
+		if _replay_from == "records":
+			show_screen("records")
+			return
 		world.build(track)
 		show_screen("result"))
 	replay.frame.connect(func(st):
@@ -104,8 +130,15 @@ func show_screen(name: String) -> void:
 	courses.visible = name == "courses"
 	editor.visible = name == "edit"
 	replay.visible = name == "replay"
+	garage.visible = name == "garage"
+	records.visible = name == "records"
+	if name != "garage":
+		world.leave_garage()
+	if name != "result" and name != "replay":
+		if name != "records":
+			_result_from = ""
 	world.set_layer("lidar", name == "live" and bool(live.layers.lidar))
-	world.set_layer("plan", name == "live" and bool(live.layers.plan))
+	world.set_layer("plan", name in ["live", "replay"] and bool(live.layers.plan))      # 다시 보기도(기록에 궤적이 있으면)
 	match name:
 		"main":
 			world.set_camera("show")
@@ -127,6 +160,13 @@ func show_screen(name: String) -> void:
 			world.set_camera("plan" if result_screen.page() == "laps" else "result")
 		"replay":
 			world.set_camera(_live_camera)
+		"garage":
+			world.enter_garage()
+			world.set_camera("garage")
+			garage.open(SimLink.catalog.get("cars", []), String(setup.pick.get("car", "")))
+		"records":
+			world.set_camera("overview")
+			records.open()
 	App.screen_entered(name)
 	print("TENTH_SCREEN ", name)
 
@@ -205,7 +245,7 @@ func _on_pick(p: Dictionary) -> void:
 			if String(it.id) == ident:
 				return String(it.get("car_label", it.get("name", "—")))
 		return "—"
-	menu.bind_now(name_of.call(cat.get("physics", []), String(p.physics)), name_of.call(cat.get("courses", []), String(p.course)),
+	menu.bind_now(name_of.call(cat.get("cars", []), String(p.get("car", ""))), name_of.call(cat.get("courses", []), String(p.course)),
 		name_of.call(cat.get("drivers", []), String(p.driver)))
 
 
@@ -214,6 +254,9 @@ func _on_preview(pv: Dictionary) -> void:
 		"main", "setup":
 			if String(pv.get("course", "")) == String(setup.pick.course):
 				world.build_preview(pv)
+		"records":
+			world.build_preview(pv)
+			world.set_camera("overview")
 		"courses":
 			if String(pv.get("course", "")) == courses.focused_id():
 				world.build_preview(pv)
@@ -227,6 +270,15 @@ func _on_preview(pv: Dictionary) -> void:
 
 
 func _on_data(kind: String, m: Dictionary) -> void:
+	if kind == "record" and _record_open != "" and String(m.get("id", "")) == _record_open:
+		_record_open = ""
+		_result_from = "records"
+		result_screen.bind(m, world.track)
+		show_screen("result")
+		return
+	if kind == "cars":
+		SimLink.catalog["cars"] = m.get("items", [])
+		return
 	if kind == "replay":
 		var tr: Dictionary = m.get("track", {})
 		world.build(tr)
@@ -234,6 +286,17 @@ func _on_data(kind: String, m: Dictionary) -> void:
 		live.bind_track(tr)
 		show_screen("replay")
 		replay.open(m)
+
+
+## 차고 장면: 갈래마다 카메라 자리, 센서 갈래는 바닥의 LiDAR 시야(값을 바꾸면 따라 움직임), 조향 갈래는 앞바퀴를 왼쪽 끝까지
+func _on_garage_scene(mode: String, data: Dictionary) -> void:
+	if screen != "garage":
+		return
+	world.set_camera(mode)
+	world.garage.set_lidar({"mount_x": data.mount_x, "mount_z": data.mount_z, "pitch": data.pitch, "yaw": data.yaw,
+		"fov": data.fov, "range_max": data.range_max})
+	world.garage.set_fan_visible(mode == "garage_sensor")
+	world.car_view.set_static_steer(float(data.steer_left) if mode == "garage_steer" else 0.0)
 
 
 func _on_stage(_st: Dictionary) -> void:
@@ -273,6 +336,8 @@ func _on_event(ev: Dictionary) -> void:
 	_events_seen[k] = App.elapsed_s()
 	if k == "contact" and bool(ev.get("counted", true)) and screen == "live":
 		world.contact_fx(float(ev.get("x", 0.0)), float(ev.get("y", 0.0)), bool(ev.get("hard", false)))
+	elif k == "spin" and screen == "live":
+		world.spin_fx(float(ev.get("x", 0.0)), float(ev.get("y", 0.0)))
 
 
 func _on_result(res: Dictionary) -> void:
@@ -301,6 +366,8 @@ func _keep_focus() -> void:
 		return
 	if screen == "edit" and (editor.in_map or editor._naming):
 		return
+	if screen == "garage" and garage.is_naming():
+		return
 	var root := _screen_root()
 	var fo := get_viewport().gui_get_focus_owner()
 	if fo != null and fo.is_visible_in_tree() and (root.is_ancestor_of(fo) or fo == root):
@@ -315,6 +382,8 @@ func _keep_focus() -> void:
 		"courses": courses.focus_default()
 		"edit": editor.focus_default()
 		"result": result_screen.show_page(result_screen.page())
+		"garage": garage.focus_default()
+		"records": records.focus_default()
 		"live": live._show_pause(live.pause_mode())
 
 
@@ -340,11 +409,15 @@ func _primary() -> Button:
 			return editor.primary_button()
 		"result":
 			return result_screen.primary_button()
+		"garage":
+			return garage.primary_button()
+		"records":
+			return records.primary_button()
 	return null
 
 
 func _unhandled_input(ev: InputEvent) -> void:
-	if ev.is_action_pressed("ui_primary") and screen in ["main", "setup", "edit", "result"]:
+	if ev.is_action_pressed("ui_primary") and screen in ["main", "setup", "edit", "result", "garage", "records"]:
 		var fo := get_viewport().gui_get_focus_owner()
 		if fo is LineEdit:
 			return
@@ -448,6 +521,10 @@ func _run_steps() -> void:
 				_click(_center(arrow), MOUSE_BUTTON_LEFT)
 	elif s.has("layers"):
 		live.set_layers_temp(s.layers)
+	elif s.has("spec"):
+		setup.apply_spec(s.spec)
+	elif s.has("bev_heading"):
+		live.set_bev_heading(String(s.bev_heading))
 	elif s.has("camera"):
 		world.set_camera(String(s.camera), true)
 	elif s.has("burst"):
@@ -466,7 +543,7 @@ func _run_steps() -> void:
 
 func _screen_root() -> Control:
 	return {"main": menu, "setup": setup, "courses": courses, "edit": editor, "live": live, "result": result_screen,
-		"replay": replay}.get(screen, menu)
+		"replay": replay, "garage": garage, "records": records}.get(screen, menu)
 
 
 func _find_button(text: String) -> Button:

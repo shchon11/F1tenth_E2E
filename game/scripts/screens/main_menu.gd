@@ -4,11 +4,15 @@ extends Control
 signal run_pressed
 signal quit_pressed
 signal courses_pressed
+signal garage_pressed
+signal records_pressed
 
 
 func _ready() -> void:
 	%Run.pressed.connect(func(): run_pressed.emit())
 	$Menu/Courses.pressed.connect(func(): courses_pressed.emit())    # M2: 코스 화면이 생겨 켬
+	$Menu/Garage.pressed.connect(func(): garage_pressed.emit())      # M3: 차고
+	$Menu/Records.pressed.connect(func(): records_pressed.emit())    # M3: 기록
 	%Quit.pressed.connect(func(): quit_pressed.emit())
 
 

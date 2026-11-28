@@ -4,15 +4,15 @@
  "src_res": 0.05,
  "scale": 1.0,
  "length_m": 33.5,
- "width_min_m": 0.84,
- "width_median_m": 1.65,
- "lane_area_m2": 56.3,
+ "width_min_m": 0.91,
+ "width_median_m": 1.66,
+ "lane_area_m2": 58.7,
  "size_m": [
   17.55,
   6.9
  ],
  "holes_m2": [
-  5.65
+  4.93
  ],
  "n_cl": 335,
  "originals": [
@@ -28,5 +28,7 @@
    "sha256": "dda24e74131880886cfa2b445db10ec85b1ed8942a3e43dfd083d5de4b2b2041",
    "from": "/data/tenth/map_candidates/github/German-Open-2022_F1Tenth-INI_f1tenth_development_gym/Germany2022.pgm"
   }
- ]
+ ],
+ "mode": "minimal (원본 격자·벽 그대로)",
+ "rim_cells_added": 1322
 }

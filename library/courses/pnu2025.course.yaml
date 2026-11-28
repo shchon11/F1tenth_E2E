@@ -11,6 +11,7 @@ direction_note: "1위 팀의 lane_optimal·traj_race_cl·centerline이 모두 �
 start: {x: 3.75, y: -3.35}
 start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
 sectors: 3
+course_edits: "코스 밖 막음: 팀 경계 자료 근거. 1위 팀 트랙 경계(csv/pnu_champ/outer_bound)가 코스 밖으로 둔 오른쪽 띠의 입구 두 곳(위 호스 끝~상자, 상자 아래~오른쪽 벽)을 원본 벽 끝에 붙인 0.10 m 선으로 막음. 나머지는 스캔 그대로"
 measured: {length_m: 45.0, min_width_m: 1.48, median_width_m: 2.05, size_m: [10.9, 18.3]}
 map_files: "library/course_maps/pnu2025 (pnu2025.yaml, pnu2025_centerline.csv, original/pnu2025/, source.yaml)"
 layouts:

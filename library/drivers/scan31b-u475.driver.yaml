@@ -8,3 +8,10 @@ note: 11-24 예선용 선정. 감사 C(120 s 세션 128개) 실차 방식에서 
 output: {kind: plan, follower: map}
 checkpoint: {path: "~/f1sim_runs/pick_scan31b_u475/state_latest.pt", run: scan31b, update: 475, sha256: a9903057f91aa239e1d881ee64b7dd0958f624bef6252a823ec940481b9389af}
 trained_on: [kr26-hall]
+# 센서 요구 사항(M3, 설계서 §3.4): 저장 파일의 args·world에서 읽음(beams 1081, lidar_mount_x 0.12555, lidar_tilt 0 = 기본 무작위 범위).
+# 차고의 차가 이와 다르면 레이스 준비에서 고를 수 없음(빔·시야·주기·제어 주기) 또는 경고(장착·거리가 학습 범위 밖).
+requires:
+  control_rate_hz: 40
+  lidar: {adapt: none, beams: 1081, fov_deg: 270, rate_hz: 40, range_max_m: 10.0, mount_x_m: 0.12555,
+          mount_z_m: [0.095, 0.125], pitch_deg: [-1.146, 1.146], yaw_deg: [-0.859, 0.859]}
+  source: "checkpoint args: beams 1081, lidar_mount_x 0.12555, lidar_tilt 0; params.RandomizationConfig lidar.mount_z/pitch/yaw"

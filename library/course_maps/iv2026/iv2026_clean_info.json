@@ -4,15 +4,15 @@
  "src_res": 0.05,
  "scale": 1.0,
  "length_m": 83.4,
- "width_min_m": 1.07,
- "width_median_m": 1.7,
- "lane_area_m2": 151.6,
+ "width_min_m": 1.1,
+ "width_median_m": 1.69,
+ "lane_area_m2": 151.7,
  "size_m": [
-  26.85,
-  20.0
+  26.9,
+  20.05
  ],
  "holes_m2": [
-  88.14
+  88.12
  ],
  "n_cl": 834,
  "originals": [
@@ -34,5 +34,7 @@
    "sha256": "1002fd97e2277b8fc718c029d94192457e62d450d6e01813c125a06bade8856f",
    "from": "/data/tenth/map_paths/IV-2026_RobeSafe/mppi_bringup__waypoints__IV15.csv"
   }
- ]
+ ],
+ "mode": "minimal (원본 격자·벽 그대로)",
+ "rim_cells_added": 7
 }

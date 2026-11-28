@@ -9,8 +9,9 @@
 ## 위치는 임계 감쇠 스프링 + 목표 속도 앞먹임(일정 속도에서 뒤처짐 없음, 충돌로 차가 멈출 때만 부드럽게 따라 멈춤).
 extends Camera3D
 
-const MODES := ["follow", "full", "chase"]          # 주행 중 순환
-const MENU_MODES := ["show", "overview", "top", "plan", "result", "wheel"]
+const MODES := ["follow", "chase", "bev", "full"]   # 주행 중 순환(C): 따라가기 → 추격 → BEV → 전체
+const MENU_MODES := ["show", "overview", "top", "plan", "result", "wheel", "garage", "garage_steer", "garage_sensor", "chase_old"]
+# 차고(round3 10~12): garage = 차 앞 3/4(차만), garage_steer = 앞 낮게(앞바퀴), garage_sensor = 뒤 위(바닥의 LiDAR 시야)
 # wheel: 확인용(자동 흐름의 {"camera": "wheel"}). 차 옆 0.8 m, 바퀴 높이에서 차에 붙어 따라간다(지연 없음) -> 연속 캡처에서
 # 바퀴 굴림·조향·차체 기울기만 움직여 보인다.
 const BLEND_S := 0.4
@@ -22,7 +23,30 @@ const LOOK_AHEAD_S := 0.16          # 앞보기 = 속도 × 0.16 s, 최대 1.4 m
 const LOOK_AHEAD_MAX := 1.4
 const LOOK_TAU := 0.6
 const SPRING_W := 9.0               # 위치 스프링 고유 진동수 [rad/s]
-# 추격
+# 추격(11-29 책임자: "너무 둔해서 오히려 더 멀미난다" -> 다시 잡음): 차 뒤에 거의 단단히 붙는다. 방향은 차의 헤딩을 짧은
+# 시간 상수(0.12 s)로, 요 속도 상한 없음. 차체 미끄럼각이 크면(15°에서 30°로 섞음) 헤딩 대신 속도 방향을 따라 스핀 때 화면이
+# 휙 돌지 않게. 위치 지연 0.06 s. 시선은 차 앞 2.2 m + 선회 안쪽으로 조금. 롤·피치는 따르지 않음(수평). 시야각 고정 62°,
+# 뒤 1.3 m · 높이 0.56 m(SPEC §5의 추적 자리). 예전 값(chase_old)은 전후 비교용으로만 남김(순환에 없음).
+const CH_HEAD_TAU := 0.12
+const CH_POS_TAU := 0.06
+const CH_BACK := 1.3
+const CH_UP := 0.56
+const CH_FOV := 62.0
+const CH_LOOK := 2.2
+const CH_SLIP_A := deg_to_rad(15.0)
+const CH_SLIP_B := deg_to_rad(30.0)
+# BEV(11-29): 바로 위에서 직교 투영, 차를 가운데. 방위 = 지도 고정(따라가기와 같은 방위) | 차 기준(차가 늘 위)
+const BEV_SPAN_DEFAULT := 14.0
+const BEV_SPAN_MIN := 4.0
+const BEV_SPAN_MAX := 60.0
+var bev_span := BEV_SPAN_DEFAULT
+var bev_heading := "map"
+var _ch_pos := Vector3.ZERO
+var _ch_head := 0.0
+var _ch_prev_head := 0.0
+var _ch_turn := 0.0
+var _bev_head := 0.0
+# 추격(예전 값, chase_old)
 const CHASE_BACK := 2.4
 const CHASE_UP := 1.25
 const CHASE_TAU := 0.6
@@ -47,6 +71,11 @@ var _from_fov := 50.0
 var _prev_target_focus := Vector3.ZERO
 
 
+func _ready() -> void:
+	bev_span = clampf(float(Prefs.get_value("bev_span", BEV_SPAN_DEFAULT)), BEV_SPAN_MIN, BEV_SPAN_MAX)
+	bev_heading = String(Prefs.get_value("bev_heading", "map"))
+
+
 func set_track_rect(r: Rect2) -> void:
 	track_rect = r
 	# 긴 축이 화면 가로에 눕도록: 코스가 시뮬 y로 길면 카메라는 시뮬 +x 쪽을 본다(그 반대도)
@@ -61,18 +90,30 @@ func set_mode(m: String, instant: bool = false) -> void:
 	var nm := m if (m in MODES or m in MENU_MODES) else "follow"
 	var was := mode
 	mode = nm
-	if instant or not is_inside_tree() or projection == PROJECTION_ORTHOGONAL or nm in ["top", "plan"]:
+	if instant or not is_inside_tree() or projection == PROJECTION_ORTHOGONAL or nm in ["top", "plan", "bev"]:
 		_blend_t = 1.0
 		_snap = true
 	elif was != nm:
 		_from = global_transform
 		_from_fov = fov
 		_blend_t = 0.0
-	if nm in ["follow", "chase"] and was != nm:
+	if nm in ["follow", "chase", "chase_old", "bev"] and was != nm:
 		_snap = true
 	if nm == "result" and was != nm:
 		orbit_yaw = 0.9
 	_apply_static()
+
+
+func set_bev_span(v: float) -> void:
+	bev_span = clampf(v, BEV_SPAN_MIN, BEV_SPAN_MAX)
+	if mode == "bev":
+		size = bev_span
+	Prefs.set_value("bev_span", bev_span)
+
+
+func set_bev_heading(h: String) -> void:
+	bev_heading = "car" if h == "car" else "map"
+	_snap = true
 
 
 func next_mode() -> String:
@@ -84,6 +125,12 @@ func next_mode() -> String:
 ## plan: 바로 위(정사영), 왼쪽 기둥(x 0~700)을 비켜 오른쪽 영역(x 720~1880, y 70~1130)에 코스를 맞춘다. 코스가 시뮬 y로
 ## 길면 90° 돌려 긴 축을 화면 가로로(편집·바퀴 기록 화면).
 func _apply_static() -> void:
+	if mode == "bev":
+		projection = PROJECTION_ORTHOGONAL
+		size = bev_span
+		near = 0.5
+		far = 80.0
+		return
 	if mode == "plan":
 		projection = PROJECTION_ORTHOGONAL
 		var rot := track_rect.size.y > track_rect.size.x * 1.1
@@ -117,24 +164,80 @@ func _apply_static() -> void:
 
 
 func _static_target(m: String) -> Array:
-	# 코스의 긴 축이 화면 가로에 눕게(따라가기와 같은 방위), 비스듬히 위에서. overview(준비·결과·코스 목록)는 왼쪽
-	# 기둥을 비켜 화면 오른쪽에 코스가 오게 바라보는 점을 옮긴다. full(주행 중 전체)은 가운데.
+	# 코스의 긴 축이 화면 가로에 눕게(따라가기와 같은 방위), 비스듬히 위에서. overview(준비·결과·코스 목록·기록)는 왼쪽 기둥을
+	# 비켜 화면 오른쪽 영역(x 760~1860, y 190~1100)에, full(주행 중 전체)은 HUD를 비켜 가운데(x 90~1830, y 230~1040)에
+	# 코스 외곽 상자가 꼭 들어가게 거리와 바라보는 점을 맞춘다(11-29: 13 m 코스가 목록 글자 밑으로, 44 m 코스가 화면 밖으로).
+	var key := [m, track_rect, get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1920, 1200)]
+	if _fit_cache.get("key") == key:
+		return _fit_cache.val
+	var region := Rect2(760, 190, 1100, 910) if m == "overview" else Rect2(90, 230, 1740, 810)
 	var c := track_rect.get_center()
-	var f := Vector2(_azimuth.x, -_azimuth.z)                  # 시뮬 좌표의 보는 방향
+	var f := Vector2(_azimuth.x, -_azimuth.z)                  # 시뮬 좌표의 보는 방향(화면 위쪽)
 	var r := Vector2(f.y, -f.x)                                 # 화면 오른쪽
 	var long_span := maxf(track_rect.size.x, track_rect.size.y)
 	var short_span := minf(track_rect.size.x, track_rect.size.y)
-	# 화면 가로 시야 약 60°: 긴 축이 화면 폭의 ~90 %(전체) 또는 ~60 %(조감, 오른쪽 영역)가 되는 거리
 	var d := maxf(long_span * 1.0, short_span * 1.6)
 	var tgt := c
-	if m == "overview":
-		d = maxf(long_span * 1.5, short_span * 2.0)
-		tgt = c - r * long_span * 0.33
-	var eye := Vector2(tgt.x, tgt.y) - f * d * 0.62
-	return [Transform3D(Basis(), Geo.to_godot(eye.x, eye.y, d * 0.80)).looking_at(Geo.to_godot(tgt.x, tgt.y, 0.0), Vector3.UP), 40.0]
+	var fov_v := 40.0
+	var out: Array = []
+	for it in 6:
+		var eye := tgt - f * d * 0.62
+		var tf := Transform3D(Basis(), Geo.to_godot(eye.x, eye.y, d * 0.80)).looking_at(Geo.to_godot(tgt.x, tgt.y, 0.0), Vector3.UP)
+		out = [tf, fov_v]
+		if not is_inside_tree():
+			break
+		var bb := _project_rect(tf, fov_v)
+		if bb.size.x <= 0.0:
+			break
+		var sc := maxf(bb.size.x / region.size.x, bb.size.y / region.size.y)
+		var px_m := d * 2.0 * tan(deg_to_rad(fov_v) * 0.5) / get_viewport().get_visible_rect().size.y   # 화면 1 px의 m(대략)
+		var off := region.get_center() - bb.get_center()
+		tgt = tgt - r * off.x * px_m + f * off.y * px_m * 1.4
+		d *= clampf(sc, 0.5, 2.0)
+	_fit_cache = {"key": key, "val": out}
+	return out
+
+
+var _fit_cache := {}
+
+
+## 코스 외곽 상자(바닥과 호스 높이)의 화면 위 상자: 이 자세의 카메라로
+func _project_rect(tf: Transform3D, fov_v: float) -> Rect2:
+	var keep := global_transform
+	var keep_fov := fov
+	global_transform = tf
+	fov = fov_v
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for x in [track_rect.position.x, track_rect.end.x]:
+		for y in [track_rect.position.y, track_rect.end.y]:
+			for z in [0.0, 0.3]:
+				var p3 := Geo.to_godot(x, y, z)
+				if is_position_behind(p3):
+					continue
+				var p := unproject_position(p3)
+				lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+				hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+	global_transform = keep
+	fov = keep_fov
+	return Rect2(lo, hi - lo) if hi.x > lo.x else Rect2()
 
 
 func _unhandled_input(ev: InputEvent) -> void:
+	if mode == "bev":
+		# BEV 확대·축소: 휠, PageUp/PageDown. 보이는 범위(m)는 Prefs에 남는다
+		var z := 0.0
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+			var mb0 := ev as InputEventMouseButton
+			z = -1.0 if mb0.button_index == MOUSE_BUTTON_WHEEL_UP else (1.0 if mb0.button_index == MOUSE_BUTTON_WHEEL_DOWN else 0.0)
+		elif ev.is_action_pressed("zoom_in"):
+			z = -1.0
+		elif ev.is_action_pressed("zoom_out"):
+			z = 1.0
+		if z != 0.0:
+			set_bev_span(bev_span * (1.15 if z > 0.0 else 1.0 / 1.15))
+			get_viewport().set_input_as_handled()
+		return
 	if mode != "show":
 		return
 	if ev is InputEventMouseButton:
@@ -143,6 +246,42 @@ func _unhandled_input(ev: InputEvent) -> void:
 			orbit_dist = maxf(1.2, orbit_dist * 0.9)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			orbit_dist = minf(30.0, orbit_dist * 1.1)
+
+
+## 추격(새 값): 위 설명. 차의 헤딩(보간된 차 자세)과 속도 방향을 미끄럼각으로 섞고, 짧은 시간 상수로 따른다.
+func _chase_target(dt: float) -> Transform3D:
+	var cg := follow.global_transform if follow else Transform3D(Basis(), _car_pos())
+	var fx := cg.basis.x
+	var head := atan2(-fx.z, fx.x)                       # Godot 평면에서 시뮬 yaw와 같은 각
+	var vel := _car_vel()
+	var sp := Vector2(vel.x, vel.z).length()
+	var want := head
+	if sp > 1.0:
+		var vdir := atan2(-vel.z, vel.x)
+		var slip := absf(wrapf(vdir - head, -PI, PI))
+		var w := smoothstep(CH_SLIP_A, CH_SLIP_B, slip)
+		want = head + wrapf(vdir - head, -PI, PI) * w
+	if _snap:
+		_ch_head = want
+		_ch_pos = cg.origin
+		_ch_prev_head = want
+		_ch_turn = 0.0
+	else:
+		# 앞먹임: 차가 이번 주기에 돈 만큼·간 만큼 먼저 옮기고, 남은 차이만 시간 상수로 줄인다(일정한 선회·속도에서 뒤처짐 0 —
+		# 앞먹임 없이 0.12 s로 따르면 요 속도 3 rad/s에서 20° 뒤처지고 6 m/s에서 0.35 m 뒤처져 차가 화면에서 움직였다)
+		var rate := wrapf(want - _ch_prev_head, -PI, PI) / maxf(dt, 1e-3)
+		_ch_turn = lerpf(_ch_turn, rate, 1.0 - exp(-dt / 0.15))
+		_ch_head = wrapf(_ch_head + _ch_turn * dt, -PI, PI)
+		_ch_head = wrapf(_ch_head + wrapf(want - _ch_head, -PI, PI) * (1.0 - exp(-dt / CH_HEAD_TAU)), -PI, PI)
+		_ch_pos += Vector3(vel.x, 0.0, vel.z) * dt
+		_ch_pos = _ch_pos.lerp(cg.origin, 1.0 - exp(-dt / CH_POS_TAU))
+	_ch_prev_head = want
+	var fwd := Vector3(cos(_ch_head), 0.0, -sin(_ch_head))
+	var left := Vector3(-sin(_ch_head), 0.0, -cos(_ch_head))
+	var eye := _ch_pos - fwd * CH_BACK + Vector3.UP * CH_UP
+	var inside := clampf(_ch_turn * 0.04, -0.15, 0.15)       # 선회 안쪽으로 시선 조금(요 속도 1 rad/s에 4 cm, 15 cm까지)
+	var look := _ch_pos + fwd * CH_LOOK + left * inside
+	return Transform3D(Basis(), eye).looking_at(look, Vector3.UP)
 
 
 func _car_pos() -> Vector3:
@@ -168,7 +307,7 @@ func _process(dt: float) -> void:
 		target = st[0]
 		tfov = st[1]
 		near = 0.1
-		far = 200.0
+		far = maxf(200.0, maxf(track_rect.size.x, track_rect.size.y) * 5.0)        # 큰 코스(40 m 넘는)도 끝까지
 	elif mode == "result":
 		# 결과: 차 뒤 3/4 자리에서 천천히 돈다(초당 4°)
 		orbit_yaw += dt * deg_to_rad(4.0)
@@ -179,6 +318,47 @@ func _process(dt: float) -> void:
 		var eye2 := car2.origin + d2 * 1.25 + Vector3.UP * 0.42
 		target = Transform3D(Basis(), eye2).looking_at(car2.origin + Vector3.UP * 0.06 - side2 * 0.28, Vector3.UP)
 		tfov = 46.0
+		near = 0.03
+		far = 80.0
+	elif mode in ["garage", "garage_steer", "garage_sensor"]:
+		var cg := follow.global_transform if follow else Transform3D()
+		var fg := cg.basis.x.normalized()
+		var sg := cg.basis.z.normalized()
+		var eye_g: Vector3
+		var look_g: Vector3
+		match mode:
+			"garage":
+				eye_g = cg.origin + fg * 0.78 - sg * 0.62 + Vector3.UP * 0.42
+				look_g = cg.origin + Vector3.UP * 0.07 + sg * 0.30 - fg * 0.02
+				tfov = 46.0
+			"garage_steer":
+				eye_g = cg.origin + fg * 0.95 - sg * 0.22 + Vector3.UP * 0.16
+				look_g = cg.origin + fg * 0.10 + sg * 0.28 + Vector3.UP * 0.07
+				tfov = 44.0
+			_:
+				eye_g = cg.origin - fg * 2.6 + sg * 0.0 + Vector3.UP * 3.4
+				look_g = cg.origin + fg * 3.2 + sg * 1.6
+				tfov = 62.0
+		target = Transform3D(Basis(), eye_g).looking_at(look_g, Vector3.UP)
+		near = 0.02
+		far = 80.0
+	elif mode == "bev":
+		var cb := follow.global_transform if follow else Transform3D(Basis(), _car_pos())
+		var up_dir := _azimuth
+		if bev_heading == "car":
+			var fb := cb.basis.x
+			var hb := atan2(-fb.z, fb.x)
+			_bev_head = hb if _snap else _bev_head + wrapf(hb - _bev_head, -PI, PI) * (1.0 - exp(-dt / 0.06))
+			up_dir = Vector3(cos(_bev_head), 0.0, -sin(_bev_head))
+		target = Transform3D(Basis(), cb.origin + Vector3.UP * 25.0).looking_at(cb.origin, up_dir)
+		projection = PROJECTION_ORTHOGONAL
+		size = bev_span
+		near = 0.5
+		far = 80.0
+		_blend_t = 1.0
+	elif mode == "chase":
+		target = _chase_target(dt)
+		tfov = CH_FOV
 		near = 0.03
 		far = 80.0
 	elif mode == "wheel":

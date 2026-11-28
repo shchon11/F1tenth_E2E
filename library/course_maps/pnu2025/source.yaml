@@ -49,35 +49,26 @@ maps:
     - 차로 폭 중앙 약 2.0 m(ICCAS 2024 2.1~2.2, IV 2024 1.8), 팀 중심선 45.9 m
     - '한계: 호스 두께로는 해상도 값이 틀린 경우만 걸러지고, 한 방향으로만 줄어든 경우는 못 거름'
   cleaning:
-    wall_polys:
-    - - - 4.95
-        - -1.15
-      - - 5.3
-        - -1.15
-      - - 5.3
-        - 0.8
-      - - 4.95
-        - 0.8
-    - - - 7.3
-        - -6.75
-      - - 9.95
-        - -6.75
-      - - 9.95
-        - -6.35
-      - - 7.3
-        - -6.35
+    gap_walls:
+    - - - 5.25
+        - 0.6
+      - - 4.7
+        - -0.95
+    - - - 7.45
+        - -6.4
+      - - 9.6
+        - -6.6
     guide: /data/tenth/map_paths/PNU-HYUNSONG-2025_columncat-jeoktoma/csv__pnu_champ__centerline.csv
     guide_recenter: false
-  cleaning_note: 팀 자신의 트랙 경계(csv/pnu_champ/outer_bound·inner_bound, 픽셀 좌표)가 L자 섬 둘레만 코스로 둠. 위 호스 끝과 상자 사이, 상자 아래 오른쪽을 막아 오른쪽 띠(상자·오른쪽 통로)를 코스
-    밖으로 뺌. 중심선 = 팀 중심선.
+  cleaning_note: '최소 정리(원본 격자·벽 그대로). 코스 밖 막음: 팀 경계 자료 근거 — 팀 트랙 경계(outer_bound)가 코스 밖으로 둔 오른쪽 띠의 입구 두 곳만 0.10 m 선으로 막음. 중심선 = 팀 중심선(L자 섬 둘레).'
   direction:
     value: ccw
     evidence: 1위 팀의 lane_optimal·traj_race_cl·centerline이 모두 반시계, 스택 설정 clockwise False. 중심선은 팀 중심선(csv/pnu_champ/centerline.csv)을 그대로 씀
   measured_cleaned:
     length_m: 45.0
-    width_min_m: 1.44
-    width_median_m: 2.02
-    lane_area_m2: 97.8
+    width_min_m: 1.49
+    width_median_m: 2.04
+    lane_area_m2: 98.6
     size_m:
     - 11.0
     - 18.4

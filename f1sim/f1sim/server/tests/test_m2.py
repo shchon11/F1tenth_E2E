@@ -197,12 +197,12 @@ def test_course_names_unique_and_registered():
     cat = LIB.Library().catalog()
     names = [c["name"] for c in cat["courses"]]
     assert len(names) == len(set(names))
+    # 11-29 PM: 현장 스캔(SLAM) 지도만 남김. ICRA 2026 결승 Ground·예선, IROS 2026, RoboRacer China 2026(도면·그림), CPS-IoT Week 2023·CPS Week 2018·
+    # ESWeek 2018·CPS-IoT Week 2019(대회 근거 약함)는 library/courses_hold/로 보류(docs/pm/maps-register-2026-11-29/FILTER)
     assert names == ["IFAC 2026", "ICCAS 2025", "ICRA 2022",           # 실제 대회 지도만(PM 11-29)
-                     # 11-29 등록(docs/pm/maps-register-2026-11-29): 공개 저장소에서 모은 대회 지도, order = 연도 내림차순
-                     "IROS 2026", "IV 2026", "ICRA 2026 Classic", "ICRA 2026 예선", "ICRA 2026 결승 Ground",
-                     "RoboRacer China 2026", "ICRA 2025", "PNU-HYUNSONG Championship 2025", "ICCAS 2024", "IV 2024",
-                     "CDC 2024", "ICRA 2023 긴 배치", "ICRA 2023 짧은 배치", "CPS-IoT Week 2023", "German Open 2022",
-                     "CPS-IoT Week 2019", "CPS Week 2018", "ESWeek 2018"]
+                     # 11-29 등록(docs/pm/maps-register-2026-11-29): 공개 저장소에서 모은 대회장 스캔 지도, order = 연도 내림차순
+                     "IV 2026", "ICRA 2026 Classic", "ICRA 2025", "PNU-HYUNSONG Championship 2025", "ICCAS 2024", "IV 2024",
+                     "CDC 2024", "ICRA 2023 긴 배치", "ICRA 2023 짧은 배치", "German Open 2022"]
     ifac = next(c for c in cat["courses"] if c["name"] == "IFAC 2026")
     assert "korea26_scan" in ifac["detail"]["track"]
     shorts = [r["short"] for r in cat["rules"] if r["available"] and r["format"] == "qualifier"]

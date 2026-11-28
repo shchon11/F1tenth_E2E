@@ -64,13 +64,37 @@ def _apply_profile(cfg, prof: Optional[dict]):
     return cfg
 
 
+def _neutral_lut(sim, device=None):
+    """`map_controller.nominal_lut`과 같되 서보 이득 1·트림 0인 차로 만든 조향표(이중 보정 방지, 위 설명)."""
+    import torch
+    from .. import map_controller as M
+    nominal = dict(sim.params.nominal)
+    nominal["steer_bias"] = 0.0
+    nominal["steer_gain"] = 1.0
+    P_row = {k: torch.tensor([float(v)]) for k, v in nominal.items()}
+    mu_nom = float(nominal["mu"])
+    return M.lut_for(P_row, [mu_nom * g for g in M.GRIP_LEVELS], wheel=bool(sim.wheel_model), dt=float(sim.dt),
+                     s_max=float(nominal["s_max"]), device=device if device is not None else sim.state.device)
+
+
+def _trained_limits(orig_fn):
+    """`plan_steps.Limits.from_nominal`을 감싸: 차의 명목값·조향표 대신 params.py 기본 차(학습한 차)의 것으로 한계를 만든다."""
+    def from_trained(nominal, lut, grip_level, device, margin=None):
+        from ..params import Config
+        from .. import map_controller as M
+        lut_t, nom_t = M.config_lut(Config(), device="cpu")
+        return orig_fn(nom_t, lut_t, grip_level, device, margin=margin)
+    return from_trained
+
+
 class Engine:
     """세션 하나: 만들기, 한 제어 주기 진행, 상태 읽기, 상자 치우기, 처음부터."""
 
     def __init__(self, *, ckpt: str, track: str, device: str, exec_mode: str = "real", ego: Optional[dict] = None,
                  profile: Optional[str] = None, boxes: Optional[List[dict]] = None, start_behind_m: float = 1.0,
                  start_s: float = 0.0, stage: Optional[Callable[[str, str], None]] = None,
-                 initial_alive: Optional[List[bool]] = None, start_xy: Optional[tuple] = None):
+                 initial_alive: Optional[List[bool]] = None, start_xy: Optional[tuple] = None,
+                 car_overrides: Optional[Dict[str, dict]] = None, lut_neutral: bool = True, plan_limits: str = "car"):
         import torch
         from ..learn import watch as _watch
         from ..viewer import sim_worker as W
@@ -105,7 +129,32 @@ class Engine:
         self.cfg = cfg
         orig = _watch.viewer_config
         prof = self.prof
-        _watch.viewer_config = lambda compile_enabled, randomize=True: _apply_profile(orig(compile_enabled, randomize), prof)
+        car_ov = dict(car_overrides or {})
+        self.car_overrides = car_ov
+
+        def _cfg(compile_enabled, randomize=True):
+            c = _apply_profile(orig(compile_enabled, randomize), prof)
+            if car_ov:
+                from .cars import apply_config
+                apply_config(c, car_ov)
+            return c
+        _watch.viewer_config = _cfg
+        # 조향표(11-29 PM 진단 app-drive-diag): MAP의 조향표는 `nominal_lut`가 차의 명목 매개변수로 만든다. 프로필·차의 서보 이득
+        # (1.035)과 트림(−0.023 rad)이 표에 들어가고, env의 `_calibrate_tracker`가 추종기 출력에서 같은 보정을 한 번 더 되돌려
+        # 직진 부근 바퀴 각이 ±1.3° 계단이 됐다(2 Hz 흔들림 -> 헤어핀 조향 포화 -> 스핀). 서보 보정은 env가 맡으므로 표는 언제나
+        # 이득 1·트림 0인 서보로 만든다(차 값이 무엇이든 이중 보정이 생기지 않는 구조). 물리는 그대로.
+        from .. import map_controller as _M
+        orig_lut = _M.nominal_lut
+        self.lut_neutral = bool(lut_neutral)
+        if self.lut_neutral:
+            _M.nominal_lut = _neutral_lut
+        # 계획 한계(선택, 기본 끔): 학습된 드라이버의 계획(-1..1 행동 -> 곡률·가감속)은 조향표 최대 횡가속과 차의 가속·제동
+        # 한계로 풀린다. "trained" = 드라이버가 학습한 차(params.py 기본 차)의 한계로 푼다 -> 차 값이 바뀌어도 같은 출력이 같은 계획
+        from .. import plan_steps as _PS
+        orig_lim = _PS.Limits.__dict__["from_nominal"]
+        self.plan_limits = str(plan_limits or "car")
+        if self.plan_limits == "trained":
+            _PS.Limits.from_nominal = staticmethod(_trained_limits(orig_lim.__func__))
         t0 = time.perf_counter()
         try:
             self.worker._build_hold(True)        # 이 프로세스에 다른 세션이 없음 -> CUDA 그래프 캡처 허용
@@ -113,6 +162,8 @@ class Engine:
         finally:
             self.worker._build_hold(False)
             _watch.viewer_config = orig
+            _M.nominal_lut = orig_lut
+            _PS.Limits.from_nominal = orig_lim
         self.build_s = time.perf_counter() - t0
         s = self.session
         self.env = env = s["env"]
@@ -200,6 +251,7 @@ class Engine:
                 "device": self.device, "cuda_graphs": self.fastpath, "build_s": round(self.build_s, 2),
                 "mode": s.get("mode"), "kind": s.get("state_kind"), "ego": s.get("ego_kind"),
                 "policy_idle": bool(s.get("policy_idle")), "exec": self.exec_mode,
+                "steer_table": "neutral" if self.lut_neutral else "car", "plan_limits": self.plan_limits,
                 "info": s.get("info_line", ""), "log": list(self.ctl.log)[-12:]}
 
     # ------------------------------------------------------------------ 진행

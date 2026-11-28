@@ -231,4 +231,14 @@ class Library:
              "reference_only": True,
              "summary": "궤적을 계획대로 정확히 달립니다. 훈련 조건이며 실차에서는 일어나지 않으므로 참고용입니다."},
         ]
-        return {"courses": courses, "drivers": drivers, "rules": rules, "physics": physics, "execs": execs}
+        # 차(M3): 차고의 차 자료 + 드라이버마다 호환(ok | warn | no). 기본 차 파일이 없으면 프로필에서 만든다
+        from . import cars as CARS
+        CARS.ensure_default()
+        cars = []
+        for c in CARS.load_all():
+            compat = CARS.compat_table(c, self.drivers)
+            cars.append({"id": c["id"], "name": c["name"], "builtin": bool(c.get("builtin")), "parts": c.get("parts", {}),
+                         "compat": {k: v["level"] for k, v in compat.items()},
+                         "why": {k: v["reasons"] for k, v in compat.items() if v["reasons"]},
+                         "runnable": sum(1 for v in compat.values() if v["level"] != "no")})
+        return {"courses": courses, "drivers": drivers, "rules": rules, "physics": physics, "execs": execs, "cars": cars}

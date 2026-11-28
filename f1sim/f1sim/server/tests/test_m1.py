@@ -160,8 +160,8 @@ def test_cpu_session_baseline_and_independent_rescore(tmp_path, monkeypatch):
     q = Q.QualiSession(LIB.Library(), {"course": "kr26-hall", "driver": "ftg", "duration_s": 17.0, "remove_at_s": 5.0,
                                        "boxes": {"source": "saved", "index": 2, "count": 3}}, device="cpu")
     assert q.engine.facts()["walls"] == "smooth"                          # 매끄러운 판(1.25 cm 격자)
-    chk = q.check
-    assert chk["checked"] > 10 and chk["same"] == chk["checked"] and not chk["differs"]   # 물리 프로필이 실제로 들어감
+    chk = q.car_check                                                     # M3: 기본 차(차고)의 값이 실제로 들어감
+    assert chk["checked"] > 30 and chk["same"] == chk["checked"] and not chk["differs"]
     tm = q.track_message()
     assert tm["hoses"] and all(len(h["xy"]) == len(h["r"]) for h in tm["hoses"])
     removed = False

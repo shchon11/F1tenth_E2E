@@ -48,14 +48,14 @@ maps:
   measured_cleaned:
     length_m: 59.4
     width_min_m: 1.44
-    width_median_m: 1.96
+    width_median_m: 1.95
     lane_area_m2: 132.3
     size_m:
     - 24.45
     - 8.2
     holes_m2:
-    - 16.96
-    - 4.63
+    - 16.76
+    - 4.69
   search_record:
     maps:
     - event: ICRA 2023 F1TENTH race (London)
@@ -136,7 +136,7 @@ maps:
     - 22.4
     - 7.0
     holes_m2:
-    - 23.8
+    - 23.83
   search_record:
     maps:
     - event: ICRA 2023 F1TENTH race (London)

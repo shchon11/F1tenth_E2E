@@ -69,7 +69,7 @@ func _build() -> void:
 	Kit.word_button(_words, "바퀴 기록").pressed.connect(func(): show_page("laps"))
 	Kit.word_button(_words, "다시 보기").pressed.connect(func(): replay_pressed.emit())
 	Kit.word_button(_words, "나가기").pressed.connect(func(): change_pressed.emit())
-	_course_l = Kit.top_right(_score, [["코스", "course"], ["드라이버", "driver"], ["실행", "exec"]])
+	_course_l = Kit.top_right(_score, [["코스", "course"], ["드라이버", "driver"], ["차", "car"], ["실행", "exec"]])
 	# 바퀴 기록
 	_laps = Control.new()
 	_laps.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -84,7 +84,7 @@ func _build() -> void:
 	Kit.veil(_laps, 0.42)
 	Kit.title(_laps, "바퀴 기록")
 	_rows = Kit.column(_laps, 280, 4)
-	_laps_vals = Kit.top_right(_laps, [["세게 닿은 것만", "hard"], ["접촉", "n"]])
+	_laps_vals = Kit.top_right(_laps, [["세게 닿은 것만", "hard"], ["접촉", "n"], ["스핀", "spins"]])
 
 
 func _big(name: String, unit: String) -> Array:
@@ -119,6 +119,7 @@ func bind(res: Dictionary, _track: Dictionary = {}) -> void:
 	_course_l.course.text = String(lb.get("course", "—"))
 	_course_l.driver.text = String(lb.get("driver", "—"))
 	_course_l.exec.text = String(lb.get("exec_label", "—"))
+	_course_l.car.text = String(lb.get("car", "—"))
 	Kit.word_button(_words, "다시 보기").disabled = String((res.get("files", {}) as Dictionary).get("replay", "")) == ""
 	# 바퀴 기록
 	for b in _row_btns:
@@ -140,6 +141,7 @@ func bind(res: Dictionary, _track: Dictionary = {}) -> void:
 	Kit.word_button(back, "뒤로").pressed.connect(func(): show_page("result"))
 	_laps_vals.hard.text = "%d바퀴" % int((res.get("score_hard_only", {}) as Dictionary).get("best_clean_streak", 0))
 	_laps_vals.n.text = str(contacts.size())
+	_laps_vals.spins.text = str(int(res.get("spins", 0)))           # 스핀(접촉과 따로 셈, 11-29). 옛 결과에는 없음 -> 0
 	# 들어올 때 초점: 최고 랩 줄
 	_sel_lap = 0
 	for r in laps:
@@ -170,6 +172,8 @@ func _lap_row(r: Dictionary, best: Variant, contacts: Array) -> Button:
 	h.add_child(nl)
 	if int(r.get("contacts", 0)) > 0:
 		h.add_child(Kit.label("접촉 %d" % int(r.contacts), &"Row26"))
+	if int(r.get("spins", 0)) > 0:
+		h.add_child(Kit.label("스핀 %d" % int(r.spins), &"Row26"))
 	var is_best: bool = best != null and absf(float(r.time) - float(best)) < 1e-9
 	h.add_child(Kit.label(Fmt.lap(r.time), &"Cell30", Look.WHITE if is_best else Look.DIM))
 	# 펼친 줄(초점일 때만): 상자 · 벽 · 세게
@@ -182,7 +186,8 @@ func _lap_row(r: Dictionary, best: Variant, contacts: Array) -> Button:
 	for kv in [["상자", mine.filter(func(c): return String(c.kind) == "box").size()],
 			["벽", mine.filter(func(c): return String(c.kind) == "wall").size()],
 			["세게", mine.filter(func(c): return bool(c.get("hard", false))).size()],
-			["스침", mine.filter(func(c): return bool(c.get("graze", false))).size()]]:
+			["스침", mine.filter(func(c): return bool(c.get("graze", false))).size()],
+			["스핀", int(r.get("spins", 0))]]:
 		var s := VBoxContainer.new()
 		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		s.add_theme_constant_override("separation", -4)
@@ -255,6 +260,11 @@ func _draw_lap() -> void:
 		else:
 			_overlay.draw_circle(p, 10.0, Color(0.06, 0.07, 0.08))
 			_overlay.draw_arc(p, 10.0, 0.0, TAU, 32, Look.WHITE, 3.5, true)
+	# 스핀 자리: 3/4만 이어진 고리(주행 중 신호와 같은 모양)
+	for sp in result.get("spin_list", []):
+		if int(sp.get("lap", 0)) != _sel_lap:
+			continue
+		_overlay.draw_arc(_to_screen(float(sp.x), float(sp.y)), 13.0, 0.0, TAU * 0.75, 32, Look.WHITE, 3.5, true)
 
 
 func _process(_dt: float) -> void:

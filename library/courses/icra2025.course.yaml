@@ -1,14 +1,14 @@
 schema: tenth.course/1
 id: icra2025
 name: "ICRA 2025"
-summary: "ICRA 2025 RoboRacer 대회(애틀랜타) 코스. 팀 AuRoRus가 가져온 대회 지도(해상도 0.05 m 판; 0.07로 잘못 적힌 사본은 버림)."
+summary: "ICRA 2025 RoboRacer 대회(애틀랜타) 코스. 팀(Shreyas0812)이 대회장에서 SLAM으로 만든 지도에서 잔상만 지운 것."
 order: 20
 track: real:icra2025
 walls: smooth
 duct_diameter: {v: 0.30, u: m, src: assumed}
 direction: cw
-direction_note: "AuRoRus info.json 출발·결승선(y축이 아래로 향함을 뒤집어 해석), Shreyas0812가 직접 주행해 기록한 manual_wp, PascalBjorstorp icra_2025.csv가 모두 시계"
-start: {x: 1.011, y: 0.416}
+direction_note: "Shreyas0812가 이 지도 위에서 직접 주행해 기록한 manual_wp(시계), AuRoRus info.json 출발선, PascalBjorstorp icra_2025.csv도 시계. 중심선은 manual_wp_spline을 차로 가운데로 옮긴 것"
+start: {x: 1.112, y: 0.412}
 start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
 sectors: 3
 measured: {length_m: 102.7, min_width_m: 1.02, median_width_m: 1.48, size_m: [26.2, 13.5]}

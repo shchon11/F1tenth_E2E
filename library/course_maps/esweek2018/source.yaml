@@ -38,16 +38,17 @@ maps:
     value: null
     evidence: '모름: 경로 파일 없음. 중심선은 반시계로 둠'
   measured_cleaned:
-    length_m: 59.3
-    width_min_m: 1.56
-    width_median_m: 2.24
-    lane_area_m2: 135.9
+    length_m: 59.6
+    width_min_m: 1.57
+    width_median_m: 2.27
+    lane_area_m2: 136.9
     size_m:
     - 10.55
     - 22.85
     holes_m2:
-    - 10.26
-    - 1.37
+    - 9.45
+    - 1.2
+    - 0.24
   search_record:
     maps:
     - event: ESWeek 2018 F1TENTH race (Torino) - organizer simulator map

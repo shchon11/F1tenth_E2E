@@ -34,6 +34,7 @@ def load_replay(path: str) -> Dict[str, Any]:
     result = None
     rows: Dict[str, List[float]] = {k: [] for k in ("t",) + FIELDS}
     t_left: List[float] = []
+    plans: List[np.ndarray] = []        # 드라이버 궤적(상태 프레임의 plan, k x 3: x, y, 속도). 없으면 빈 배열
     box_track: List[list] = []          # [t, [[i, x, y, yaw], ...]] 바뀔 때만
     events: List[dict] = []
     last_boxes = None
@@ -47,6 +48,7 @@ def load_replay(path: str) -> Dict[str, Any]:
             gen = m.get("gen")
             rows = {kk: [] for kk in rows}
             t_left, box_track, events, last_boxes = [], [], [], None
+            plans = []
         elif k == "state":
             if gen is not None and m.get("gen") != gen:
                 continue
@@ -62,6 +64,10 @@ def load_replay(path: str) -> Dict[str, Any]:
                 v = c.get(f)
                 rows[f].append(float(v) if isinstance(v, (int, float, bool)) and v is not None else float("nan"))
             t_left.append(float(m.get("t_left") or 0.0))
+            pl = m.get("plan")
+            if isinstance(pl, dict) and "$nd" in pl:
+                pl = wire.from_nd(pl)
+            plans.append(np.asarray(pl, np.float32).reshape(-1) if pl is not None else np.zeros(0, np.float32))
             bx = [list(p) for p in (m.get("boxes") or [])] if m.get("boxes_on") else []
             key = [(int(p[0]), round(p[1], 3), round(p[2], 3), round(p[3], 3)) for p in bx]
             if key != last_boxes:
@@ -76,6 +82,13 @@ def load_replay(path: str) -> Dict[str, Any]:
         raise ValueError("기록에 코스 또는 주행 상태가 없습니다")
     frames = {kk: np.asarray(vv, np.float32) for kk, vv in rows.items()}
     frames["t_left"] = np.asarray(t_left, np.float32)
+    # 궤적: 프레임마다 길이가 같지 않을 수 있어 가장 긴 것에 맞춰 NaN으로 채운 n x W 를 한 줄로(앱이 W씩 잘라 읽음)
+    W = max((len(p_) for p_ in plans), default=0)
+    if W > 0:
+        pm = np.full((len(plans), W), np.nan, np.float32)
+        for i, p_ in enumerate(plans):
+            pm[i, :len(p_)] = p_
+        frames["plan"] = pm.reshape(-1)
     tr = {kk: vv for kk, vv in track.items() if kk not in ("k", "v")}
     return {"path": path, "name": os.path.basename(path), "track": tr, "session": session or {}, "frames": frames,
-            "n": int(len(rows["t"])), "boxes_track": box_track, "events": events, "result": result}
+            "n": int(len(rows["t"])), "boxes_track": box_track, "events": events, "result": result, "plan_w": int(W)}

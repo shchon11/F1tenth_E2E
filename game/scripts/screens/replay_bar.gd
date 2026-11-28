@@ -127,10 +127,24 @@ func _emit() -> void:
 	var sess: Dictionary = data.get("session", {})
 	var st := {"t": float(ts[i]), "status": "running" if playing else "paused", "cars": [car], "scans": [],
 		"t_left": g.call("t_left"), "duration_s": float(sess.get("duration_s", t1)), "boxes": poses,
-		"boxes_on": not poses.is_empty(), "alive": _alive(poses), "plan": null}
+		"boxes_on": not poses.is_empty(), "alive": _alive(poses), "plan": _plan_at(fr, i)}
 	if absf(float(ts[i]) - _last_emit_t) > 1e-6:
 		_last_emit_t = float(ts[i])
 		frame.emit(st)
+
+
+## 그 프레임의 드라이버 궤적(기록에 있으면): 한 줄로 온 n × W 에서 W개를 잘라 NaN(채운 칸)을 뺀다
+func _plan_at(fr: Dictionary, i: int) -> Variant:
+	var w := int(data.get("plan_w", 0))
+	var all: PackedFloat32Array = fr.get("plan", PackedFloat32Array())
+	if w <= 0 or all.size() < (i + 1) * w:
+		return null
+	var out := PackedFloat32Array()
+	for k in range(i * w, (i + 1) * w):
+		if is_nan(all[k]):
+			break
+		out.append(all[k])
+	return out if out.size() >= 6 else null
 
 
 func _alive(poses: Array) -> Array:

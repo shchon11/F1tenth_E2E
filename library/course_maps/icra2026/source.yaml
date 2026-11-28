@@ -6,16 +6,26 @@ maps:
   event: ICRA 2026 RoboRacer Autonomous Racing Competition (27th), 빈, 2026-06-01~05 — Classic
   course_name: ICRA 2026 Classic
   grade: A
-  grade_reason: 주최 측 배포(f1tenth/icra2026_race track/, 대회 사이트 race_resources 링크)
+  grade_reason: 팀 cedrichld가 대회 첫날 올린 'ICRA actual map'(2026-06-01, JacobBau04에 같은 파일) + 주최 측 Classic 도면과 1.00배 겹침
   source:
-    repo: f1tenth/icra2026_race
-    path: track/icra2026_classic.{pgm,yaml}
-    last_commit: d2f41555
-    commit_date: '2026-08-27'
-    commit_message: 'Resources: Add track map files'
-    license: NOASSERTION (GitHub 'Other')
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    path: mppi_bringup/maps/ICRA_1.{pgm,yaml} (+ waypoints/old/ICRA/ICRA_11.csv)
+    tree_commit: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    last_commit: 1e9096293ae3864b2cc0813648c427ceac3c98d0
+    commit_date: '2026-06-01'
+    commit_message: updating with ICRA actual map + raceline
+    license: MIT
   files:
     original:
+    - file: original/icra2026_classic/ICRA_1.yaml
+      bytes: 126
+      sha256: 7ba124887c26384eee0cb39e8ac58e777ab1fa1937b2d5a57c5072d10eb9764c
+      from: /data/tenth/map_candidates/github/ICRA-2026_cedrichld_opp_aware_mppi_f1tenth/ICRA_1.yaml
+    - file: original/icra2026_classic/ICRA_1.pgm
+      bytes: 139165
+      sha256: 31ccbb029b803623af2b7a830d1037e54c8bd38868618aeba81dfd2c95a31e3b
+      from: /data/tenth/map_candidates/github/ICRA-2026_cedrichld_opp_aware_mppi_f1tenth/ICRA_1.pgm
     - file: original/icra2026_classic/icra2026_classic.yaml
       bytes: 128
       sha256: 8691d32e508efe4b02b7e0e9b5b8cdec6588e29eb34ff6030bec2227de8cb8ec
@@ -24,171 +34,124 @@ maps:
       bytes: 947062
       sha256: f03f22904ebbbbda11e110fe528815aeb92d79a3ec7dfb1ef7a2326128a28f60
       from: /data/tenth/map_candidates/intl/ICRA-2026_f1tenth-official/icra2026_classic.pgm
-    - file: original/icra2026_classic/src__base_system__rbsf_worlds__tracks__icra2026_classic__icra2026_classic_centerline.csv
-      bytes: 26707
-      sha256: b9a10ff144c7cd0d179860f0e446ee31267c7a598c24d9f7443b8fcdfc06db68
-      from: /data/tenth/map_paths/ICRA-2026_f1tenth-official/src__base_system__rbsf_worlds__tracks__icra2026_classic__icra2026_classic_centerline.csv
+    - file: original/icra2026_classic/mppi_bringup__waypoints__old__ICRA__ICRA_11.csv
+      bytes: 50424
+      sha256: b57c06d77d8ff70c7f3edba2a40c664c48c8caa8dde071e231e4645561787ca9
+      from: /data/tenth/map_paths/ICRA-2026_cedrichld_opp_aware_mppi_f1tenth/mppi_bringup__waypoints__old__ICRA__ICRA_11.csv
     cleaned:
     - icra2026_classic.yaml
     - icra2026_classic.pgm
     - icra2026_classic_centerline.csv
     - icra2026_classic_clean_info.json
   scale:
-    verdict: 1.00 (확인, 해상도 0.019 그대로)
-    evidence:
-    - '팀 SLAM cedrichld ICRA_1(''ICRA actual map''): IoU 0.926, 축척 1.000 (docs/pm/maps-register-2026-11-29/overlay/icra2026_classic_vs_teamscan.png)'
-    - 'AuRoRus 예선 지도: IoU 0.785, 축척 1.000 (docs/pm/maps-register-2026-11-29/overlay/icra2026_classic_vs_quali.png)'
-  cleaning:
-    close_m: 0.25
-    direction: ccw
-    wall_polys:
-    - - - -17.5
-        - 1.2
-      - - -14.45
-        - 1.2
-      - - -14.45
-        - 4.3
-      - - -17.5
-        - 4.3
-    - - - -9.55
-        - -8.6
-      - - -9.25
-        - -8.6
-      - - -9.25
-        - -6.55
-      - - -9.55
-        - -6.55
-  cleaning_note: '점선 경계(블록 줄, 틈 0.4 m 미만)를 반지름 0.25 m 닫힘 연산으로 막힌 벽으로 이음. 0.019 m 격자를 0.05 m로 다시 그림. 왼쪽 아래 J자 경계의 바깥(바깥벽 사이)은 코스 밖: 두 팀 경로(RobeSafe
-    중심선, cedrichld 대회 웨이포인트)가 모두 J 안쪽 -> J 위 끝·오른쪽 끝에서 바깥벽까지 막음(wall_polys). 막은 곳 옆에 막다른 작은 주머니 둘이 남음.'
-  direction:
-    value: ccw
-    evidence: cedrichld 대회 웨이포인트 ICRA_1~12(2026-06-01~03), RobeSafe 중심선, AuRoRus 예선 출발선이 모두 반시계
-  measured_cleaned:
-    length_m: 81.5
-    width_min_m: 1.44
-    width_median_m: 1.99
-    lane_area_m2: 170.0
-    size_m:
-    - 17.4
-    - 16.1
-    holes_m2:
-    - 52.27
-  search_record:
-    error: /data/tenth/map_candidates/intl/ICRA-2026_f1tenth-official/source.yaml 읽기 실패
-- id: icra2026_quali
-  event: ICRA 2026 RoboRacer (27th), 빈 — 예선(Quali)
-  course_name: ICRA 2026 예선
-  grade: A
-  grade_reason: 팀 AuRoRus가 가져온 대회 지도(info.json source 'imported'), 공식 Classic과 1.00배로 겹침
-  source:
-    repo: Noce99/AuRoRus
-    branch: master
-    path: 'maps/Vienna_2026_Quali/map.tiff (+ info.json: 출발·결승선 좌표 있음)'
-    tree_commit: 5175016a876335ab0a8bc971b7d71359fe5aa0b0
-    last_commit: cdb60f6d
-    commit_date: '2026-10-02'
-    license: Apache-2.0
-  files:
-    original:
-    - file: original/icra2026_quali/map.yaml
-      bytes: 181
-      sha256: 385d466e3e1680eae0382083f00e9a94324592b12f1874da91484b817ad586f2
-      from: /data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Quali/map.yaml
-    - file: original/icra2026_quali/map.png
-      bytes: 2894
-      sha256: f8a933e0542e5d5f76cb38cf8a0af7d2f2fee3282a61dee8f3313b89ae439a2d
-      from: /data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Quali/map.png
-    - file: original/icra2026_quali/map.tiff
-      bytes: 855
-      sha256: 59d7b7bb653f74a67b2319987a1d2d56d0e05e4ab29bc4c8204c3d5c04338fcb
-      from: /data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Quali/map.tiff
-    - file: original/icra2026_quali/info.json
-      bytes: 409
-      sha256: 961b73256cd72862dbffa0f9d089a61aae7af0af1e3da8bff6b6352b4b01619b
-      from: /data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Quali/info.json
-    cleaned:
-    - icra2026_quali.yaml
-    - icra2026_quali.pgm
-    - icra2026_quali_centerline.csv
-    - icra2026_quali_clean_info.json
-  scale:
     verdict: 1.00 (확인)
     evidence:
-    - '공식 Classic: IoU 0.785, 축척 1.000 (docs/pm/maps-register-2026-11-29/overlay/icra2026_classic_vs_quali.png)'
+    - '주최 측 Classic 도면(0.019 m): IoU 0.926, 축척 1.000 (docs/pm/maps-register-2026-11-29/overlay/icra2026_classic_vs_teamscan.png)'
   cleaning:
-    direction: ccw
-  cleaning_note: ''
+    speck_m2: 0.0
+    guide: /data/tenth/map_paths/ICRA-2026_cedrichld_opp_aware_mppi_f1tenth/mppi_bringup__waypoints__old__ICRA__ICRA_11.csv
+  cleaning_note: 최소 정리. 점선 경계는 실제로 놓인 블록(콘)이 하나씩 찍힌 그대로 둠(잇지 않음, 잔점 지우기도 끔). 중심선 = 대회 중 웨이포인트 ICRA_11(2026-06-03)을 차로 가운데로 옮긴 것.
   direction:
     value: ccw
-    evidence: AuRoRus 예선 info.json 출발선이 반시계(같은 배치인 Classic의 팀 경로와 같은 방향)
+    evidence: 팀 cedrichld의 대회 중 웨이포인트 ICRA_1~12(2026-06-01~03, 이 지도와 같은 좌표계)가 모두 반시계. 중심선은 ICRA_11(2026-06-03)을 차로 가운데로 옮긴 것
   measured_cleaned:
-    length_m: 81.7
-    width_min_m: 1.19
-    width_median_m: 1.81
-    lane_area_m2: 157.9
+    length_m: 81.2
+    width_min_m: 1.35
+    width_median_m: 2.05
+    lane_area_m2: 196.3
     size_m:
-    - 16.05
-    - 17.4
+    - 16.35
+    - 17.25
     holes_m2:
-    - 58.89
+    - 52.47
+    - 3.72
+    - 2.79
+    - 0.16
+    - 0.15
+    - 0.15
+    - 0.15
+    - 0.15
   search_record:
-    error: /data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Quali/source.yaml 읽기 실패
-- id: icra2026_final
-  event: ICRA 2026 RoboRacer (27th), 빈 — 결승(Master 코스) 바닥층
-  course_name: ICRA 2026 결승 Ground
-  grade: A
-  grade_reason: 팀 AuRoRus가 가져온 대회 지도(Final_Ground), 공식 Master와 같은 배치
-  source:
-    repo: Noce99/AuRoRus
-    branch: master
-    path: maps/Vienna_2026_Final_Ground/map.tiff (+ info.json)
-    tree_commit: 5175016a876335ab0a8bc971b7d71359fe5aa0b0
-    last_commit: cdb60f6d
-    commit_date: '2026-10-02'
-    license: Apache-2.0
-  files:
-    original:
-    - file: original/icra2026_final/map.yaml
-      bytes: 181
-      sha256: d12c7741fc0bc66af9887eefc566446e984ba7c50d5ed6c2247b37eeb426513c
-      from: /data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Final_Ground/map.yaml
-    - file: original/icra2026_final/map.png
-      bytes: 10362
-      sha256: 63d51a9803d0bac0f7354827512034b72c90c7e7a0e45f7917d9495072e8fc16
-      from: /data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Final_Ground/map.png
-    - file: original/icra2026_final/map.tiff
-      bytes: 2293
-      sha256: 9b23b3f77cd96ff445316d4b8a14a151ecfb60cd8d232256a75b5a304a84efd7
-      from: /data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Final_Ground/map.tiff
-    - file: original/icra2026_final/info.json
-      bytes: 411
-      sha256: 1cdab085cc2f4c20463f1d5531fd7bafb580f1c5fff95fcffd1f715cfd443543
-      from: /data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Final_Ground/info.json
-    cleaned:
-    - icra2026_final.yaml
-    - icra2026_final.pgm
-    - icra2026_final_centerline.csv
-    - icra2026_final_clean_info.json
-  scale:
-    verdict: 1.00 (공식 Master와 0.97~1.00, 아래 대조)
-    evidence:
-    - '공식 Master: docs/pm/maps-register-2026-11-29/overlay/icra2026_master_vs_final_ground.png'
-  cleaning:
-    direction: ccw
-  cleaning_note: ''
-  direction:
-    value: ccw
-    evidence: AuRoRus Final_Ground 출발선, cedrichld ICRA_under_main(2026-06-04), RobeSafe Master 중심선(다리에서 8자로 교차, 합산 면적 기준)이 반시계
-  measured_cleaned:
-    length_m: 163.9
-    width_min_m: 0.91
-    width_median_m: 1.76
-    lane_area_m2: 326.1
-    size_m:
-    - 32.5
-    - 37.8
-    holes_m2:
-    - 191.15
-  search_record:
-    error: /data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Final_Ground/source.yaml 읽기 실패
-  notes: 결승(Master) 코스는 0.7 m 다리가 5갈래 교차로 위를 지나는 입체 코스. 2차원 시뮬에는 바닥층(Ground) 고리만 등록. 다리 위 층(Final_Bridge)과 공식 Master(교차로에서 차로가 겹침)는 등록하지 않음.
+    maps:
+    - event: ICRA 2026 RoboRacer (27th, Vienna) - Classic
+      nature: team SLAM map 2026-06-01 'ICRA actual map' (same file as JacobBau04)
+      grade: A
+      evidence: IoU 0.97 at scale 1.00 vs official icra2026_classic
+      repo: cedrichld/opp_aware_mppi_f1tenth
+      branch: main
+      image_path: mppi_bringup/maps/ICRA_1.pgm
+      yaml_path: mppi_bringup/maps/ICRA_1.yaml
+      tree_commit: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+      last_commit_touching_image: 1e9096293ae3864b2cc0813648c427ceac3c98d0
+      commit_date: '2026-06-01T11:06:40Z'
+      commit_message: updating with ICRA actual map + raceline
+      image_blob: ab583ecfe8652d12eb4c627cc26312474da5ffb8
+      license: MIT
+      resolution_m: 0.05
+      image_size_m:
+      - 18.4
+      - 18.9
+      track_bbox_m:
+      - 16.35
+      - 17.25
+      free_area_m2: 196.6
+      width_median_m: 1.7
+      scale_check: IoU 0.97, scale 1.00 vs official classic
+      files:
+      - ICRA_1.pgm
+      - ICRA_1.yaml
+    - event: ICRA 2026 RoboRacer (27th, Vienna) - Masters
+      nature: team map of the Masters track (bridge level), 2026-06-04
+      grade: B
+      evidence: name + date (pending shape check vs official master)
+      repo: cedrichld/opp_aware_mppi_f1tenth
+      branch: main
+      image_path: mppi_bringup/maps/ICRA_Masters/over_map.pgm
+      yaml_path: mppi_bringup/maps/ICRA_Masters/over_map.yaml
+      tree_commit: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+      last_commit_touching_image: e0908aaff731c9d0e55a586de92aa179ea900895
+      commit_date: '2026-06-04T07:53:55Z'
+      commit_message: Masters
+      image_blob: 75f5b8e4895f87111445c59a9da21c4ff1579c2e
+      license: MIT
+      resolution_m: 0.05
+      image_size_m:
+      - 36.0
+      - 19.9
+      track_bbox_m:
+      - 26.85
+      - 13.45
+      free_area_m2: 87.2
+      width_median_m: 1.2
+      scale_check: ''
+      files:
+      - over_map.pgm
+      - over_map.yaml
+    - event: ICRA 2026 RoboRacer (27th, Vienna) - Masters
+      nature: team map of the Masters track (under-bridge level), 2026-06-04
+      grade: B
+      evidence: name + date
+      repo: cedrichld/opp_aware_mppi_f1tenth
+      branch: main
+      image_path: mppi_bringup/maps/ICRA_Masters/under_map.pgm
+      yaml_path: mppi_bringup/maps/ICRA_Masters/under_map.yaml
+      tree_commit: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+      last_commit_touching_image: b995af48573aead8261dc8c8d5fde13d4dec0301
+      commit_date: '2026-06-04T08:25:05Z'
+      commit_message: Update 2
+      image_blob: c2cb36a3361731c9828173be414e62ed7512b12f
+      license: MIT
+      resolution_m: 0.05
+      image_size_m:
+      - 30.65
+      - 41.3
+      track_bbox_m:
+      - 18.25
+      - 37.65
+      free_area_m2: 433.6
+      width_median_m: 1.6
+      scale_check: ''
+      files:
+      - under_map.pgm
+      - under_map.yaml
+  notes: '11-29 거르기: 주최 측 도면(icra2026_classic, 점선을 자로 그은 설계도)에서 이 팀 스캔으로 정본을 바꿈. 도면은 original/icra2026_classic/에 대조용.'

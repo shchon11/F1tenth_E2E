@@ -3,18 +3,18 @@
  "name": "cpsiot2019",
  "src_res": 0.05,
  "scale": 1.0,
- "length_m": 60.4,
- "width_min_m": 1.78,
- "width_median_m": 3.78,
- "lane_area_m2": 236.7,
+ "length_m": 60.3,
+ "width_min_m": 1.81,
+ "width_median_m": 3.79,
+ "lane_area_m2": 237.3,
  "size_m": [
   22.55,
-  17.1
+  17.3
  ],
  "holes_m2": [
-  9.4
+  9.13
  ],
- "n_cl": 604,
+ "n_cl": 603,
  "originals": [
   {
    "file": "original/cpsiot2019/mtl.yaml",
@@ -28,5 +28,7 @@
    "sha256": "f69866ea1dc9615ffd74f20b63bb644f3409670eb680b7703d392efaceb80a23",
    "from": "/data/tenth/map_candidates/github/CPS-IoT-Week-2019_felrock_racecar_simulator/mtl.pgm"
   }
- ]
+ ],
+ "mode": "minimal (원본 격자·벽 그대로)",
+ "rim_cells_added": 28
 }

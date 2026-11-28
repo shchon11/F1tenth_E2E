@@ -1,18 +1,18 @@
 schema: tenth.course/1
-id: cpsiot2019
-name: "CPS-IoT Week 2019"
-summary: "CPS-IoT Week 2019 F1TENTH 대회(몬트리올) 코스. F1TENTH 시뮬레이터에 들어 있던 개최 도시 이름 지도(mtl)를 정리한 것."
-order: 60
-track: real:cpsiot2019
+id: esweek2018
+name: "ESWeek 2018"
+summary: "ESWeek 2018 F1TENTH 대회(토리노) 코스. F1TENTH 시뮬레이터에 들어 있던 개최 도시 이름 지도(torino)를 정리한 것."
+order: 71
+track: real:esweek2018
 walls: smooth
 duct_diameter: {v: 0.30, u: m, src: assumed}
 direction: unknown
 direction_note: "모름: 경로 파일 없음. 중심선은 반시계로 둠"
-start: {x: -6.562, y: -0.232}
+start: {x: -0.708, y: 16.279}
 start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
 sectors: 3
-measured: {length_m: 60.4, min_width_m: 1.79, median_width_m: 3.78, size_m: [22.5, 17.1]}
-map_files: "library/course_maps/cpsiot2019 (cpsiot2019.yaml, cpsiot2019_centerline.csv, original/cpsiot2019/, source.yaml)"
+measured: {length_m: 59.5, min_width_m: 1.61, median_width_m: 2.28, size_m: [10.5, 22.8]}
+map_files: "library/course_maps/esweek2018 (esweek2018.yaml, esweek2018_centerline.csv, original/esweek2018/, source.yaml)"
 layouts:
   random:
     refline: centerline

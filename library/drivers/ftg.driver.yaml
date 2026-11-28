@@ -9,3 +9,6 @@ output: {kind: direct}
 baseline: {kind: ftg, setting: {from: baseline_settings, track: korea_2026_competition, solo: true}}
 host_checkpoint: "~/f1sim_runs/pick_scan31b_u475/state_latest.pt"
 trained_on: []
+# 센서 요구 사항(M3): 스캔 각도를 방위로 읽는 기준선(ScanContract)이라 빔 수·시야에 맞춰 읽음
+requires:
+  lidar: {adapt: angles}

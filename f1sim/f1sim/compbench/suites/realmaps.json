@@ -164,23 +164,13 @@
    "build": "python -m f1sim.compbench.layouts refline 'real:icra2022+duct+smooth' /data/compbench/banks/realmaps_icra2022_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2022_refline.npz /data/compbench/banks/realmaps_icra2022 64 20261129 'real:icra2022+duct+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_icra2022  # -> bank_sha256"
   },
   {
-   "id": "iros2026",
-   "track": "real:iros2026+smooth",
-   "bank": "banks/realmaps_iros2026",
-   "bank_sha256": null,
-   "sessions": 64,
-   "boxes": true,
-   "role": "UNSEEN competition floor: IROS 2026 (course iros2026, library/course_maps/iros2026 (iros2026.yaml, iros2026_centerline.csv, original/iros2026/, source.yaml)); lap 209.1 m, min width 1.71 m, median width 2.27 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:iros2026+smooth' /data/compbench/banks/realmaps_iros2026_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_iros2026_refline.npz /data/compbench/banks/realmaps_iros2026 64 20261129 'real:iros2026+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_iros2026  # -> bank_sha256"
-  },
-  {
    "id": "iv2026",
    "track": "real:iv2026+smooth",
    "bank": "banks/empty_iv2026",
    "bank_sha256": null,
    "sessions": 64,
    "boxes": false,
-   "role": "UNSEEN competition floor: IV 2026 (course iv2026, library/course_maps/iv2026 (iv2026.yaml, iv2026_centerline.csv, original/iv2026/, source.yaml)); lap 83.4 m, min width 1.07 m, median width 1.71 m; NO BOXES: the lane is narrower than the box rule (min 1.2 m, median 1.6 m)",
+   "role": "UNSEEN competition floor: IV 2026 (course iv2026, library/course_maps/iv2026 (iv2026.yaml, iv2026_centerline.csv, original/iv2026/, source.yaml)); lap 83.4 m, min width 1.11 m, median width 1.71 m; NO BOXES: the lane is narrower than the box rule (min 1.2 m, median 1.6 m)",
    "build": "python -m f1sim.compbench.layouts empty 'real:iv2026+smooth' /data/compbench/banks/empty_iv2026 && python -m f1sim.compbench.layouts sha /data/compbench/banks/empty_iv2026  # -> bank_sha256"
   },
   {
@@ -190,38 +180,8 @@
    "bank_sha256": null,
    "sessions": 64,
    "boxes": true,
-   "role": "UNSEEN competition floor: ICRA 2026 Classic (course icra2026-classic, library/course_maps/icra2026 (icra2026_classic.yaml, icra2026_classic_centerline.csv, original/icra2026_classic/, source.yaml)); lap 81.5 m, min width 1.44 m, median width 1.99 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
+   "role": "UNSEEN competition floor: ICRA 2026 Classic (course icra2026-classic, library/course_maps/icra2026 (icra2026_classic.yaml, icra2026_classic_centerline.csv, original/icra2026_classic/, source.yaml)); lap 81.2 m, min width 1.38 m, median width 2.13 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
    "build": "python -m f1sim.compbench.layouts refline 'real:icra2026_classic+smooth' /data/compbench/banks/realmaps_icra2026_classic_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2026_classic_refline.npz /data/compbench/banks/realmaps_icra2026_classic 64 20261129 'real:icra2026_classic+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_icra2026_classic  # -> bank_sha256"
-  },
-  {
-   "id": "icra2026_quali",
-   "track": "real:icra2026_quali+smooth",
-   "bank": "banks/realmaps_icra2026_quali",
-   "bank_sha256": null,
-   "sessions": 64,
-   "boxes": true,
-   "role": "UNSEEN competition floor: ICRA 2026 예선 (course icra2026-quali, library/course_maps/icra2026 (icra2026_quali.yaml, icra2026_quali_centerline.csv, original/icra2026_quali/, source.yaml)); lap 81.7 m, min width 1.21 m, median width 1.81 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:icra2026_quali+smooth' /data/compbench/banks/realmaps_icra2026_quali_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2026_quali_refline.npz /data/compbench/banks/realmaps_icra2026_quali 64 20261129 'real:icra2026_quali+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_icra2026_quali  # -> bank_sha256"
-  },
-  {
-   "id": "icra2026_final",
-   "track": "real:icra2026_final+smooth",
-   "bank": "banks/empty_icra2026_final",
-   "bank_sha256": null,
-   "sessions": 64,
-   "boxes": false,
-   "role": "UNSEEN competition floor: ICRA 2026 결승 Ground (course icra2026-final, library/course_maps/icra2026 (icra2026_final.yaml, icra2026_final_centerline.csv, original/icra2026_final/, source.yaml)); lap 163.9 m, min width 0.93 m, median width 1.76 m; NO BOXES: the lane is narrower than the box rule (min 1.2 m, median 1.6 m)",
-   "build": "python -m f1sim.compbench.layouts empty 'real:icra2026_final+smooth' /data/compbench/banks/empty_icra2026_final && python -m f1sim.compbench.layouts sha /data/compbench/banks/empty_icra2026_final  # -> bank_sha256"
-  },
-  {
-   "id": "china2026",
-   "track": "real:china2026+smooth",
-   "bank": "banks/empty_china2026",
-   "bank_sha256": null,
-   "sessions": 64,
-   "boxes": false,
-   "role": "UNSEEN competition floor: RoboRacer China 2026 (course china2026, library/course_maps/china2026 (china2026.yaml, china2026_centerline.csv, original/china2026/, source.yaml)); lap 86.2 m, min width 1.11 m, median width 1.56 m; NO BOXES: the lane is narrower than the box rule (min 1.2 m, median 1.6 m)",
-   "build": "python -m f1sim.compbench.layouts empty 'real:china2026+smooth' /data/compbench/banks/empty_china2026 && python -m f1sim.compbench.layouts sha /data/compbench/banks/empty_china2026  # -> bank_sha256"
   },
   {
    "id": "icra2025",
@@ -250,7 +210,7 @@
    "bank_sha256": null,
    "sessions": 64,
    "boxes": true,
-   "role": "UNSEEN competition floor: ICCAS 2024 (course iccas2024, library/course_maps/iccas2024 (iccas2024.yaml, iccas2024_centerline.csv, original/iccas2024/, source.yaml)); lap 46.4 m, min width 1.49 m, median width 2.25 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
+   "role": "UNSEEN competition floor: ICCAS 2024 (course iccas2024, library/course_maps/iccas2024 (iccas2024.yaml, iccas2024_centerline.csv, original/iccas2024/, source.yaml)); lap 42.4 m, min width 1.48 m, median width 2.36 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
    "build": "python -m f1sim.compbench.layouts refline 'real:iccas2024+smooth' /data/compbench/banks/realmaps_iccas2024_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_iccas2024_refline.npz /data/compbench/banks/realmaps_iccas2024 64 20261129 'real:iccas2024+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_iccas2024  # -> bank_sha256"
   },
   {
@@ -260,7 +220,7 @@
    "bank_sha256": null,
    "sessions": 64,
    "boxes": true,
-   "role": "UNSEEN competition floor: IV 2024 (course iv2024, library/course_maps/iv2024 (iv2024.yaml, iv2024_centerline.csv, original/iv2024/, source.yaml)); lap 45.9 m, min width 1.31 m, median width 1.81 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
+   "role": "UNSEEN competition floor: IV 2024 (course iv2024, library/course_maps/iv2024 (iv2024.yaml, iv2024_centerline.csv, original/iv2024/, source.yaml)); lap 46.0 m, min width 1.31 m, median width 1.82 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
    "build": "python -m f1sim.compbench.layouts refline 'real:iv2024+smooth' /data/compbench/banks/realmaps_iv2024_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_iv2024_refline.npz /data/compbench/banks/realmaps_iv2024 64 20261129 'real:iv2024+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_iv2024  # -> bank_sha256"
   },
   {
@@ -270,7 +230,7 @@
    "bank_sha256": null,
    "sessions": 64,
    "boxes": true,
-   "role": "UNSEEN competition floor: CDC 2024 (course cdc2024, library/course_maps/cdc2024 (cdc2024.yaml, cdc2024_centerline.csv, original/cdc2024/, source.yaml)); lap 34.7 m, min width 1.59 m, median width 2.28 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
+   "role": "UNSEEN competition floor: CDC 2024 (course cdc2024, library/course_maps/cdc2024 (cdc2024.yaml, cdc2024_centerline.csv, original/cdc2024/, source.yaml)); lap 34.7 m, min width 1.6 m, median width 2.28 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
    "build": "python -m f1sim.compbench.layouts refline 'real:cdc2024+smooth' /data/compbench/banks/realmaps_cdc2024_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_cdc2024_refline.npz /data/compbench/banks/realmaps_cdc2024 64 20261129 'real:cdc2024+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_cdc2024  # -> bank_sha256"
   },
   {
@@ -280,7 +240,7 @@
    "bank_sha256": null,
    "sessions": 64,
    "boxes": true,
-   "role": "UNSEEN competition floor: ICRA 2023 긴 배치 (course icra2023-long, library/course_maps/icra2023 (icra2023_long.yaml, icra2023_long_centerline.csv, original/icra2023_long/, source.yaml)); lap 59.4 m, min width 1.46 m, median width 1.97 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
+   "role": "UNSEEN competition floor: ICRA 2023 긴 배치 (course icra2023-long, library/course_maps/icra2023 (icra2023_long.yaml, icra2023_long_centerline.csv, original/icra2023_long/, source.yaml)); lap 59.4 m, min width 1.46 m, median width 1.98 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
    "build": "python -m f1sim.compbench.layouts refline 'real:icra2023_long+smooth' /data/compbench/banks/realmaps_icra2023_long_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2023_long_refline.npz /data/compbench/banks/realmaps_icra2023_long 64 20261129 'real:icra2023_long+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_icra2023_long  # -> bank_sha256"
   },
   {
@@ -294,54 +254,14 @@
    "build": "python -m f1sim.compbench.layouts refline 'real:icra2023_short+smooth' /data/compbench/banks/realmaps_icra2023_short_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2023_short_refline.npz /data/compbench/banks/realmaps_icra2023_short 64 20261129 'real:icra2023_short+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_icra2023_short  # -> bank_sha256"
   },
   {
-   "id": "cpsiot2023",
-   "track": "real:cpsiot2023+smooth",
-   "bank": "banks/empty_cpsiot2023",
-   "bank_sha256": null,
-   "sessions": 64,
-   "boxes": false,
-   "role": "UNSEEN competition floor: CPS-IoT Week 2023 (course cpsiot2023, library/course_maps/cpsiot2023 (cpsiot2023.yaml, cpsiot2023_centerline.csv, original/cpsiot2023/, source.yaml)); lap 41.8 m, min width 1.11 m, median width 1.48 m; NO BOXES: the lane is narrower than the box rule (min 1.2 m, median 1.6 m)",
-   "build": "python -m f1sim.compbench.layouts empty 'real:cpsiot2023+smooth' /data/compbench/banks/empty_cpsiot2023 && python -m f1sim.compbench.layouts sha /data/compbench/banks/empty_cpsiot2023  # -> bank_sha256"
-  },
-  {
    "id": "german2022",
    "track": "real:german_open2022+smooth",
    "bank": "banks/empty_german_open2022",
    "bank_sha256": null,
    "sessions": 64,
    "boxes": false,
-   "role": "UNSEEN competition floor: German Open 2022 (course german2022, library/course_maps/german_open2022 (german_open2022.yaml, german_open2022_centerline.csv, original/german_open2022/, source.yaml)); lap 33.5 m, min width 0.86 m, median width 1.66 m; NO BOXES: the lane is narrower than the box rule (min 1.2 m, median 1.6 m)",
+   "role": "UNSEEN competition floor: German Open 2022 (course german2022, library/course_maps/german_open2022 (german_open2022.yaml, german_open2022_centerline.csv, original/german_open2022/, source.yaml)); lap 33.5 m, min width 0.92 m, median width 1.68 m; NO BOXES: the lane is narrower than the box rule (min 1.2 m, median 1.6 m)",
    "build": "python -m f1sim.compbench.layouts empty 'real:german_open2022+smooth' /data/compbench/banks/empty_german_open2022 && python -m f1sim.compbench.layouts sha /data/compbench/banks/empty_german_open2022  # -> bank_sha256"
-  },
-  {
-   "id": "cpsiot2019",
-   "track": "real:cpsiot2019+smooth",
-   "bank": "banks/realmaps_cpsiot2019",
-   "bank_sha256": null,
-   "sessions": 64,
-   "boxes": true,
-   "role": "UNSEEN competition floor: CPS-IoT Week 2019 (course cpsiot2019, library/course_maps/cpsiot2019 (cpsiot2019.yaml, cpsiot2019_centerline.csv, original/cpsiot2019/, source.yaml)); lap 60.4 m, min width 1.79 m, median width 3.78 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:cpsiot2019+smooth' /data/compbench/banks/realmaps_cpsiot2019_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_cpsiot2019_refline.npz /data/compbench/banks/realmaps_cpsiot2019 64 20261129 'real:cpsiot2019+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_cpsiot2019  # -> bank_sha256"
-  },
-  {
-   "id": "cps2018",
-   "track": "real:cps2018+smooth",
-   "bank": "banks/realmaps_cps2018",
-   "bank_sha256": null,
-   "sessions": 64,
-   "boxes": true,
-   "role": "UNSEEN competition floor: CPS Week 2018 (course cps2018, library/course_maps/cps2018 (cps2018.yaml, cps2018_centerline.csv, original/cps2018/, source.yaml)); lap 30.9 m, min width 1.33 m, median width 1.62 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:cps2018+smooth' /data/compbench/banks/realmaps_cps2018_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_cps2018_refline.npz /data/compbench/banks/realmaps_cps2018 64 20261129 'real:cps2018+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_cps2018  # -> bank_sha256"
-  },
-  {
-   "id": "esweek2018",
-   "track": "real:esweek2018+smooth",
-   "bank": "banks/realmaps_esweek2018",
-   "bank_sha256": null,
-   "sessions": 64,
-   "boxes": true,
-   "role": "UNSEEN competition floor: ESWeek 2018 (course esweek2018, library/course_maps/esweek2018 (esweek2018.yaml, esweek2018_centerline.csv, original/esweek2018/, source.yaml)); lap 59.3 m, min width 1.61 m, median width 2.25 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:esweek2018+smooth' /data/compbench/banks/realmaps_esweek2018_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_esweek2018_refline.npz /data/compbench/banks/realmaps_esweek2018 64 20261129 'real:esweek2018+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_esweek2018  # -> bank_sha256"
   }
  ],
  "map_rule": "unseen floors = every competition course in library/courses except the training venue; boxed iff the course file opens random layouts (min width >= 1.2 m and median >= 1.6 m)"

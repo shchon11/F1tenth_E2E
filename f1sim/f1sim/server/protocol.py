@@ -28,7 +28,20 @@ M2 추가(코스 고르기·장애물 편집·다시 보기)
               req {op: layout_save, course, layout{id?, name, boxes}, start?{x, y}} -> layout(저장 + 검사 결과)
               req {op: layout_check, course, boxes, start?} -> check(검사만)
               req {op: start_save, course, start{x, y}} -> preview(출발선을 코스 파일에 저장)
+              req {op: course_reverse, course}        -> catalog + preview(주행 방향 뒤집기: 지도 이름에 ~rev 붙이기·떼기)
               req {op: replay, path?}                -> replay(기록 파일을 화면이 재생할 자세 줄로: 차·상자·사건)
+
+M3 추가(차고·기록)
+  앱 -> 서버  req {op: cars}                              -> cars(차 목록 + 드라이버마다 호환: ok | warn | no)
+              req {op: car_get, id}                      -> car(갈래마다 줄: 이름표·값 글·범위·출처·읽기 전용·바꾸는 칸)
+              req {op: car_check, id?, values}           -> car_check(고친 값으로 본 드라이버 호환, 저장 안 함)
+              req {op: car_save, id, name, values, as_new} -> car(저장된 차) + cars. 손으로 고친 값의 출처는 서버가 "가정"으로
+              req {op: car_copy|car_delete, id}          -> car / cars
+              req {op: car_reset, id}                    -> car_reset(이 차가 나온 차의 값: {key: 값})
+              req {op: records, course?, driver?, offset?, limit?} -> records(세션 목록 + 좁혀 보기 값)
+              req {op: record_get, id}                   -> record(그 세션의 결과 = result와 같은 모양)
+              req {op: record_delete, id}                -> records
+              req {op: lap_compare, a, b}                -> lap_compare(두 세션 최고 랩의 선과 구간 시간 차)
 
 세대(gen): 리셋·새 세션마다 1 증가. 앱은 지난 gen의 state를 버린다(기존 콘솔 protocol.py와 같은 규칙).
 좌표: 시뮬 세계 좌표(x, y [m], yaw [rad], z 위). Godot 쪽에서 (x, z, -y)로 바꾼다.
@@ -45,7 +58,10 @@ K_HELLO, K_TRACK, K_STATE, K_EVENT, K_ACK, K_PONG, K_CMD, K_PING, K_ERROR = (
 K_REQ, K_SESSION, K_CATALOG, K_PREVIEW, K_STAGE, K_RESULT = ("req", "session", "catalog", "preview", "stage", "result")
 OPS = ("start", "stop", "pause", "resume", "reset", "end", "speed")
 REQ_OPS = ("catalog", "preview", "layouts", "layout_get", "layout_save", "layout_copy", "layout_delete", "layout_check",
-           "start_save", "replay")
+           "start_save", "replay", "course_reverse",
+           # M3: 차고(차 자료)와 기록
+           "cars", "car_get", "car_save", "car_copy", "car_delete", "car_reset", "car_check",
+           "records", "record_get", "record_delete", "lap_compare")
 SESSION_OPS = ("start",)
 STATUS = ("idle", "building", "ready", "running", "paused", "finished", "stopped")
 

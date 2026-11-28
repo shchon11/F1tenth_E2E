@@ -1,6 +1,6 @@
 image: cps2018.pgm
 resolution: 0.05
-origin: [-12.6000, -5.2500, 0.0]
+origin: [-12.5750, -5.2250, 0.0]
 negate: 0
 occupied_thresh: 0.65
 free_thresh: 0.196

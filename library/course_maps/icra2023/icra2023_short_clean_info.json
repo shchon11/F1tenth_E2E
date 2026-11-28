@@ -12,7 +12,7 @@
   7.0
  ],
  "holes_m2": [
-  23.8
+  23.83
  ],
  "n_cl": 503,
  "originals": [
@@ -28,5 +28,7 @@
    "sha256": "f053c31073962b4d2bfe829d0da4f17983e3351c83813e5890911be366cf2128",
    "from": "/data/tenth/map_candidates/github/ICRA-2023_Billo-Officiel_f1tenth_gym_ros/icra2023.pgm"
   }
- ]
+ ],
+ "mode": "minimal (원본 격자·벽 그대로)",
+ "rim_cells_added": 162
 }

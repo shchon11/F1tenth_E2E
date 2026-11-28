@@ -44,14 +44,14 @@ maps:
     evidence: cedrichld IV 웨이포인트 15개 중 14개가 시계(첫 파일 IV1만 반시계), 실행 설정(IV_main launch)이 IV15(시계)를 씀. 중심선은 IV15를 차로 가운데로 옮긴 것
   measured_cleaned:
     length_m: 83.4
-    width_min_m: 1.07
-    width_median_m: 1.7
-    lane_area_m2: 151.6
+    width_min_m: 1.1
+    width_median_m: 1.69
+    lane_area_m2: 151.7
     size_m:
-    - 26.85
-    - 20.0
+    - 26.9
+    - 20.05
     holes_m2:
-    - 88.14
+    - 88.12
   search_record:
   - file: src__base_system__rbsf_worlds__tracks__iv2026__iv2026_centerline.csv
     repo: RobeSafe-UAH/rbsf-racing

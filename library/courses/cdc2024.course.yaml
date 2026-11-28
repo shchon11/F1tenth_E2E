@@ -8,10 +8,10 @@ walls: smooth
 duct_diameter: {v: 0.30, u: m, src: assumed}
 direction: ccw
 direction_note: "INI Milan1_wp.csv(2024-12-18 저장, best_trial_time과 같은 파일)가 반시계"
-start: {x: 6.211, y: 0.431}
+start: {x: 6.244, y: 0.346}
 start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
 sectors: 3
-measured: {length_m: 34.7, min_width_m: 1.59, median_width_m: 2.28, size_m: [12.2, 14.1]}
+measured: {length_m: 34.7, min_width_m: 1.6, median_width_m: 2.28, size_m: [12.2, 14.1]}
 map_files: "library/course_maps/cdc2024 (cdc2024.yaml, cdc2024_centerline.csv, original/cdc2024/, source.yaml)"
 layouts:
   random:

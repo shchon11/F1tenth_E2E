@@ -1,17 +1,17 @@
 schema: tenth.course/1
 id: icra2026-classic
 name: "ICRA 2026 Classic"
-summary: "ICRA 2026 RoboRacer 대회(빈) Classic 코스. 주최 측 배포 지도(해상도 0.019 m). 점선 경계(작은 블록 줄)는 막힌 벽으로 이음."
+summary: "ICRA 2026 RoboRacer 대회(빈) Classic 코스. 팀 cedrichld가 대회장에서 스캔한 지도(2026-06-01). 점선 경계는 실제로 놓인 블록이 따로따로 찍힌 그대로."
 order: 12
 track: real:icra2026_classic
 walls: smooth
 duct_diameter: {v: 0.30, u: m, src: assumed}
 direction: ccw
-direction_note: "cedrichld 대회 웨이포인트 ICRA_1~12(2026-06-01~03), RobeSafe 중심선, AuRoRus 예선 출발선이 모두 반시계"
-start: {x: -0.05, y: -1.836}
+direction_note: "팀 cedrichld의 대회 중 웨이포인트 ICRA_1~12(2026-06-01~03, 이 지도와 같은 좌표계)가 모두 반시계. 중심선은 ICRA_11(2026-06-03)을 차로 가운데로 옮긴 것"
+start: {x: 2.548, y: 0.929}
 start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
 sectors: 3
-measured: {length_m: 81.5, min_width_m: 1.44, median_width_m: 1.99, size_m: [17.4, 16.1]}
+measured: {length_m: 81.2, min_width_m: 1.38, median_width_m: 2.13, size_m: [16.3, 17.2]}
 map_files: "library/course_maps/icra2026 (icra2026_classic.yaml, icra2026_classic_centerline.csv, original/icra2026_classic/, source.yaml)"
 layouts:
   random:

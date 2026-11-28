@@ -1,6 +1,6 @@
 image: iv2026.pgm
 resolution: 0.05
-origin: [-20.0000, -13.7000, 0.0]
+origin: [-19.9500, -13.7000, 0.0]
 negate: 0
 occupied_thresh: 0.65
 free_thresh: 0.196

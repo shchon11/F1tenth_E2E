@@ -9,13 +9,14 @@ signal back_pressed
 signal pick_changed(pick: Dictionary)
 
 const ROW := preload("res://scenes/ui/value_row.tscn")
-const ROW_KEYS := [["course", "코스"], ["driver", "드라이버"], ["exec", "실행"], ["rules", "방식"], ["duration", "시간"],
-	["layout", "상자"], ["remove", "상자 치움"]]
+const ROW_KEYS := [["course", "코스"], ["driver", "드라이버"], ["car", "차"], ["exec", "실행"], ["rules", "방식"],
+	["duration", "시간"], ["layout", "상자"], ["remove", "상자 치움"]]
 const RANDOM_MAX := 64
+const DIAG_KEYS := ["steer_table", "plan_limits"]     # 서버 세션 구성의 추종기 설정(11-29 조향표 진단), 화면에 없음
 
 var catalog: Dictionary = {}
 var pick := {
-	"course": "", "driver": "", "exec": "real", "physics": "", "rules": "",
+	"course": "", "driver": "", "car": "", "exec": "real", "physics": "", "rules": "",
 	"duration_s": 90.0, "remove_at_s": 50.0,
 	"boxes": {"source": "random", "seed": 1, "count": 3},
 }
@@ -43,6 +44,7 @@ func _build_rows() -> void:
 		var r: ValueRow = ROW.instantiate()
 		%Rows.add_child(r)
 		r.setup(kv[0], kv[1])
+		r.custom_minimum_size.y = 84          # 줄 8개(M3에 "차" 줄이 돌아옴)가 출발·뒤로와 함께 1200 안에 들게
 		r.stepped.connect(_on_step)
 		r.pressed.connect(func(): _on_step(kv[0], 1))
 		rows[kv[0]] = r
@@ -70,6 +72,11 @@ func bind_catalog(cat: Dictionary) -> void:
 				break
 	if pick.physics == "":
 		pick.physics = _default_id(cat.get("physics", []))
+	# 차(M3): 차고의 차. 고른 차는 Prefs에 남는다. 없으면 기본 차
+	var cars: Array = cat.get("cars", [])
+	var saved_car := String(Prefs.get_value("car", ""))
+	if pick.car == "" or _find(cars, String(pick.car)).is_empty():
+		pick.car = saved_car if not _find(cars, saved_car).is_empty() else (String(cars[0].id) if not cars.is_empty() else "")
 	var saved_exec := String(Prefs.get_value("exec", ""))
 	if saved_exec in _ids(cat.get("execs", [])):
 		pick.exec = saved_exec
@@ -90,6 +97,24 @@ func _on_data(kind: String, m: Dictionary) -> void:
 		layouts[String(m.get("course", ""))] = m
 		if String(m.get("course", "")) == String(pick.course):
 			_refresh()
+
+
+## 고른 차로 달릴 수 있는 드라이버(서버의 센서 호환 검사: no = 학습 때와 빔·시야·주기가 달라 고를 수 없음)
+func driver_runnable(did: String) -> bool:
+	var c := _find(catalog.get("cars", []), String(pick.car))
+	return String((c.get("compat", {}) as Dictionary).get(did, "ok")) != "no"
+
+
+func _runnable_drivers() -> Array:
+	return _ids(catalog.get("drivers", []), true).filter(func(i): return driver_runnable(String(i)))
+
+
+## 차 목록이 바뀌면(차고에서 저장·지움) 목록만 바꿔 넣는다
+func set_cars(items: Array) -> void:
+	catalog["cars"] = items
+	if _find(items, String(pick.car)).is_empty() and not items.is_empty():
+		pick.car = String(items[0].id)
+	_refresh()
 
 
 func _rules_list() -> Array:
@@ -195,7 +220,10 @@ func _on_step(key: String, d: int) -> void:
 			pick.boxes = {"source": "random", "seed": 1, "count": int(pick.boxes.get("count", 3))}
 			_request_layouts()
 		"driver":
-			pick.driver = _cycle(_ids(catalog.get("drivers", []), true), String(pick.driver), d)
+			pick.driver = _cycle(_runnable_drivers(), String(pick.driver), d)
+		"car":
+			pick.car = _cycle(_ids(catalog.get("cars", [])), String(pick.car), d)
+			Prefs.set_value("car", pick.car)
 		"exec":
 			if _learned():
 				pick.exec = _cycle(_ids(catalog.get("execs", [])), String(pick.exec), d)
@@ -259,7 +287,10 @@ func _refresh() -> void:
 	var name_of := func(items: Array, ident: String) -> String:
 		return String(_find(items, ident).get("name", "—"))
 	rows.course.set_value(name_of.call(catalog.get("courses", []), pick.course))
-	rows.driver.set_value(name_of.call(catalog.get("drivers", []), pick.driver))
+	var car_ok := driver_runnable(String(pick.driver))
+	rows.driver.set_value(name_of.call(catalog.get("drivers", []), pick.driver) + ("" if car_ok else " · 센서 다름"))
+	(rows.driver.get_node("H/Value") as Label).add_theme_color_override("font_color", Look.WHITE if car_ok else Color(Look.WHITE, 0.3))
+	rows.car.set_value(name_of.call(catalog.get("cars", []), pick.car), catalog.get("cars", []).size() > 1)
 	var learned := _learned()
 	rows.exec.set_value(name_of.call(catalog.get("execs", []), pick.exec if learned else "real"), learned)
 	rows.rules.set_value(_rule_name(_rule()), _rules_list().size() > 1)
@@ -274,7 +305,7 @@ func _refresh() -> void:
 	var rm = pick.remove_at_s
 	var rm_ok: bool = rm != null and float(rm) > 0.0 and float(rm) < float(pick.duration_s)
 	rows.remove.set_value(("%d초" % int(rm)) if rm_ok else "치우지 않음", boxes_on)
-	%Go.disabled = pick.course == "" or pick.driver == "" or not connected
+	%Go.disabled = pick.course == "" or pick.driver == "" or not connected or not car_ok
 	%Go.text = "그래도 출발" if _confirm_blocked else "출발"
 	_request_preview()
 	pick_changed.emit(pick)
@@ -300,19 +331,26 @@ func set_connected(on: bool) -> void:
 func spec() -> Dictionary:
 	var learned := _learned()
 	var b: Dictionary = pick.boxes.duplicate()
-	return {"course": pick.course, "driver": pick.driver, "exec": pick.exec if learned else "real",
-		"physics": pick.physics, "rules": pick.rules, "duration_s": pick.duration_s,
+	var out := {"course": pick.course, "driver": pick.driver, "exec": pick.exec if learned else "real",
+		"car": pick.car, "rules": pick.rules, "duration_s": pick.duration_s,
 		"remove_at_s": pick.remove_at_s if String(b.get("source", "none")) != "none" else null, "boxes": b}
+	for k in DIAG_KEYS:                 # 진단용(화면에 없음): 자동 흐름이 넣은 추종기 설정만 넘긴다
+		if pick.has(k):
+			out[k] = pick[k]
+	return out
 
 
 ## 자동 흐름(시험·캡처)용: 바깥에서 고른 값을 넣는다. 화면 줄과 같은 길로 반영된다.
 func apply_spec(d: Dictionary) -> void:
 	var course_before := String(pick.course)
-	for k in ["course", "driver", "exec", "physics", "rules"]:
+	for k in ["course", "driver", "car", "exec", "physics", "rules"]:
 		if d.has(k):
 			pick[k] = String(d[k])
 			if k == "rules":
 				_apply_rule_defaults(_rule())
+	for k in DIAG_KEYS:
+		if d.has(k):
+			pick[k] = String(d[k])
 	if d.has("duration_s"):
 		pick.duration_s = float(d.duration_s)
 	if d.has("remove_at_s"):

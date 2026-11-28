@@ -1,0 +1,1348 @@
+{
+ "car": {
+  "id": "traxxas-slash-4x4",
+  "name": "Traxxas Slash 4x4",
+  "builtin": true,
+  "parts": {
+   "chassis": "Traxxas Slash 4x4",
+   "lidar": "Hokuyo UST-10LX",
+   "compute": "Jetson AGX Orin"
+  },
+  "based_on": "default_comp_car_pre_place",
+  "branches": [
+   {
+    "id": "chassis",
+    "label": "섀시",
+    "rows": [
+     {
+      "key": "chassis.mass",
+      "label": "질량",
+      "text": "3.74 kg",
+      "detail": [
+       [
+        "출처",
+        "규격"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "kg",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.05,
+      "lo": 1.0,
+      "hi": 10.0,
+      "v": 3.74,
+      "range": null,
+      "src": "spec",
+      "edited": false
+     },
+     {
+      "key": "chassis.yaw_inertia",
+      "label": "요 관성",
+      "text": "0.0471 kg·m²",
+      "detail": [
+       [
+        "범위",
+        "0.0283 – 0.0707 kg·m²"
+       ],
+       [
+        "출처",
+        "규격"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "kg·m²",
+      "scale": 1,
+      "dec": 4,
+      "step": 0.002,
+      "lo": 0.005,
+      "hi": 0.5,
+      "v": 0.04712,
+      "range": null,
+      "src": "spec",
+      "edited": false
+     },
+     {
+      "key": "chassis.cog_to_front",
+      "label": "무게중심 → 앞 차축",
+      "text": "0.159 m",
+      "detail": [
+       [
+        "출처",
+        "규격"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.005,
+      "lo": 0.05,
+      "hi": 0.4,
+      "v": 0.15875,
+      "range": null,
+      "src": "spec",
+      "edited": false
+     },
+     {
+      "key": "chassis.cog_to_rear",
+      "label": "무게중심 → 뒤 차축",
+      "text": "0.171 m",
+      "detail": [
+       [
+        "출처",
+        "규격"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.005,
+      "lo": 0.05,
+      "hi": 0.4,
+      "v": 0.17145,
+      "range": null,
+      "src": "spec",
+      "edited": false
+     },
+     {
+      "key": "chassis.track_width",
+      "label": "윤거",
+      "text": "0.290 m",
+      "detail": [
+       [
+        "출처",
+        "가정"
+       ],
+       [
+        "시뮬",
+        "읽기 전용"
+       ]
+      ],
+      "readonly": true,
+      "why": "시뮬은 한 줄 바퀴(single track) 모델이라 윤거가 없음",
+      "kind": "num",
+      "unit": "m",
+      "scale": 1,
+      "dec": 3,
+      "step": null,
+      "lo": null,
+      "hi": null,
+      "v": 0.29,
+      "range": null,
+      "src": "assumed",
+      "edited": false
+     },
+     {
+      "key": "chassis.cog_height",
+      "label": "무게중심 높이",
+      "text": "0.000 m",
+      "detail": [
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.005,
+      "lo": 0.0,
+      "hi": 0.2,
+      "v": 0.0,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "chassis.width",
+      "label": "폭",
+      "text": "0.31 m",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.01,
+      "lo": 0.15,
+      "hi": 0.6,
+      "v": 0.31,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     },
+     {
+      "key": "chassis.length",
+      "label": "길이",
+      "text": "0.58 m",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.01,
+      "lo": 0.3,
+      "hi": 1.0,
+      "v": 0.58,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     }
+    ]
+   },
+   {
+    "id": "tires",
+    "label": "타이어",
+    "rows": [
+     {
+      "key": "tires.grip",
+      "label": "최대 마찰",
+      "text": "1.00",
+      "detail": [
+       [
+        "범위",
+        "0.88 – 1.35"
+       ],
+       [
+        "출처",
+        "하한만"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.05,
+      "lo": 0.3,
+      "hi": 2.0,
+      "v": 1.0,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "tires.front_grip_ratio",
+      "label": "앞 / 뒤 마찰",
+      "text": "1.04",
+      "detail": [
+       [
+        "출처",
+        "하한만"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.01,
+      "lo": 0.5,
+      "hi": 1.5,
+      "v": 1.04,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "tires.front_stiffness",
+      "label": "앞 강성 B",
+      "text": "2.82",
+      "detail": [
+       [
+        "범위",
+        "2.37 – 3.31"
+       ],
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.1,
+      "lo": 0.5,
+      "hi": 10.0,
+      "v": 2.815875,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "tires.rear_stiffness",
+      "label": "뒤 강성 B",
+      "text": "5.45",
+      "detail": [
+       [
+        "범위",
+        "4.44 – 7.10"
+       ],
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.1,
+      "lo": 0.5,
+      "hi": 12.0,
+      "v": 5.452749,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "tires.front_shape",
+      "label": "앞 모양 C",
+      "text": "1.30",
+      "detail": [
+       [
+        "출처",
+        "가정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.05,
+      "lo": 1.0,
+      "hi": 2.5,
+      "v": 1.3,
+      "range": null,
+      "src": "assumed",
+      "edited": false
+     },
+     {
+      "key": "tires.rear_shape",
+      "label": "뒤 모양 C",
+      "text": "1.30",
+      "detail": [
+       [
+        "출처",
+        "가정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.05,
+      "lo": 1.0,
+      "hi": 2.5,
+      "v": 1.3,
+      "range": null,
+      "src": "assumed",
+      "edited": false
+     },
+     {
+      "key": "tires.wheel_radius",
+      "label": "바퀴 반지름",
+      "text": "55.0 mm",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "mm",
+      "scale": 1000,
+      "dec": 1,
+      "step": 0.5,
+      "lo": 30,
+      "hi": 90,
+      "v": 0.055,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     }
+    ]
+   },
+   {
+    "id": "drive",
+    "label": "구동",
+    "rows": [
+     {
+      "key": "drive.accel_max",
+      "label": "가속 한계",
+      "text": "5.60 m/s²",
+      "detail": [
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m/s²",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.1,
+      "lo": 0.5,
+      "hi": 15.0,
+      "v": 5.604184,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "drive.brake_max",
+      "label": "제동 한계",
+      "text": "5.00 m/s²",
+      "detail": [
+       [
+        "범위",
+        "4.60 – 5.01 m/s²"
+       ],
+       [
+        "출처",
+        "실측"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m/s²",
+      "scale": 1,
+      "dec": 2,
+      "step": 0.1,
+      "lo": 0.5,
+      "hi": 15.0,
+      "v": 5.0,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     },
+     {
+      "key": "drive.power_speed",
+      "label": "출력 한계 시작",
+      "text": "7.0 m/s",
+      "detail": [
+       [
+        "범위",
+        "6.0 – 7.0 m/s"
+       ],
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m/s",
+      "scale": 1,
+      "dec": 1,
+      "step": 0.5,
+      "lo": 1.0,
+      "hi": 15.0,
+      "v": 7.0,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "drive.top_speed",
+      "label": "최고 속도",
+      "text": "12.0 m/s",
+      "detail": [
+       [
+        "출처",
+        "가정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m/s",
+      "scale": 1,
+      "dec": 1,
+      "step": 0.5,
+      "lo": 2.0,
+      "hi": 20.0,
+      "v": 12.0,
+      "range": null,
+      "src": "assumed",
+      "edited": false
+     },
+     {
+      "key": "drive.speed_tau",
+      "label": "속도 루프 응답",
+      "text": "0.053 s",
+      "detail": [
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "s",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.005,
+      "lo": 0.01,
+      "hi": 1.0,
+      "v": 0.052656,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "drive.speed_delay",
+      "label": "속도 지연",
+      "text": "0.144 s",
+      "detail": [
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "s",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.005,
+      "lo": 0.0,
+      "hi": 0.5,
+      "v": 0.143776,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "drive.erpm_gain",
+      "label": "ERPM 이득",
+      "text": "4204 ERPM/(m/s)",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ],
+       [
+        "시뮬",
+        "읽기 전용"
+       ]
+      ],
+      "readonly": true,
+      "why": "시뮬은 속도(m/s)로 명령하므로 모터 회전수 변환이 없음",
+      "kind": "num",
+      "unit": "ERPM/(m/s)",
+      "scale": 1,
+      "dec": 0,
+      "step": null,
+      "lo": null,
+      "hi": null,
+      "v": 4204.0,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     }
+    ]
+   },
+   {
+    "id": "steering",
+    "label": "조향",
+    "rows": [
+     {
+      "key": "steering.servo_window",
+      "label": "서보 창",
+      "text": "−0.254 / +0.412 rad",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ],
+       [
+        "시뮬",
+        "읽기 전용"
+       ]
+      ],
+      "readonly": true,
+      "why": "시뮬의 조향 한계는 좌우 대칭 하나(s_max)뿐이라 치우친 창을 넣을 수 없음",
+      "kind": "window",
+      "unit": "rad",
+      "scale": 1,
+      "dec": 3,
+      "step": null,
+      "lo": null,
+      "hi": null,
+      "v": [
+       -0.2544,
+       0.4122
+      ],
+      "range": null,
+      "src": "measured",
+      "edited": false
+     },
+     {
+      "key": "steering.max_angle",
+      "label": "조향 한계",
+      "text": "0.419 rad",
+      "detail": [
+       [
+        "출처",
+        "가정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "rad",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.005,
+      "lo": 0.1,
+      "hi": 0.7,
+      "v": 0.4189,
+      "range": null,
+      "src": "assumed",
+      "edited": false
+     },
+     {
+      "key": "steering.cmd_delay",
+      "label": "명령 지연",
+      "text": "0.033 s",
+      "detail": [
+       [
+        "범위",
+        "0.028 – 0.038 s"
+       ],
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "s",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.001,
+      "lo": 0.0,
+      "hi": 0.2,
+      "v": 0.033,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "steering.servo_tau",
+      "label": "서보 응답",
+      "text": "0.030 s",
+      "detail": [
+       [
+        "범위",
+        "0.025 – 0.035 s"
+       ],
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "s",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.001,
+      "lo": 0.0,
+      "hi": 0.3,
+      "v": 0.029818,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "steering.rate_limit",
+      "label": "조향 속도 한계",
+      "text": "3.2 rad/s",
+      "detail": [
+       [
+        "출처",
+        "가정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "rad/s",
+      "scale": 1,
+      "dec": 1,
+      "step": 0.1,
+      "lo": 0.5,
+      "hi": 20.0,
+      "v": 3.2,
+      "range": null,
+      "src": "assumed",
+      "edited": false
+     },
+     {
+      "key": "steering.trim",
+      "label": "트림",
+      "text": "−0.023 rad",
+      "detail": [
+       [
+        "범위",
+        "−0.030 – −0.020 rad"
+       ],
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "rad",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.001,
+      "lo": -0.1,
+      "hi": 0.1,
+      "v": -0.022877,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "steering.gain",
+      "label": "조향 이득",
+      "text": "1.035",
+      "detail": [
+       [
+        "범위",
+        "1.013 – 1.106"
+       ],
+       [
+        "출처",
+        "추정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.005,
+      "lo": 0.5,
+      "hi": 1.5,
+      "v": 1.035331,
+      "range": null,
+      "src": "estimated",
+      "edited": false
+     },
+     {
+      "key": "steering.pwm_wait",
+      "label": "PWM 대기",
+      "text": "0 – 20 ms",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ],
+       [
+        "시뮬",
+        "읽기 전용"
+       ]
+      ],
+      "readonly": true,
+      "why": "평균(약 10 ms)이 명령 지연 0.033 s 안에 들어 있음. 따로 흔들림으로 넣으면 두 번 셈",
+      "kind": "range",
+      "unit": "ms",
+      "scale": 1000,
+      "dec": 0,
+      "step": null,
+      "lo": null,
+      "hi": null,
+      "v": null,
+      "range": [
+       0.0,
+       0.02
+      ],
+      "src": "measured",
+      "edited": false
+     }
+    ]
+   },
+   {
+    "id": "sensors",
+    "label": "센서",
+    "rows": [
+     {
+      "key": "lidar.model",
+      "label": "센서",
+      "text": "Hokuyo UST-10LX",
+      "detail": [
+       [
+        "출처",
+        "규격"
+       ],
+       [
+        "시뮬",
+        "읽기 전용"
+       ]
+      ],
+      "readonly": true,
+      "why": "센서 기종은 아래 값들로 시뮬에 들어감",
+      "kind": "text",
+      "unit": "",
+      "scale": 1.0,
+      "dec": 3,
+      "step": null,
+      "lo": null,
+      "hi": null,
+      "v": "Hokuyo UST-10LX",
+      "range": null,
+      "src": "spec",
+      "edited": false
+     },
+     {
+      "key": "lidar.fov",
+      "label": "시야",
+      "text": "270°",
+      "detail": [
+       [
+        "출처",
+        "규격"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "°",
+      "scale": 57.29577951308232,
+      "dec": 0,
+      "step": 5.0,
+      "lo": 90.0,
+      "hi": 360.0,
+      "v": 4.71238898,
+      "range": null,
+      "src": "spec",
+      "edited": false
+     },
+     {
+      "key": "lidar.beams",
+      "label": "빔",
+      "text": "1081",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ],
+       [
+        "시뮬",
+        "읽기 전용"
+       ]
+      ],
+      "readonly": true,
+      "why": "빔 수는 드라이버 저장 파일의 관측 규격으로 정해짐(세션이 덮어씀)",
+      "kind": "num",
+      "unit": "",
+      "scale": 1,
+      "dec": 0,
+      "step": null,
+      "lo": null,
+      "hi": null,
+      "v": 1081.0,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     },
+     {
+      "key": "lidar.rate",
+      "label": "주기",
+      "text": "40 Hz",
+      "detail": [
+       [
+        "출처",
+        "규격"
+       ],
+       [
+        "시뮬",
+        "읽기 전용"
+       ]
+      ],
+      "readonly": true,
+      "why": "스캔은 제어 주기(40 Hz)마다 한 번 만들어짐",
+      "kind": "num",
+      "unit": "Hz",
+      "scale": 1,
+      "dec": 0,
+      "step": null,
+      "lo": null,
+      "hi": null,
+      "v": 40.0,
+      "range": null,
+      "src": "spec",
+      "edited": false
+     },
+     {
+      "key": "lidar.range_max",
+      "label": "거리",
+      "text": "10.0 m",
+      "detail": [
+       [
+        "출처",
+        "가정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m",
+      "scale": 1,
+      "dec": 1,
+      "step": 0.5,
+      "lo": 2.0,
+      "hi": 30.0,
+      "v": 10.0,
+      "range": null,
+      "src": "assumed",
+      "edited": false
+     },
+     {
+      "key": "lidar.mount_x",
+      "label": "장착 위치",
+      "text": "0.126 m",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.005,
+      "lo": -0.3,
+      "hi": 0.35,
+      "v": 0.12555,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     },
+     {
+      "key": "lidar.mount_z",
+      "label": "장착 높이",
+      "text": "0.110 m",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.005,
+      "lo": 0.03,
+      "hi": 0.4,
+      "v": 0.11,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     },
+     {
+      "key": "lidar.mount_pitch",
+      "label": "장착 기울기",
+      "text": "0.0°",
+      "detail": [
+       [
+        "범위",
+        "−1.1 – 1.1°"
+       ],
+       [
+        "출처",
+        "가정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "°",
+      "scale": 57.29577951308232,
+      "dec": 1,
+      "step": 0.5,
+      "lo": -15.0,
+      "hi": 15.0,
+      "v": 0.0,
+      "range": [
+       -0.02,
+       0.02
+      ],
+      "src": "assumed",
+      "edited": false
+     },
+     {
+      "key": "lidar.mount_yaw",
+      "label": "장착 방향",
+      "text": "0.0°",
+      "detail": [
+       [
+        "범위",
+        "−0.9 – 0.9°"
+       ],
+       [
+        "출처",
+        "가정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "°",
+      "scale": 57.29577951308232,
+      "dec": 1,
+      "step": 0.5,
+      "lo": -15.0,
+      "hi": 15.0,
+      "v": 0.0,
+      "range": [
+       -0.015,
+       0.015
+      ],
+      "src": "assumed",
+      "edited": false
+     },
+     {
+      "key": "lidar.noise",
+      "label": "거리 잡음",
+      "text": "4.4 mm",
+      "detail": [
+       [
+        "범위",
+        "4.1 – 4.8 mm"
+       ],
+       [
+        "출처",
+        "실측"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "mm",
+      "scale": 1000,
+      "dec": 1,
+      "step": 0.5,
+      "lo": 0.0,
+      "hi": 50.0,
+      "v": 0.004448,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     },
+     {
+      "key": "lidar.dropout",
+      "label": "누락",
+      "text": "0.010 %",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "%",
+      "scale": 100,
+      "dec": 3,
+      "step": 0.005,
+      "lo": 0.0,
+      "hi": 10.0,
+      "v": 0.0001,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     },
+     {
+      "key": "imu.rate",
+      "label": "IMU 주기",
+      "text": "50 Hz",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "Hz",
+      "scale": 1,
+      "dec": 0,
+      "step": 10.0,
+      "lo": 10.0,
+      "hi": 400.0,
+      "v": 50.0,
+      "range": null,
+      "src": "measured",
+      "edited": false
+     },
+     {
+      "key": "odom.speed_noise",
+      "label": "바퀴 속도 잡음",
+      "text": "0.050 m/s",
+      "detail": [
+       [
+        "출처",
+        "가정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "num",
+      "unit": "m/s",
+      "scale": 1,
+      "dec": 3,
+      "step": 0.005,
+      "lo": 0.0,
+      "hi": 0.5,
+      "v": 0.05,
+      "range": null,
+      "src": "assumed",
+      "edited": false
+     }
+    ]
+   },
+   {
+    "id": "compute",
+    "label": "컴퓨터",
+    "rows": [
+     {
+      "key": "compute.model",
+      "label": "기종",
+      "text": "Jetson AGX Orin",
+      "detail": [
+       [
+        "출처",
+        "규격"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "preset",
+      "unit": "",
+      "scale": 1.0,
+      "dec": 3,
+      "step": null,
+      "lo": null,
+      "hi": null,
+      "v": "Jetson AGX Orin",
+      "range": null,
+      "src": "spec",
+      "edited": false
+     },
+     {
+      "key": "compute.inference",
+      "label": "추론 시간",
+      "text": "3 – 17 ms",
+      "detail": [
+       [
+        "출처",
+        "가정"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "range",
+      "unit": "ms",
+      "scale": 1000,
+      "dec": 0,
+      "step": 1.0,
+      "lo": 0.0,
+      "hi": 300.0,
+      "v": null,
+      "range": [
+       0.003,
+       0.017
+      ],
+      "src": "assumed",
+      "edited": false
+     },
+     {
+      "key": "compute.scan_rx",
+      "label": "스캔 수신",
+      "text": "0.0 – 11.6 ms",
+      "detail": [
+       [
+        "출처",
+        "실측"
+       ]
+      ],
+      "readonly": false,
+      "why": "",
+      "kind": "range",
+      "unit": "ms",
+      "scale": 1000,
+      "dec": 1,
+      "step": 0.5,
+      "lo": 0.0,
+      "hi": 100.0,
+      "v": null,
+      "range": [
+       0.0,
+       0.0116
+      ],
+      "src": "measured",
+      "edited": false
+     },
+     {
+      "key": "compute.control_rate",
+      "label": "제어 주기",
+      "text": "40 Hz",
+      "detail": [
+       [
+        "출처",
+        "규격"
+       ],
+       [
+        "시뮬",
+        "읽기 전용"
+       ]
+      ],
+      "readonly": true,
+      "why": "드라이버가 40 Hz 결정 박자로 학습됨(바꾸면 계획 시각이 어긋남)",
+      "kind": "num",
+      "unit": "Hz",
+      "scale": 1,
+      "dec": 0,
+      "step": null,
+      "lo": null,
+      "hi": null,
+      "v": 40.0,
+      "range": null,
+      "src": "spec",
+      "edited": false
+     }
+    ]
+   },
+   {
+    "id": "appearance",
+    "label": "외관",
+    "rows": [
+     {
+      "key": "appearance.body",
+      "label": "바디",
+      "text": "없음",
+      "detail": [
+       [
+        "출처",
+        "규격"
+       ],
+       [
+        "시뮬",
+        "읽기 전용"
+       ]
+      ],
+      "readonly": true,
+      "why": "모델에 바디 껍데기가 없음(열린 섀시만)",
+      "kind": "text",
+      "unit": "",
+      "scale": 1.0,
+      "dec": 3,
+      "step": null,
+      "lo": null,
+      "hi": null,
+      "v": "없음",
+      "range": null,
+      "src": "spec",
+      "edited": false
+     }
+    ]
+   }
+  ],
+  "presets": [
+   {
+    "name": "Jetson AGX Orin",
+    "range": [
+     0.003,
+     0.017
+    ]
+   },
+   {
+    "name": "Jetson Orin NX",
+    "range": [
+     0.008,
+     0.047
+    ]
+   },
+   {
+    "name": "Jetson Orin Nano",
+    "range": [
+     0.021,
+     0.117
+    ]
+   }
+  ]
+ },
+ "compat": {
+  "levels": {
+   "scan31b-u475": "ok",
+   "hs43b-u900": "ok",
+   "ftg": "ok"
+  },
+  "why": {},
+  "runnable": 3,
+  "total": 3
+ }
+}

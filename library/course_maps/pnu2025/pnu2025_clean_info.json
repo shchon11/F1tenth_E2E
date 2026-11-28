@@ -4,9 +4,9 @@
  "src_res": 0.05,
  "scale": 1.0,
  "length_m": 45.0,
- "width_min_m": 1.44,
- "width_median_m": 2.02,
- "lane_area_m2": 97.8,
+ "width_min_m": 1.49,
+ "width_median_m": 2.04,
+ "lane_area_m2": 98.6,
  "size_m": [
   11.0,
   18.4
@@ -46,5 +46,7 @@
    "sha256": "82f339593d7913f7a96e5231940dadfad597bb40719ae8b7436e36f133f725c3",
    "from": "/data/tenth/map_paths/PNU-HYUNSONG-2025_columncat-jeoktoma/csv__pnu_champ__centerline.csv"
   }
- ]
+ ],
+ "mode": "minimal (원본 격자·벽 그대로)",
+ "rim_cells_added": 3
 }

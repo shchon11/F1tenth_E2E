@@ -54,14 +54,14 @@ maps:
     evidence: '모름: INI 폴더에 pgm·yaml·pbstream만 있고 경로 파일이 없음. 중심선은 반시계로 둠'
   measured_cleaned:
     length_m: 33.5
-    width_min_m: 0.84
-    width_median_m: 1.65
-    lane_area_m2: 56.3
+    width_min_m: 0.91
+    width_median_m: 1.66
+    lane_area_m2: 58.7
     size_m:
     - 17.55
     - 6.9
     holes_m2:
-    - 5.65
+    - 4.93
   search_record:
     maps:
     - event: F1TENTH German Open 2022

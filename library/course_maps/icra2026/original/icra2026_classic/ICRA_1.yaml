@@ -1,7 +1,7 @@
-image: ICCAS2024_inner.pgm
+image: ICRA_1.pgm
 mode: trinary
 resolution: 0.05
-origin: [-4.74, -16.2, 0]
+origin: [-4.34, -0.297, 0]
 negate: 0
 occupied_thresh: 0.65
 free_thresh: 0.25

@@ -29,6 +29,9 @@ const ACTIONS := {
 	"layer_3": [[KEY_3], "드라이버 궤적", "3"],
 	"layer_4": [[KEY_4], "조향·가감속", "4"],
 	"layer_5": [[KEY_5], "바퀴 기록", "5"],
+	# 11-29: BEV 확대·축소(휠과 같음)
+	"zoom_in": [[KEY_PAGEUP], "확대", "PageUp"],
+	"zoom_out": [[KEY_PAGEDOWN], "축소", "PageDown"],
 }
 
 ## 게임패드 단추 -> 동작(같은 표)

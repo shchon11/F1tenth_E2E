@@ -43,11 +43,11 @@ maps:
     evidence: '모름: racecar_simulator·f1tenth_simulator에 경로 파일 없음(Diandry 웨이포인트는 이 지도에 맞지 않음). 중심선은 반시계로 둠'
   measured_cleaned:
     length_m: 30.9
-    width_min_m: 1.29
-    width_median_m: 1.61
+    width_min_m: 1.34
+    width_median_m: 1.6
     lane_area_m2: 54.1
     size_m:
-    - 15.65
+    - 15.7
     - 5.35
     holes_m2:
     - 11.2

@@ -1,0 +1,395 @@
+schema: tenth.car/1
+id: traxxas-slash-4x4
+name: Traxxas Slash 4x4
+builtin: true
+order: 1
+based_on: default_comp_car_pre_place
+parts:
+  chassis: Traxxas Slash 4x4
+  lidar: Hokuyo UST-10LX
+  compute: Jetson AGX Orin
+note: 대회 차 설정(8월 대회 bag)의 차 값 + 대회 이전 시험 장소의 장소 값(11-28 재식별). 명령 지연은 11-29 지연 예산으로 바로잡음.
+chassis:
+  mass:
+    v: 3.74
+    u: kg
+    src: spec
+    status: not_identified
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (f1tenth_gym default; the bags see forces per unit mass only)
+    note: 저울로 잴 것 (필요할 때 잴 목록)
+  yaw_inertia:
+    v: 0.04712
+    u: kg*m^2
+    src: spec
+    status: not_identified
+    lo: 0.028272
+    hi: 0.07068
+    ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (Iz/m x0.6: train error +8.7 %, x1.5: -6.0 % (servo_tau absorbs
+      it))'
+    note: 데이터는 1.5배 쪽을 약간 선호하나 서보 지연과 맞바뀜
+  cog_to_front:
+    v: 0.15875
+    u: m
+    src: spec
+    status: not_identified
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (lr +-0.02 m changes the train error by < 0.3 %)
+    note: '무게중심 앞뒤 위치: 바퀴별 저울로 잴 것'
+  cog_to_rear:
+    v: 0.17145
+    u: m
+    src: spec
+    status: not_identified
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (same)
+  track_width:
+    v: 0.29
+    u: m
+    src: assumed
+    status: not_applied
+    ref: game/assets/models/f1tenth_car.glb 바퀴 중심 간격(±0.145 m)
+    note: 실차 저울·자로 잰 기록 없음
+  cog_height:
+    v: 0.0
+    u: m
+    src: estimated
+    status: measured
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml ((d) and (c1) (longitudinal load transfer with linear-in-load
+      tyres) predicted WORSE than (b)/(c2) on val and final)
+    note: 실제 무게중심 높이(0.074)가 아니라 '종방향 하중 이동을 끄는' 실효값. 시뮬에서 h는 하중 이동·IMU 레버암·접촉 모멘트에만 쓰임
+    no_interval: true
+  width:
+    v: 0.31
+    u: m
+    src: measured
+    ref: f1sim/f1sim/params.py VehicleParams.width (충돌 외곽)
+  length:
+    v: 0.58
+    u: m
+    src: measured
+    ref: f1sim/f1sim/params.py VehicleParams.length (충돌 외곽)
+tires:
+  grip:
+    v: 1.0
+    u: '-'
+    src: estimated
+    status: lower_bound
+    lo: 0.875
+    hi: 1.35
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (peak friction of the rear axle (front = mu_f_scale x mu); see
+      REPORT.md section 4 / 6)
+    note: '사전 장소: 모델 없이 본 하한 0.87 (0.3 s 버틴 최대 a_y 8.6 m/s²); map16x07 의 유일한 실제 스핀이 μ≈1.0 에서 재현되고 1.35 에서는 안 됨 (사건 1개, 약한
+      근거). 대회장은 ≥1.1'
+  front_grip_ratio:
+    v: 1.04
+    u: '-'
+    src: estimated
+    status: lower_bound
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (front peak 1.4 = lower bound of its profile (C 1.3), rear 1.35
+      inside 1.1-1.7)
+    note: 앞 최대 마찰은 하한(1.4)만 나옴; 비율 1.04 = 앞이 아주 조금 늦게 포화
+    no_interval: true
+  front_stiffness:
+    v: 2.815875
+    u: 1/rad
+    src: estimated
+    status: measured
+    lo: 2.367317
+    hi: 3.314243
+    ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (front slope mu*scale*B*C = 3.81/rad from the competition (c2*)
+      fit, kept; interval: (b'') sf profile ratio)'
+    note: 앞 강성(조향 컴플라이언스 포함). 사전 장소 bag으로는 대회장 값과 구분 안 됨
+  rear_stiffness:
+    v: 5.452749
+    u: 1/rad
+    src: estimated
+    status: measured
+    lo: 4.437866
+    hi: 7.100586
+    ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (rear slope mu*B*C = 7.09/rad from the competition (c2*) fit,
+      kept; interval: (b'') sr profile ratio)'
+  front_shape:
+    v: 1.3
+    u: '-'
+    src: assumed
+    status: not_identified
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (C 1.0 / 1.3 / free(1.0-2.2) fit equally on val and final)
+    note: 교과서 횡방향 값. 모양은 레이스 bag으로 구분 안 됨
+  rear_shape:
+    v: 1.3
+    u: '-'
+    src: assumed
+    status: not_identified
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (same)
+  wheel_radius:
+    v: 0.055
+    u: m
+    src: measured
+    ref: f1sim/f1sim/params.py VehicleParams.r_w (imu.tire_d와 ERPM 이득 두 가지로 잼)
+drive:
+  accel_max:
+    v: 5.604184
+    u: m/s^2
+    src: estimated
+    status: measured
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml ((c2) speed-replay fit with v_switch 7.0)
+    note: 전류 한계 구간 직접 측정 중앙값 4.67 (bag 8개)
+    no_interval: true
+  brake_max:
+    v: 5.0
+    u: m/s^2
+    src: measured
+    status: measured
+    lo: 4.59774
+    hi: 5.007417
+    ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (regen-limited braking (current <= 90 % of -30 A), bag_profile
+      per bag: median 4.85 over 7 bags)'
+    note: 시뮬 기본값 5.0 유지(11-09 최강 200 ms 측정); bag별 중앙값은 5.0보다 낮음 -> err 범위로 표시
+  power_speed:
+    v: 7.0
+    u: m/s
+    src: estimated
+    lo: 6.0
+    hi: 7.0
+    ref: f1sim/f1sim/params.py VehicleParams.v_switch (11-09 전류 한계 구간 맞춤)
+  top_speed:
+    v: 12.0
+    u: m/s
+    src: assumed
+    ref: f1sim/f1sim/params.py VehicleParams.v_max
+  speed_tau:
+    v: 0.052656
+    u: s
+    src: estimated
+    status: measured
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml ((c2) longitudinal refit on the speed error (sim P loop))
+    note: 시뮬 속도 루프 구조(P만)에 맞춘 실효값; 1차+지연 모델보다 속도 오차 1.2배
+    no_interval: true
+  speed_delay:
+    v: 0.143776
+    u: s
+    src: estimated
+    status: measured
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (same fit)
+    note: 속도 채널 추가 지연 (cmd_delay 위에)
+    no_interval: true
+  erpm_gain:
+    v: 4204.0
+    u: ERPM/(m/s)
+    src: measured
+    status: not_applied
+    ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (car.erpm_gain: /commands/motor/speed / speed)'
+steering:
+  servo_window:
+    v:
+    - -0.2544
+    - 0.4122
+    u: rad
+    src: measured
+    status: not_applied
+    ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (car.steer_window: VESC clamp: /sensors/servo_position_command
+      range, both edges hit in every race bag)'
+    note: 시뮬 s_max는 좌우 대칭(±0.4189)이라 넣을 수 없음. 오른쪽 −0.254에서 잘림
+  max_angle:
+    v: 0.4189
+    u: rad
+    src: assumed
+    ref: f1sim/f1sim/params.py VehicleParams.s_max (24°, 좌우 대칭)
+    note: 실제 창은 −0.254 / +0.412(서보 창 줄)
+  cmd_delay:
+    v: 0.033
+    u: s
+    src: estimated
+    status: measured
+    lo: 0.028
+    hi: 0.038
+    ref: 'docs/pm/delay-budget-2026-11-29/REPORT.md §학습 환경에 주는 판단 재료 2: 대회 프로필의 0.043은 IMU 시각 늦음(약 11 ms)을 흡수해 약 10 ms 큼'
+    note: 11-28 재식별 0.043(0.04~0.05)에서 IMU 늦음을 뺀 값. 서보 응답 0.0298과 함께 실차 50 % 도달 75~85 ms와 맞음
+  servo_tau:
+    v: 0.029818
+    u: s
+    src: estimated
+    status: measured
+    lo: 0.025
+    hi: 0.035
+    ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml ((c2*) refit; interval: (b'') profile)'
+    note: 요 관성 Iz와 맞바뀜 (Iz/m ×1.5 이면 0.020)
+  rate_limit:
+    v: 3.2
+    u: rad/s
+    src: assumed
+    status: not_identified
+    ref: f1sim/f1sim/params.py VehicleParams.sv_max
+    note: 'docs/pm/delay-budget-2026-11-29/REPORT.md: 서보 속도 제한은 bag으로 식별 안 됨'
+  trim:
+    v: -0.022877
+    u: rad
+    src: estimated
+    status: measured
+    lo: -0.03
+    hi: -0.02
+    ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml ((c2*) refit; interval: (b'') profile)'
+    note: '세션마다 바뀔 수 있음: 새 세션 직진 10 s로 다시 맞춤'
+  gain:
+    v: 1.035331
+    u: '-'
+    src: estimated
+    status: measured
+    lo: 1.013444
+    hi: 1.105575
+    ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml ((c2*) simulator refit, competition TRAIN bags, 1 s yaw-rate
+      error; interval: (b'') profile ratio)'
+    note: 명령 조향각 대비 바퀴 각 이득. 타이어 강성과 일부 맞바뀜(저속 원선회 T2로 확정)
+  pwm_wait:
+    v: null
+    u: s
+    src: measured
+    status: not_applied
+    range:
+    - 0.0
+    - 0.02
+    ref: 'docs/pm/delay-budget-2026-11-29/REPORT.md §시각의 출처: VESC 펌웨어 서보 PWM 50 Hz, 새 값은 다음 주기부터'
+lidar:
+  model:
+    v: Hokuyo UST-10LX
+    src: spec
+    ref: 실차 /scan 드라이버 urg_node
+  fov:
+    v: 4.71238898
+    u: rad
+    src: spec
+    ref: Hokuyo UST-10LX 규격 270°
+  beams:
+    v: 1081.0
+    u: '-'
+    src: measured
+    ref: 실차 bag /scan 1081개(270° / 0.25° + 1)
+  rate:
+    v: 40.0
+    u: Hz
+    src: spec
+    ref: Hokuyo UST-10LX 규격 40 Hz
+  range_max:
+    v: 10.0
+    u: m
+    src: assumed
+    ref: f1sim/f1sim/params.py LidarParams.range_max
+    note: 규격 최대 30 m, 쓸 만한 거리 10 m로 둠
+  mount_x:
+    v: 0.12555
+    u: m
+    src: measured
+    status: measured
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (/tf_static base_link->laser x 0.297 minus lr 0.17145)
+    note: 무게중심 앞. /tf_static base_link→laser x 0.297 − lr 0.17145
+  mount_z:
+    v: 0.11
+    u: m
+    src: measured
+    status: measured
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (/tf_static z)
+  mount_pitch:
+    v: 0.0
+    u: rad
+    src: assumed
+    range:
+    - -0.02
+    - 0.02
+    ref: f1sim/f1sim/params.py LidarParams.mount_pitch
+    note: 실차 기울기 잰 기록 없음. 학습 무작위 범위 ±0.02 rad(±1.15°)
+  mount_yaw:
+    v: 0.0
+    u: rad
+    src: assumed
+    range:
+    - -0.015
+    - 0.015
+    ref: f1sim/f1sim/params.py LidarParams.mount_yaw
+    note: 학습 무작위 범위 ±0.015 rad
+  noise:
+    v: 0.004448
+    u: m
+    src: measured
+    status: measured
+    lo: 0.004077
+    hi: 0.004818
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (1.4826 MAD per beam over genuinely still 1 s blocks, 0-4 m,
+      bag_profile per bag)
+  dropout:
+    v: 0.0001
+    u: '-'
+    src: measured
+    ref: f1sim/f1sim/params.py LidarParams.dropout_prob (bag 22개의 외톨이 누락 비율)
+imu:
+  rate:
+    v: 50.0
+    u: Hz
+    src: measured
+    ref: f1sim/f1sim/params.py ImuParams.imu_rate (VESC 50 Hz 요청)
+odom:
+  speed_noise:
+    v: 0.05
+    u: m/s
+    src: assumed
+    ref: f1sim/f1sim/params.py OdomParams.speed_noise_std
+compute:
+  model:
+    v: Jetson AGX Orin
+    src: spec
+    ref: '실차 컴퓨터(메모: real-car-compute-agx-orin)'
+  inference:
+    v: null
+    u: s
+    src: assumed
+    status: not_identified
+    range:
+    - 0.003
+    - 0.017
+    ref: 'docs/pm/delay-budget-2026-11-29/REPORT.md: Jetson 추론 시간 실측 없음, 스캔당 17 ms 이하는 설계 목표. 3~17 ms를 가정 범위로'
+  scan_rx:
+    v: null
+    u: s
+    src: measured
+    status: measured
+    range:
+    - 0.0
+    - 0.0116
+    ref: 'docs/pm/delay-budget-2026-11-29/REPORT.md §시각의 출처: /scan 수신 지터 0~11.6 ms'
+    note: 최소값(지터 밑바닥)은 모름
+  control_rate:
+    v: 40.0
+    u: Hz
+    src: spec
+    ref: /drive 제어기 타이머 25 ms
+appearance:
+  body:
+    v: 없음
+    src: spec
+    ref: f1tenth_car.glb(열린 섀시)
+model:
+  front_curve:
+    v: 0.0
+    u: '-'
+    src: assumed
+    status: not_identified
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml ()
+  rear_curve:
+    v: 0.0
+    u: '-'
+    src: assumed
+    status: not_identified
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml ()
+  contact_z_end:
+    v: -0.043
+    u: m
+    src: assumed
+    status: measured
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (shifted with h so the contact pitch moment (h - contact_z_end)
+      is unchanged)
+    note: 접촉 모멘트 보존용 이동
+  contact_z_side:
+    v: -0.014
+    u: m
+    src: assumed
+    status: measured
+    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (shifted with h so the contact roll moment (h - contact_z_side)
+      is unchanged)
+    note: 접촉 모멘트 보존용 이동

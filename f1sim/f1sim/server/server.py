@@ -136,6 +136,69 @@ class RaceServer:
                      presets=BX.size_presets(), limits=BX.LIMITS, rule_max=list(BX.RULE_MAX), max_boxes=18,
                      need_gap_m=None)
 
+    # ------------------------------------------------------------------ M3: 차고·기록
+    def cars_message(self) -> dict:
+        from . import cars as CARS
+        items = []
+        for c in CARS.load_all():
+            compat = CARS.compat_table(c, self.lib.drivers)
+            items.append({"id": c["id"], "name": c["name"], "builtin": bool(c.get("builtin")), "parts": c.get("parts", {}),
+                          "compat": {k: v["level"] for k, v in compat.items()},
+                          "why": {k: v["reasons"] for k, v in compat.items() if v["reasons"]},
+                          "runnable": sum(1 for d in self.lib.drivers if compat[d["id"]]["level"] != "no")})
+        self.catalog["cars"] = items                    # 다시 붙는 앱도 새 목록을 받게
+        return P.msg("cars", items=items, drivers=len(self.lib.drivers))
+
+    def handle_m3(self, cid, m: dict) -> bool:
+        from . import cars as CARS
+        from . import records as REC
+        op = m["op"]
+        if op == "cars":
+            self.send(self.cars_message(), cid)
+        elif op == "car_get":
+            doc = CARS.get(str(m.get("id") or CARS.default()["id"]))
+            self.send(P.msg("car", car=CARS.view(doc), compat=self._compat_counts(doc)), cid)
+        elif op == "car_check":
+            base = CARS.get(str(m.get("id") or CARS.default()["id"]))
+            doc, _ = CARS.apply_edits(base, dict(m.get("values") or {}), base["name"])
+            self.send(P.msg("car_check", id=base["id"], compat=self._compat_counts(doc), seq=m.get("seq")), cid)
+        elif op == "car_save":
+            base = CARS.get(str(m.get("id") or CARS.default()["id"]))
+            saved = CARS.save(base, dict(m.get("values") or {}), str(m.get("name") or base["name"]), bool(m.get("as_new")))
+            print("TENTH_CAR_SAVED " + json.dumps({"id": saved["id"], "name": saved["name"], "changed": saved.get("_changed", [])},
+                                                  ensure_ascii=False), flush=True)
+            self.send(P.msg("car", car=CARS.view(saved), compat=self._compat_counts(saved), saved=True), cid)
+            self.send(self.cars_message(), cid)
+        elif op == "car_copy":
+            saved = CARS.copy_car(str(m.get("id") or ""))
+            self.send(P.msg("car", car=CARS.view(saved), compat=self._compat_counts(saved), saved=True), cid)
+            self.send(self.cars_message(), cid)
+        elif op == "car_delete":
+            CARS.delete(str(m.get("id") or ""))
+            self.send(self.cars_message(), cid)
+        elif op == "car_reset":
+            doc = CARS.get(str(m.get("id") or ""))
+            self.send(P.msg("car_reset", id=doc["id"], values=CARS.reset_values(doc)), cid)
+        elif op == "records":
+            self.send(P.msg("records", **REC.query(str(m.get("course") or ""), str(m.get("driver") or ""),
+                                                   int(m.get("offset") or 0), int(m.get("limit") or 400))), cid)
+        elif op == "record_get":
+            self.send(P.msg("record", **REC.load(str(m.get("id") or ""))), cid)
+        elif op == "record_delete":
+            REC.delete(str(m.get("id") or ""))
+            self.send(P.msg("records", **REC.query(str(m.get("course") or ""), str(m.get("driver") or ""))), cid)
+        elif op == "lap_compare":
+            self.send(P.msg("lap_compare", **REC.compare(str(m.get("a") or ""), str(m.get("b") or ""))), cid)
+        else:
+            return False
+        return True
+
+    def _compat_counts(self, doc: dict) -> dict:
+        from . import cars as CARS
+        t = CARS.compat_table(doc, self.lib.drivers)
+        return {"levels": {k: v["level"] for k, v in t.items()}, "why": {k: v["reasons"] for k, v in t.items() if v["reasons"]},
+                "runnable": sum(1 for v in t.values() if v["level"] != "no"), "total": len(t)}
+
     def handle_layout(self, cid, m: dict) -> None:
         from . import boxes as BX
         op = m["op"]
@@ -171,10 +234,49 @@ class RaceServer:
         elif op == "layout_delete":
             BX.delete_layout(course["id"], str(m.get("id") or ""))
             self.send(self.layouts_message(course["id"]), cid)
+        elif op == "course_reverse":
+            self._reverse_course(course)
+            course = self.lib.get("course", course["id"])
+            self.send(P.msg(P.K_CATALOG, **self.catalog, device=self.device), cid)
+            self.send(self.preview({"course": course["id"], "boxes": m.get("boxes") or {"source": "none"}}), cid)
         elif op == "start_save":
             self._save_start(course, m.get("start") or {})
             course = self.lib.get("course", course["id"])
             self.send(self.preview({"course": course["id"], "boxes": m.get("boxes") or {"source": "none"}}), cid)
+
+    def _reverse_course(self, course: dict) -> None:
+        """주행 방향 뒤집기(코스 편집, 11-29 PM): 코스 파일의 지도 이름에 `~rev`(maps.load: 같은 지도를 반대로)를 붙이거나 뗀다.
+        방향 표기(ccw <-> cw)를 바꾸고 근거 줄에 손으로 뒤집었다고 남긴다. 출발선 자리는 그대로(방향만 반대)."""
+        import datetime as _dt
+        from .library import LIBRARY, dump
+        path = self._course_path(course)
+        import yaml
+        with open(path, encoding="utf-8") as f:
+            doc = yaml.safe_load(f) or {}
+        tr = str(doc["track"])
+        doc["track"] = tr[: -len("~rev")] if tr.endswith("~rev") else tr + "~rev"
+        d = str(doc.get("direction", "unknown"))
+        doc["direction"] = {"ccw": "cw", "cw": "ccw"}.get(d, d)
+        note = str(doc.get("direction_note", "")).split(" / 코스 편집에서 뒤집음")[0]
+        if doc["track"].endswith("~rev"):
+            note = (note + " / " if note else "") + f"코스 편집에서 뒤집음({_dt.date.today().isoformat()}): 지도 기록과 반대 방향"
+        doc["direction_note"] = note
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            f.write(dump(doc))
+        os.replace(path + ".tmp", path)
+        print("TENTH_COURSE_REVERSED " + json.dumps({"course": course["id"], "track": doc["track"], "direction": doc["direction"]},
+                                                    ensure_ascii=False), flush=True)
+        from .library import Library
+        self.lib = Library()
+        self.courses.lib = self.lib
+        self.catalog = self.lib.catalog()
+
+    def _course_path(self, course: dict) -> str:
+        from .library import LIBRARY
+        path = os.path.join(os.path.dirname(LIBRARY), course["_file"]) if not os.path.isabs(course["_file"]) else course["_file"]
+        if not os.path.isfile(path):
+            path = os.path.join(LIBRARY, "courses", os.path.basename(course["_file"]))
+        return path
 
     def _save_start(self, course: dict, st: dict) -> None:
         """출발선을 코스 파일에 고정값으로 쓴다(중심선에 투영한 점). 코스 목록·기하 캐시를 다시 읽는다."""
@@ -198,6 +300,9 @@ class RaceServer:
     def replay_message(self, m: dict) -> dict:
         from .replay import load_replay
         path = str(m.get("path") or "")
+        if not path and m.get("id"):                     # 기록 화면: 세션 이름으로
+            from .records import replay_of
+            path = replay_of(str(m["id"]))
         if not path and self.last_result is not None:
             path = (self.last_result.get("files") or {}).get("replay", "")
         if not path or not os.path.isfile(path):
@@ -265,6 +370,8 @@ class RaceServer:
         except OSError as exc:
             paths = {"error": str(exc)}
         res["files"] = paths
+        if self.rec is not None:
+            res["files"]["replay"] = self.rec.path          # 결과 파일에도(기록 화면이 다시 보기를 찾게)
         try:
             if "json" in paths:
                 with open(paths["json"], "w", encoding="utf-8") as f:
@@ -304,7 +411,8 @@ class RaceServer:
                     self.error(f"다시 보기를 열지 못했습니다: {exc}", cid)
             else:
                 try:
-                    self.handle_layout(cid, m)
+                    if not self.handle_m3(cid, m):
+                        self.handle_layout(cid, m)
                 except Exception as exc:
                     traceback.print_exc()
                     self.error(str(exc), cid)

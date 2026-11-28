@@ -31,3 +31,8 @@
 | `cpsiot2019/` | `cpsiot2019` |
 | `china2026/` | `china2026` |
 | `cpsiot2023/` | `cpsiot2023` |
+
+11-29 거르기: 현장 스캔(SLAM) 지도만 코스로 쓴다. `icra2026/`의 `icra2026_quali`·`icra2026_final`, `iros2026/`, `china2026/`, `cpsiot2023/`은
+도면·그림 또는 근거 약함으로 보류(코스는 `library/courses_hold/`, 옛 등록 목록에서도 뺌). 남긴 13개는 원본 격자·벽을 그대로 두고 광선·잔점만 지운 판이다.
+
+11-29 PM 추가 결정: `cps2018/`, `esweek2018/`, `cpsiot2019/`도 보류(대회 근거가 도시 이름뿐). 지도 파일은 그대로, 코스는 `library/courses_hold/`, 옛 등록 목록에서도 뺌. 남은 대회 코스 13개(IFAC 2026, ICRA 2026 Classic, IV 2026, ICCAS 2025, ICRA 2025, PNU-HYUNSONG Championship 2025, CDC 2024, ICCAS 2024, IV 2024, ICRA 2023 긴·짧은 배치, German Open 2022, ICRA 2022).

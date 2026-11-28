@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/race_world.tscn" id="2_world"]
@@ -9,6 +9,8 @@
 [ext_resource type="Script" path="res://scripts/screens/course_list.gd" id="7_courses"]
 [ext_resource type="Script" path="res://scripts/screens/course_edit.gd" id="8_edit"]
 [ext_resource type="Script" path="res://scripts/screens/replay_bar.gd" id="9_replay"]
+[ext_resource type="Script" path="res://scripts/screens/garage.gd" id="10_garage"]
+[ext_resource type="Script" path="res://scripts/screens/records.gd" id="11_records"]
 
 [node name="Main" type="Node"]
 script = ExtResource("1_main")
@@ -51,3 +53,19 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 script = ExtResource("9_replay")
+
+[node name="Garage" type="Control" parent="UI"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("10_garage")
+
+[node name="Records" type="Control" parent="UI"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("11_records")

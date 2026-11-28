@@ -1,0 +1,637 @@
+"""차 자료(M3, 설계서 §3.1·§3.2·§3.4): `library/cars/<id>.car.yaml` 읽기·쓰기, 시뮬 설정으로 옮기기(compose), 드라이버 호환 검사.
+
+파일 하나 = 차 한 대. 값은 모두 양(quantity) 사전 {v, u(SI), err | lo/hi | range, src, status, ref, note}.
+- src: measured 실측 / estimated 추정 / spec 규격 / assumed 가정.  status: measured / lower_bound / not_identified / not_applied
+- `v: null` + `range: [lo, hi]` = 한 값으로 정해지지 않은 가정 범위(예: 추론 시간). 시뮬은 그 범위에서 결정마다 고르게 뽑는다.
+- 차고에서 손으로 고친 값은 src: assumed, `edited` 날짜와 원래 값·출처를 note에 남긴다(앱은 값만 보낸다. 출처는 서버가 정한다).
+
+시뮬에 들어가는 길(코어 수정 없음)
+- `config`가 있는 줄: 세션을 만들 때 `params.Config`의 그 필드를 차 값으로 바꾼다(엔진이 `viewer_config`를 감싸 얹음, M1의
+  프로필 경로와 같음). 만든 뒤 시뮬레이터가 실제로 가진 값(`sim.P` 또는 `sim.cfg`)을 다시 읽어 같은지 확인한다.
+- `runtime` 줄(컴퓨터: 추론 시간·스캔 수신): 서버의 드라이버 감싸기 층이 정책 출력을 그만큼 늦게 추종기에 넘긴다(`obs_delay.py`).
+- `readonly` 줄: 코어를 고치지 않고는 시뮬에 넣을 수 없는 값. 이유를 한 줄로 둔다(보고서의 "코어에 제안할 변경").
+"""
+from __future__ import annotations
+
+import copy
+import datetime as _dt
+import glob
+import math
+import os
+import re
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+import yaml
+
+from .library import LIBRARY, REPO, SOURCES, LibraryError, check_quantity, dump
+
+SCHEMA = "tenth.car/1"
+CARS_ROOT: Optional[str] = None            # 시험이 바꿈(임시 폴더)
+DEFAULT_ID = "traxxas-slash-4x4"
+DELAY_REPORT = "docs/pm/delay-budget-2026-11-29/REPORT.md"
+SYSID_REPORT = "docs/pm/sysid-2026-11-28/REPORT.md"
+PROFILE = "default_comp_car_pre_place"
+
+BRANCHES = [("chassis", "섀시"), ("tires", "타이어"), ("drive", "구동"), ("steering", "조향"), ("sensors", "센서"),
+            ("compute", "컴퓨터"), ("appearance", "외관")]
+
+# 컴퓨터 빠른 선택: 추론 시간은 실측이 없다(지연 예산 보고서). AGX Orin은 보고서의 가정 범위 3~17 ms(설계 목표 17 ms 이하),
+# 다른 둘은 그 범위를 INT8 규격 연산량 비(AGX Orin 64GB 275 TOPS / Orin NX 16GB 100 / Orin Nano 8GB 40)로 늘린 가정.
+COMPUTE_PRESETS = [
+    {"name": "Jetson AGX Orin", "range": [0.003, 0.017],
+     "ref": f"{DELAY_REPORT}: Jetson 추론 시간 실측 없음, 스캔당 17 ms 이하는 설계 목표. 3~17 ms를 가정 범위로"},
+    {"name": "Jetson Orin NX", "range": [0.008, 0.047],
+     "ref": "AGX Orin 가정 범위 × 275/100 TOPS(규격 연산량 비). 실측 없음"},
+    {"name": "Jetson Orin Nano", "range": [0.021, 0.117],
+     "ref": "AGX Orin 가정 범위 × 275/40 TOPS(규격 연산량 비). 실측 없음"},
+]
+
+# ------------------------------------------------------------------ 줄 표
+# key: 파일 안 경로(섹션.이름).  cfg: 시뮬 설정 필드(여럿이면 같은 값).  scale: 화면 값 = SI × scale.  dec: 소수 자리.
+# step: 화면 단위의 한 칸.  lo/hi: 화면 단위의 범위(넘으면 자름).  ro: 읽기 전용 이유(코어 수정이 필요).  kind: num | text | window | range
+F = []
+
+
+def _f(key, branch, label, unit="", scale=1.0, dec=3, step=None, lo=None, hi=None, cfg=None, ro=None, kind="num",
+       runtime=None):
+    F.append({"key": key, "branch": branch, "label": label, "unit": unit, "scale": scale, "dec": dec, "step": step,
+              "lo": lo, "hi": hi, "cfg": list(cfg or []), "ro": ro, "kind": kind, "runtime": runtime})
+
+
+_f("chassis.mass", "chassis", "질량", "kg", 1, 2, 0.05, 1.0, 10.0, ["vehicle.m"])
+_f("chassis.yaw_inertia", "chassis", "요 관성", "kg·m²", 1, 4, 0.002, 0.005, 0.5, ["vehicle.Iz"])
+_f("chassis.cog_to_front", "chassis", "무게중심 → 앞 차축", "m", 1, 3, 0.005, 0.05, 0.4, ["vehicle.lf"])
+_f("chassis.cog_to_rear", "chassis", "무게중심 → 뒤 차축", "m", 1, 3, 0.005, 0.05, 0.4, ["vehicle.lr"])
+_f("chassis.track_width", "chassis", "윤거", "m", 1, 3, ro="시뮬은 한 줄 바퀴(single track) 모델이라 윤거가 없음")
+_f("chassis.cog_height", "chassis", "무게중심 높이", "m", 1, 3, 0.005, 0.0, 0.2, ["vehicle.h"])
+_f("chassis.width", "chassis", "폭", "m", 1, 2, 0.01, 0.15, 0.6, ["vehicle.width"])
+_f("chassis.length", "chassis", "길이", "m", 1, 2, 0.01, 0.3, 1.0, ["vehicle.length"])
+
+_f("tires.grip", "tires", "최대 마찰", "", 1, 2, 0.05, 0.3, 2.0, ["vehicle.mu", "vehicle.mu_ref"])
+_f("tires.front_grip_ratio", "tires", "앞 / 뒤 마찰", "", 1, 2, 0.01, 0.5, 1.5, ["vehicle.mu_f_scale"])
+_f("tires.front_stiffness", "tires", "앞 강성 B", "", 1, 2, 0.1, 0.5, 10.0, ["vehicle.B_f"])
+_f("tires.rear_stiffness", "tires", "뒤 강성 B", "", 1, 2, 0.1, 0.5, 12.0, ["vehicle.B_r"])
+_f("tires.front_shape", "tires", "앞 모양 C", "", 1, 2, 0.05, 1.0, 2.5, ["vehicle.C_f"])
+_f("tires.rear_shape", "tires", "뒤 모양 C", "", 1, 2, 0.05, 1.0, 2.5, ["vehicle.C_r"])
+_f("tires.wheel_radius", "tires", "바퀴 반지름", "mm", 1000, 1, 0.5, 30, 90, ["vehicle.r_w"])
+
+_f("drive.accel_max", "drive", "가속 한계", "m/s²", 1, 2, 0.1, 0.5, 15.0, ["vehicle.a_max"])
+_f("drive.brake_max", "drive", "제동 한계", "m/s²", 1, 2, 0.1, 0.5, 15.0, ["vehicle.a_brake"])
+_f("drive.power_speed", "drive", "출력 한계 시작", "m/s", 1, 1, 0.5, 1.0, 15.0, ["vehicle.v_switch"])
+_f("drive.top_speed", "drive", "최고 속도", "m/s", 1, 1, 0.5, 2.0, 20.0, ["vehicle.v_max"])
+_f("drive.speed_tau", "drive", "속도 루프 응답", "s", 1, 3, 0.005, 0.01, 1.0, ["actuator.motor_tau"])
+_f("drive.speed_delay", "drive", "속도 지연", "s", 1, 3, 0.005, 0.0, 0.5, ["actuator.motor_delay"])
+_f("drive.erpm_gain", "drive", "ERPM 이득", "ERPM/(m/s)", 1, 0,
+   ro="시뮬은 속도(m/s)로 명령하므로 모터 회전수 변환이 없음")
+
+_f("steering.servo_window", "steering", "서보 창", "rad", 1, 3, kind="window",
+   ro="시뮬의 조향 한계는 좌우 대칭 하나(s_max)뿐이라 치우친 창을 넣을 수 없음")
+_f("steering.max_angle", "steering", "조향 한계", "rad", 1, 3, 0.005, 0.1, 0.7, ["vehicle.s_max"])
+_f("steering.cmd_delay", "steering", "명령 지연", "s", 1, 3, 0.001, 0.0, 0.2, ["actuator.cmd_delay"])
+_f("steering.servo_tau", "steering", "서보 응답", "s", 1, 3, 0.001, 0.0, 0.3, ["actuator.servo_tau"])
+_f("steering.rate_limit", "steering", "조향 속도 한계", "rad/s", 1, 1, 0.1, 0.5, 20.0, ["vehicle.sv_max"])
+_f("steering.trim", "steering", "트림", "rad", 1, 3, 0.001, -0.1, 0.1, ["actuator.steer_bias"])
+_f("steering.gain", "steering", "조향 이득", "", 1, 3, 0.005, 0.5, 1.5, ["actuator.steer_gain"])
+_f("steering.pwm_wait", "steering", "PWM 대기", "ms", 1000, 0, kind="range",
+   ro="평균(약 10 ms)이 명령 지연 0.033 s 안에 들어 있음. 따로 흔들림으로 넣으면 두 번 셈")
+
+_f("lidar.model", "sensors", "센서", kind="text", ro="센서 기종은 아래 값들로 시뮬에 들어감")
+_f("lidar.fov", "sensors", "시야", "°", 180 / math.pi, 0, 5.0, 90.0, 360.0, ["lidar.fov"])
+_f("lidar.beams", "sensors", "빔", "", 1, 0, ro="빔 수는 드라이버 저장 파일의 관측 규격으로 정해짐(세션이 덮어씀)")
+_f("lidar.rate", "sensors", "주기", "Hz", 1, 0, ro="스캔은 제어 주기(40 Hz)마다 한 번 만들어짐")
+_f("lidar.range_max", "sensors", "거리", "m", 1, 1, 0.5, 2.0, 30.0, ["lidar.range_max"])
+_f("lidar.mount_x", "sensors", "장착 위치", "m", 1, 3, 0.005, -0.3, 0.35, ["lidar.mount_x"])
+_f("lidar.mount_z", "sensors", "장착 높이", "m", 1, 3, 0.005, 0.03, 0.4, ["lidar.mount_z"])
+_f("lidar.mount_pitch", "sensors", "장착 기울기", "°", 180 / math.pi, 1, 0.5, -15.0, 15.0, ["lidar.mount_pitch"])
+_f("lidar.mount_yaw", "sensors", "장착 방향", "°", 180 / math.pi, 1, 0.5, -15.0, 15.0, ["lidar.mount_yaw"])
+_f("lidar.noise", "sensors", "거리 잡음", "mm", 1000, 1, 0.5, 0.0, 50.0, ["lidar.noise_std"])
+_f("lidar.dropout", "sensors", "누락", "%", 100, 3, 0.005, 0.0, 10.0, ["lidar.dropout_prob"])
+_f("imu.rate", "sensors", "IMU 주기", "Hz", 1, 0, 10.0, 10.0, 400.0, ["imu.imu_rate"])
+_f("odom.speed_noise", "sensors", "바퀴 속도 잡음", "m/s", 1, 3, 0.005, 0.0, 0.5, ["odom.speed_noise_std"])
+
+_f("compute.model", "compute", "기종", kind="preset")
+_f("compute.inference", "compute", "추론 시간", "ms", 1000, 0, 1.0, 0.0, 300.0, kind="range", runtime="inference")
+_f("compute.scan_rx", "compute", "스캔 수신", "ms", 1000, 1, 0.5, 0.0, 100.0, kind="range", runtime="scan_rx")
+_f("compute.control_rate", "compute", "제어 주기", "Hz", 1, 0, ro="드라이버가 40 Hz 결정 박자로 학습됨(바꾸면 계획 시각이 어긋남)")
+
+_f("appearance.body", "appearance", "바디", kind="text", ro="모델에 바디 껍데기가 없음(열린 섀시만)")
+
+FIELDS = {f["key"]: f for f in F}
+
+# 화면에 없고 파일·시뮬에만 있는 모델 구조 값(프로필에서 옮김): 시뮬 설정 필드 -> 파일 경로
+STRUCT = {"vehicle.E_f": "model.front_curve", "vehicle.E_r": "model.rear_curve",
+          "vehicle.contact_z_end": "model.contact_z_end", "vehicle.contact_z_side": "model.contact_z_side"}
+
+
+# ------------------------------------------------------------------ 기본 차(대회 차 설정 프로필에서)
+def _q(v, u, src, ref, status=None, err=None, rng=None, note=None):
+    d: Dict[str, Any] = {"v": v, "u": u, "src": src}
+    if status:
+        d["status"] = status
+    if isinstance(err, (list, tuple)):
+        d["lo"], d["hi"] = float(err[0]), float(err[1])
+    elif err is not None:
+        d["err"] = float(err)
+    if rng is not None:
+        d["range"] = [float(rng[0]), float(rng[1])]
+    d["ref"] = ref
+    if note:
+        d["note"] = note
+    return d
+
+
+def default_car_doc() -> dict:
+    """기본 차: 대회 차 설정 프로필(`profiles/default_comp_car_pre_place.yaml`)의 값·오차·출처를 그대로 옮기고, 명령 지연만
+    지연 예산 보고서(11-29)의 학습용 값 0.033 s로 바로잡는다. 프로필에 없는 값은 `params.py` 기본값과 그 근거."""
+    from ..params import Config
+    from ..profiles.loader import load_profile
+    prof = load_profile(PROFILE)
+    base = Config()
+    pref = f"f1sim/f1sim/profiles/{PROFILE}.yaml"
+
+    def p(grp, k, unit=None, note=None):
+        e = prof[grp][k]
+        src = e["source"]
+        st = e.get("status")
+        q = _q(float(e["value"]), unit if unit is not None else e.get("unit", ""), src, f"{pref} ({e.get('how', '')})".strip(),
+               status=st, err=e.get("err"), note=note or e.get("note"))
+        if src == "estimated" and e.get("err") is None:
+            q["no_interval"] = True          # 프로필에 구간이 없음(맞춤 한 값). 지어내지 않고 "없음"으로 표시
+        return q
+
+    def d(grp, k, unit, src, ref, status=None, err=None, note=None):
+        return _q(float(getattr(getattr(base, grp), k)), unit, src, ref, status=status, err=err, note=note)
+
+    par = "f1sim/f1sim/params.py"
+    car = prof["car"]
+    doc = {
+        "schema": SCHEMA, "id": DEFAULT_ID, "name": "Traxxas Slash 4x4", "builtin": True, "order": 1,
+        "based_on": PROFILE,
+        "parts": {"chassis": "Traxxas Slash 4x4", "lidar": "Hokuyo UST-10LX", "compute": "Jetson AGX Orin"},
+        "note": "대회 차 설정(8월 대회 bag)의 차 값 + 대회 이전 시험 장소의 장소 값(11-28 재식별). 명령 지연은 11-29 지연 예산으로 바로잡음.",
+        "chassis": {
+            "mass": p("vehicle", "m", "kg"),
+            "yaw_inertia": p("vehicle", "Iz", "kg*m^2"),
+            "cog_to_front": p("vehicle", "lf", "m"),
+            "cog_to_rear": p("vehicle", "lr", "m"),
+            "track_width": _q(0.29, "m", "assumed", "game/assets/models/f1tenth_car.glb 바퀴 중심 간격(±0.145 m)",
+                              status="not_applied", note="실차 저울·자로 잰 기록 없음"),
+            "cog_height": p("vehicle", "h", "m"),
+            "width": d("vehicle", "width", "m", "measured", f"{par} VehicleParams.width (충돌 외곽)"),
+            "length": d("vehicle", "length", "m", "measured", f"{par} VehicleParams.length (충돌 외곽)"),
+        },
+        "tires": {
+            "grip": p("vehicle", "mu", "-"),
+            "front_grip_ratio": p("vehicle", "mu_f_scale", "-"),
+            "front_stiffness": p("vehicle", "B_f", "1/rad"),
+            "rear_stiffness": p("vehicle", "B_r", "1/rad"),
+            "front_shape": p("vehicle", "C_f", "-"),
+            "rear_shape": p("vehicle", "C_r", "-"),
+            "wheel_radius": d("vehicle", "r_w", "m", "measured", f"{par} VehicleParams.r_w (imu.tire_d와 ERPM 이득 두 가지로 잼)"),
+        },
+        "drive": {
+            "accel_max": p("vehicle", "a_max", "m/s^2"),
+            "brake_max": p("vehicle", "a_brake", "m/s^2"),
+            "power_speed": d("vehicle", "v_switch", "m/s", "estimated", f"{par} VehicleParams.v_switch (11-09 전류 한계 구간 맞춤)",
+                             err=[6.0, 7.0]),
+            "top_speed": d("vehicle", "v_max", "m/s", "assumed", f"{par} VehicleParams.v_max"),
+            "speed_tau": p("actuator", "motor_tau", "s"),
+            "speed_delay": p("actuator", "motor_delay", "s"),
+            "erpm_gain": _q(float(car["erpm_gain"]["value"]), "ERPM/(m/s)", "measured", f"{pref} (car.erpm_gain: {car['erpm_gain'].get('how', '')})",
+                            status="not_applied"),
+        },
+        "steering": {
+            "servo_window": {"v": [float(x) for x in car["steer_window"]["value"]], "u": "rad", "src": "measured",
+                             "status": "not_applied", "ref": f"{pref} (car.steer_window: {car['steer_window'].get('how', '')})",
+                             "note": car["steer_window"].get("note", "")},
+            "max_angle": d("vehicle", "s_max", "rad", "assumed", f"{par} VehicleParams.s_max (24°, 좌우 대칭)",
+                           note="실제 창은 −0.254 / +0.412(서보 창 줄)"),
+            "cmd_delay": _q(0.033, "s", "estimated",
+                            f"{DELAY_REPORT} §학습 환경에 주는 판단 재료 2: 대회 프로필의 0.043은 IMU 시각 늦음(약 11 ms)을 흡수해 약 10 ms 큼",
+                            status="measured", err=[0.028, 0.038],
+                            note="11-28 재식별 0.043(0.04~0.05)에서 IMU 늦음을 뺀 값. 서보 응답 0.0298과 함께 실차 50 % 도달 75~85 ms와 맞음"),
+            "servo_tau": p("actuator", "servo_tau", "s"),
+            "rate_limit": d("vehicle", "sv_max", "rad/s", "assumed", f"{par} VehicleParams.sv_max", status="not_identified",
+                            note=f"{DELAY_REPORT}: 서보 속도 제한은 bag으로 식별 안 됨"),
+            "trim": p("actuator", "steer_bias", "rad"),
+            "gain": p("actuator", "steer_gain", "-"),
+            "pwm_wait": _q(None, "s", "measured", f"{DELAY_REPORT} §시각의 출처: VESC 펌웨어 서보 PWM 50 Hz, 새 값은 다음 주기부터",
+                           status="not_applied", rng=[0.0, 0.020]),
+        },
+        "lidar": {
+            "model": {"v": "Hokuyo UST-10LX", "src": "spec", "ref": "실차 /scan 드라이버 urg_node"},
+            "fov": d("lidar", "fov", "rad", "spec", "Hokuyo UST-10LX 규격 270°"),
+            "beams": d("lidar", "n_beams", "-", "measured", "실차 bag /scan 1081개(270° / 0.25° + 1)"),
+            "rate": d("lidar", "rate", "Hz", "spec", "Hokuyo UST-10LX 규격 40 Hz"),
+            "range_max": d("lidar", "range_max", "m", "assumed", f"{par} LidarParams.range_max", note="규격 최대 30 m, 쓸 만한 거리 10 m로 둠"),
+            "mount_x": p("lidar", "mount_x", "m", note="무게중심 앞. /tf_static base_link→laser x 0.297 − lr 0.17145"),
+            "mount_z": p("lidar", "mount_z", "m"),
+            "mount_pitch": _q(0.0, "rad", "assumed", f"{par} LidarParams.mount_pitch", rng=[-0.02, 0.02],
+                              note="실차 기울기 잰 기록 없음. 학습 무작위 범위 ±0.02 rad(±1.15°)"),
+            "mount_yaw": _q(0.0, "rad", "assumed", f"{par} LidarParams.mount_yaw", rng=[-0.015, 0.015],
+                            note="학습 무작위 범위 ±0.015 rad"),
+            "noise": p("lidar", "noise_std", "m"),
+            "dropout": d("lidar", "dropout_prob", "-", "measured", f"{par} LidarParams.dropout_prob (bag 22개의 외톨이 누락 비율)"),
+        },
+        "imu": {"rate": d("imu", "imu_rate", "Hz", "measured", f"{par} ImuParams.imu_rate (VESC 50 Hz 요청)")},
+        "odom": {"speed_noise": d("odom", "speed_noise_std", "m/s", "assumed", f"{par} OdomParams.speed_noise_std")},
+        "compute": {
+            "model": {"v": "Jetson AGX Orin", "src": "spec", "ref": "실차 컴퓨터(메모: real-car-compute-agx-orin)"},
+            "inference": _q(None, "s", "assumed", COMPUTE_PRESETS[0]["ref"], status="not_identified",
+                            rng=COMPUTE_PRESETS[0]["range"]),
+            "scan_rx": _q(None, "s", "measured", f"{DELAY_REPORT} §시각의 출처: /scan 수신 지터 0~11.6 ms", status="measured",
+                          rng=[0.0, 0.0116], note="최소값(지터 밑바닥)은 모름"),
+            "control_rate": _q(40.0, "Hz", "spec", "/drive 제어기 타이머 25 ms"),
+        },
+        "appearance": {"body": {"v": "없음", "src": "spec", "ref": "f1tenth_car.glb(열린 섀시)"}},
+        "model": {},
+    }
+    for cfgk, path in STRUCT.items():
+        grp, k = cfgk.split(".")
+        doc["model"][path.split(".")[1]] = p(grp, k) if k in (prof.get(grp) or {}) else \
+            d(grp, k, "", "assumed", f"{par} {grp}.{k}")
+    return doc
+
+
+# ------------------------------------------------------------------ 파일
+def cars_dir(root: Optional[str] = None) -> str:
+    return os.path.join(root or CARS_ROOT or LIBRARY, "cars")
+
+
+def _get(doc: dict, key: str) -> Optional[dict]:
+    a, b = key.split(".")
+    return (doc.get(a) or {}).get(b)
+
+
+def _set(doc: dict, key: str, q: dict) -> None:
+    a, b = key.split(".")
+    doc.setdefault(a, {})[b] = q
+
+
+def validate(doc: dict, fname: str = "?") -> None:
+    bad = []
+    if doc.get("schema") != SCHEMA:
+        bad.append(f"schema가 {SCHEMA!r}이 아닙니다")
+    for k in ("id", "name"):
+        if not doc.get(k):
+            bad.append(f"필수 키 {k!r}가 없습니다")
+    for key, f in FIELDS.items():
+        q = _get(doc, key)
+        if q is None:
+            bad.append(f"{key}가 없습니다")
+            continue
+        if f["kind"] in ("text", "preset"):
+            if not isinstance(q, dict) or "v" not in q or q.get("src") not in SOURCES:
+                bad.append(f"{key}: {{v, src}} 사전이어야 합니다")
+            continue
+        if q.get("v") is None and f["kind"] == "range":
+            if not (isinstance(q, dict) and isinstance(q.get("range"), list) and len(q["range"]) == 2 and q.get("src") in SOURCES):
+                bad.append(f"{key}: v가 없으면 range [lo, hi]가 있어야 합니다")
+            continue
+        bad += [b for b in check_quantity(q, key) if not (q.get("no_interval") and "오차" in b)]
+    if bad:
+        raise LibraryError(f"{fname}: " + "; ".join(bad))
+
+
+def load_all(root: Optional[str] = None) -> List[dict]:
+    out = []
+    for fn in sorted(glob.glob(os.path.join(cars_dir(root), "*.car.yaml"))):
+        with open(fn, encoding="utf-8") as f:
+            doc = yaml.safe_load(f) or {}
+        validate(doc, os.path.basename(fn))
+        doc["_file"] = fn
+        out.append(doc)
+    out.sort(key=lambda d: (0 if d.get("builtin") else 1, d.get("order", 99), d.get("created", 0), d["name"]))
+    return out
+
+
+def get(ident: str, root: Optional[str] = None) -> dict:
+    for d in load_all(root):
+        if d["id"] == ident:
+            return d
+    raise LibraryError(f"차 {ident!r}가 없습니다")
+
+
+def default(root: Optional[str] = None) -> dict:
+    cars = load_all(root)
+    for d in cars:
+        if d.get("builtin"):
+            return d
+    if cars:
+        return cars[0]
+    raise LibraryError("차 파일이 없습니다(library/cars)")
+
+
+def ensure_default(root: Optional[str] = None) -> str:
+    """기본 차 파일이 없으면 프로필에서 만든다(있으면 그대로)."""
+    d = cars_dir(root)
+    path = os.path.join(d, f"{DEFAULT_ID}.car.yaml")
+    if not os.path.isfile(path):
+        os.makedirs(d, exist_ok=True)
+        _write(path, default_car_doc())
+    return path
+
+
+def _write(path: str, doc: dict) -> None:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(dump(doc))
+    os.replace(tmp, path)
+
+
+def _slug(name: str) -> str:
+    s = re.sub(r"[^0-9A-Za-z가-힣_-]+", "-", name.strip()).strip("-").lower()
+    return s[:40] or "car"
+
+
+def _u(f: dict) -> str:
+    """값 뒤 단위(° 는 붙여 씀)"""
+    return "" if not f["unit"] else (f["unit"] if f["unit"] == "°" else " " + f["unit"])
+
+
+def _fmt_si(f: dict, v: Any) -> str:
+    if v is None:
+        return "—"
+    if isinstance(v, list):                      # 서보 창: 오른쪽 / 왼쪽, 부호 붙여
+        return " / ".join(("+" if float(x) > 0 else "") + _num(f, x) for x in v)
+    return _num(f, v)
+
+
+def _num(f: dict, v: float) -> str:
+    x = float(v) * f["scale"]
+    s = f"{x:.{f['dec']}f}"
+    if s.startswith("-"):
+        s = "−" + s[1:]
+    return s
+
+
+def apply_edits(base: dict, values: Dict[str, Any], name: str) -> Tuple[dict, List[str]]:
+    """앱이 보낸 화면 값들(SI)을 차 문서에 넣는다. 바뀐 줄만 src: assumed + 원래 값·출처 기록. (새 문서, 바뀐 키 목록)."""
+    doc = copy.deepcopy({k: v for k, v in base.items() if not k.startswith("_")})
+    changed = []
+    today = _dt.date.today().isoformat()
+    for key, val in (values or {}).items():
+        f = FIELDS.get(key)
+        if f is None:
+            raise LibraryError(f"모르는 값 {key!r}")
+        if f["ro"]:
+            raise LibraryError(f"{f['label']}는 읽기 전용입니다")
+        old = _get(doc, key) or {}
+        if f["kind"] == "preset":
+            preset = next((p for p in COMPUTE_PRESETS if p["name"] == str(val)), None)
+            if preset is None:
+                raise LibraryError(f"모르는 기종 {val!r}")
+            if old.get("v") == preset["name"]:
+                continue
+            _set(doc, key, {"v": preset["name"], "src": "spec", "ref": "차고에서 고름"})
+            _set(doc, "compute.inference", _q(None, "s", "assumed", preset["ref"], status="not_identified", rng=preset["range"]))
+            doc["parts"]["compute"] = preset["name"]
+            changed += [key, "compute.inference"]
+            continue
+        if isinstance(val, (list, tuple)) and f["kind"] == "range":
+            lo_, hi_ = sorted(float(x) for x in val)
+            new = {"v": None, "u": old.get("u", "s"), "range": [lo_, hi_]}
+            same = old.get("v") is None and [round(x, 6) for x in old.get("range") or []] == [round(lo_, 6), round(hi_, 6)]
+        else:
+            x = float(val)
+            if f["lo"] is not None:
+                x = max(f["lo"] / f["scale"], min(f["hi"] / f["scale"], x))
+            new = {"v": round(x, 7), "u": old.get("u", "")}
+            same = old.get("v") is not None and abs(float(old["v"]) - round(x, 7)) <= 1e-7 * max(1.0, abs(x))
+        if same:
+            continue
+        was = _fmt_si(f, old.get("v") if old.get("v") is not None else old.get("range")) + _u(f)
+        new.update(src="assumed", status="not_identified", edited=today,
+                   ref=f"차고에서 손으로 고침 ({today})",
+                   note=f"원래 {was.strip()}, {SOURCES.get(old.get('src'), old.get('src'))}" + (f" ({old.get('ref')})" if old.get("ref") else ""))
+        _set(doc, key, new)
+        changed.append(key)
+    doc["name"] = name
+    return doc, changed
+
+
+def save(doc_in: dict, values: Dict[str, Any], name: str, as_new: bool, root: Optional[str] = None) -> dict:
+    """저장: as_new면 새 id(이름에서). 기본 차(builtin)는 덮어쓰지 않는다(다른 이름으로만)."""
+    name = str(name or "").strip()
+    if not name:
+        raise LibraryError("차 이름이 비었습니다")
+    if len(name) > 40:
+        raise LibraryError("차 이름은 40자까지입니다")
+    existing = load_all(root)
+    doc, changed = apply_edits(doc_in, values, name)
+    if doc_in.get("builtin") and not as_new:
+        raise LibraryError("기본 차는 덮어쓸 수 없습니다. 다른 이름으로 저장하십시오")
+    ident = "" if as_new else str(doc_in.get("id") or "")
+    for e in existing:
+        if e["name"] == name and e["id"] != ident:
+            raise LibraryError(f"같은 이름의 차가 있습니다: {name}")
+    if not ident:
+        base = _slug(name)
+        ident, k = base, 2
+        ids = {e["id"] for e in existing}
+        while ident in ids:
+            ident = f"{base}-{k}"
+            k += 1
+        doc["created"] = round(time.time(), 1)
+        doc["based_on"] = doc_in.get("id")
+        doc.pop("builtin", None)
+        doc.pop("order", None)
+    doc["id"] = ident
+    doc["updated"] = round(time.time(), 1)
+    validate(doc, ident)
+    d = cars_dir(root)
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, f"{ident}.car.yaml")
+    _write(path, doc)
+    doc["_file"] = path
+    doc["_changed"] = changed
+    return doc
+
+
+def copy_car(ident: str, root: Optional[str] = None) -> dict:
+    src = get(ident, root)
+    names = {e["name"] for e in load_all(root)}
+    k = 2
+    while f"{src['name']} ({k})" in names:
+        k += 1
+    return save(src, {}, f"{src['name']} ({k})", as_new=True, root=root)
+
+
+def delete(ident: str, root: Optional[str] = None) -> None:
+    doc = get(ident, root)
+    if doc.get("builtin"):
+        raise LibraryError("기본 차는 지울 수 없습니다")
+    os.remove(doc["_file"])
+
+
+def reset_values(doc: dict, root: Optional[str] = None) -> Dict[str, Any]:
+    """기본값으로 되돌리기: 이 차가 나온 차(based_on, 없으면 기본 차)의 값. {key: SI 값 또는 [lo, hi]}"""
+    try:
+        src = get(str(doc.get("based_on") or ""), root)
+    except LibraryError:
+        src = default(root)
+    out = {}
+    for key, f in FIELDS.items():
+        if f["ro"]:
+            continue
+        q = _get(src, key) or {}
+        out[key] = q.get("v") if q.get("v") is not None else q.get("range")
+    return out
+
+
+# ------------------------------------------------------------------ 시뮬로
+def compose(doc: dict) -> Tuple[Dict[str, dict], dict]:
+    """(Config 덮어쓰기 {grp: {field: 값}}, 실행 설정 {obs_delay: {inference: (lo, hi), scan_rx: (lo, hi)}}).
+    한 값이면 (v, v), 범위면 그 범위(결정마다 고르게 뽑음)."""
+    from ..params import Config
+    base = Config()
+    out: Dict[str, dict] = {}
+    for key, f in FIELDS.items():
+        if f["ro"] or not f["cfg"]:
+            continue
+        q = _get(doc, key) or {}
+        v = q.get("v")
+        if v is None:
+            continue
+        for c in f["cfg"]:
+            grp, k = c.split(".")
+            cur = getattr(getattr(base, grp), k)
+            out.setdefault(grp, {})[k] = int(round(float(v))) if isinstance(cur, int) and not isinstance(cur, bool) else float(v)
+    for cfgk, path in STRUCT.items():
+        q = _get(doc, path)
+        if q is not None and q.get("v") is not None:
+            grp, k = cfgk.split(".")
+            out.setdefault(grp, {})[k] = float(q["v"])
+    rt = {}
+    for key, f in FIELDS.items():
+        if f["runtime"]:
+            q = _get(doc, key) or {}
+            if q.get("v") is not None:
+                rt[f["runtime"]] = (float(q["v"]), float(q["v"]))
+            elif q.get("range"):
+                rt[f["runtime"]] = (float(q["range"][0]), float(q["range"][1]))
+            else:
+                rt[f["runtime"]] = (0.0, 0.0)
+    return out, {"obs_delay": rt}
+
+
+def apply_config(cfg, overrides: Dict[str, dict]):
+    for g, kv in overrides.items():
+        grp = getattr(cfg, g)
+        for k, v in kv.items():
+            setattr(grp, k, v)
+    return cfg
+
+
+def applied_check(sim, overrides: Dict[str, dict]) -> dict:
+    """세션을 만든 뒤 시뮬레이터가 실제로 가진 값을 다시 읽어 차 값과 비교(`sim.P`의 열, 없으면 `sim.cfg`)."""
+    out = {"checked": 0, "same": 0, "differs": []}
+    P_ = sim.P
+    for g, kv in overrides.items():
+        for k, v in kv.items():
+            if k in P_:
+                got = float(P_[k][0])
+            else:
+                got = float(getattr(getattr(sim.cfg, g), k))
+            out["checked"] += 1
+            if abs(got - float(v)) <= 1e-5 * max(1.0, abs(float(v))):
+                out["same"] += 1
+            else:
+                out["differs"].append({"key": f"{g}.{k}", "car": float(v), "sim": got})
+    return out
+
+
+# ------------------------------------------------------------------ 화면용
+def _detail(f: dict, q: dict) -> List[list]:
+    rows = []
+    if q.get("v") is not None and not isinstance(q.get("v"), str):
+        if "lo" in q and "hi" in q:
+            rows.append(["범위", f"{_num(f, q['lo'])} – {_num(f, q['hi'])}" + _u(f)])
+        elif "err" in q:
+            rows.append(["오차", f"± {_num(f, q['err'])}" + _u(f)])
+        elif q.get("range"):
+            rows.append(["범위", f"{_num(f, q['range'][0])} – {_num(f, q['range'][1])}" + _u(f)])
+    src = q.get("src")
+    if q.get("status") == "lower_bound":
+        rows.append(["출처", "하한만"])
+    elif src:
+        rows.append(["출처", SOURCES.get(src, src)])
+    if f["ro"]:
+        rows.append(["시뮬", "읽기 전용"])
+    return rows
+
+
+def value_text(f: dict, q: dict) -> str:
+    v = q.get("v")
+    if f["kind"] in ("text", "preset"):
+        return str(v)
+    if v is None and q.get("range"):
+        a, b = q["range"]
+        return f"{_num(f, a)} – {_num(f, b)}" + _u(f)
+    return _fmt_si(f, v) + _u(f)
+
+
+def view(doc: dict) -> dict:
+    """앱이 그릴 것: 갈래마다 줄(이름표·값 글·자세한 줄·바꾸는 법). 값 계산(포맷)은 서버가, 좌우 한 칸 바꾸기는 앱이(step)."""
+    branches = []
+    for bid, blabel in BRANCHES:
+        rows = []
+        for key, f in FIELDS.items():
+            if f["branch"] != bid:
+                continue
+            q = _get(doc, key) or {}
+            v = q.get("v")
+            rows.append({
+                "key": key, "label": f["label"], "text": value_text(f, q), "detail": _detail(f, q),
+                "readonly": bool(f["ro"]), "why": f["ro"] or "", "kind": f["kind"], "unit": f["unit"], "scale": f["scale"],
+                "dec": f["dec"], "step": f["step"], "lo": f["lo"], "hi": f["hi"],
+                "v": (float(v) if isinstance(v, (int, float)) else (list(v) if isinstance(v, list) else v)),
+                "range": q.get("range"), "src": q.get("src"), "edited": bool(q.get("edited")),
+            })
+        branches.append({"id": bid, "label": blabel, "rows": rows})
+    return {"id": doc["id"], "name": doc["name"], "builtin": bool(doc.get("builtin")), "parts": doc.get("parts", {}),
+            "based_on": doc.get("based_on", ""), "branches": branches,
+            "presets": [{"name": p["name"], "range": p["range"]} for p in COMPUTE_PRESETS]}
+
+
+# ------------------------------------------------------------------ 드라이버 호환(설계서 §3.4)
+def sensor_of(doc: dict) -> dict:
+    g = lambda k: (_get(doc, k) or {}).get("v")
+    return {"beams": int(g("lidar.beams")), "fov_deg": float(g("lidar.fov")) * 180 / math.pi, "rate_hz": float(g("lidar.rate")),
+            "range_max_m": float(g("lidar.range_max")), "mount_x_m": float(g("lidar.mount_x")),
+            "mount_z_m": float(g("lidar.mount_z")), "pitch_deg": float(g("lidar.mount_pitch")) * 180 / math.pi,
+            "yaw_deg": float(g("lidar.mount_yaw")) * 180 / math.pi, "control_rate_hz": float(g("compute.control_rate"))}
+
+
+def check_driver(doc: dict, driver: dict) -> dict:
+    """{level: ok | warn | no, reasons: [문장]}. no = 고를 수 없음(학습 때와 센서 규격이 다름), warn = 달릴 수 있으나 학습 범위 밖."""
+    req = driver.get("requires") or {}
+    s = sensor_of(doc)
+    no, warn = [], []
+    lid = req.get("lidar") or {}
+    if req.get("control_rate_hz") and abs(s["control_rate_hz"] - float(req["control_rate_hz"])) > 1e-6:
+        no.append(f"제어 주기 {req['control_rate_hz']:g} Hz로 학습함(지금 {s['control_rate_hz']:g} Hz)")
+    if lid.get("adapt", "none") == "none":
+        if lid.get("beams") and s["beams"] != int(lid["beams"]):
+            no.append(f"빔 {int(lid['beams'])}개로 학습함(지금 {s['beams']})")
+        if lid.get("fov_deg") and abs(s["fov_deg"] - float(lid["fov_deg"])) > 0.5:
+            no.append(f"시야 {float(lid['fov_deg']):g}°로 학습함(지금 {s['fov_deg']:.0f}°)")
+        if lid.get("rate_hz") and abs(s["rate_hz"] - float(lid["rate_hz"])) > 1e-6:
+            no.append(f"주기 {float(lid['rate_hz']):g} Hz로 학습함(지금 {s['rate_hz']:g} Hz)")
+    if lid.get("range_max_m") and abs(s["range_max_m"] - float(lid["range_max_m"])) > 1e-6:
+        warn.append(f"거리 {float(lid['range_max_m']):g} m로 학습함(지금 {s['range_max_m']:g} m)")
+    for k, name, unit in (("mount_x_m", "장착 위치", "m"), ("mount_z_m", "장착 높이", "m"), ("pitch_deg", "장착 기울기", "°"),
+                          ("yaw_deg", "장착 방향", "°")):
+        r = lid.get(k)
+        if r is None:
+            continue
+        lo, hi = (float(r[0]), float(r[1])) if isinstance(r, (list, tuple)) else (float(r) - 1e-4, float(r) + 1e-4)
+        if not (lo - 1e-9 <= s[k] <= hi + 1e-9):
+            span = f"{lo:g}~{hi:g}" if hi - lo > 1e-3 else f"{(lo + hi) / 2:g}"
+            warn.append(f"{name} {span} {unit}로 학습함(지금 {s[k]:.3g} {unit})")
+    return {"level": "no" if no else ("warn" if warn else "ok"), "reasons": no + warn}
+
+
+def compat_table(doc: dict, drivers: List[dict]) -> Dict[str, dict]:
+    return {d["id"]: check_driver(doc, d) for d in drivers}

@@ -8,10 +8,11 @@ walls: smooth
 duct_diameter: {v: 0.30, u: m, src: assumed}
 direction: ccw
 direction_note: "HGU-BREATH 웨이포인트 IV2024.csv('Made waypoints for IV2024')와 3위 팀 README의 지름길 구역·목표점(아래 바깥 통로를 +x로 달림)이 모두 반시계"
-start: {x: 0.057, y: 0.06}
+start: {x: 0.057, y: 0.077}
 start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
 sectors: 3
-measured: {length_m: 45.9, min_width_m: 1.31, median_width_m: 1.81, size_m: [13.3, 7.6]}
+course_edits: "코스 밖 막음: 팀 경계 자료 근거. 오른쪽 끝 타원 섬 위·아래의 두 틈을 원본 벽 끝에 붙인 0.10 m 선(호스 한 가닥)으로 막음 — HGU-BREATH 정리 지도가 타원 섬 왼쪽에서 트랙을 닫음(1.02배로 겹침). 나머지는 스캔 그대로"
+measured: {length_m: 46.0, min_width_m: 1.31, median_width_m: 1.82, size_m: [13.7, 7.6]}
 map_files: "library/course_maps/iv2024 (iv2024.yaml, iv2024_centerline.csv, original/iv2024/, source.yaml)"
 layouts:
   random:

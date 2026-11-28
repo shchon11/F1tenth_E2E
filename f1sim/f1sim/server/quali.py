@@ -72,8 +72,17 @@ def resolve_spec(lib: Library, spec: dict) -> dict:
         driver = lib.get("driver", spec.get("driver") or lib.drivers[0]["id"])
         rules = lib.get("rules", spec.get("rules") or lib.default("rules")["id"])
         physics = lib.get("physics", spec.get("physics") or lib.default("physics")["id"])
+        # 차(M3): 차고의 차 자료. 구성에 car가 있거나 physics가 없으면 차를 쓴다(physics만 있으면 M1의 물리 프로필 길: 진단용)
+        from . import cars as CARS
+        use_car = bool(spec.get("car")) or not spec.get("physics")
+        car = (CARS.get(str(spec["car"])) if spec.get("car") else CARS.default()) if use_car else None
     except LibraryError as exc:
         raise SpecError(str(exc)) from exc
+    if car is not None:
+        from . import cars as CARS
+        chk = CARS.check_driver(car, driver)
+        if chk["level"] == "no":
+            raise SpecError(f"{driver['name']}는 {car['name']}로 달릴 수 없습니다: " + "; ".join(chk["reasons"]))
     if rules.get("format") != "qualifier":
         raise SpecError(f"'{rules['name']}'는 {rules.get('available_from', '다음 단계')}에서 달릴 수 있습니다. 지금은 예선 형식만 됩니다.")
     exec_mode = spec.get("exec", "real")
@@ -97,9 +106,19 @@ def resolve_spec(lib: Library, spec: dict) -> dict:
         raise SpecError("고른 배치가 없습니다")
     rm = spec.get("remove_at_s", bx.get("remove_at_s"))
     rm = float(rm) if rm not in (None, "") else None
-    return {"course": course, "driver": driver, "rules": rules, "physics": physics, "exec": exec_mode,
+    # 추종기 설정(11-29 PM 진단): steer_table neutral(기본) = 조향표를 서보 이득 1·트림 0으로(이중 보정 없음) | car = 고치기 전
+    # (진단·비교용). plan_limits trained(학습된 드라이버의 기본) = 드라이버가 학습한 차의 한계로 계획을 풂 | car = 이 차의 조향표·가감속 한계로
+    steer_table = str(spec.get("steer_table") or "neutral")
+    # 11-29 PM: 학습된 드라이버는 학습한 차의 한계로 계획을 푼다(정책 출력의 뜻은 학습 때의 한계에 묶여 있음). 기준선은 해당 없음
+    plan_limits = str(spec.get("plan_limits") or ("trained" if driver.get("kind") == "learned" else "car"))
+    if steer_table not in ("neutral", "car"):
+        raise SpecError(f"조향표 {steer_table!r}를 모릅니다(neutral 또는 car)")
+    if plan_limits not in ("car", "trained"):
+        raise SpecError(f"계획 한계 {plan_limits!r}를 모릅니다(car 또는 trained)")
+    return {"course": course, "driver": driver, "rules": rules, "physics": physics, "car": car, "exec": exec_mode,
             "duration_s": dur, "boxes": {"source": source, "count": count, "seed": seed, "id": str(b.get("id") or "")},
-            "remove_at_s": rm if (rm is not None and source != "none" and rm < dur) else None}
+            "remove_at_s": rm if (rm is not None and source != "none" and rm < dur) else None,
+            "steer_table": steer_table, "plan_limits": plan_limits}
 
 
 def resolve_boxes(lib: Library, course: dict, choice: dict, track) -> dict:
@@ -262,11 +281,20 @@ class QualiSession:
         if not os.path.isfile(ckpt):
             raise SpecError(f"{driver['name']}: 저장 파일이 이 PC에 없습니다")
         from .engine import Engine
+        self.car_cfg, self.car_rt = None, {"obs_delay": {}}
+        if r["car"] is not None:
+            from . import cars as CARS
+            self.car_cfg, self.car_rt = CARS.compose(r["car"])
         self.stage("engine", "세션 만들기")
         self.engine = Engine(ckpt=ckpt, track=course["track"], device=device, exec_mode=r["exec"], ego=ego,
-                             profile=r["physics"].get("profile"), boxes=lay["boxes"], initial_alive=self.alive,
-                             start_behind_m=behind_m, start_xy=(self.start["x"], self.start["y"]), stage=self.stage)
+                             profile=None if r["car"] is not None else r["physics"].get("profile"),
+                             car_overrides=self.car_cfg, boxes=lay["boxes"], initial_alive=self.alive,
+                             start_behind_m=behind_m, start_xy=(self.start["x"], self.start["y"]), stage=self.stage,
+                             lut_neutral=r["steer_table"] == "neutral", plan_limits=r["plan_limits"])
         self.start_s = float(self.engine.start_s)              # 시뮬 중심선의 s(계시선·구간선이 이것으로 놓인다)
+        self.car_check, self.delay = None, None
+        if r["car"] is not None:
+            self._apply_car_after_build()
         self.stage("geometry", "코스 그리기")
         from . import course_geometry as CG
         dd = float((course.get("duct_diameter") or {}).get("v", 0.30))
@@ -287,6 +315,20 @@ class QualiSession:
         self.id = time.strftime("%Y%m%d-%H%M%S") + f"-{driver['id']}"
         self.check = self.engine.applied_check()
         self.restart()
+
+    def _apply_car_after_build(self) -> None:
+        """차 값 중 세션을 만든 뒤에 덮이는 것을 되돌리고(학습된 드라이버의 실행기가 LiDAR 장착 위치를 학습 때 자리로 옮김),
+        시뮬레이터가 실제로 가진 값을 다시 읽어 확인하고, 관측 쪽 지연(추론 + 스캔 수신)을 드라이버 감싸기 층에 넣는다."""
+        from . import cars as CARS
+        from . import obs_delay as OD
+        eng = self.engine
+        mx = (self.car_cfg.get("lidar") or {}).get("mount_x")
+        if mx is not None and abs(float(eng.sim.P["mount_x"][0]) - float(mx)) > 1e-9:
+            eng.env.cfg.lidar.mount_x = float(mx)
+            eng.sim.params.set_all("mount_x", float(mx))
+        self.car_check = CARS.applied_check(eng.sim, self.car_cfg)
+        seed = int(sum(ord(c) for c in self.id)) if hasattr(self, "id") else 0
+        self.delay = OD.install(eng, (self.car_rt or {}).get("obs_delay") or {}, seed=seed)
 
     def _gates(self) -> List[Gate]:
         """계시선 0(출발·결승) + 구간 경계선들. 중심선 위 점에서 진행 방향에 수직, 양쪽 벽까지."""
@@ -319,6 +361,8 @@ class QualiSession:
         self._log(self.prev)
         self.wall_steps: List[float] = []
         self.sectors_passed = 0          # 이번 바퀴에 지난 구간 경계선 수(바퀴는 모든 경계를 지나야 인정)
+        self.spins: List[dict] = []      # 스핀(접촉과 따로): 미끄럼각 |atan2(vy, |vx|)| > 45°이고 속력 > 1 m/s
+        self._spin_last_t = -1e9         # 마지막으로 스핀 조건이 참이던 시각(1 s 넘게 끊겨야 새 스핀)
 
     def _log(self, st: dict) -> None:
         for k in self.log:
@@ -402,12 +446,40 @@ class QualiSession:
                 ev = self.scorer.on_contact(st["t"], kind, float(st["c_sev"]), float(st["c_x"]) or st["x"],
                                             float(st["c_y"]) or st["y"], float(self.sector_s[self.sectors_passed - 1]) if self.sectors_passed else 0.0)
                 evs.append(dict(ev, type="contact"))
+        ev_spin = self._spin_check(st)
+        if ev_spin is not None:
+            evs.append(ev_spin)
         self._log(st)
         if self.t >= self.r["duration_s"] - 1e-9:
             self.done = True
             evs.append({"type": "session_end", "t": self.t})
         self.events += evs
         return evs
+
+    SPIN_BETA_DEG = 45.0
+    SPIN_MIN_SPEED = 1.0
+    SPIN_GAP_S = 1.0
+
+    @staticmethod
+    def slip_deg(vx: float, vy: float) -> float:
+        """차체 미끄럼각 [°]: 진행 방향과 차체 앞방향 사이(저속에서 튀지 않게 |vx|는 0.3 m/s 아래로 내리지 않음)"""
+        return math.degrees(math.atan2(vy, max(abs(vx), 0.3)))
+
+    def _spin_check(self, st: dict) -> Optional[dict]:
+        """스핀 사건(11-29 PM 진단과 같은 기준): 미끄럼각 > 45°이고 속력 > 1 m/s. 조건이 1 s 넘게 끊긴 뒤 다시 참이면 새 스핀."""
+        beta = self.slip_deg(float(st["v"]), float(st["vy"]))
+        sp = math.hypot(float(st["v"]), float(st["vy"]))
+        if abs(beta) <= self.SPIN_BETA_DEG or sp <= self.SPIN_MIN_SPEED:
+            return None
+        new = st["t"] - self._spin_last_t >= self.SPIN_GAP_S
+        self._spin_last_t = st["t"]
+        if not new:
+            return None
+        lap = len(self.scorer.laps) + 1 if self.scorer.t_lap0 is not None else 0
+        sp_ = {"t": float(st["t"]), "x": float(st["x"]), "y": float(st["y"]), "beta_deg": round(beta, 1),
+               "speed": round(sp, 2), "lap": lap}
+        self.spins.append(sp_)
+        return dict(sp_, type="spin", n=len(self.spins))
 
     # ------------------------------------------------------------------ 앱에 보낼 것
     def labels(self) -> dict:
@@ -417,7 +489,11 @@ class QualiSession:
         exec_label = execs[r["exec"]] if drv["kind"] == "learned" else "직접 명령"
         return {"course": r["course"]["name"], "driver": drv["name"], "driver_kind": drv["kind"],
                 "driver_summary": drv.get("summary", ""), "exec": r["exec"], "exec_label": exec_label,
-                "physics": r["physics"]["name"], "car": r["physics"].get("car_label", r["physics"]["name"]),
+                "physics": r["physics"]["name"] if r["car"] is None else "",
+                "car": r["car"]["name"] if r["car"] is not None else r["physics"].get("car_label", r["physics"]["name"]),
+                "car_id": r["car"]["id"] if r["car"] is not None else "",
+                "plan_limits": {"trained": "학습한 차", "car": "이 차"}[r["plan_limits"]] if drv["kind"] == "learned" else "",
+                "steer_table": "서보 보정 없음" if r["steer_table"] == "neutral" else "서보 보정 두 번(고치기 전)",
                 "rules": r["rules"]["name"], "rules_short": r["rules"].get("short", ""),
                 "rules_line": describe_rules(r["rules"], r["duration_s"], len(self.boxes), r["remove_at_s"]),
                 "layout": self.layout.get("name", ""), "layout_status": self.box_check.get("status", "ok"),
@@ -428,7 +504,8 @@ class QualiSession:
         ticks = sorted({round(float(b["off"]), 3) for b in self.boxes if b.get("off") is not None})
         return {"id": self.id, "labels": self.labels(), "duration_s": r["duration_s"], "remove_at_s": r["remove_at_s"],
                 "remove_ticks": ticks, "box_check": self.box_check, "boxes": self.boxes, "scoring": r["rules"].get("scoring", []), "clean_lap": r["rules"].get("clean_lap", {}),
-                "facts": self.engine.facts(), "physics_check": self.check,
+                "facts": dict(self.engine.facts(), car_check=self.car_check, obs_delay=self.delay_info()),
+                "physics_check": self.check,
                 "detail": {"driver": {"run": (r["driver"].get("checkpoint") or {}).get("run", ""),
                                       "update": (r["driver"].get("checkpoint") or {}).get("update"),
                                       "path": os.path.expanduser((r["driver"].get("checkpoint") or {}).get("path", "")
@@ -436,8 +513,15 @@ class QualiSession:
                            "course_track": r["course"]["track"], "profile": r["physics"].get("profile"),
                            "rules_file": r["rules"].get("_file")},
                 "spec": {"course": r["course"]["id"], "driver": r["driver"]["id"], "rules": r["rules"]["id"],
-                         "physics": r["physics"]["id"], "exec": r["exec"], "duration_s": r["duration_s"],
-                         "remove_at_s": r["remove_at_s"], "boxes": r["boxes"]}}
+                         "physics": r["physics"]["id"], "car": r["car"]["id"] if r["car"] is not None else None,
+                         "exec": r["exec"], "duration_s": r["duration_s"],
+                         "remove_at_s": r["remove_at_s"], "boxes": r["boxes"], "steer_table": r["steer_table"],
+                         "plan_limits": r["plan_limits"]}}
+
+    def delay_info(self) -> dict:
+        """관측 쪽 지연: 차 자료의 값(ms)과 실제로 넣은 것(드라이버 감싸기 층의 기록)"""
+        rt = {k: [round(1000 * v[0], 2), round(1000 * v[1], 2)] for k, v in ((self.car_rt or {}).get("obs_delay") or {}).items()}
+        return {"car_ms": rt, "installed": self.delay.stats() if self.delay is not None else None}
 
     def start_message(self) -> dict:
         g = self.gates[0]
@@ -474,7 +558,10 @@ class QualiSession:
              "last_lap": lv["last_lap"], "best_lap": lv["best_lap"], "clean_streak": lv["clean_streak"],
              "best_streak": lv["best_streak"], "cur_clean": lv["cur_clean"], "contacts": lv["contacts_total"],
              "contact": int(st["c_kind"]) > 0, "cur_sectors": lv["cur_sectors"], "best_sectors": lv["best_sectors"],
-             "driver": self.r["driver"]["id"]}
+             "driver": self.r["driver"]["id"],
+             # 실제 속력(차체 앞방향 성분 v가 아님: 옆으로 미끄러지는 차는 v가 0 근처) · 미끄럼각 · 스핀 수
+             "speed": math.hypot(float(st["v"]), float(st["vy"])), "slip_deg": self.slip_deg(float(st["v"]), float(st["vy"])),
+             "spins": len(self.spins)}
         # 바퀴 둘레 속도 [m/s](앱이 바퀴를 굴린다): 앞 = 굴러가는 바퀴, 뒤 = 시뮬의 뒤축 회전체(헛돎·잠김 포함)
         c["wf"], c["wr"] = self.engine.wheel_speeds(st)
         if snap is not None:
@@ -512,6 +599,11 @@ class QualiSession:
                "track_xy": self._track_xy(),
                "facts": self.engine.facts(), "scoring": r["rules"].get("scoring", []), "measured": measured or {}}
         out.update(res)
+        # 스핀(접촉과 따로 셈): 세션 전체와 바퀴마다
+        out["spins"] = len(self.spins)
+        out["spin_list"] = list(self.spins)
+        for lp in out.get("laps") or []:
+            lp["spins"] = sum(1 for x in self.spins if x["lap"] == lp["n"])
         return out
 
     def _track_xy(self) -> dict:

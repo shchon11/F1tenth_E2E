@@ -6,7 +6,7 @@
  "length_m": 34.7,
  "width_min_m": 1.58,
  "width_median_m": 2.25,
- "lane_area_m2": 80.1,
+ "lane_area_m2": 80.2,
  "size_m": [
   12.3,
   14.1
@@ -28,5 +28,7 @@
    "sha256": "424ad8a3b761887461eb7ce0132fe43afd3dc80366c530022e773417a9d19402",
    "from": "/data/tenth/map_candidates/github/CDC-2024_F1Tenth-INI_f1tenth_development_gym/Milan1.pgm"
   }
- ]
+ ],
+ "mode": "minimal (원본 격자·벽 그대로)",
+ "rim_cells_added": 598
 }

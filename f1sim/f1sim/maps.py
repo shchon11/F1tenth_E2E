@@ -77,25 +77,18 @@ REAL = {
 COURSE_MAPS = os.path.join(os.environ.get("TENTH_LIBRARY") or os.path.normpath(os.path.join(_HERE, "..", "library")),
                            "course_maps")
 COMPETITION_MAPS = {
-    # id: (folder, note) -- the note is the one-line description `tracks._REAL` repeats
-    "iccas2024": ("iccas2024", "3rd F1TENTH Korea Championship (ICCAS 2024, Jeju) track, team BREATH SLAM map, cleaned"),
-    "iv2024": ("iv2024", "F1TENTH Grand Prix at IEEE IV 2024 (Jeju) track, 3rd-place team SLAM map, cleaned"),
-    "pnu2025": ("pnu2025", "2025 F1TENTH PNU-HYUNSONG Championship track, winning team Jeoktoma SLAM map, cleaned"),
-    "icra2023_long": ("icra2023", "ICRA 2023 F1TENTH race (London) long layout, team INI SLAM map, cleaned"),
-    "icra2023_short": ("icra2023", "ICRA 2023 F1TENTH race (London) short layout, team VAUL SLAM map, cleaned"),
-    "icra2025": ("icra2025", "ICRA 2025 RoboRacer race (Atlanta) track, competition map imported by team AuRoRus, cleaned"),
-    "icra2026_classic": ("icra2026", "ICRA 2026 RoboRacer race (Vienna) Classic track, organizer map, dashed borders closed"),
-    "icra2026_quali": ("icra2026", "ICRA 2026 RoboRacer race (Vienna) qualifying track, competition map imported by AuRoRus"),
-    "icra2026_final": ("icra2026", "ICRA 2026 RoboRacer race (Vienna) final track ground level, map imported by AuRoRus"),
-    "iros2026": ("iros2026", "IROS 2026 RoboRacer race (Pittsburgh) track, organizer outline map, lane filled"),
-    "cdc2024": ("cdc2024", "CDC 2024 F1TENTH race (Milan) track, team INI SLAM map, cleaned"),
-    "iv2026": ("iv2026", "IEEE IV 2026 RoboRacer race (Detroit) track, organizer simulation map, lane filled"),
-    "german_open2022": ("german_open2022", "F1TENTH German Open 2022 track, team INI SLAM map, cleaned"),
-    "cps2018": ("cps2018", "CPS Week 2018 F1TENTH race (Porto) track, F1TENTH simulator SLAM map, cleaned"),
-    "esweek2018": ("esweek2018", "ESWeek 2018 F1TENTH race (Torino) track, F1TENTH simulator SLAM map, cleaned"),
-    "cpsiot2019": ("cpsiot2019", "CPS-IoT Week 2019 F1TENTH race (Montreal) track, F1TENTH simulator SLAM map, cleaned"),
-    "china2026": ("china2026", "RoboRacer China 2026 track, team TianRacer map, dashed borders closed"),
-    "cpsiot2023": ("cpsiot2023", "CPS-IoT Week 2023 F1TENTH race track (file cps_2023), team TUM SLAM map, cleaned"),
+    # id: (folder, note) -- the note is the one-line description `tracks._REAL` repeats. Only maps SCANNED at the venue
+    # (SLAM); organizer drawings and drawn/converted maps were set aside on 11-29 (library/courses_hold/).
+    "iccas2024": ("iccas2024", "3rd F1TENTH Korea Championship (ICCAS 2024, Jeju) track, SLAM scan (geonwoo-kim-2002 copy of the team map)"),
+    "iv2024": ("iv2024", "F1TENTH Grand Prix at IEEE IV 2024 (Jeju) track, 3rd-place team SLAM scan"),
+    "pnu2025": ("pnu2025", "2025 F1TENTH PNU-HYUNSONG Championship track, winning team Jeoktoma SLAM scan"),
+    "icra2023_long": ("icra2023", "ICRA 2023 F1TENTH race (London) long layout, team INI SLAM scan"),
+    "icra2023_short": ("icra2023", "ICRA 2023 F1TENTH race (London) short layout, team VAUL SLAM scan"),
+    "icra2025": ("icra2025", "ICRA 2025 RoboRacer race (Atlanta) track, team SLAM scan (Shreyas0812)"),
+    "icra2026_classic": ("icra2026", "ICRA 2026 RoboRacer race (Vienna) Classic track, team cedrichld scan at the venue"),
+    "cdc2024": ("cdc2024", "CDC 2024 F1TENTH race (Milan) track, team INI SLAM scan"),
+    "iv2026": ("iv2026", "IEEE IV 2026 RoboRacer race (Detroit) track, team cedrichld SLAM scan at the venue"),
+    "german_open2022": ("german_open2022", "F1TENTH German Open 2022 track, team INI SLAM scan"),
 }
 for _id, (_folder, _note) in COMPETITION_MAPS.items():
     REAL[_id] = (os.path.join(COURSE_MAPS, _folder, _id + ".yaml"), "duct", 0.35, _note)

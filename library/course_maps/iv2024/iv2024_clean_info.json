@@ -3,16 +3,16 @@
  "name": "iv2024",
  "src_res": 0.05,
  "scale": 1.0,
- "length_m": 45.9,
+ "length_m": 46.0,
  "width_min_m": 1.29,
  "width_median_m": 1.79,
- "lane_area_m2": 83.7,
+ "lane_area_m2": 83.9,
  "size_m": [
-  13.4,
-  7.6
+  13.8,
+  7.65
  ],
  "holes_m2": [
-  8.78
+  8.76
  ],
  "n_cl": 460,
  "originals": [
@@ -28,5 +28,7 @@
    "sha256": "70e346bc3f697d6f5d9147528dd41bfd560ed69edb34b0b26465f426834f121d",
    "from": "/data/tenth/map_candidates/github/IV-2024_HoJaeLee-unknowbk_IEEE-IV-2024-f1tenth-3rd_place/jeju.png"
   }
- ]
+ ],
+ "mode": "minimal (원본 격자·벽 그대로)",
+ "rim_cells_added": 3
 }

@@ -4,7 +4,7 @@
  "src_res": 0.05,
  "scale": 1.0,
  "length_m": 102.7,
- "width_min_m": 1.0,
+ "width_min_m": 1.01,
  "width_median_m": 1.47,
  "lane_area_m2": 167.4,
  "size_m": [
@@ -14,7 +14,7 @@
  "holes_m2": [
   31.96
  ],
- "n_cl": 1027,
+ "n_cl": 1028,
  "originals": [
   {
    "file": "original/icra2025/icra_race_2.yaml",
@@ -58,5 +58,7 @@
    "sha256": "9d78b22629368c8b879a0c15e1bfa4093bf9aaaa96326c0b3b3610b56f642e8f",
    "from": "/data/tenth/map_paths/ICRA-2025_Shreyas0812-SLAM/pure_pursuit_lane__config__manual_wp_spline.csv"
   }
- ]
+ ],
+ "mode": "minimal (원본 격자·벽 그대로)",
+ "rim_cells_added": 13
 }

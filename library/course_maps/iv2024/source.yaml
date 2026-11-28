@@ -38,29 +38,29 @@ maps:
       아니라 HGU 판이 오른쪽 타원 섬에서 트랙을 닫아 그 오른쪽 바닥을 뺀 것'
   cleaning:
     direction: ccw
-    wall_polys:
+    gap_walls:
+    - - - 4.6
+        - -0.85
+      - - 4.6
+        - 0.95
     - - - 4.5
-        - -8.5
-      - - 14.0
-        - -8.5
-      - - 14.0
-        - 2.0
+        - -5.05
       - - 4.5
-        - 2.0
-  cleaning_note: 3위 팀 SLAM에는 오른쪽 타원 섬 오른편 바닥까지 빈칸으로 찍혀 있으나, HGU 정리 지도는 타원 섬 왼쪽 가장자리에서 트랙을 닫는다. 대회 트랙의 끝벽으로 보고 그 오른편을 막음(wall_polys).
+        - -6.35
+  cleaning_note: '최소 정리(원본 격자·벽 그대로). 코스 밖 막음: 팀 경계 자료 근거 — 타원 섬 위·아래 두 틈만 0.10 m 선으로 막음(HGU 정리 지도가 타원 섬 왼쪽에서 트랙을 닫음).'
   direction:
     value: ccw
     evidence: HGU-BREATH 웨이포인트 IV2024.csv('Made waypoints for IV2024')와 3위 팀 README의 지름길 구역·목표점(아래 바깥 통로를 +x로 달림)이 모두 반시계
   measured_cleaned:
-    length_m: 45.9
+    length_m: 46.0
     width_min_m: 1.29
     width_median_m: 1.79
-    lane_area_m2: 83.7
+    lane_area_m2: 83.9
     size_m:
-    - 13.4
-    - 7.6
+    - 13.8
+    - 7.65
     holes_m2:
-    - 8.78
+    - 8.76
   search_record:
     maps:
     - event: 18th F1TENTH Grand Prix at IEEE IV 2024 (Jeju)

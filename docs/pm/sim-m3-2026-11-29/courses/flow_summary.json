@@ -1,0 +1,88 @@
+{
+ "captures": [
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/courses/01_course_ifac.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/courses/02_course_iros2026.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/courses/03_course_iv2026.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/courses/04_course_next_year.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/courses/05_course_pagedown.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/courses/06_course_pagedown2.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/courses/07_course_iros_again.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/courses/08_setup_iros2026.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/courses/09_live_full_minimap.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/courses/10_live_follow_minimap.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 36.9,
+ "app_cpu_pct": 18.7,
+ "server_peak_rss_mb": 2678,
+ "app_peak_rss_mb": 826,
+ "rt_running": [
+  0.803
+ ],
+ "session": {
+  "id": "20261129-035326-scan31b-u475",
+  "build_s": 6.34,
+  "facts": {
+   "track": "cdc2024",
+   "resolution_m": 0.0125,
+   "walls": "smooth",
+   "device": "cuda",
+   "cuda_graphs": true,
+   "build_s": 5.95,
+   "mode": "plan",
+   "kind": "plan",
+   "ego": "policy",
+   "policy_idle": false,
+   "exec": "real",
+   "steer_table": "neutral",
+   "plan_limits": "car",
+   "info": "planner(재설계 v2): pick_scan31b_u475/state_latest.pt · update 475 · LiDAR 3장 + IMU 원시값 + 직전 명령·plan, 속도는 스스로 짐작 -> 점 10개 x 0.1 s(차 한계 안) -> MAP(11-15 튜닝, 실차와 같음), 10 Hz",
+   "log": [
+    "레이싱 라인이 캐시에 없어 그리지 않습니다 — 주행에는 필요 없으므로 최적화하지 않습니다 (teacher 상대차를 넣으면 그때 만듭니다).",
+    "레이싱 라인이 캐시에 없어 학습 장애물에 라인 위 상자를 넣지 않습니다 (벽 쪽 패턴만 나옵니다)."
+   ],
+   "car_check": {
+    "checked": 41,
+    "same": 41,
+    "differs": []
+   },
+   "obs_delay": {
+    "car_ms": {
+     "inference": [
+      3.0,
+      17.0
+     ],
+     "scan_rx": [
+      0.0,
+      11.6
+     ]
+    },
+    "installed": {
+     "kind": "plan",
+     "decisions": 0,
+     "released": 0,
+     "delay_ms_mean": 0.0,
+     "delay_ms_min": 0.0,
+     "delay_ms_max": 0.0,
+     "steps_mean": 0.0
+    }
+   }
+  },
+  "physics_check": {
+   "profile": "params.py 기본값",
+   "checked": 0,
+   "same": 0,
+   "differs": [],
+   "not_in_P": [],
+   "values": {
+    "mu": 1.0,
+    "B_f": 2.8158750534057617,
+    "B_r": 5.452748775482178,
+    "h": 0.0,
+    "cmd_delay": 0.032999999821186066,
+    "servo_tau": 0.02981800027191639
+   }
+  }
+ },
+ "result": null
+}

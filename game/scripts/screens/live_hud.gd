@@ -11,6 +11,7 @@ extends Control
 signal camera_cycle
 signal layer_toggled(name: String, on: bool)
 signal exit_pressed
+signal bev_heading_changed(heading: String)
 
 const LAYERS := [["minimap", "미니맵"], ["lidar", "LiDAR"], ["plan", "드라이버 궤적"], ["gauge", "조향·가감속"], ["laps", "바퀴 기록"]]
 const SPEEDS := [0.5, 1.0, 2.0, 4.0, 0.0]
@@ -24,7 +25,8 @@ var _state: Dictionary = {}
 var _accum := 1.0
 var _speed_i := 1
 var _laps: Array = []
-var layers := {"minimap": false, "lidar": false, "plan": false, "gauge": false, "laps": false}
+var layers := {"minimap": false, "lidar": false, "plan": true, "gauge": false, "laps": false}
+const LAYER_DEFAULTS := {"minimap": false, "lidar": false, "plan": true, "gauge": false, "laps": false}
 var stage_text := ""
 var input_enabled := true      # 다시 보기에서는 끔(재생 조작은 다시 보기 화면이 받는다)
 var _notice_until := -1.0
@@ -73,8 +75,16 @@ func _build() -> void:
 		return
 	_built = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 드라이버 궤적은 기본으로 켬(11-29 책임자: "planner 출력은 지우지 말지"). 설정 판 2: 판 1 파일에 "꺼짐"으로 남은 궤적은
+	# 이번 한 번 켬으로 옮긴다. 그 뒤 사람이 끄면 그 선택은 유지된다
+	var saved: Dictionary = (Prefs.get_value("layers", {}) as Dictionary).duplicate()
+	if int(Prefs.get_value("layers_version", 1)) < 2:
+		saved["plan"] = true
+		Prefs.set_value("layers", saved)
+		Prefs.set_value("layers_version", 2)
 	for k in layers:
-		layers[k] = bool((Prefs.get_value("layers", {}) as Dictionary).get(k, false))
+		layers[k] = bool(saved.get(k, LAYER_DEFAULTS.get(k, false)))
+	bev_heading = String(Prefs.get_value("bev_heading", "map"))
 	_hud = Control.new()
 	_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -240,6 +250,12 @@ func _build() -> void:
 		r.pressed.connect(func(): set_layer(String(kv[0]), not bool(layers[kv[0]])))
 		lc.add_child(r)
 		_layer_rows[kv[0]] = r
+	# BEV 방위(11-29): 지도 고정(기본) / 차 기준(차가 늘 위를 보고 세상이 돎). 값은 Prefs에 남는다
+	var br := Kit.value_row("bev_heading", "BEV 방위")
+	br.stepped.connect(func(_k, _d): set_bev_heading("car" if bev_heading == "map" else "map"))
+	br.pressed.connect(func(): set_bev_heading("car" if bev_heading == "map" else "map"))
+	lc.add_child(br)
+	_layer_rows["bev_heading"] = br
 	lc.add_child(Kit.gap(30))
 	var lw := Kit.words(["뒤로"])
 	lc.add_child(lw)
@@ -367,7 +383,9 @@ func _process(dt: float) -> void:
 	_now_streak.text = str(int(c.get("clean_streak", 0)))
 	_best.text = Fmt.lap(c.get("best_lap"))
 	_lap.text = ("%.2f" % float(c.get("lap_t"))) if c.get("lap_t") != null else "—"
-	_speed.text = "%.1f" % absf(float(c.get("v", 0.0)))
+	# 실제 속력(차체 앞방향 성분이 아님: 옆으로 미끄러지는 차가 0 근처로 보이지 않게). 옛 기록은 v, vy로 계산
+	var spd: float = float(c["speed"]) if c.get("speed") != null else Vector2(float(c.get("v", 0.0)), float(c.get("vy", 0.0))).length()
+	_speed.text = "%.1f" % spd
 	if layers.gauge:
 		_gauge_l.queue_redraw()
 		_gauge_r.queue_redraw()
@@ -445,12 +463,25 @@ func set_layers_temp(d: Dictionary) -> void:
 	_apply_layers()
 
 
+var bev_heading := "map"
+
+
+func set_bev_heading(h: String) -> void:
+	bev_heading = h
+	Prefs.set_value("bev_heading", h)
+	bev_heading_changed.emit(h)
+	_apply_layers()
+
+
 func _apply_layers() -> void:
 	_minimap.visible = bool(layers.minimap)
 	_laps_box.visible = bool(layers.laps)
 	_gauge_l.visible = bool(layers.gauge)
 	_gauge_r.visible = bool(layers.gauge)
 	for k in _layer_rows:
+		if k == "bev_heading":
+			(_layer_rows[k] as ValueRow).set_value("지도" if bev_heading == "map" else "차")
+			continue
 		(_layer_rows[k] as ValueRow).set_value("켬" if bool(layers[k]) else "끔")
 
 

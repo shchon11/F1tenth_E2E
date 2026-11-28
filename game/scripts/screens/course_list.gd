@@ -89,6 +89,16 @@ func bind(p_courses: Array, p_current: String) -> void:
 		_list.add_child(b)
 		buttons.append(b)
 	Kit.fit_words(buttons)
+	# 띠는 기둥(폭 636) 안에서 끝난다: 긴 이름(PNU-HYUNSONG Championship 2025 등, 19개 코스)은 글자를 줄여 넣는다(11-29:
+	# 띠가 1000 px까지 늘어 장면의 코스를 가렸다)
+	for b in buttons:
+		var bt := b as Button
+		var f: Font = bt.get_theme_font(&"font")
+		var fs: int = bt.get_theme_font_size(&"font_size")
+		while f != null and fs > 30 and f.get_string_size(bt.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 72.0 > Kit.COL_W:
+			fs -= 2
+		bt.add_theme_font_size_override("font_size", fs)
+		bt.custom_minimum_size.x = Kit.COL_W if many else minf(bt.custom_minimum_size.x, Kit.COL_W)
 	var shown := mini(buttons.size(), WINDOW_ROWS if many else 5)
 	_scroll.size = Vector2(Kit.COL_W, row_h * shown)
 	(_words.get_parent() as Control).position.y = 286 + row_h * shown + 42

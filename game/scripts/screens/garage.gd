@@ -1,0 +1,568 @@
+## 차고(round3 10~12): 차가 주인공인 장면. 첫 화면 = 차(값 줄, 좌우로 다른 차) + 부품 갈래 낱말 목록 + 복제 · 삭제 · 뒤로.
+## 갈래에 들어가면 그 부품의 값 줄들: 줄을 고르면(초점) 범위·출처가 펼쳐지고, 좌우·휠·숫자 입력으로 바꾼다. 바꾼 값이 있을 때만
+## "저장" 주 버튼이 생긴다(기본 차는 덮어쓰지 않고 이름을 받아 새 차로). 손으로 고친 값의 출처는 "가정"(서버가 기록).
+## 읽기 전용 줄(시뮬 코어를 고쳐야 들어가는 값)은 초점을 받아 범위·출처와 "시뮬 읽기 전용"을 펼치지만 값을 바꾸지 않는다.
+## 센서 갈래: 장면 바닥에 LiDAR 시야가 그려지고 장착 위치·높이·기울기·방향·시야·거리를 바꾸면 따라 움직인다. 마지막 줄
+## "달릴 수 있는 드라이버" = 바꾼 센서로 고를 수 있는 드라이버 수(서버의 호환 검사, 저장 전에도).
+## 자료(값·형식·출처)는 서버가 보낸다(car 메시지). 이 화면은 화면 단위의 숫자만 바꾸고 SI로 되돌려 보낸다.
+extends Control
+
+signal back_pressed
+signal scene_changed(mode: String, data: Dictionary)
+signal cars_changed
+
+const BRANCHES := [["chassis", "섀시"], ["tires", "타이어"], ["drive", "구동"], ["steering", "조향"], ["sensors", "센서"],
+	["compute", "컴퓨터"], ["appearance", "외관"]]       # 서버 cars.BRANCHES와 같은 차례
+
+var cars: Array = []                 # cars 메시지의 items
+var car: Dictionary = {}             # car 메시지의 car(view)
+var compat: Dictionary = {}
+var pending: Dictionary = {}         # key -> SI 값 또는 [lo, hi] (저장 전 바꾼 값)
+var page := "list"                   # list | 갈래 id
+var _built := false
+var _title: Label
+var _list: Control
+var _branch: Control
+var _car_row: ValueRow
+var _branch_btns: Array = []
+var _list_words: MarginContainer
+var _del_btn: Button
+var _delete_armed := 0.0
+var _parts: Dictionary = {}
+var _scroll: ScrollContainer
+var _rows_box: VBoxContainer
+var _rows: Dictionary = {}           # key -> ValueRow
+var _save_btn: Button
+var _branch_words: MarginContainer
+var _name_edit: LineEdit
+var _naming := false
+var _naming_as_new := false
+var _want_id := ""
+var _check_seq := 0
+
+
+func _ready() -> void:
+	_build()
+	SimLink.data_received.connect(_on_data)
+
+
+func _build() -> void:
+	if _built:
+		return
+	_built = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Kit.veil(self, 0.50)
+	_title = Kit.title(self, "차고")
+	_name_edit = LineEdit.new()
+	_name_edit.position = Vector2(Kit.TEXT_X - 12, Kit.TITLE_Y)
+	_name_edit.size = Vector2(620, 90)
+	_name_edit.add_theme_font_override("font", Look.font(800))
+	_name_edit.add_theme_font_size_override("font_size", 56)
+	_name_edit.max_length = 40
+	var ne := StyleBoxFlat.new()
+	ne.bg_color = Color(0, 0, 0, 0)
+	ne.border_color = Look.WHITE
+	ne.border_width_bottom = 3
+	ne.content_margin_left = 12
+	for k in ["normal", "focus", "read_only"]:
+		_name_edit.add_theme_stylebox_override(k, ne)
+	_name_edit.add_theme_color_override("font_color", Look.WHITE)
+	_name_edit.add_theme_color_override("selection_color", Color(Look.WHITE, 0.25))
+	_name_edit.visible = false
+	_name_edit.text_submitted.connect(func(t): _finish_naming(t))
+	add_child(_name_edit)
+	# 첫 화면: 차 + 갈래
+	_list = Control.new()
+	_list.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_list)
+	var col := Kit.column(_list, 260, 0)
+	_car_row = Kit.value_row("car", "차")
+	_car_row.stepped.connect(func(_k, d): _cycle_car(d))
+	_car_row.pressed.connect(func(): _cycle_car(1))
+	col.add_child(_car_row)
+	col.add_child(Kit.gap(14))
+	for b in BRANCHES:
+		var w := Kit.word(String(b[1]), 92.0)
+		w.add_theme_font_size_override("font_size", 52)
+		w.set_meta("id", String(b[0]))
+		w.pressed.connect(func(): open_branch(String(b[0])))
+		w.mouse_entered.connect(func(): w.grab_focus())
+		col.add_child(w)
+		_branch_btns.append(w)
+	Kit.fit_words(_branch_btns)
+	col.add_child(Kit.gap(34))
+	_list_words = Kit.words(["복제", "삭제", "뒤로"])
+	col.add_child(_list_words)
+	_del_btn = Kit.word_button(_list_words, "삭제")
+	Kit.word_button(_list_words, "복제").pressed.connect(func(): SimLink.request("car_copy", {"id": String(car.get("id", ""))}))
+	_del_btn.pressed.connect(_on_delete)
+	Kit.word_button(_list_words, "뒤로").pressed.connect(func(): back_pressed.emit())
+	_parts = Kit.top_right(_list, [["섀시", "chassis"], ["LiDAR", "lidar"], ["컴퓨터", "compute"]])
+	# 갈래
+	_branch = Control.new()
+	_branch.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_branch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_branch.visible = false
+	add_child(_branch)
+	_scroll = ScrollContainer.new()
+	_scroll.position = Vector2(Kit.COL_X, 270)
+	_scroll.size = Vector2(Kit.COL_W, 720)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_scroll.follow_focus = true
+	_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_branch.add_child(_scroll)
+	_rows_box = VBoxContainer.new()
+	_rows_box.add_theme_constant_override("separation", 6)
+	_rows_box.custom_minimum_size = Vector2(Kit.COL_W, 0)
+	_rows_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scroll.add_child(_rows_box)
+	var bcol := Kit.column(_branch, 1000, 0)
+	bcol.name = "BCol"
+	_save_btn = Kit.primary("저장")
+	_save_btn.mouse_entered.connect(func(): _save_btn.grab_focus())
+	_save_btn.pressed.connect(_on_save)
+	bcol.add_child(_save_btn)
+	bcol.add_child(Kit.gap(34))
+	_branch_words = Kit.words(["다른 이름으로 저장", "기본값으로", "뒤로"])
+	bcol.add_child(_branch_words)
+	Kit.word_button(_branch_words, "다른 이름으로 저장").pressed.connect(func(): _start_naming(true))
+	Kit.word_button(_branch_words, "기본값으로").pressed.connect(func(): SimLink.request("car_reset", {"id": String(car.get("id", ""))}))
+	Kit.word_button(_branch_words, "뒤로").pressed.connect(func(): show_list())
+
+
+# ------------------------------------------------------------------ 자료
+func open(cat_cars: Array, current: String) -> void:
+	_build()
+	cars = cat_cars
+	_want_id = current if current != "" else (String(cars[0].id) if not cars.is_empty() else "")
+	pending.clear()
+	show_list()
+	if _want_id != "":
+		SimLink.request("car_get", {"id": _want_id})
+
+
+func _on_data(kind: String, m: Dictionary) -> void:
+	match kind:
+		"cars":
+			cars = m.get("items", [])
+			cars_changed.emit()
+			_refresh_list()
+		"car":
+			car = m.get("car", {})
+			compat = m.get("compat", {})
+			if bool(m.get("saved", false)):
+				pending.clear()
+			_refresh_list()
+			if page != "list":
+				_build_rows()
+			_emit_scene()
+		"car_check":
+			if int(m.get("seq", -1)) == _check_seq:
+				compat = m.get("compat", {})
+				_refresh_compat_row()
+		"car_reset":
+			if String(m.get("id", "")) == String(car.get("id", "")):
+				_apply_reset(m.get("values", {}))
+
+
+func current_id() -> String:
+	return String(car.get("id", ""))
+
+
+func _row_data(key: String) -> Dictionary:
+	for b in car.get("branches", []):
+		for r in b.rows:
+			if String(r.key) == key:
+				return r
+	return {}
+
+
+## 지금 값(저장 전 바꾼 값이 있으면 그 값). 숫자(SI) | [lo, hi] | 글
+func value_of(key: String) -> Variant:
+	if pending.has(key):
+		return pending[key]
+	var r := _row_data(key)
+	if r.is_empty():
+		return null
+	if r.get("v") == null and r.get("range") != null:
+		return r.range
+	return r.get("v")
+
+
+# ------------------------------------------------------------------ 첫 화면
+func show_list() -> void:
+	page = "list"
+	_cancel_naming()
+	_list.visible = true
+	_branch.visible = false
+	_title.text = "차고"
+	_refresh_list()
+	_emit_scene()
+	if is_inside_tree():
+		if _branch_btns.size() > 0:
+			(_branch_btns[0] as Button).grab_focus()
+
+
+func _refresh_list() -> void:
+	var name := String(car.get("name", "—"))
+	_car_row.set_value(name + (" *" if not pending.is_empty() else ""), cars.size() > 1)
+	var parts: Dictionary = car.get("parts", {})
+	_parts.chassis.text = String(parts.get("chassis", "—"))
+	_parts.lidar.text = String(parts.get("lidar", "—"))
+	_parts.compute.text = String(pending.get("compute.model", parts.get("compute", "—")))
+	_del_btn.disabled = bool(car.get("builtin", true))
+	if _delete_armed <= 0.0:
+		_del_btn.text = "삭제"
+
+
+func _cycle_car(d: int) -> void:
+	if cars.is_empty():
+		return
+	var i := 0
+	for k in cars.size():
+		if String(cars[k].id) == current_id():
+			i = k
+	i = (i + d + cars.size()) % cars.size()
+	pending.clear()
+	SimLink.request("car_get", {"id": String(cars[i].id)})
+
+
+func _on_delete() -> void:
+	if bool(car.get("builtin", true)):
+		return
+	if _delete_armed <= 0.0 or App.elapsed_s() > _delete_armed:
+		_delete_armed = App.elapsed_s() + 3.0
+		_del_btn.text = "한 번 더"
+		return
+	_delete_armed = 0.0
+	_del_btn.text = "삭제"
+	var gone := current_id()
+	SimLink.request("car_delete", {"id": gone})
+	for c in cars:
+		if String(c.id) != gone:
+			SimLink.request("car_get", {"id": String(c.id)})
+			break
+
+
+# ------------------------------------------------------------------ 갈래
+func open_branch(bid: String) -> void:
+	page = bid
+	_list.visible = false
+	_branch.visible = true
+	for b in BRANCHES:
+		if String(b[0]) == bid:
+			_title.text = String(b[1])
+	_build_rows()
+	_emit_scene()
+	if is_inside_tree():
+		for k in _rows:
+			(_rows[k] as Control).grab_focus()
+			break
+
+
+func _branch_rows() -> Array:
+	for b in car.get("branches", []):
+		if String(b.id) == page:
+			return b.rows
+	return []
+
+
+func _build_rows() -> void:
+	var keep := ""
+	var fo := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if fo is ValueRow:
+		keep = (fo as ValueRow).key
+	for c in _rows_box.get_children():
+		_rows_box.remove_child(c)
+		c.queue_free()
+	_rows.clear()
+	for r in _branch_rows():
+		var row := Kit.value_row(String(r.key), String(r.label))
+		row.stepped.connect(func(k, d): step(k, d))
+		row.pressed.connect(func(): step(String(r.key), 1))
+		row.typed.connect(func(k, t): typed(k, t))
+		_rows_box.add_child(row)
+		_rows[String(r.key)] = row
+	if page == "sensors":
+		var cr := Kit.value_row("compat", "달릴 수 있는 드라이버")
+		_rows_box.add_child(cr)
+		_rows["compat"] = cr
+	_refresh_rows()
+	if keep != "" and _rows.has(keep) and is_inside_tree():
+		(_rows[keep] as Control).grab_focus()
+
+
+func _refresh_rows() -> void:
+	for r in _branch_rows():
+		var key := String(r.key)
+		var row: ValueRow = _rows.get(key)
+		if row == null:
+			continue
+		var ro := bool(r.readonly)
+		row.set_value(text_of(r), not ro)
+		row.set_detail(_detail_of(r))
+	_refresh_compat_row()
+	var dirty := not pending.is_empty()
+	_save_btn.visible = dirty
+	_save_btn.text = "저장" if not bool(car.get("builtin", true)) else "새 차로 저장"
+	Kit.word_button(_branch_words, "다른 이름으로 저장").disabled = false
+	_refresh_list()
+	_layout_branch()
+
+
+func _layout_branch() -> void:
+	# 줄 수에 맞춰 창 높이(펼친 줄 포함)를 정하고, 주 버튼·보조 낱말을 그 아래 44 / 42에
+	var h := 0.0
+	for c in _rows_box.get_children():
+		h += (c as Control).custom_minimum_size.y + 6.0
+	h = minf(h, 660.0)
+	_scroll.size = Vector2(Kit.COL_W, h)
+	var bcol: Control = _branch.get_node("BCol")
+	bcol.position.y = 270.0 + h + (38.0 if _save_btn.visible else 0.0)
+
+
+func _refresh_compat_row() -> void:
+	var cr: ValueRow = _rows.get("compat")
+	if cr == null:
+		return
+	cr.set_value("%d / %d" % [int(compat.get("runnable", 0)), int(compat.get("total", 0))], false)
+	var pairs: Array = []
+	var names := {}
+	for d in SimLink.catalog.get("drivers", []):
+		names[String(d.id)] = String(d.name)
+	var lv: Dictionary = compat.get("levels", {})
+	for k in lv:
+		if String(lv[k]) != "ok":
+			pairs.append([names.get(k, k), "고를 수 없음" if String(lv[k]) == "no" else "학습 범위 밖"])
+	cr.set_detail(pairs)
+
+
+func text_of(r: Dictionary) -> String:
+	var key := String(r.key)
+	if not pending.has(key):
+		return String(r.text)
+	return _fmt(r, pending[key])
+
+
+func _fmt(r: Dictionary, v: Variant) -> String:
+	var kind := String(r.kind)
+	if kind in ["text", "preset"]:
+		return String(v)
+	var unit := String(r.unit)
+	var us := "" if unit == "" else (unit if unit == "°" else " " + unit)
+	if v is Array:
+		return "%s – %s%s" % [_num(r, float(v[0])), _num(r, float(v[1])), us]
+	return _num(r, float(v)) + us
+
+
+func _num(r: Dictionary, si: float) -> String:
+	var s := ("%." + str(int(r.dec)) + "f") % (si * float(r.scale))
+	return ("−" + s.substr(1)) if s.begins_with("-") else s
+
+
+func _detail_of(r: Dictionary) -> Array:
+	var key := String(r.key)
+	if pending.has(key):
+		return [["출처", "가정"]]
+	var out: Array = (r.get("detail", []) as Array).duplicate()
+	return out
+
+
+## 좌우 한 칸(화면 단위의 step). 범위 값이면 가운데에서 시작해 한 값으로.
+func step(key: String, d: int) -> void:
+	var r := _row_data(key)
+	if r.is_empty() or bool(r.readonly):
+		return
+	var kind := String(r.kind)
+	if kind == "preset":
+		var ps: Array = car.get("presets", [])
+		var cur := String(value_of(key))
+		var i := 0
+		for k in ps.size():
+			if String(ps[k].name) == cur:
+				i = k
+		var nxt: Dictionary = ps[(i + d + ps.size()) % ps.size()]
+		_put(key, String(nxt.name))
+		pending.erase("compute.inference")
+		var inf := _row_data("compute.inference")
+		if not inf.is_empty():
+			inf["range"] = nxt.range
+			inf["v"] = null
+			inf["text"] = _fmt(inf, nxt.range)
+			inf["detail"] = [["출처", "가정"]]
+		_refresh_rows()
+		_changed(key)
+		return
+	var v: Variant = value_of(key)
+	var x: float
+	if v is Array:
+		x = 0.5 * (float(v[0]) + float(v[1]))
+	elif v == null:
+		x = 0.0
+	else:
+		x = float(v)
+	var sc := float(r.scale)
+	var disp := x * sc + float(d) * float(r.step)
+	if r.get("lo") != null:
+		disp = clampf(disp, float(r.lo), float(r.hi))
+	var dec := int(r.dec)
+	disp = snappedf(disp, pow(10.0, -dec)) if dec >= 0 else disp
+	_put(key, disp / sc)
+	_refresh_rows()
+	_changed(key)
+
+
+## 숫자 입력(Enter): 한 값, 또는 범위 값 줄에서 "a-b"
+func typed(key: String, text: String) -> void:
+	var r := _row_data(key)
+	if r.is_empty() or bool(r.readonly):
+		return
+	var t := text.strip_edges().replace("–", "-").replace("−", "-")
+	var sc := float(r.scale)
+	var parts := t.split("-", false)
+	if String(r.kind) == "range" and parts.size() == 2 and not t.begins_with("-"):
+		_put(key, [float(parts[0]) / sc, float(parts[1]) / sc])
+	elif t.is_valid_float():
+		var disp := float(t)
+		if r.get("lo") != null:
+			disp = clampf(disp, float(r.lo), float(r.hi))
+		_put(key, disp / sc)
+	else:
+		return
+	_refresh_rows()
+	_changed(key)
+
+
+func _put(key: String, v: Variant) -> void:
+	pending[key] = v
+
+
+func _changed(key: String) -> void:
+	_emit_scene()
+	if page == "sensors" or key.begins_with("lidar.") or key == "compute.control_rate":
+		_check_seq += 1
+		SimLink.request("car_check", {"id": current_id(), "values": pending.duplicate(), "seq": _check_seq})
+
+
+func _apply_reset(values: Dictionary) -> void:
+	for k in values:
+		var r := _row_data(String(k))
+		if r.is_empty() or bool(r.readonly):
+			continue
+		var cur: Variant = r.get("v") if r.get("v") != null else r.get("range")
+		if str(cur) != str(values[k]):
+			pending[String(k)] = values[k]
+		else:
+			pending.erase(String(k))
+	_refresh_rows()
+	_changed("lidar.reset")
+
+
+# ------------------------------------------------------------------ 저장
+func _on_save() -> void:
+	if pending.is_empty():
+		return
+	if bool(car.get("builtin", true)):
+		_start_naming(true)
+		return
+	SimLink.request("car_save", {"id": current_id(), "name": String(car.get("name", "")), "values": pending.duplicate(),
+		"as_new": false})
+
+
+func _start_naming(as_new: bool) -> void:
+	_naming = true
+	_naming_as_new = as_new
+	_title.visible = false
+	_name_edit.visible = true
+	var base := String(car.get("name", "차"))
+	var names: Array = cars.map(func(c): return String(c.name))
+	var n := 2
+	while names.has("%s %d" % [base, n]):
+		n += 1
+	_name_edit.text = "%s %d" % [base, n]
+	_name_edit.grab_focus()
+	_name_edit.select_all()
+
+
+func _cancel_naming() -> void:
+	_naming = false
+	if _name_edit != null:
+		_name_edit.visible = false
+	if _title != null:
+		_title.visible = true
+
+
+func _finish_naming(text: String) -> void:
+	_cancel_naming()
+	if text.strip_edges() == "":
+		return
+	save_as(text.strip_edges())
+
+
+## 자동 흐름·시험용: 이름을 바로 넣고 새 차로 저장
+func save_as(name: String) -> void:
+	SimLink.request("car_save", {"id": current_id(), "name": name, "values": pending.duplicate(), "as_new": true})
+	if is_inside_tree() and _save_btn.visible:
+		_save_btn.grab_focus()
+
+
+func primary_button() -> Button:
+	return _save_btn if (page != "list" and _save_btn.visible) else null
+
+
+func focus_default() -> void:
+	if page == "list":
+		if _branch_btns.size() > 0:
+			(_branch_btns[0] as Button).grab_focus()
+	else:
+		for k in _rows:
+			(_rows[k] as Control).grab_focus()
+			return
+
+
+# ------------------------------------------------------------------ 장면
+func _emit_scene() -> void:
+	var data := {}
+	var num := func(key: String, dflt: float) -> float:
+		var v: Variant = value_of(key)
+		return float(v) if (v != null and not (v is Array) and not (v is String)) else dflt
+	data["mount_x"] = num.call("lidar.mount_x", 0.12555)
+	data["mount_z"] = num.call("lidar.mount_z", 0.11)
+	data["pitch"] = num.call("lidar.mount_pitch", 0.0)
+	data["yaw"] = num.call("lidar.mount_yaw", 0.0)
+	data["fov"] = num.call("lidar.fov", 4.712389)
+	data["range_max"] = num.call("lidar.range_max", 10.0)
+	var win: Variant = value_of("steering.servo_window")
+	data["steer_left"] = float(win[1]) if win is Array else 0.412
+	var mode := "garage"
+	if page == "steering":
+		mode = "garage_steer"
+	elif page == "sensors":
+		mode = "garage_sensor"
+	scene_changed.emit(mode, data)
+
+
+func is_naming() -> bool:
+	return _naming
+
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if not visible:
+		return
+	if _naming:
+		if ev.is_action_pressed("ui_cancel"):
+			_cancel_naming()
+			if _save_btn.visible:
+				_save_btn.grab_focus()
+			else:
+				focus_default()
+			get_viewport().set_input_as_handled()
+		return
+	if ev.is_action_pressed("ui_cancel"):
+		if page != "list":
+			show_list()
+		else:
+			back_pressed.emit()
+		get_viewport().set_input_as_handled()

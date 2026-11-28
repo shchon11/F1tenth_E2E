@@ -7,7 +7,7 @@
    "walls": "smooth",
    "sectors": 3,
    "saved_layouts": 64,
-   "saved_name": "대회 형식 시험 세트",
+   "saved_name": "exam3",
    "saved_note": "빈 코스를 달린 길 위에 상자 3개씩, 64가지. 최소 시간 경로가 0.10 m 여유로 지나갈 수 있다고 판정된 것만.",
    "random_layouts": true,
    "random_note": "기준 주행선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음.",
@@ -25,7 +25,7 @@
   {
    "id": "kr25-iccas",
    "name": "ICCAS 2025",
-   "summary": "2025 한국 대회(ICCAS) 코스. 팀이 SLAM으로 만든 지도(실제보다 20~25 % 작게 나온 것으로 알려짐).",
+   "summary": "2025 한국 대회(ICCAS) 코스. 팀 KORA_K3가 SLAM으로 만든 지도. 다른 두 저장소(DCAM1, AndrewSNU) 판과 축척 1.00으로 맞음(20~25 % 작은 것은 우리 팀 nov4 판).",
    "walls": "smooth",
    "sectors": 3,
    "saved_layouts": 0,
@@ -315,7 +315,7 @@
   {
    "id": "default-car-pre-place",
    "name": "default_comp_car_pre_place",
-   "car_label": "대회 차 설정",
+   "car_label": "Traxxas Slash 4x4",
    "summary": "대회 차 설정(8월 대회 bag)의 차 값 + 대회 이전 시험 장소의 장소 값. 11-28 다시 식별.",
    "default": true,
    "counts": {
@@ -472,6 +472,25 @@
    "default": false,
    "reference_only": true,
    "summary": "궤적을 계획대로 정확히 달립니다. 훈련 조건이며 실차에서는 일어나지 않으므로 참고용입니다."
+  }
+ ],
+ "cars": [
+  {
+   "id": "traxxas-slash-4x4",
+   "name": "Traxxas Slash 4x4",
+   "builtin": true,
+   "parts": {
+    "chassis": "Traxxas Slash 4x4",
+    "lidar": "Hokuyo UST-10LX",
+    "compute": "Jetson AGX Orin"
+   },
+   "compat": {
+    "scan31b-u475": "ok",
+    "hs43b-u900": "ok",
+    "ftg": "ok"
+   },
+   "why": {},
+   "runnable": 3
   }
  ]
 }

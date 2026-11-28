@@ -38,15 +38,15 @@ maps:
     value: null
     evidence: '모름: 경로 파일 없음. 중심선은 반시계로 둠'
   measured_cleaned:
-    length_m: 60.4
-    width_min_m: 1.78
-    width_median_m: 3.78
-    lane_area_m2: 236.7
+    length_m: 60.3
+    width_min_m: 1.81
+    width_median_m: 3.79
+    lane_area_m2: 237.3
     size_m:
     - 22.55
-    - 17.1
+    - 17.3
     holes_m2:
-    - 9.4
+    - 9.13
   search_record:
     maps:
     - event: CPS-IoT Week 2019 F1TENTH race (Montreal) - organizer simulator map

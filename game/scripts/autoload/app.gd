@@ -147,6 +147,16 @@ func _burst_grab(bt: float) -> void:
 	if car != null:
 		var co := car.global_transform.origin
 		row["car"] = [co.x, co.y, co.z, car.global_transform.basis.get_euler().y]
+		if cam != null and not cam.is_position_behind(co):
+			# 추격 시점 확인(11-29): 차의 화면 좌표와, 카메라 수평 방향과 차 진행 방향의 차이(지연 각)
+			var px := cam.unproject_position(co)
+			row["car_px"] = [px.x, px.y]
+			var cf := -cam.global_transform.basis.z
+			if "vel_world" in car:
+				var vw: Vector3 = car.get("vel_world")
+				if Vector2(vw.x, vw.z).length() > 0.5:
+					row["lag_deg"] = rad_to_deg(wrapf(atan2(-vw.z, vw.x) - atan2(-cf.z, cf.x), -PI, PI))
+			row["car_yaw"] = car.global_transform.basis.get_euler().y
 		if "spin_r" in car:
 			row["wheel"] = {"spin_f": car.get("spin_f"), "spin_r": car.get("spin_r"), "wf": car.get("wheel_speed_f"),
 				"wr": car.get("wheel_speed_r"), "steer": car.get("steer"), "roll": car.get("roll"), "pitch": car.get("pitch"),

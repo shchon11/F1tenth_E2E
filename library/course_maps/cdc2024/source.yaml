@@ -45,7 +45,7 @@ maps:
     length_m: 34.7
     width_min_m: 1.58
     width_median_m: 2.25
-    lane_area_m2: 80.1
+    lane_area_m2: 80.2
     size_m:
     - 12.3
     - 14.1

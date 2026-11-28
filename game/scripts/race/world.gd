@@ -11,9 +11,40 @@ extends Node3D
 var track: Dictionary = {}
 
 
+var garage: Node3D                 # 차고 장면(바닥 + LiDAR 시야), 차고 화면에서만 보임
+var in_garage := false
+
+
 func _ready() -> void:
 	cam.follow = car_view
 	cam.set_mode("follow", true)
+	garage = Node3D.new()
+	garage.name = "Garage"
+	garage.set_script(load("res://scripts/race/garage_view.gd"))
+	garage.visible = false
+	add_child(garage)
+
+
+## 차고(round3 §5 메인 → 차고: 코스와 호스가 사라지고 차만 남음): 코스·상자·홀·궤적·LiDAR 점을 숨기고 차를 원점에 세운다.
+func enter_garage() -> void:
+	in_garage = true
+	for n in [track_view, boxes_view, plan_view, lidar_view, $Hall]:
+		(n as Node3D).visible = false
+	garage.visible = true
+	car_view.set_state({"x": 0.0, "y": 0.0, "yaw": 0.0, "steer": 0.0})
+	$WorldEnvironment.environment.fog_enabled = false
+
+
+func leave_garage() -> void:
+	if not in_garage:
+		return
+	in_garage = false
+	garage.visible = false
+	garage.set_fan_visible(false)
+	for n in [track_view, boxes_view, $Hall]:
+		(n as Node3D).visible = true
+	car_view.set_static_steer(0.0)
+	$WorldEnvironment.environment.fog_enabled = true
 
 
 func build(p_track: Dictionary) -> void:
@@ -75,6 +106,33 @@ func contact_fx(x: float, y: float, hard: bool) -> void:
 	tw.chain().tween_callback(ring.queue_free)
 
 
+## 스핀 한 번(접촉과 구분): 바닥에 3/4만 이어진 흰 고리가 반 바퀴 돌며 0.8 s에 사라진다. 접촉(닫힌 고리가 퍼짐)과 같은 크기의 신호 하나.
+func spin_fx(x: float, y: float) -> void:
+	var mi := MeshInstance3D.new()
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var n := 36
+	for i in n + 1:
+		var a := float(i) / float(n) * TAU * 0.75
+		im.surface_add_vertex(Vector3(cos(a) * 0.34, 0.0, sin(a) * 0.34))
+		im.surface_add_vertex(Vector3(cos(a) * 0.40, 0.0, sin(a) * 0.40))
+	im.surface_end()
+	mi.mesh = im
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = Color(1, 1, 1, 0.9)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Geo.to_godot(x, y, 0.02)
+	add_child(mi)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(mi, "rotation:y", PI, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.8)
+	tw.chain().tween_callback(mi.queue_free)
+
+
 func build_preview(pv: Dictionary) -> void:
 	# 같은 코스 기하를 이미 가졌으면 서버가 기하를 빼고 보낸다(geom_key)
 	if pv.has("hoses") and (String(pv.get("geom_key", "")) != preview_key or track.is_empty()):
@@ -96,6 +154,7 @@ func build_preview(pv: Dictionary) -> void:
 	plan_view.set_plan(null)
 	if cam.mode in ["show", "overview"]:
 		set_camera(cam.mode)
+	_fit_to_course(cam.mode)
 
 
 func apply_state(st: Dictionary) -> void:
@@ -114,7 +173,7 @@ func apply_state(st: Dictionary) -> void:
 func set_camera(mode: String, instant: bool = false) -> void:
 	cam.set_mode(mode, instant)
 	# 위에서 보기는 정사영이라 거리 안개를 끄고, 천장(홀)을 숨기고, 바닥 격자를 보인다(재기 좋게)
-	var plan := mode in ["top", "plan"]
+	var plan := mode in ["top", "plan", "bev"]            # 직교 투영(위에서): 안개·화면 공간 효과·그림자 끔
 	$WorldEnvironment.environment.fog_enabled = not plan
 	# 정사영에서 SSR·SSAO·글로우는 화면 공간 얼룩만 만든다(11-29 캡처: 위에서 보는 화면에 회색 구름·네모 얼룩)
 	$WorldEnvironment.environment.ssr_enabled = not plan
@@ -124,12 +183,35 @@ func set_camera(mode: String, instant: bool = false) -> void:
 	# 카메라가 30 m 위). 위에서 보는 화면은 끄고, 코스 전체를 보는 높은 구도는 거리를 늘린다
 	var sun := $Sun as DirectionalLight3D
 	sun.shadow_enabled = not plan
-	sun.directional_shadow_max_distance = 90.0 if mode in ["overview", "full"] else 30.0
+	_fit_to_course(mode)
 	# 홀(벽·천장 조명)은 홀 안의 낮은 시점에서만: 코스 전체를 높이서 보는 구도는 천장 위에 있다
-	$Hall.visible = mode in ["follow", "chase", "show", "result"]
-	track_view.set_grid(0.6 if plan else 0.0)
+	$Hall.visible = mode in ["follow", "chase", "show", "result"] and not in_garage
+	track_view.set_grid((0.35 if mode == "bev" else 0.6) if plan else 0.0)      # BEV: 옅은 1 m 격자(여유를 눈으로 잼)
 	if lidar_view.material_override:
-		lidar_view.material_override.point_size = 3.0 if mode != "top" else 2.0
+		lidar_view.material_override.point_size = 4.0 if mode == "bev" else (3.0 if mode != "top" else 2.0)
+
+
+## 코스 크기에 맞춘 안개·그림자·가시 거리(11-29 PM: 26 m 넘는 코스(IROS 2026 43.9 × 23.5 m)가 코스 고르기·레이스 준비에서
+## 안 보였다 — 조감 카메라가 66 m 떨어져 있는데 안개가 46 m에서 끝나 모두 검게 덮였다). 코스 전체를 보는 구도(조감·전체)는
+## 카메라 거리(race_camera._static_target과 같은 식)에서 코스 끝까지를 안개 시작 밖에 두고, 그림자 거리도 그만큼 늘린다.
+## 차 가까이의 구도(따라가기·추격·결과·메뉴)는 홀 분위기의 원래 값(14~46 m, 그림자 30 m).
+func _fit_to_course(mode: String) -> void:
+	var env: Environment = $WorldEnvironment.environment
+	var sun := $Sun as DirectionalLight3D
+	var r: Rect2 = cam.track_rect
+	var long_span := maxf(r.size.x, r.size.y)
+	var short_span := minf(r.size.x, r.size.y)
+	if mode in ["overview", "full"]:
+		var d := maxf(long_span * 1.5, short_span * 2.0) if mode == "overview" else maxf(long_span, short_span * 1.6)
+		var reach := d * 1.6 + long_span                 # 카메라에서 코스 먼 끝까지(구도 맞춤이 거리를 늘릴 수 있어 넉넉히)
+		env.fog_depth_begin = maxf(14.0, reach * 1.05)
+		env.fog_depth_end = maxf(46.0, reach * 1.8)
+		sun.directional_shadow_max_distance = maxf(90.0, reach * 1.2)
+		cam.far = maxf(200.0, reach * 2.0)
+	else:
+		env.fog_depth_begin = 14.0
+		env.fog_depth_end = 46.0
+		sun.directional_shadow_max_distance = 30.0
 
 
 func next_camera() -> String:
