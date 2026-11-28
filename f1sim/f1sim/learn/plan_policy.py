@@ -65,6 +65,89 @@ class ScanEncoder(nn.Module):
         return self.fc(self.conv(scans))
 
 
+# (2026-11-29, the architecture review docs/pm/arch-review-2026-11-29/REPORT.md) the scan encoder's kinds. "conv": the one above,
+# every run before. "res": the review's light residual 1-D CNN -- read out by a supervised probe on recorded scans, the lateral
+# edge of a box 2-8 m ahead came to 5-9 cm against 9-14 cm from the conv encoder's features (and 8-12 cm with the conv structure
+# trained the same way from scratch): its last features are 13.5 deg apart (4 stride-3/2 layers), the residual one keeps a
+# feature every 16 beams (4 deg). Same input (the 3 scans as channels) and output (256), so the memory, trunk and heads are
+# unchanged. Cost: 194 MFLOP a decision against 6.5 (actor), 1.1 M weights.
+SCAN_ENCODERS = ("conv", "res")
+
+
+class ResBlock1D(nn.Module):
+    """x + conv(silu(GN(conv(silu(GN(x)))))) -- the review's `probe_models.ResBlock1D`, the same layers made in the same order"""
+
+    def __init__(self, c: int, k: int = 5):
+        super().__init__()
+        self.a = nn.Conv1d(c, c, k, padding=k // 2); self.b = nn.Conv1d(c, c, k, padding=k // 2)
+        self.na = nn.GroupNorm(8, c); self.nb = nn.GroupNorm(8, c)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + self.b(nn.functional.silu(self.nb(self.a(nn.functional.silu(self.na(x))))))
+
+
+class ResScanEncoder(nn.Module):
+    """(B, N_SCANS, beams) -> (B, out): the review's light residual 1-D CNN, `probe_models.DeepCNN1D(n, out=256, widths=(32, 64,
+    64, 128, 128), blocks=1)` layer for layer (the same module names, so a state dict moves between the two): a stride-1 conv
+    (k 7) to 32 channels, then per stage one residual block (two k-5 convs, GroupNorm(8), SiLU) and a stride-2 conv (k 4) to
+    the next width -- 1081 beams -> 540 -> 270 -> 135 -> 67 positions -- a 1x1 conv to 32 channels and FC (32 x 67 -> 256), SiLU.
+
+    `grad_chunk` > 0 (set by the trainer, `plan_rl` recipe net.enc_grad_chunk): with the gradient on, the batch runs in chunks of
+    this many, each under activation checkpointing (recomputed in the backward pass) -- the same numbers, the activations of one
+    chunk alive at a time instead of the whole minibatch's (~0.2 MB a scan stack per layer output; a 12k-decision minibatch
+    would hold tens of GB). 0 = plain (inference, tests)."""
+
+    WIDTHS = (32, 64, 64, 128, 128)
+
+    def __init__(self, beams: int, out: int = 256, n_scans: int = N_SCANS, widths=WIDTHS, blocks: int = 1):
+        super().__init__()
+        L = [nn.Conv1d(n_scans, widths[0], 7, padding=3)]
+        for i, w in enumerate(widths):
+            L += [ResBlock1D(w) for _ in range(blocks)]
+            if i + 1 < len(widths):
+                L += [nn.GroupNorm(8, w), nn.SiLU(), nn.Conv1d(w, widths[i + 1], 4, stride=2, padding=1)]
+        L += [nn.GroupNorm(8, widths[-1]), nn.SiLU(), nn.Conv1d(widths[-1], 32, 1)]
+        self.conv = nn.Sequential(*L)
+        with torch.no_grad():
+            n = self.conv(torch.zeros(1, n_scans, beams)).numel()
+        self.fc = nn.Sequential(nn.Flatten(), nn.Linear(n, out), nn.SiLU())
+        self.out_dim = out
+        self.grad_chunk = 0
+
+    def run(self, scans: torch.Tensor) -> torch.Tensor:
+        return self.fc(self.conv(scans))
+
+    def forward(self, scans: torch.Tensor) -> torch.Tensor:
+        n = int(self.grad_chunk)
+        if n > 0 and torch.is_grad_enabled():
+            from torch.utils.checkpoint import checkpoint
+            return torch.cat([checkpoint(self.run, c, use_reentrant=False) for c in scans.split(n)], 0)
+        return self.run(scans)
+
+
+def make_scan_encoder(kind: str, beams: int) -> nn.Module:
+    """a scan encoder of `kind` (SCAN_ENCODERS) for `beams` beams, 256 out"""
+    if kind == "conv":
+        return ScanEncoder(beams)
+    if kind == "res":
+        return ResScanEncoder(beams)
+    raise ValueError(f"scan encoder: one of {SCAN_ENCODERS}, got {kind!r}")
+
+
+def scan_encoder_of(sd: dict, prefix: str = "enc.") -> str:
+    """the kind of scan encoder a saved state dict holds under `prefix` (a residual block sits at conv.1)"""
+    return "res" if f"{prefix}conv.1.a.weight" in sd else "conv"
+
+
+def set_grad_chunk(module: nn.Module, n: int) -> int:
+    """every `ResScanEncoder` inside `module` runs its gradient pass in chunks of `n` (0 = whole); returns how many it set"""
+    k = 0
+    for m in module.modules():
+        if isinstance(m, ResScanEncoder):
+            m.grad_chunk = int(n); k += 1
+    return k
+
+
 class Actor(nn.Module):
     def __init__(self, beams: int, hidden: int = 256, std0: float = 0.6):
         super().__init__()
@@ -80,16 +163,78 @@ class Actor(nn.Module):
         return self.mlp(h), self.log_std.expand(scans.shape[0], -1)
 
 
-class Critic(nn.Module):
-    def __init__(self, beams: int, priv_dim: int, hidden: int = 256, state_dim: int = STATE_DIM):
+class ResMLPBlock(nn.Module):
+    """x + W2 silu(W1 LayerNorm(x)) (`critic_probe.Res` of the architecture review)"""
+
+    def __init__(self, d: int):
         super().__init__()
-        self.enc = ScanEncoder(beams)
+        self.n = nn.LayerNorm(d); self.a = nn.Linear(d, d); self.b = nn.Linear(d, d)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + self.b(nn.functional.silu(self.a(self.n(x))))
+
+
+class ResValueHead(nn.Module):
+    """(2026-11-29, architecture review) the critic's larger head, `critic_probe.BigV`: Linear(d_in, width) -> `blocks` x
+    `ResMLPBlock` -> LayerNorm -> Linear(width, 1). Measured offline (recorded returns, real-car execution): of the return lost
+    0.3-1.5 s before a hard contact, the value held 3 % with the 256 x 2 tanh head and 14 % with this one (17-18 % with the
+    extra privileged inputs, `plan_rl` recipe net.critic_plus); the critic never drives, so it costs the car nothing."""
+
+    def __init__(self, d_in: int, width: int = 1024, blocks: int = 4):
+        super().__init__()
+        self.inp = nn.Linear(d_in, width)
+        self.blocks = nn.Sequential(*[ResMLPBlock(width) for _ in range(blocks)])
+        self.n = nn.LayerNorm(width)
+        self.out = nn.Linear(width, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.out(self.n(self.blocks(self.inp(x))))
+
+
+CRITIC_HEADS = ("mlp", "res")
+
+
+class Critic(nn.Module):
+    """the value: (scan encoding, normalised (state, privileged)) -> head. `enc` (SCAN_ENCODERS) and `head` ("mlp": 2 x
+    `hidden` tanh, every run before; "res": `ResValueHead` of `head_width` x `head_blocks`) -- the defaults build exactly the
+    critic of every run before (the same modules made in the same order)"""
+
+    def __init__(self, beams: int, priv_dim: int, hidden: int = 256, state_dim: int = STATE_DIM, enc: str = "conv",
+                 head: str = "mlp", head_width: int = 1024, head_blocks: int = 4):
+        super().__init__()
+        if head not in CRITIC_HEADS:
+            raise ValueError(f"critic head: one of {CRITIC_HEADS}, got {head!r}")
+        self.enc = make_scan_encoder(enc, beams)
         self.norm = RunningNorm(state_dim + priv_dim)
-        self.mlp = nn.Sequential(nn.Linear(256 + state_dim + priv_dim, hidden), nn.Tanh(), nn.Linear(hidden, hidden),
-                                 nn.Tanh(), nn.Linear(hidden, 1))
+        self.head_kind = head
+        if head == "mlp":
+            self.mlp = nn.Sequential(nn.Linear(256 + state_dim + priv_dim, hidden), nn.Tanh(), nn.Linear(hidden, hidden),
+                                     nn.Tanh(), nn.Linear(hidden, 1))
+        else:
+            self.head = ResValueHead(256 + state_dim + priv_dim, head_width, head_blocks)
 
     def forward(self, scans: torch.Tensor, state: torch.Tensor, priv: torch.Tensor) -> torch.Tensor:
-        return self.mlp(torch.cat([self.enc(scans), self.norm(torch.cat([state, priv], 1))], 1))[:, 0]
+        x = torch.cat([self.enc(scans), self.norm(torch.cat([state, priv], 1))], 1)
+        return (self.mlp(x) if self.head_kind == "mlp" else self.head(x))[:, 0]
+
+
+def critic_kwargs(sd: dict) -> dict:
+    """the `Critic` options a saved critic state dict was built with ({} for every critic before the 2026-11-29 options)"""
+    kw = {}
+    if scan_encoder_of(sd) != "conv":
+        kw["enc"] = scan_encoder_of(sd)
+    if "head.inp.weight" in sd:
+        kw.update(head="res", head_width=int(sd["head.inp.weight"].shape[0]),
+                  head_blocks=len({k.split(".")[2] for k in sd if k.startswith("head.blocks.")}))
+    return kw
+
+
+def load_critic(ck: dict, device, state_dim: int) -> "Critic":
+    """a checkpoint's critic as it was trained (its encoder and head, `critic_kwargs`), eval mode"""
+    c = Critic(int(ck["beams"]), int(ck["priv_dim"]), state_dim=int(state_dim), **critic_kwargs(ck["critic"])).to(device)
+    c.load_state_dict(ck["critic"])
+    c.eval()
+    return c
 
 
 def tanh_logp(u: torch.Tensor, mean: torch.Tensor, log_std: torch.Tensor) -> torch.Tensor:
@@ -674,10 +819,11 @@ class OppPredictor(nn.Module):
     nominal car at full grip: the smaller of the steering lock's tan(s_max) / wheelbase and the tyres' a_lat(v) / v^2.
     Kept in the checkpoint (`kin_v`, `kin_k`)."""
 
-    def __init__(self, beams: int, state_dim: int, memory: int, hidden: int = 256, smooth: bool = False, kin=None):
+    def __init__(self, beams: int, state_dim: int, memory: int, hidden: int = 256, smooth: bool = False, kin=None,
+                 scan_enc: str = "conv"):
         super().__init__()
         self.smooth = bool(smooth)
-        self.enc = ScanEncoder(beams)
+        self.enc = make_scan_encoder(scan_enc, beams)      # the policy's kind (it starts as a copy of the policy's)
         self.mlp = nn.Sequential(nn.Linear(256 + state_dim + memory, hidden), nn.Tanh(), nn.Linear(hidden, hidden), nn.Tanh(),
                                  nn.Linear(hidden, PRED_KIN_OUT if self.smooth else PRED_OUT))
         # (11-25) the smooth head's heading at each predicted point (n, PRED_N) [rad, our frame at the decision], from its last
@@ -861,9 +1007,15 @@ class Actor2(nn.Module):
                  pace_caps: str = "", pace_hold: int = 10, pace_floor: float = 0.05, line_shifts: str = "",
                  pred_opp: bool = False, pred_smooth: bool = False, pred_kin=None, pred_clear: bool = False, pc_geom=None,
                  intent: str = "", intent_trunk: bool = False, prev_plan_in: bool = False, std_param: str = "max",
-                 mean_bound: float = 0.0, plan_start: str = "estimate"):
+                 mean_bound: float = 0.0, plan_start: str = "estimate", scan_enc: str = "conv"):
         super().__init__()
         self.branches = int(branches)
+        # (2026-11-29, architecture review) the scan encoder's kind (SCAN_ENCODERS): "conv" every run before, "res" the light
+        # residual 1-D CNN -- same input and 256 outputs, so nothing after it changes; a checkpoint says which by its keys
+        # (`scan_encoder_of`), an older loader refuses a "res" one (unexpected keys)
+        if scan_enc not in SCAN_ENCODERS:
+            raise ValueError(f"scan_enc: one of {SCAN_ENCODERS}")
+        self.scan_enc = str(scan_enc)
         # (P1/P3, 2026-11-29; `plan_rl --exec response` turns these on, every older checkpoint has them off)
         #   prev_plan_in: the state also reads the previous plan as it was output (`PlanObs2.pp`, PP_DIM numbers, before
         #     `cond`); a persistent `pp_flag` buffer marks such a checkpoint, so a loader tells it apart (and an older loader
@@ -911,7 +1063,7 @@ class Actor2(nn.Module):
               + (PP_DIM if self.prev_plan_in else 0)
               if state_dim is None else int(state_dim))
         self.mem_front = bool(mem_front) and int(memory) > 0
-        self.enc = ScanEncoder(beams)
+        self.enc = make_scan_encoder(self.scan_enc, beams)
         self.norm = RunningNorm(sd)
         self.box_memory = int(box_memory) if self.mem_front else 0
         if int(box_memory) and not self.mem_front:
@@ -946,7 +1098,8 @@ class Actor2(nn.Module):
         self.pred = None
         self.pred_out = None
         if self.pred_opp:
-            self.pred = OppPredictor(beams, sd, int(memory) + self.box_memory, hidden, smooth=self.pred_smooth, kin=pred_kin)
+            self.pred = OppPredictor(beams, sd, int(memory) + self.box_memory, hidden, smooth=self.pred_smooth, kin=pred_kin,
+                                     scan_enc=self.scan_enc)
             with torch.no_grad():
                 self.trunk[0].weight[:, -(n_pr + n_pc):] = 0.0      # the prediction's columns (and the clearances' after them)
                 self.pred.enc.load_state_dict(self.enc.state_dict())
@@ -1434,6 +1587,8 @@ def p1_actor_kwargs(ck: dict) -> dict:
         kw["mean_bound"] = float(a["mean_bound"])
     if str(a.get("plan_start", "estimate") or "estimate") != "estimate":
         kw["plan_start"] = str(a["plan_start"])
+    if scan_encoder_of(ck["actor"]) != "conv":                 # (2026-11-29) the residual scan encoder
+        kw["scan_enc"] = scan_encoder_of(ck["actor"])
     return kw
 
 
