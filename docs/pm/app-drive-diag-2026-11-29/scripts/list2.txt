@@ -1,0 +1,33 @@
+T_scan31b_calib --driver scan31b-u475 --table calib --n 16 --plan
+T_hs43b_calib --driver hs43b-u900 --table calib --n 16
+I_scan31b_base --driver scan31b-u475 --n 16 --plan
+B_scan31b_base_box0 --driver scan31b-u475 --n 16 --boxes 0 --plan
+I_scan31b_hold2 --driver scan31b-u475 --n 16 --iv hold2 --plan
+I_scan31b_hold3 --driver scan31b-u475 --n 16 --iv hold3 --plan
+I_scan31b_blend2 --driver scan31b-u475 --n 16 --iv blend2 --plan
+I_scan31b_blend3g --driver scan31b-u475 --n 16 --iv blend3g --plan
+I_scan31b_blend3e --driver scan31b-u475 --n 16 --iv blend3e --plan
+I_scan31b_splice --driver scan31b-u475 --n 16 --iv splice --plan
+I_scan31b_dcomp --driver scan31b-u475 --n 16 --mapover {"delay_comp":0.073,"tw_speed_lead":0.24} --plan
+I_scan31b_dcompst --driver scan31b-u475 --n 16 --mapover {"delay_comp":0.073} --plan
+I_scan31b_ideal_base --driver scan31b-u475 --n 16 --exec ideal --plan
+I_scan31b_ideal_hold2 --driver scan31b-u475 --n 16 --exec ideal --iv hold2 --plan
+I_scan31b_ideal_hold3 --driver scan31b-u475 --n 16 --exec ideal --iv hold3 --plan
+B_scan31b_hold2_box0 --driver scan31b-u475 --n 16 --boxes 0 --iv hold2 --plan
+B_scan31b_hold3_box0 --driver scan31b-u475 --n 16 --boxes 0 --iv hold3 --plan
+B_scan31b_blend2_box0 --driver scan31b-u475 --n 16 --boxes 0 --iv blend2 --plan
+B_scan31b_blend3g_box0 --driver scan31b-u475 --n 16 --boxes 0 --iv blend3g --plan
+B_scan31b_blend3e_box0 --driver scan31b-u475 --n 16 --boxes 0 --iv blend3e --plan
+B_scan31b_splice_box0 --driver scan31b-u475 --n 16 --boxes 0 --iv splice --plan
+B_scan31b_dcomp_box0 --driver scan31b-u475 --n 16 --boxes 0 --mapover {"delay_comp":0.073,"tw_speed_lead":0.24} --plan
+B_scan31b_ideal_base_box0 --driver scan31b-u475 --n 16 --exec ideal --boxes 0 --plan
+B_scan31b_ideal_hold3_box0 --driver scan31b-u475 --n 16 --exec ideal --boxes 0 --iv hold3 --plan
+C_scan31b_hold2 --driver scan31b-u475 --n 16 --table calib --iv hold2 --plan
+C_scan31b_hold3 --driver scan31b-u475 --n 16 --table calib --iv hold3 --plan
+C_scan31b_blend3g --driver scan31b-u475 --n 16 --table calib --iv blend3g --plan
+C_scan31b_splice --driver scan31b-u475 --n 16 --table calib --iv splice --plan
+C_scan31b_dcomp --driver scan31b-u475 --n 16 --table calib --mapover {"delay_comp":0.073,"tw_speed_lead":0.24} --plan
+I_scan31b_hold2f --driver scan31b-u475 --n 16 --iv hold2 --plan
+I_scan31b_hold3f --driver scan31b-u475 --n 16 --iv hold3 --plan
+BC_scan31b_calib_box0 --driver scan31b-u475 --n 16 --table calib --boxes 0 --plan
+BC_scan31b_calib_hold3_box0 --driver scan31b-u475 --n 16 --table calib --boxes 0 --iv hold3 --plan

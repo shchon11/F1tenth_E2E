@@ -1,0 +1,36 @@
+M_hs43b_default_real --driver hs43b-u900 --n 16
+M_scan31b_default_real --driver scan31b-u475 --n 16
+M_hs43b_legacy_real --driver hs43b-u900 --physics legacy-venue-fit --n 16
+M_scan31b_legacy_real --driver scan31b-u475 --physics legacy-venue-fit --n 16
+M_hs43b_venue_real --driver hs43b-u900 --physics venue --n 16
+M_scan31b_venue_real --driver scan31b-u475 --physics venue --n 16
+M_hs43b_default_ideal --driver hs43b-u900 --exec ideal --n 16
+M_scan31b_default_ideal --driver scan31b-u475 --exec ideal --n 16
+M_ftg_default --driver ftg --n 16
+M_ftg_legacy --driver ftg --physics legacy-venue-fit --n 16
+R_hs43b_tire --driver hs43b-u900 --revert tire --n 16
+R_scan31b_tire --driver scan31b-u475 --revert tire --n 16
+R_hs43b_speedloop --driver hs43b-u900 --revert speedloop --n 16
+R_scan31b_speedloop --driver scan31b-u475 --revert speedloop --n 16
+R_hs43b_gripbal --driver hs43b-u900 --revert gripbal --n 16
+R_scan31b_gripbal --driver scan31b-u475 --revert gripbal --n 16
+R_hs43b_tableold --driver hs43b-u900 --table old --n 16
+R_scan31b_tableold --driver scan31b-u475 --table old --n 16
+R_hs43b_grid --driver hs43b-u900 --walls grid --n 16
+R_scan31b_grid --driver scan31b-u475 --walls grid --n 16
+R_hs43b_accel --driver hs43b-u900 --revert accel --n 16
+R_scan31b_accel --driver scan31b-u475 --revert accel --n 16
+R_hs43b_brake48 --driver hs43b-u900 --revert brake48 --n 16
+R_scan31b_brake48 --driver scan31b-u475 --revert brake48 --n 16
+R_hs43b_cmddelay --driver hs43b-u900 --revert cmddelay --n 16
+R_scan31b_cmddelay --driver scan31b-u475 --revert cmddelay --n 16
+R_hs43b_motordelay --driver hs43b-u900 --revert motordelay --n 16
+R_scan31b_motordelay --driver scan31b-u475 --revert motordelay --n 16
+R_hs43b_servo --driver hs43b-u900 --revert servo --n 16
+R_scan31b_servo --driver scan31b-u475 --revert servo --n 16
+R_hs43b_steercal --driver hs43b-u900 --revert steercal --n 16
+R_scan31b_steercal --driver scan31b-u475 --revert steercal --n 16
+R_hs43b_mu --driver hs43b-u900 --revert mu --n 16
+R_scan31b_mu --driver scan31b-u475 --revert mu --n 16
+R_hs43b_h --driver hs43b-u900 --revert h --n 16
+R_scan31b_h --driver scan31b-u475 --revert h --n 16
