@@ -59,7 +59,7 @@ from .plan_policy import Actor, Critic, PlanObs, plan_world, tanh_logp, PT_IDX, 
     roll_shift_c, commit_masks, tanh_logp_m
 from .plan_policy import PlanObs3, FORMAT3, STATE_DIM3, plan3_models, PRED_N, PRED_SCALE, PRED_OUT, PRED_W_POSE, PRED_W_HEAD, \
     pred_zigzag, PC_N, PC_SCALE
-from .plan_policy import scan_encoder_of, set_grad_chunk
+from .plan_policy import scan_encoder_of, set_enc_chunk
 from .. import plan_steps3 as P3
 from ..gym_env import PRIV_V2_PROP_KEYS, PRIV_V2_PROP_SLOTS
 from .plan_reward import CONTACT_S, CONTACT_S_PER_MPS, PlanReward, SEEN_S, T_REF, ww_totals
@@ -919,12 +919,12 @@ RECIPE_DEFAULTS = dict(exec="ideal", exec_config="", exec_nominal=False, prev_pl
                        lap_reward=None, monitor=None, contact_lg=None,
                        # (2026-11-29, architecture review; recipe section "net") the networks' structure options
                        actor_enc="conv", critic_enc="conv", critic_head="mlp", critic_head_width=1024, critic_head_blocks=4,
-                       critic_plus=False, enc_grad_chunk=0)
+                       critic_plus=False, enc_chunk=0)
 #: recipe "net" keys -> (args field, type)
 RECIPE_NET = {"actor_scan_encoder": ("actor_enc", str), "critic_scan_encoder": ("critic_enc", str),
               "critic_head": ("critic_head", str), "critic_head_width": ("critic_head_width", int),
               "critic_head_blocks": ("critic_head_blocks", int), "critic_plus": ("critic_plus", bool),
-              "enc_grad_chunk": ("enc_grad_chunk", int)}
+              "enc_chunk": ("enc_chunk", int)}
 
 
 def apply_recipe(args, ap=None) -> str:
@@ -967,8 +967,8 @@ def apply_recipe(args, ap=None) -> str:
     from .plan_policy import SCAN_ENCODERS, CRITIC_HEADS
     if args.actor_enc not in SCAN_ENCODERS or args.critic_enc not in SCAN_ENCODERS or args.critic_head not in CRITIC_HEADS:
         return f"--recipe {name}: net scan encoders one of {SCAN_ENCODERS}, critic_head one of {CRITIC_HEADS}"
-    if args.enc_grad_chunk < 0 or args.critic_head_width < 1 or args.critic_head_blocks < 1:
-        return f"--recipe {name}: net enc_grad_chunk >= 0, critic_head_width / blocks >= 1"
+    if args.enc_chunk < 0 or args.critic_head_width < 1 or args.critic_head_blocks < 1:
+        return f"--recipe {name}: net enc_chunk >= 0, critic_head_width / blocks >= 1"
     sets = {}                                                   # existing flags the recipe sets
     ex = rec.get("exec")
     if ex:
@@ -2609,13 +2609,13 @@ def main(argv=None):
                     **({"head": args.critic_head, "head_width": args.critic_head_width, "head_blocks": args.critic_head_blocks}
                        if args.critic_head != "mlp" else {})).to(dev)
     if args.actor_enc != "conv" or args.critic_enc != "conv" or args.critic_head != "mlp":
-        # (2026-11-29, recipe "net") the residual scan encoders run their gradient pass in checkpointed chunks
-        n_gc = set_grad_chunk(actor, args.enc_grad_chunk) + set_grad_chunk(critic, args.enc_grad_chunk)
+        # (2026-11-29, recipe "net") the residual scan encoders run their batches in chunks (the gradient pass checkpointed)
+        n_gc = set_enc_chunk(actor, args.enc_chunk) + set_enc_chunk(critic, args.enc_chunk)
         _np = lambda m_: sum(p_.numel() for p_ in m_.parameters()) / 1e6
         print(f"[plan_rl] 망 구조(--recipe net): actor 스캔 인코더 {args.actor_enc}, critic 스캔 인코더 {args.critic_enc}, critic 머리 "
               + (f"잔차 {args.critic_head_width}x{args.critic_head_blocks} + LayerNorm" if args.critic_head == "res" else "256x2 tanh")
               + f"; 매개변수 actor {_np(actor):.2f} M (인코더 {_np(actor.enc):.2f} M), critic {_np(critic):.2f} M"
-              + (f"; 인코더 기울기 계산 {args.enc_grad_chunk}개씩 다시 계산(활성값 체크포인트, {n_gc}개 인코더)" if n_gc and args.enc_grad_chunk
+              + (f"; 인코더는 {args.enc_chunk}개씩 나눠 계산(기울기 계산 때는 활성값 다시 계산, {n_gc}개 인코더)" if n_gc and args.enc_chunk
                  else ""), flush=True)
     if args.init:
         # 11-09: every v3 run from scratch learned to stand still (the lagging car crashed while learning to drive); v3's

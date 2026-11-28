@@ -8,7 +8,9 @@
   - critic 전용 입력(`critic_cols`): 트랙을 따라 앞의 상자 K개(critic의 기존 상자 칸 `track_boxes`와 같은 순서)마다 지난 결과(안 닿음 /
     스침 / 세게, 원-핫; 모두 0 = 만난 적 없음)와 지난 뒤 시간(/ time_scale, 1에서 자름). actor에는 절대 주지 않음.
   - 측정(`stats`): "직전 만남에서 닿은 상자를 다시 만나는" 사건 수(만남 시작 중 직전 결과가 스침·세게인 것)와, 그런 상자가 트랙 따라
-    `approach_m` 앞 안에 있는 결정의 몫(다시 만남에 다가가는 결정)."""
+    `approach_m` 앞 안에 있는 결정의 몫(다시 만남에 다가가는 결정).
+  - (2026-11-29 구조 심사, 레시피 net.critic_plus) `step`에 차-상자 참 여유를 주면 만남마다 가장 좁은 여유와 이 판의 만난 횟수도 남김
+    (`critic_cols_plus`: 같은 K개 상자, 같은 순서). 안 주면 나머지는 그대로."""
 from __future__ import annotations
 
 from typing import Dict

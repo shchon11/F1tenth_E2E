@@ -11,7 +11,7 @@ import torch
 from f1sim.learn import plan_rl as PR
 from f1sim.learn.box_history import BoxHistory
 from f1sim.learn.plan_policy import (Actor2, Critic, N_SCANS, ResScanEncoder, ScanEncoder, STATE_DIM2, critic_kwargs,
-                                     load_actor2, load_critic, make_scan_encoder, scan_encoder_of, set_grad_chunk)
+                                     load_actor2, load_critic, make_scan_encoder, scan_encoder_of, set_enc_chunk)
 
 BEAMS = 360
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -50,7 +50,7 @@ def test_grad_chunks_give_the_same_numbers():
     y0 = e(x); y0.square().sum().backward()
     g0 = {k: p.grad.clone() for k, p in e.named_parameters()}
     e.zero_grad(set_to_none=True)
-    assert set_grad_chunk(e, 4) == 1 and e.grad_chunk == 4
+    assert set_enc_chunk(e, 4) == 1 and e.chunk == 4
     y1 = e(x); y1.square().sum().backward()                            # chunks of 4, 4, 2 under checkpointing
     assert torch.allclose(y0, y1, rtol=0, atol=1e-6)
     for k, p in e.named_parameters():                                  # (the batch's sum in another order: float noise)
@@ -92,7 +92,7 @@ def test_res_actor_and_critic_train_save_load():
     a = Actor2(BEAMS, memory=16, mem_front=True, mem_value=True, scan_enc="res")
     c = Critic(BEAMS, 20, state_dim=STATE_DIM2, enc="res", head="res", head_width=64, head_blocks=2)
     assert isinstance(a.enc, ResScanEncoder) and isinstance(c.enc, ResScanEncoder)
-    assert set_grad_chunk(a, 3) == 1 and set_grad_chunk(c, 3) == 1
+    assert set_enc_chunk(a, 3) == 1 and set_enc_chunk(c, 3) == 1
     sc, st, pv = _scans(5, 6), torch.randn(5, STATE_DIM2), torch.randn(5, 20)
     mean, log_std, v_hat = a(sc, st, torch.zeros(5, 16))
     v = c(sc, st, pv)
@@ -112,8 +112,13 @@ def test_res_actor_and_critic_train_save_load():
     c2 = load_critic(ck, "cpu", STATE_DIM2)
     a.eval(); c.eval()
     with torch.no_grad():
+        # without gradient the chunks only split the batch: the same numbers up to float rounding
+        m_ch, v_ch = a(sc, st, torch.zeros(5, 16))[0], c(sc, st, pv)
+        set_enc_chunk(a, 0); set_enc_chunk(c, 0)
         assert torch.equal(a(sc, st, torch.zeros(5, 16))[0], a2(sc, st, torch.zeros(5, 16))[0])
         assert torch.equal(c(sc, st, pv), c2(sc, st, pv))
+        assert torch.allclose(m_ch, a2(sc, st, torch.zeros(5, 16))[0], rtol=1e-4, atol=1e-6)
+        assert torch.allclose(v_ch, c2(sc, st, pv), rtol=1e-4, atol=1e-6)
     # an actor of the other kind refuses it (strict load), and a fork across kinds is refused
     with pytest.raises(RuntimeError):
         Actor2(BEAMS, memory=16, mem_front=True, mem_value=True).load_state_dict(ck["actor"])
@@ -195,14 +200,14 @@ def test_recipes(capsys):
     base = ["--memory", "128", "--mem-front", "--box-range", "12"]
     assert _check(base + ["--recipe", "p1_base2_enc"]) == 0
     a = json.loads(capsys.readouterr().out.strip().splitlines()[-1])["args"]
-    assert (a["actor_enc"], a["critic_enc"], a["critic_head"], a["critic_plus"], a["enc_grad_chunk"]) == ("res", "res", "res", True, 1024)
+    assert (a["actor_enc"], a["critic_enc"], a["critic_head"], a["critic_plus"], a["enc_chunk"]) == ("res", "res", "res", True, 128)
     assert a["plan_start"] == "estimate" and a["prev_plan_in"] == "on"          # p1_base_est underneath
     assert _check(base + ["--recipe", "p1_base2"]) == 0
     a = json.loads(capsys.readouterr().out.strip().splitlines()[-1])["args"]
     assert (a["actor_enc"], a["critic_enc"], a["critic_head"], a["critic_plus"]) == ("conv", "conv", "res", True)
     assert _check(base + ["--recipe", "p1_base_est"]) == 0
     a = json.loads(capsys.readouterr().out.strip().splitlines()[-1])["args"]
-    assert (a["actor_enc"], a["critic_enc"], a["critic_head"], a["critic_plus"], a["enc_grad_chunk"]) == ("conv", "conv", "mlp", False, 0)
+    assert (a["actor_enc"], a["critic_enc"], a["critic_head"], a["critic_plus"], a["enc_chunk"]) == ("conv", "conv", "mlp", False, 0)
     # critic_plus reads the boxes along the track: without --box-range refused
     assert "critic_plus" in str(_check(["--memory", "128", "--mem-front", "--recipe", "p1_base2"]))
 

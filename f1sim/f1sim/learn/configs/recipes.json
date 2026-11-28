@@ -163,7 +163,7 @@
     }
   },
   "p1_base2_enc": {
-    "_doc": "(2026-11-29 구조 심사) p1_base2 + actor·critic 스캔 인코더를 가벼운 잔차 1D 합성곱으로(첫 단계 보폭 1, 32-64-64-128-128, 단계마다 잔차 블록 1개, GroupNorm; 1.1 M, 194 MFLOP). 근거: 기록된 스캔의 지도학습 읽어내기에서 앞 2-8 m 상자 옆 끝 오차 지금 인코더 9-14 cm -> 5-9 cm(지금 통과 여유 중앙 11-13 cm와 같은 크기). 처음부터 학습(기존 체크포인트 --init 불가). enc_grad_chunk: update에서 인코더 기울기를 이만큼씩 활성값을 다시 계산(메모리).",
+    "_doc": "(2026-11-29 구조 심사) p1_base2 + actor·critic 스캔 인코더를 가벼운 잔차 1D 합성곱으로(첫 단계 보폭 1, 32-64-64-128-128, 단계마다 잔차 블록 1개, GroupNorm; 1.1 M, 194 MFLOP). 근거: 기록된 스캔의 지도학습 읽어내기에서 앞 2-8 m 상자 옆 끝 오차 지금 인코더 9-14 cm -> 5-9 cm(지금 통과 여유 중앙 11-13 cm와 같은 크기). 처음부터 학습(기존 체크포인트 --init 불가). enc_chunk: 인코더를 이만큼씩 나눠 계산(기울기 계산 때는 활성값을 다시 계산; RTX 4070 SUPER에서 128개씩이 가장 빠르고 0.5 GB).",
     "extends": "p1_base2",
     "net": {
       "actor_scan_encoder": "res",
@@ -172,7 +172,7 @@
       "critic_head_width": 1024,
       "critic_head_blocks": 4,
       "critic_plus": true,
-      "enc_grad_chunk": 1024
+      "enc_chunk": 128
     }
   }
 }

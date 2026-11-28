@@ -92,10 +92,12 @@ class ResScanEncoder(nn.Module):
     (k 7) to 32 channels, then per stage one residual block (two k-5 convs, GroupNorm(8), SiLU) and a stride-2 conv (k 4) to
     the next width -- 1081 beams -> 540 -> 270 -> 135 -> 67 positions -- a 1x1 conv to 32 channels and FC (32 x 67 -> 256), SiLU.
 
-    `grad_chunk` > 0 (set by the trainer, `plan_rl` recipe net.enc_grad_chunk): with the gradient on, the batch runs in chunks of
-    this many, each under activation checkpointing (recomputed in the backward pass) -- the same numbers, the activations of one
-    chunk alive at a time instead of the whole minibatch's (~0.2 MB a scan stack per layer output; a 12k-decision minibatch
-    would hold tens of GB). 0 = plain (inference, tests)."""
+    `chunk` > 0 (set by the trainer, `plan_rl` recipe net.enc_chunk): the batch runs in chunks of this many; with the gradient on
+    each chunk is under activation checkpointing (recomputed in the backward pass) -- the same numbers up to float rounding, the
+    activations of one chunk alive at a time instead of the whole minibatch's (3.9 MB a scan stack: a 12k-decision minibatch
+    would hold 48 GB). Measured on the RTX 4070 SUPER (fwd + bwd per scan stack): chunks of 128 0.103 ms / 0.5 GB, 256 0.115 ms /
+    1.0 GB, 1024 0.139 ms / 3.9 GB, unchunked 1024 0.104 ms / 3.9 GB; without gradient 256 a chunk 0.026 ms, 1536 at once 0.036
+    ms -- small chunks stay in the L2 cache. 0 = the whole batch at once (inference, tests)."""
 
     WIDTHS = (32, 64, 64, 128, 128)
 
@@ -112,17 +114,20 @@ class ResScanEncoder(nn.Module):
             n = self.conv(torch.zeros(1, n_scans, beams)).numel()
         self.fc = nn.Sequential(nn.Flatten(), nn.Linear(n, out), nn.SiLU())
         self.out_dim = out
-        self.grad_chunk = 0
+        self.chunk = 0
 
     def run(self, scans: torch.Tensor) -> torch.Tensor:
         return self.fc(self.conv(scans))
 
     def forward(self, scans: torch.Tensor) -> torch.Tensor:
-        n = int(self.grad_chunk)
-        if n > 0 and torch.is_grad_enabled():
+        n = int(self.chunk)
+        if n <= 0 or scans.shape[0] <= n and not torch.is_grad_enabled():
+            return self.run(scans)
+        if torch.is_grad_enabled():
             from torch.utils.checkpoint import checkpoint
-            return torch.cat([checkpoint(self.run, c, use_reentrant=False) for c in scans.split(n)], 0)
-        return self.run(scans)
+            # (nothing random inside: the RNG state need not be kept for the recomputation)
+            return torch.cat([checkpoint(self.run, c, use_reentrant=False, preserve_rng_state=False) for c in scans.split(n)], 0)
+        return torch.cat([self.run(c) for c in scans.split(n)], 0)
 
 
 def make_scan_encoder(kind: str, beams: int) -> nn.Module:
@@ -139,12 +144,12 @@ def scan_encoder_of(sd: dict, prefix: str = "enc.") -> str:
     return "res" if f"{prefix}conv.1.a.weight" in sd else "conv"
 
 
-def set_grad_chunk(module: nn.Module, n: int) -> int:
-    """every `ResScanEncoder` inside `module` runs its gradient pass in chunks of `n` (0 = whole); returns how many it set"""
+def set_enc_chunk(module: nn.Module, n: int) -> int:
+    """every `ResScanEncoder` inside `module` runs its batches in chunks of `n` (0 = whole); returns how many it set"""
     k = 0
     for m in module.modules():
         if isinstance(m, ResScanEncoder):
-            m.grad_chunk = int(n); k += 1
+            m.chunk = int(n); k += 1
     return k
 
 
