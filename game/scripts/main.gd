@@ -364,7 +364,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 # ------------------------------------------------------------------ 자동 흐름(--steps)
 ## 단계(차례로): {"wait_screen": 이름} {"wait_event": 종류} {"wait_status": 상태} {"sleep": 초} {"shot": 이름}
 ## {"action": 동작} {"click": [x, y]} {"click_rel": [앞 m, 왼쪽 m]}(출발 자리 기준 코스 위 점) {"drag_rel": [[앞, 왼], [앞, 왼]]}
-## {"rdrag_rel": [[앞, 왼], 가로 px]} {"key": "Delete"} {"type": "글자"} {"layers": {...}} {"seek": 초} {"quit": true}.
+## {"rdrag_rel": [[앞, 왼], 가로 px]} {"key": "Delete"} {"type": "글자"} {"layers": {...}} {"seek": 초} {"quit": true}
+## {"camera": 시점}(확인용 wheel 포함) {"burst": [길이 초, 간격 초, 가로 px, 폴더]}(지금부터 연속 캡처).
 ## 클릭·끌기는 실제 입력 이벤트로 넣는다(viewport.push_input, 1920×1200 화면 좌표). "then": 다음 단계까지 기다릴 초.
 func _run_steps() -> void:
 	if _steps.is_empty():
@@ -447,6 +448,12 @@ func _run_steps() -> void:
 				_click(_center(arrow), MOUSE_BUTTON_LEFT)
 	elif s.has("layers"):
 		live.set_layers_temp(s.layers)
+	elif s.has("camera"):
+		world.set_camera(String(s.camera), true)
+	elif s.has("burst"):
+		var b: Array = s.burst
+		App.start_burst(screen, float(b[0]), float(b[1]), int(b[2]) if b.size() > 2 else 960,
+			String(b[3]) if b.size() > 3 else "burst")
 	elif s.has("seek"):
 		replay.seek(replay.t0 + float(s.seek))
 		replay.playing = bool(s.get("play", false))

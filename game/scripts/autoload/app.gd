@@ -121,7 +121,8 @@ func _process(_dt: float) -> void:
 		elif bt > float(_burst.len):
 			_burst_done = true
 			_burst_save()
-	if (not _plan.is_empty() or not _burst.is_empty()) and _plan_done_at < 0.0 and _plan.all(func(x): return x[2]) and _burst_done:
+	if (not _plan.is_empty() or not _burst.is_empty()) and not args.has("steps") and _plan_done_at < 0.0 \
+			and _plan.all(func(x): return x[2]) and _burst_done:
 		_plan_done_at = t
 	if _plan_done_at > 0.0 and t - _plan_done_at >= float(args.get("quit-after-plan", 1.5)):
 		finish()
@@ -146,12 +147,16 @@ func _burst_grab(bt: float) -> void:
 	if car != null:
 		var co := car.global_transform.origin
 		row["car"] = [co.x, co.y, co.z, car.global_transform.basis.get_euler().y]
+		if "spin_r" in car:
+			row["wheel"] = {"spin_f": car.get("spin_f"), "spin_r": car.get("spin_r"), "wf": car.get("wheel_speed_f"),
+				"wr": car.get("wheel_speed_r"), "steer": car.get("steer"), "roll": car.get("roll"), "pitch": car.get("pitch"),
+				"speed": car.get("speed")}
 	row["sim_t"] = float(SimLink.state.get("t", 0.0))
 	_burst_log.append(row)
 
 
 func _burst_save() -> void:
-	var d := String(args.get("capture-dir", "user://captures")).path_join("burst")
+	var d := String(args.get("capture-dir", "user://captures")).path_join(String(_burst.get("dir", "burst")))
 	var abs_dir := d if d.is_absolute_path() else ProjectSettings.globalize_path("res://").path_join(d)
 	DirAccess.make_dir_recursive_absolute(abs_dir)
 	for i in _burst_imgs.size():
@@ -161,6 +166,16 @@ func _burst_save() -> void:
 	f.close()
 	print("TENTH_BURST %s %d" % [abs_dir, _burst_imgs.size()])
 	_burst_imgs.clear()
+
+
+## 자동 흐름의 {"burst": [길이 초, 간격 초, 가로 픽셀, 폴더 이름]}: 지금부터 연속 캡처(지금 화면 기준).
+func start_burst(screen: String, length: float, every: float, width: int, folder: String = "burst") -> void:
+	_burst = {"screen": screen, "start": elapsed_s() - float(_entered.get(screen, elapsed_s())), "len": length,
+		"dt": every, "w": width, "dir": folder}
+	_burst_imgs.clear()
+	_burst_log.clear()
+	_burst_next = 0.0
+	_burst_done = false
 
 
 ## 이름을 붙여 한 장(자동 흐름 --steps의 shot): <capture-dir>/<번호>_<이름>.png

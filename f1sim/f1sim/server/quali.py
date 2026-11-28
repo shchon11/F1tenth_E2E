@@ -475,8 +475,10 @@ class QualiSession:
              "best_streak": lv["best_streak"], "cur_clean": lv["cur_clean"], "contacts": lv["contacts_total"],
              "contact": int(st["c_kind"]) > 0, "cur_sectors": lv["cur_sectors"], "best_sectors": lv["best_sectors"],
              "driver": self.r["driver"]["id"]}
+        # 바퀴 둘레 속도 [m/s](앱이 바퀴를 굴린다): 앞 = 굴러가는 바퀴, 뒤 = 시뮬의 뒤축 회전체(헛돎·잠김 포함)
+        c["wf"], c["wr"] = self.engine.wheel_speeds(st)
         if snap is not None:
-            mu = snap.get("P") or {}
+            # 차체 자세 [rad](시뮬의 스프링 위 질량: 선회 바깥으로 롤, 가속 때 뒤로 앉음, 제동 때 앞으로 숙임)
             c["roll"] = float(np.asarray(snap.get("roll", [0.0]))[0])
             c["pitch"] = float(np.asarray(snap.get("pitch", [0.0]))[0])
         return c

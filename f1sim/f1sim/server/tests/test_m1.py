@@ -165,10 +165,20 @@ def test_cpu_session_baseline_and_independent_rescore(tmp_path, monkeypatch):
     tm = q.track_message()
     assert tm["hoses"] and all(len(h["xy"]) == len(h["r"]) for h in tm["hoses"])
     removed = False
+    wheels = []
     while not q.done:
         for ev in q.step():
             removed |= ev["type"] == "boxes_removed"
+        if q.t > 3.0:
+            wheels.append((q.engine.last["v"],) + q.engine.wheel_speeds(q.engine.last))
     assert removed and not q.engine.boxes_on and q.engine.box_poses() == []
+    # 바퀴(11-29): 상태 프레임에 앞·뒤 바퀴 둘레 속도와 차체 자세가 실림. 뒤는 시뮬의 뒤축 회전체(차 속도의 복사가 아님)
+    c = q.car_state(q.engine.snapshot())
+    assert all(math.isfinite(c[k]) for k in ("wf", "wr", "roll", "pitch"))
+    w = np.asarray(wheels)
+    assert np.median(np.abs(w[:, 2] - w[:, 0])) < 0.2          # 구르는 바퀴: 둘레 속도 ~ 차 속도
+    assert np.abs(w[:, 2] - w[:, 0]).max() > 1e-3              # 헛돎·미끄럼이 들어 있는 별도 상태
+    assert np.median(np.abs(w[:, 1] - w[:, 0])) < 0.2
     res = q.result()
     paths = q.save(res)
     assert res["n_laps"] >= 1 and res["score"]["best_lap"] is not None

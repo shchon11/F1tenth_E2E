@@ -12,7 +12,7 @@ import numpy as np
 from . import wire
 
 FIELDS = ("x", "y", "yaw", "v", "vy", "steer", "cmd_steer", "cmd_v", "lap", "lap_t", "best_lap", "clean_streak",
-          "best_streak", "contact")
+          "best_streak", "contact", "roll", "pitch", "wf", "wr")      # 뒤 넷(11-29 M3): 그 전 기록에는 없음 -> NaN
 
 
 def read_messages(path: str):

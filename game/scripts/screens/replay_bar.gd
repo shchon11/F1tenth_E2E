@@ -110,7 +110,12 @@ func _emit() -> void:
 		"steer": g.call("steer"), "cmd_steer": g.call("cmd_steer"), "cmd_v": g.call("cmd_v"), "lap": int(g.call("lap")),
 		"lap_t": nanv.call(g.call("lap_t")), "best_lap": nanv.call(g.call("best_lap")),
 		"clean_streak": int(g.call("clean_streak")), "best_streak": int(g.call("best_streak")),
-		"contact": g.call("contact") > 0.5}
+		"contact": g.call("contact") > 0.5,
+		# 바퀴·차체(M3 이후 기록에만 있음; 없으면 null -> 차 그림이 차 속도로 굴리고 수평으로 둔다)
+		"roll": nanv.call(g.call("roll")) if fr.has("roll") else null,
+		"pitch": nanv.call(g.call("pitch")) if fr.has("pitch") else null,
+		"wf": nanv.call(g.call("wf")) if fr.has("wf") else null,
+		"wr": nanv.call(g.call("wr")) if fr.has("wr") else null}
 	# 상자: 이 시각까지 마지막으로 바뀐 자세
 	var bt: Array = data.get("boxes_track", [])
 	var poses: Array = []

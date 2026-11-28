@@ -10,7 +10,9 @@
 extends Camera3D
 
 const MODES := ["follow", "full", "chase"]          # 주행 중 순환
-const MENU_MODES := ["show", "overview", "top", "plan", "result"]
+const MENU_MODES := ["show", "overview", "top", "plan", "result", "wheel"]
+# wheel: 확인용(자동 흐름의 {"camera": "wheel"}). 차 옆 0.8 m, 바퀴 높이에서 차에 붙어 따라간다(지연 없음) -> 연속 캡처에서
+# 바퀴 굴림·조향·차체 기울기만 움직여 보인다.
 const BLEND_S := 0.4
 # 따라가기: 차가 화면 높이의 약 8 %가 되는 거리(시험 캡처로 확인)
 const FOLLOW_DIST := 5.6
@@ -179,6 +181,16 @@ func _process(dt: float) -> void:
 		tfov = 46.0
 		near = 0.03
 		far = 80.0
+	elif mode == "wheel":
+		var cw := follow.global_transform if follow else Transform3D()
+		var fw := cw.basis.x.normalized()
+		var sw := cw.basis.z.normalized()
+		target = Transform3D(Basis(), cw.origin + sw * 0.8 + fw * 0.05 + Vector3.UP * 0.16).looking_at(
+			cw.origin + Vector3.UP * 0.06 + fw * 0.05, Vector3.UP)
+		tfov = 42.0
+		near = 0.02
+		far = 60.0
+		_blend_t = 1.0
 	elif mode == "show":
 		var car := follow.global_transform if follow else Transform3D()
 		var fwd := car.basis.x.normalized()

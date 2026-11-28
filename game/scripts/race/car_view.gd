@@ -3,20 +3,40 @@
 ## 가장 최근 상태보다 LAG만큼 뒤에서 벽시계 × 배속으로 흐른다. 배속은 최근 1 s 동안 받은 상태의 (시뮬 진행 / 벽시계)로
 ## 재고, 시계가 목표에서 벗어나면 천천히 당긴다(배속이 0.9~1.0에서 흔들려도 화면의 움직임은 일정).
 ## 일시정지면 배속 0 -> 마지막 상태에 멈춘다. 시각이 뒤로 가면(처음부터·새 세션) 버퍼를 비우고 바로 맞춘다.
+##
+## 바퀴와 차체(11-29 M3, 책임자 "시뮬에서 바퀴가 안 굴러가"):
+## - glb의 바퀴 노드 넷(wheel_fl/fr/rl/rr)은 원점이 바퀴 중심(앞 x 0.3302, 뒤 0, 좌우 ±0.145, 높이 0.056)이고 축이
+##   ROS y(좌우)다. 굴림 = 그 축으로 돌림, 조향 = ROS z(위)로 돌림(앞 둘만). 회전 중심이 바퀴 중심이라 덜컹거리지 않는다.
+## - 굴리는 속도 = 서버가 보낸 바퀴 둘레 속도 ÷ 모델 바퀴 반지름(0.0587 m). 뒤 = 시뮬의 뒤축 회전체(omega_r x r_w):
+##   급가속에서 헛돌고 제동에서 잠기는 것이 그대로 보인다. 앞 = 굴러가는 바퀴. 값이 없으면(옛 기록) 차 속도. 후진이면 반대로.
+##   회전 각은 재생 시계(시뮬 시각)로 적분한다: 일시정지면 멈추고, 배속이면 그만큼 빨리 돈다.
+## - 조향 = 상태의 `steer`(시뮬 상태 열 6: 서보를 지난 실제 앞바퀴 각, 명령이 아님).
+## - 차체 = 시뮬의 롤·피치(스프링 위 질량) 그대로. 바퀴는 바닥에 남고 섀시·LiDAR만 무게중심을 축으로 기운다.
 extends Node3D
 
 const CAR_SCENE := "res://assets/models/f1tenth_car.glb"
 const LR := 0.17145          # 무게중심 -> 뒤 차축 [m] (params.VehicleParams.lr)
 const LAG := 0.06            # 재생 시계가 가장 최근 상태보다 뒤에 있는 양 [시뮬 s] (40 Hz 두 주기 남짓)
+const WHEEL_R := 0.0587      # 모델 바퀴(고무) 반지름 [m]: glb 메시 지름 0.1174
+const COG_Z := 0.074         # 차체가 기우는 축의 높이 [m] (params.VehicleParams.h의 실제 무게중심 높이)
+const FRONT := ["wheel_fl", "wheel_fr"]
+const REAR := ["wheel_rl", "wheel_rr"]
 
 var steer := 0.0
+var roll := 0.0
+var pitch := 0.0
+var spin_f := 0.0                  # 바퀴 회전 각 [rad] (앞 / 뒤)
+var spin_r := 0.0
+var wheel_speed_f := 0.0           # 바퀴 둘레 속도 [m/s] (앞 / 뒤) — 시험이 읽는다
+var wheel_speed_r := 0.0
 var vel_world := Vector3.ZERO      # 보간된 속도(Godot 좌표) — 카메라가 읽는다
 var speed := 0.0
 var contact_age := 99.0            # 마지막 접촉 뒤 지난 시간 [s] — 카메라·접촉 표시가 읽는다
 var _has_target := false
 var _wheels := {}            # 이름 -> [노드, 처음 basis]
 var model: Node3D
-var _buf: Array = []         # [[t, x, y, yaw, steer, vx, vy], ...] 시뮬 시각 순
+var body: Node3D             # 섀시·LiDAR(롤·피치로 기움)
+var _buf: Array = []         # [[t, x, y, yaw, steer, vx, vy, roll, pitch, wf, wr], ...] 시뮬 시각 순
 var _clock := -1.0
 var _rx: Array = []          # [[벽시계 s, 시뮬 t], ...] 최근 1 s 받은 기록(배속 재기)
 var _rate := 0.0
@@ -24,6 +44,8 @@ var _running := false
 
 
 func _ready() -> void:
+	if get_node_or_null("model") != null:      # 두 번 불려도(시험이 직접 부름) 한 번만 만든다
+		return
 	var holder := Node3D.new()
 	holder.name = "model"
 	# ROS(z 위) -> Godot(y 위): x축으로 -90°. 뒤 차축 원점을 무게중심 기준으로 LR만큼 뒤로.
@@ -34,10 +56,12 @@ func _ready() -> void:
 		model = packed.instantiate()
 		holder.add_child(model)
 		_fix_materials(model)
-		for wn in ["wheel_fl", "wheel_fr"]:
+		for wn in FRONT + REAR:
 			var w := model.find_child(wn, true, false) as Node3D
 			if w:
 				_wheels[wn] = [w, w.transform.basis]
+				_add_blur(w)
+		_split_body()
 	else:   # 모델이 없으면 임시 상자
 		var mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
@@ -45,6 +69,73 @@ func _ready() -> void:
 		mi.mesh = bm
 		mi.position = Vector3(LR, 0, 0.08)
 		holder.add_child(mi)
+
+
+## 빨리 도는 바퀴의 흐림: 바퀴 메시의 반투명 사본 BLUR_N개를 바퀴 노드 아래에 두고, 이 화면 주기에 돈 각(Δ)을
+## 나눠 그 앞 자리들에 놓는다(셔터가 열린 동안 쓸고 지나간 자리). 한 주기에 BLUR_FROM rad보다 덜 돌면 숨긴다.
+## 없으면 휠 살(5쌍)·타이어 돌기(26개)가 화면 주기와 맞물려 거꾸로 천천히 도는 것처럼 보인다(수레바퀴 착시, 11-29 연속 캡처).
+const BLUR_N := 3
+const BLUR_FROM := 0.30
+const BLUR_ALPHA := 0.38
+var _blur := {}              # 바퀴 노드 -> [사본 Node3D, ...]
+
+
+func _add_blur(w: Node3D) -> void:
+	var ghosts: Array = []
+	for k in BLUR_N:
+		var g := Node3D.new()
+		g.name = "blur_%d" % k
+		g.visible = false
+		for c in w.get_children():
+			if c is MeshInstance3D:
+				var src := c as MeshInstance3D
+				var mi := MeshInstance3D.new()
+				mi.mesh = src.mesh
+				mi.transform = src.transform
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				for s in src.mesh.get_surface_count():
+					var m := src.get_surface_override_material(s)
+					if m == null:
+						m = src.mesh.surface_get_material(s)
+					if m is StandardMaterial3D:
+						var gm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
+						gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						gm.albedo_color = Color(gm.albedo_color, BLUR_ALPHA)
+						mi.set_surface_override_material(s, gm)
+				g.add_child(mi)
+		w.add_child(g)
+		ghosts.append(g)
+	_blur[w] = ghosts
+
+
+func _set_blur(w: Node3D, sweep: float) -> void:
+	var on := absf(sweep) >= BLUR_FROM
+	var ghosts: Array = _blur.get(w, [])
+	for k in ghosts.size():
+		var g: Node3D = ghosts[k]
+		g.visible = on
+		if on:
+			g.transform.basis = Basis(Vector3(0, 1, 0), -sweep * float(k + 1) / float(BLUR_N + 1))
+
+
+## 바퀴가 아닌 노드(섀시 7개 + LiDAR)를 무게중심(뒤 차축 앞 LR, 높이 COG_Z)에 둔 "body" 아래로 옮긴다.
+func _split_body() -> void:
+	body = Node3D.new()
+	body.name = "body"
+	var pivot := Vector3(LR, 0.0, COG_Z)
+	body.position = pivot
+	var keep: Array = []
+	for c in model.get_children():
+		if c is Node3D and not String(c.name) in FRONT + REAR:
+			keep.append(c)
+	model.add_child(body)
+	for c in keep:
+		var n := c as Node3D
+		var tf := n.transform
+		model.remove_child(n)
+		n.owner = null
+		body.add_child(n)
+		n.transform = Transform3D(tf.basis, tf.origin - pivot)
 
 
 ## glb의 정점 색을 바탕색으로 쓰게 한다(콘솔 렌더러와 같은 모양).
@@ -62,26 +153,42 @@ func _fix_materials(n: Node) -> void:
 		_fix_materials(c)
 
 
-## 바로 그 자세에 둔다(메뉴·준비 화면의 서 있는 차).
+## 바로 그 자세에 둔다(메뉴·준비·차고 화면의 서 있는 차). 바퀴는 멈춤, 차체는 수평.
 func set_state(car: Dictionary) -> void:
 	_buf.clear()
 	_rx.clear()
 	_clock = -1.0
 	transform = Geo.pose_transform(car.x, car.y, car.yaw)
 	steer = float(car.get("steer", 0.0))
+	roll = float(car.get("roll", 0.0))
+	pitch = float(car.get("pitch", 0.0))
+	wheel_speed_f = 0.0
+	wheel_speed_r = 0.0
 	vel_world = Vector3.ZERO
 	speed = 0.0
 	_has_target = true
+	for wn in _wheels:
+		_set_blur(_wheels[wn][0], 0.0)
+	_wheels_apply()
+
+
+## 서 있는 차의 앞바퀴만 돌린다(차고 조향 갈래: 왼쪽 끝까지 꺾은 모습).
+func set_static_steer(a: float) -> void:
+	steer = a
 	_wheels_apply()
 
 
 ## 주행 상태 한 장(시뮬 시각 t). 버퍼에 넣고, 화면 주기마다 보간해서 그린다.
 func push(car: Dictionary, t: float, status: String) -> void:
 	var now := Time.get_ticks_usec() / 1e6
-	if not _buf.is_empty() and t < float(_buf[-1][0]) - 1e-6:
-		_buf.clear()          # 처음부터 / 새 세션
+	if not _buf.is_empty() and (t < float(_buf[-1][0]) - 1e-6 or t > float(_buf[-1][0]) + 0.5):
+		# 처음부터 / 새 세션 / 다시 보기에서 앞뒤로 건너뜀. 앞으로 건너뛴 것도 끊는다: 그대로 두면 배속 재기(최근 1 s)가
+		# 건너뛴 시간을 배속으로 읽어 1 s 동안 3배 넘게 달리고, 재생 시계가 최신 상태에 걸려 40 Hz 계단으로 움직였다
+		# (11-29 다시 보기 연속 캡처: 바퀴·차가 1 ms / 24 ms / 24 ms로 끊겨 움직임)
+		_buf.clear()
 		_rx.clear()
 		_clock = -1.0
+		_rate = 0.0
 	if bool(car.get("contact", false)):
 		contact_age = 0.0
 	var yaw := float(car.yaw)
@@ -89,7 +196,8 @@ func push(car: Dictionary, t: float, status: String) -> void:
 	var vy := float(car.get("vy", 0.0))
 	var vx_w := v * cos(yaw) - vy * sin(yaw)
 	var vy_w := v * sin(yaw) + vy * cos(yaw)
-	var row := [t, float(car.x), float(car.y), yaw, float(car.get("steer", 0.0)), vx_w, vy_w]
+	var row := [t, float(car.x), float(car.y), yaw, float(car.get("steer", 0.0)), vx_w, vy_w,
+		_num(car.get("roll"), 0.0), _num(car.get("pitch"), 0.0), _num(car.get("wf"), v), _num(car.get("wr"), v)]
 	if not _buf.is_empty() and absf(t - float(_buf[-1][0])) < 1e-6:
 		_buf[-1] = row
 	else:
@@ -104,6 +212,14 @@ func push(car: Dictionary, t: float, status: String) -> void:
 		_has_target = true
 
 
+## 숫자면 그 값, 없거나 NaN(옛 기록)이면 대신 값.
+static func _num(x: Variant, fallback: float) -> float:
+	if x == null or not (x is float or x is int):
+		return fallback
+	var f := float(x)
+	return fallback if is_nan(f) else f
+
+
 func _process(dt: float) -> void:
 	contact_age += dt
 	if not _has_target or _buf.is_empty():
@@ -112,11 +228,13 @@ func _process(dt: float) -> void:
 	var goal := newest - LAG
 	# 배속: 최근 1 s 동안 받은 상태의 시뮬 진행 / 벽시계
 	var r := 0.0
-	if _running and _rx.size() >= 2:
-		var dw := float(_rx[-1][0]) - float(_rx[0][0])
+	if _running:
+		r = 1.0                     # 잴 만큼 받기 전(시작·건너뛴 직후 0.15 s)에는 실시간으로 본다
+		var dw := float(_rx[-1][0]) - float(_rx[0][0]) if _rx.size() >= 2 else 0.0
 		if dw > 0.15:
 			r = clampf((float(_rx[-1][1]) - float(_rx[0][1])) / dw, 0.0, 8.0)
 	_rate = r if _rate == 0.0 else lerpf(_rate, r, 1.0 - exp(-dt / 0.5))
+	var before := _clock
 	if _clock < 0.0 or absf(goal - _clock) > 0.5:
 		_clock = goal
 	else:
@@ -128,27 +246,49 @@ func _process(dt: float) -> void:
 	steer = s[3]
 	vel_world = Geo.to_godot(s[4], s[5], 0.0)
 	speed = Vector2(s[4], s[5]).length()
+	roll = s[6]
+	pitch = s[7]
+	wheel_speed_f = s[8]
+	wheel_speed_r = s[9]
+	# 바퀴 회전: 이 화면 주기에 흐른 시뮬 시간만큼(시계가 튄 주기·뒤로 간 주기는 돌리지 않는다)
+	var dsim := _clock - before
+	var sweep_f := 0.0
+	var sweep_r := 0.0
+	if before >= 0.0 and dsim > 0.0 and dsim < 0.25:
+		sweep_f = wheel_speed_f / WHEEL_R * dsim
+		sweep_r = wheel_speed_r / WHEEL_R * dsim
+		spin_f = fposmod(spin_f + sweep_f, TAU)
+		spin_r = fposmod(spin_r + sweep_r, TAU)
+	for wn in _wheels:
+		_set_blur(_wheels[wn][0], sweep_f if wn in FRONT else sweep_r)
 	_wheels_apply()
 
 
-## 시뮬 시각 t의 [x, y, yaw, steer, vx, vy] (양옆 상태 사이 선형, 각은 짧은 쪽으로)
+## 시뮬 시각 t의 [x, y, yaw, steer, vx, vy, roll, pitch, wf, wr] (양옆 상태 사이 선형, 각은 짧은 쪽으로)
 func _sample(t: float) -> Array:
 	var n := _buf.size()
 	if n == 1 or t <= float(_buf[0][0]):
-		var a: Array = _buf[0]
-		return [a[1], a[2], a[3], a[4], a[5], a[6]]
+		return (_buf[0] as Array).slice(1)
 	for i in range(n - 1, 0, -1):
 		var a: Array = _buf[i - 1]
 		var b: Array = _buf[i]
 		if t >= float(a[0]):
 			var f := clampf((t - float(a[0])) / maxf(float(b[0]) - float(a[0]), 1e-6), 0.0, 1.0)
-			return [lerpf(a[1], b[1], f), lerpf(a[2], b[2], f), lerp_angle(a[3], b[3], f), lerpf(a[4], b[4], f),
-				lerpf(a[5], b[5], f), lerpf(a[6], b[6], f)]
-	var z: Array = _buf[-1]
-	return [z[1], z[2], z[3], z[4], z[5], z[6]]
+			var out: Array = []
+			for k in range(1, a.size()):
+				out.append(lerp_angle(a[k], b[k], f) if k == 3 else lerpf(a[k], b[k], f))
+			return out
+	return (_buf[-1] as Array).slice(1)
 
 
 func _wheels_apply() -> void:
 	for wn in _wheels:
 		var w: Node3D = _wheels[wn][0]
-		w.transform.basis = Basis(Vector3(0, 0, 1), steer) * _wheels[wn][1]
+		var front: bool = wn in FRONT
+		var b := Basis(Vector3(0, 1, 0), spin_f if front else spin_r)      # 굴림: 바퀴 축(ROS y)
+		if front:
+			b = Basis(Vector3(0, 0, 1), steer) * b                          # 조향: 위 축(ROS z)
+		w.transform.basis = b * _wheels[wn][1]
+	if body != null:
+		# 롤: 앞 축(ROS x) +이면 오른쪽이 내려감(왼쪽 선회의 바깥). 피치: 옆 축(ROS y) +이면 앞이 내려감(제동)
+		body.transform.basis = Basis(Vector3(0, 1, 0), pitch) * Basis(Vector3(1, 0, 0), roll)

@@ -119,6 +119,9 @@ class Engine:
         self.sim = sim = env.sim
         self.device = str(s["device"])
         self.fastpath = s.get("fastpath") is not None
+        # 바퀴 표시(앱): 뒤축 둘레 속도 = omega_r x r_w, 앞바퀴는 굴러가는 속도(앞 차축 속도의 바퀴 방향 성분)
+        self.r_w = float(sim.P["r_w"][0]) if "r_w" in sim.P else 0.055
+        self.lf = float(sim.P["lf"][0]) if "lf" in sim.P else 0.15875
         self.track = s["track"]
         # 출발 자세: 출발선(중심선 s = start_s) 1 m 뒤, 가운데, 정지
         L = float(sim.track.length[0])
@@ -220,8 +223,10 @@ class Engine:
         env, sim = self.env, self.sim
         r = env.last_result
         cf = sim.contact_frame()[0]
+        # 맨 끝 열: 뒤축 회전 속도 omega_r [rad/s](`dynamics.IOMEGA`, 바퀴 모델이 켜져 있으면 헛돎·잠김이 그대로 들어 있다)
         pack = torch.cat([r.state[0, :7].float(), r.lap[0:1].float(), r.s[0:1].float(), r.progress[0:1].float(),
-                          cf.float(), env.last_cmd[0, :2].float(), sim.ax[0:1].float(), sim.ay[0:1].float()])
+                          cf.float(), env.last_cmd[0, :2].float(), sim.ax[0:1].float(), sim.ay[0:1].float(),
+                          r.state[0, 7:8].float()])
         v = pack.cpu().numpy().astype(np.float64)
         st = v[:7]
         c = v[10:10 + len(CONTACT_COLS)]
@@ -236,7 +241,14 @@ class Engine:
                 # 세기: 이번 주기의 가장 센 접촉과 머무는 기록(0.3 s) 중 큰 것 -- 벽 충격은 다음 주기로 넘겨 세는 경우가 있다
                 "c_sev": max(c[3], c[8]),
                 "counts": counts, "new": new,
-                "cmd_steer": v[k], "cmd_v": v[k + 1], "ax": v[k + 2], "ay": v[k + 3]}
+                "cmd_steer": v[k], "cmd_v": v[k + 1], "ax": v[k + 2], "ay": v[k + 3], "omega_r": v[k + 4]}
+
+    def wheel_speeds(self, st: dict) -> tuple:
+        """(앞, 뒤) 바퀴 둘레 속도 [m/s]. 뒤 = omega_r x r_w(시뮬의 회전체: 급가속 헛돎·제동 잠김이 들어 있음).
+        앞 = 굴러가는 바퀴(시뮬에 앞바퀴 회전 상태가 없다): 앞 차축 속도를 바퀴가 향한 방향으로 본 성분."""
+        d = float(st["steer"])
+        wf = float(st["v"]) * math.cos(d) + (float(st["vy"]) + self.lf * float(st["wz"])) * math.sin(d)
+        return wf, float(st.get("omega_r", st["v"] / max(self.r_w, 1e-6))) * self.r_w
 
     def set_alive(self, alive: List[bool]) -> None:
         """상자마다 놓임/치움(그 슬롯만 다시 쓴다)."""
