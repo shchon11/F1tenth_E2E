@@ -6,6 +6,8 @@
 #   ssh shchon11@10.100.0.2 "ssh ACE 'GPU=1 bash -s'" < docs/pm/redesign-2026-11-29/runs/ace_p1a.sh
 # 실행 B(기반)는 같은 스크립트를 NAME=p1base WORLD=<다지도 세계 json> GPU=2 로.
 set -e
+# (11-29 08시) hs43a/hs43b 명령줄에 있던 기본값 아닌 인자 6개(--plan-hit-share 0.0 --tail-target driven --tail-trunk
+# --tail-trunk-ratio 0.5 --mem-chunk 128 --opp-restart-s 2.0)를 처음 판(p1a, p1b)에서 빠뜨렸음 -> 되살림
 B=/data1/shchon11_f1sim
 source $B/env.sh
 export PYTHONPATH=$B/pm/p1env/F1tenth_E2E/f1sim CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=${GPU:-1}
@@ -23,9 +25,10 @@ echo "$Q" > $R/$NAME.question.txt
 echo "code: $(cat $B/pm/p1env/F1tenth_E2E/SYNCED 2>/dev/null || echo p1env copy) world: $W gpu: $CUDA_VISIBLE_DEVICES init: ${INIT:-none}" >> $R/$NAME.log
 EXTRA=""
 [ -n "$INIT" ] && EXTRA="--init $INIT --init-critic --lr-warmup 10"
-setsid nohup nice -n 10 python -u -W ignore -m f1sim.learn.plan_rl --name $NAME --runs $R --recipe p1_base --world $W \
+setsid nohup nice -n 10 python -u -W ignore -m f1sim.learn.plan_rl --name $NAME --runs $R --recipe ${RECIPE:-p1_base} --world $W \
   --envs 1536 --updates ${UPDATES:-1000} --save-every ${SAVE_EVERY:-50} --seed ${SEED:-1} \
   --memory 128 --mem-front --mem-value 0.15 --mem-prev 80 --mem-chunk-rollout --tail-consistency 1.0 --hard-contact-ends \
+  --plan-hit-share 0.0 --tail-target driven --tail-trunk --tail-trunk-ratio 0.5 --mem-chunk 128 --opp-restart-s 2.0 \
   --scene-keep-unsolved --scene-from 100 --noise-corr 0.9 --noise-corr-steer --noise-corr-box 1.5,4.0 --noise-corr-car 2.0,4.0 \
   --noise-corr-ramp 200,250 --speed-std-floor 0.4 --steer-std-floor 0.3 --shaping-fade 100,150 --plan-lat-margin 0.95 \
   --lidar-mount-x 0.12555 --online-boxes 0.5 --online-late 4.0 --box-range 12.0 --horizon-auto 4 --horizon-auto-min 2 \

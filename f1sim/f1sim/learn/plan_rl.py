@@ -2838,7 +2838,8 @@ def main(argv=None):
         opp_v_bins = torch.zeros(6, device=dev); opp_n_bins = torch.zeros(6, device=dev)   # copies' speed by pace (0.5..1.0)
         n_near = 0; n_near_gap = 0; n_fault = 0.0; opp_pres = 0.0   # near misses (of them: bodies < 10 cm), contacts charged to us,
                                                                     # races with the other car
-        DMP = {k: [] for k in ("mean", "d_samp", "d_mean", "hard", "contact", "lap", "shaping", "pose", "std")}   # --dump-rollout
+        DMP = {k: [] for k in ("mean", "d_samp", "d_mean", "hard", "contact", "lap", "shaping", "pose", "std", "v_start", "v_samp",
+                                 "v_mean", "cmd_v", "resp_vf", "wall_d", "touch", "restarted")}   # --dump-rollout
         n_removed = 0
         n_restarted = 0
         HE, CCV = [], []                                       # (11-26) the decisions a hard contact ended / each decision's c
@@ -3115,6 +3116,17 @@ def main(argv=None):
                     st_ = env.sim.state[lid].float()
                     DMP["pose"].append(torch.stack([st_[:, 0], st_[:, 1], st_[:, 2], st_[:, dyn.IVX], env.sim.tid[lid].float()], 1))
                     hard_d0 = env.sim.contact_counts[lid, 3:6].clone()
+                    # (2026-11-29, P1 stall diagnosis) the speed side: the start the plan was built from, the first step's
+                    # speed of the sample and of the mean, the speed command in effect, the speed loop's state (response
+                    # execution), the wall distance at the car, every contact (soft too) during the decision
+                    DMP["v_start"].append(vh_.clone())
+                    DMP["v_samp"].append(PS.step_targets(torch.tanh(u), vh_, obs.cmd_d, lim)[1][:, 0].clone())
+                    DMP["v_mean"].append(PS.step_targets(torch.tanh(mean), vh_, obs.cmd_d, lim)[1][:, 0].clone())
+                    DMP["cmd_v"].append(env.sim.cmd[lid, 1].float().clone())
+                    _rs = getattr(env.sim, "ideal_resp", None)
+                    DMP["resp_vf"].append(_rs.v_f[lid].clone() if _rs is not None else torch.full_like(vh_, float("nan")))
+                    DMP["wall_d"].append(env.sim.track.sample_edt(st_[:, :2], env.sim.tid[lid]).float().clone())
+                    touch_d0 = env.sim.contact_counts[lid, 0:3].clone()
                 p = None
                 if v3:
                     # the plan knows the control delay: from the speed estimate, the servo angle the last plan left and the
@@ -3372,6 +3384,8 @@ def main(argv=None):
                                dec_in=getattr(tp_, "dec_in", None), **tap_opp_plan(_q))
                 if args.dump_rollout:
                     DMP["hard"].append((env.sim.contact_counts[lid, 3:6] - hard_d0).clamp_min(0).float())
+                    DMP["touch"].append((env.sim.contact_counts[lid, 0:3] - touch_d0).clamp_min(0).float())
+                    DMP["restarted"].append(out["restarted"].float().clone())
                     for k in ("contact", "lap", "shaping"):
                         DMP[k].append(out[k].clone())
                 if levels is not None and env.level_replay is not None:

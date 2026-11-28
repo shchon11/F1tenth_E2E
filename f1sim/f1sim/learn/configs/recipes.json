@@ -139,5 +139,17 @@
       "approach_m": 8.0,
       "time_scale_s": 10.0
     }
+  },
+  "p1_base_est": {
+    "_doc": "(2026-11-29 p1a 멈춤 진단) p1_base에서 계획의 출발 속도·조향만 예전처럼 속도 짐작·마지막 조향 명령에서(plan_start estimate). 잰 것: 학습 전 무작위 정책(update 1 롤아웃, IFAC 2026)에서 출발점이 '지금 나가는 명령'이면 세게 닿기 4.4/분·부딪히는 계획 69 %, 'estimate'이면 0.17/분·16 %(hs43a 0.02/분·24 %); 차의 응답을 끄거나(이상 실행) 세션·actor 옵션을 되돌려도 4.4/분 그대로. p1a는 이 상태에서 update 27부터 서 있기로 무너짐",
+    "extends": "p1_base",
+    "actor": {
+      "prev_plan_in": true,
+      "plan_start": "estimate",
+      "std_param": "softplus",
+      "mean_bound": 1.5,
+      "mem_keep_s": 30.0,
+      "mem_keep_log": true
+    }
   }
 }

@@ -9,6 +9,8 @@
 #   ssh shchon11@10.100.0.2 "ssh ACE 'GPUS=\"0 2\" bash -s'" < docs/pm/redesign-2026-11-29/runs/ace_p1b.sh
 # 시험 삼아 짧게: NAME=p1b_dsmoke UPDATES=3 SAVE_EVERY=3
 set -e
+# (11-29 08시) hs43a/hs43b 명령줄에 있던 기본값 아닌 인자 6개(--plan-hit-share 0.0 --tail-target driven --tail-trunk
+# --tail-trunk-ratio 0.5 --mem-chunk 128 --opp-restart-s 2.0)를 처음 판(p1a, p1b)에서 빠뜨렸음 -> 되살림
 B=/data1/shchon11_f1sim
 source $B/env.sh
 C=$B/pm/p1env_b/F1tenth_E2E
@@ -34,8 +36,9 @@ echo "$Q" > $R/$NAME.question.txt
 echo "code: $(cat $C/SYNCED 2>/dev/null || echo p1env_b copy) world: $W gpus: $GPUS envs: $ENVS init: ${INIT:-none}" >> $R/$NAME.log
 EXTRA=""
 [ -n "$INIT" ] && EXTRA="--init $INIT --init-critic --lr-warmup 10"
-ARGS="--name $NAME --runs $R --recipe p1_base --world $W --updates ${UPDATES:-1000} --save-every ${SAVE_EVERY:-50} --seed ${SEED:-1} \
+ARGS="--name $NAME --runs $R --recipe ${RECIPE:-p1_base} --world $W --updates ${UPDATES:-1000} --save-every ${SAVE_EVERY:-50} --seed ${SEED:-1} \
   --memory 128 --mem-front --mem-value 0.15 --mem-prev 80 --mem-chunk-rollout --tail-consistency 1.0 --hard-contact-ends \
+  --plan-hit-share 0.0 --tail-target driven --tail-trunk --tail-trunk-ratio 0.5 --mem-chunk 128 --opp-restart-s 2.0 \
   --scene-keep-unsolved --scene-from 100 --noise-corr 0.9 --noise-corr-steer --noise-corr-box 1.5,4.0 --noise-corr-car 2.0,4.0 \
   --noise-corr-ramp 200,250 --speed-std-floor 0.4 --steer-std-floor 0.3 --shaping-fade 100,150 --plan-lat-margin 0.95 \
   --lidar-mount-x 0.12555 --online-boxes 0.5 --online-late 4.0 --box-range 12.0 --horizon-auto 4 --horizon-auto-min 2 \
