@@ -3,29 +3,29 @@
  "name": "PNU-HYUNSONG Championship 2025",
  "track": "real:pnu2025",
  "duration_s": 96.0,
- "build_s": 5.5,
- "run_wall_s": 26.0,
- "rt_factor": 3.7,
+ "build_s": 4.9,
+ "run_wall_s": 23.4,
+ "rt_factor": 4.1,
  "walls": "smooth",
  "resolution_m": 0.0125,
  "device": "cuda",
- "n_hoses": 2,
+ "n_hoses": 3,
  "n_walls_poly": 0,
  "length_m": 45.0,
  "n_laps": 7,
  "lap_times": [
-  12.49,
-  12.68,
   12.72,
+  12.58,
+  12.62,
+  12.72,
+  12.62,
   12.63,
-  12.54,
-  12.45,
-  12.62
+  12.77
  ],
  "laps_clean": 7,
  "contacts": 0,
  "contacts_hard": 0,
- "best_lap": 12.451394752371556,
+ "best_lap": 12.578019776408818,
  "timing_started": true,
  "sector_s": [
   15.0,
@@ -35,10 +35,10 @@
   "x": 3.75,
   "y": -3.3500006198883057,
   "yaw": 1.5707963705062866,
-  "wl": 0.7200000000000004,
+  "wl": 0.7300000000000004,
   "wr": 0.8600000000000005
  },
- "max_rss_mb": 2131,
+ "max_rss_mb": 2067,
  "stages": [
   [
    0.0,
@@ -53,48 +53,48 @@
    "checkpoint"
   ],
   [
-   1.5,
+   1.4,
    "map"
   ],
   [
-   1.5,
+   1.4,
    "raceline"
   ],
   [
-   1.5,
+   1.4,
    "env"
   ],
   [
-   4.2,
+   3.8,
    "warmup"
   ],
   [
-   4.3,
+   3.9,
    "geometry"
   ],
   [
-   4.3,
+   3.9,
    "graph"
   ],
   [
-   4.3,
+   3.9,
    "graph"
   ],
   [
-   5.4,
+   4.9,
    "graph"
   ],
   [
-   5.4,
+   4.9,
    "geometry"
   ]
  ],
- "physics_check_same": 23,
- "physics_checked": 23,
- "v_mean": 3.34,
+ "physics_check_same": 0,
+ "physics_checked": 0,
+ "v_mean": 3.32,
  "end_xy": [
-  1.44,
-  -10.147
+  0.434,
+  -8.392
  ],
  "ftg_opts_override": {}
 }

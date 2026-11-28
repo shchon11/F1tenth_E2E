@@ -2,99 +2,98 @@
  "course": "icra2026-classic",
  "name": "ICRA 2026 Classic",
  "track": "real:icra2026_classic",
- "duration_s": 161.70000000000002,
- "build_s": 6.1,
- "run_wall_s": 41.7,
- "rt_factor": 3.88,
+ "duration_s": 161.16,
+ "build_s": 5.5,
+ "run_wall_s": 40.9,
+ "rt_factor": 3.94,
  "walls": "smooth",
  "resolution_m": 0.0125,
  "device": "cuda",
- "n_hoses": 2,
+ "n_hoses": 28,
  "n_walls_poly": 0,
- "length_m": 81.5,
- "n_laps": 7,
+ "length_m": 81.2,
+ "n_laps": 6,
  "lap_times": [
-  22.93,
-  22.8,
-  22.64,
-  22.97,
-  22.82,
-  22.9,
-  22.8
+  24.33,
+  24.51,
+  24.37,
+  24.49,
+  24.21,
+  24.1
  ],
- "laps_clean": 7,
+ "laps_clean": 6,
  "contacts": 0,
  "contacts_hard": 0,
- "best_lap": 22.643767200961527,
+ "best_lap": 24.10217032778408,
  "timing_started": true,
  "sector_s": [
-  27.2,
-  54.1
+  27.1,
+  52.4
  ],
  "start": {
-  "x": -0.05000000074505806,
-  "y": -1.8360003232955933,
-  "yaw": 1.5707963705062866,
-  "wl": 1.0100000000000007,
-  "wr": 0.9800000000000006
+  "x": 2.547999620437622,
+  "y": 0.929384171962738,
+  "yaw": 0.0002680126635823399,
+  "wl": 0.8800000000000006,
+  "wr": 0.8600000000000005
  },
- "max_rss_mb": 2127,
+ "max_rss_mb": 2079,
  "stages": [
   [
    0.0,
    "layout"
   ],
   [
-   1.6,
+   1.7,
    "engine"
   ],
   [
-   1.6,
+   1.7,
    "checkpoint"
   ],
   [
-   1.8,
+   1.9,
    "map"
   ],
   [
-   1.8,
+   1.9,
    "raceline"
   ],
   [
-   1.8,
+   1.9,
    "env"
   ],
   [
-   4.6,
+   4.3,
    "warmup"
   ],
   [
-   4.7,
+   4.4,
    "geometry"
   ],
   [
-   4.7,
+   4.4,
    "graph"
   ],
   [
-   4.8,
+   4.5,
    "graph"
   ],
   [
-   6.0,
+   5.4,
    "graph"
   ],
   [
-   6.0,
+   5.4,
    "geometry"
   ]
  ],
- "physics_check_same": 23,
- "physics_checked": 23,
+ "physics_check_same": 0,
+ "physics_checked": 0,
  "v_mean": 3.25,
  "end_xy": [
-  -0.088,
-  2.732
+  8.592,
+  9.732
  ],
  "ftg_opts_override": {}
 }

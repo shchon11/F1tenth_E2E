@@ -3,9 +3,9 @@
  "name": "ICRA 2023 짧은 배치",
  "track": "real:icra2023_short",
  "duration_s": 105.53999999999999,
- "build_s": 5.2,
- "run_wall_s": 26.8,
- "rt_factor": 3.94,
+ "build_s": 5.1,
+ "run_wall_s": 27.3,
+ "rt_factor": 3.87,
  "walls": "smooth",
  "resolution_m": 0.0125,
  "device": "cuda",
@@ -14,87 +14,87 @@
  "length_m": 50.3,
  "n_laps": 7,
  "lap_times": [
-  13.97,
-  14.24,
-  13.91,
-  13.96,
-  14.11,
-  14.17,
-  14.06
+  14.5,
+  14.02,
+  14.22,
+  14.08,
+  14.09,
+  14.26,
+  14.24
  ],
  "laps_clean": 3,
  "contacts": 4,
  "contacts_hard": 0,
- "best_lap": 13.907956933525707,
+ "best_lap": 14.021377002588169,
  "timing_started": true,
  "sector_s": [
-  15.8,
-  32.3
+  15.5,
+  32.0
  ],
  "start": {
-  "x": -1.2319998741149902,
-  "y": -0.8500000238418579,
+  "x": -1.080000877380371,
+  "y": -0.8600000143051147,
   "yaw": 0.0,
   "wl": 1.0700000000000007,
   "wr": 0.9700000000000006
  },
- "max_rss_mb": 2081,
+ "max_rss_mb": 2065,
  "stages": [
   [
    0.0,
    "layout"
   ],
   [
-   1.4,
+   1.3,
    "engine"
   ],
   [
-   1.4,
+   1.3,
    "checkpoint"
   ],
   [
-   1.6,
+   1.5,
    "map"
   ],
   [
-   1.6,
+   1.5,
    "raceline"
   ],
   [
-   1.6,
+   1.5,
    "env"
   ],
   [
-   4.0,
+   3.9,
    "warmup"
   ],
   [
-   4.1,
+   4.0,
    "geometry"
   ],
   [
+   4.0,
+   "graph"
+  ],
+  [
    4.1,
    "graph"
   ],
   [
-   4.2,
+   5.0,
    "graph"
   ],
   [
-   5.2,
-   "graph"
-  ],
-  [
-   5.2,
+   5.1,
    "geometry"
   ]
  ],
- "physics_check_same": 23,
- "physics_checked": 23,
- "v_mean": 3.23,
+ "physics_check_same": 0,
+ "physics_checked": 0,
+ "v_mean": 3.2,
  "end_xy": [
-  10.671,
-  2.087
+  13.508,
+  3.233
  ],
  "ftg_opts_override": {}
 }

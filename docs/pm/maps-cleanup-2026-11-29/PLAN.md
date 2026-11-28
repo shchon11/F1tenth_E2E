@@ -254,3 +254,10 @@
 - ①~④ 뒤: `PYTHONPATH=f1sim .venv/bin/python -m pytest -q -p no:cacheprovider f1sim/tests/test_tracks.py f1sim/tests/test_map_registry.py f1sim/tests/test_heldout_split.py f1sim/f1sim/server/tests` (플러그인 자동 로드 끔: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`), `python3 game/tools/tenth.py test`, 콘솔 지도 목록, 새 시뮬 코스 목록 21개.
 - ⑤⑥ 뒤: 위 + `test_multitrack.py`, `test_training_setup.py`, 전체 `f1sim/tests`.
 - 지운 뒤 매번: `maps.load('real:korea26_scan+duct+smooth')`, `maps.load('real:cps2018+smooth')`, `tracks.catalog()`가 오류 없이 도는지.
+
+### 7-6. 갱신(11-29 거르기 뒤)
+
+- 대회 코스는 **16개**(기존 3 + 현장 스캔 13). `maps.COMPETITION_MAPS`·`tracks._REAL`의 덧붙인 항목도 13개로 줄였다(`icra2026_quali`·`icra2026_final`·`iros2026`·`china2026`·`cpsiot2023` 뺌, 지도 파일은 `library/course_maps/`에 그대로, 코스 자료는 `library/courses_hold/`).
+- `compbench/suites/realmaps.json`도 16개 지도(학습 IFAC 2026 + 처음 보는 15개; 상자 있음 12, 없음 3)로 다시 썼다.
+- 근거: `docs/pm/maps-register-2026-11-29/` FILTER 보고(스캔·도면 판정, 정리 강도, 벽 위치 차이).
+- 11-29 PM 추가 결정: CPS Week 2018·ESWeek 2018·CPS-IoT Week 2019도 보류(대회 근거가 도시 이름뿐). 대회 코스는 **13개**(기존 3 + 현장 스캔 10), 덧붙인 등록 항목 10개, `realmaps.json` 13개 지도(학습 IFAC 2026 + 처음 보는 12개).

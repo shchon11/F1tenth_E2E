@@ -3,98 +3,97 @@
  "name": "ICRA 2023 긴 배치",
  "track": "real:icra2023_long",
  "duration_s": 121.92,
- "build_s": 5.8,
- "run_wall_s": 33.8,
- "rt_factor": 3.61,
+ "build_s": 5.3,
+ "run_wall_s": 31.0,
+ "rt_factor": 3.94,
  "walls": "smooth",
- "resolution_m": 0.0125,
+ "resolution_m": 0.012500000186264515,
  "device": "cuda",
- "n_hoses": 3,
+ "n_hoses": 4,
  "n_walls_poly": 0,
  "length_m": 59.4,
- "n_laps": 7,
+ "n_laps": 6,
  "lap_times": [
-  17.02,
-  17.32,
-  17.41,
+  17.48,
   17.39,
-  17.07,
-  17.07,
-  17.4
+  17.61,
+  17.39,
+  17.18,
+  17.37
  ],
- "laps_clean": 7,
+ "laps_clean": 6,
  "contacts": 0,
  "contacts_hard": 0,
- "best_lap": 17.022153866236234,
+ "best_lap": 17.177300444996646,
  "timing_started": true,
  "sector_s": [
-  21.0,
-  40.3
+  20.8,
+  40.6
  ],
  "start": {
-  "x": -8.069012641906738,
-  "y": 1.5478260517120361,
-  "yaw": -0.06806607544422151,
+  "x": -8.04898738861084,
+  "y": 1.5552085638046265,
+  "yaw": -0.06813111156225204,
   "wl": 0.9400000000000006,
-  "wr": 0.9500000000000006
+  "wr": 0.9400000000000006
  },
- "max_rss_mb": 2080,
+ "max_rss_mb": 2111,
  "stages": [
   [
    0.0,
    "layout"
   ],
   [
-   1.5,
+   1.4,
    "engine"
   ],
   [
-   1.6,
+   1.4,
    "checkpoint"
   ],
   [
-   1.7,
+   1.6,
    "map"
   ],
   [
-   1.7,
+   1.6,
    "raceline"
   ],
   [
-   1.7,
+   1.6,
    "env"
   ],
   [
-   4.5,
+   4.1,
    "warmup"
   ],
   [
-   4.6,
+   4.2,
    "geometry"
   ],
   [
-   4.6,
+   4.2,
    "graph"
   ],
   [
-   4.7,
+   4.3,
    "graph"
   ],
   [
-   5.7,
+   5.2,
    "graph"
   ],
   [
-   5.7,
+   5.2,
    "geometry"
   ]
  ],
- "physics_check_same": 23,
- "physics_checked": 23,
- "v_mean": 3.12,
+ "physics_check_same": 0,
+ "physics_checked": 0,
+ "v_mean": 3.1,
  "end_xy": [
-  -6.369,
-  1.432
+  -10.853,
+  1.961
  ],
  "ftg_opts_override": {}
 }

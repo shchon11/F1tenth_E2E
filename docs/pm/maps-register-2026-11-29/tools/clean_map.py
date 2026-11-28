@@ -144,6 +144,8 @@ def lane_at_source(cfg, occ, free, unknown, res, org):
     if cfg.get("thicken_px", 0) > 0:
         walls = ndimage.binary_dilation(walls, structure=np.ones((3, 3), bool), iterations=int(cfg["thicken_px"]))
     walls |= _poly_mask(occ.shape, cfg.get("wall_polys"), res, org)
+    if cfg.get("gap_walls"):
+        walls |= _gap_walls(occ, res, org, cfg["gap_walls"], float(cfg.get("gap_wall_m", 0.10)))
     F = free & ~walls
     F |= _poly_mask(occ.shape, cfg.get("free_polys"), res, org) & ~walls
     r_open = cfg.get("open_m", 0.15) / res
@@ -164,6 +166,27 @@ def lane_at_source(cfg, occ, free, unknown, res, org):
         small[0] = False
         lane |= small[lab]
     return lane, walls
+
+
+def _gap_walls(occ, res, org, segs, width_m, snap_m=0.4):
+    """틈 막기: 두 점을 각자 가장 가까운 원본 막힌 칸(snap_m 안)에 붙인 뒤 그 사이에 width_m 두께 선(호스 한 가닥)을 긋는다.
+    팀 자료(코스 경계 파일·다른 팀 정리 지도)가 코스 밖이라고 한 통로의 입구에만 쓴다."""
+    from skimage.draw import line as draw_line
+    _, (ri, rj) = ndimage.distance_transform_edt(~occ, return_indices=True)
+    out = np.zeros_like(occ)
+    for (x1, y1), (x2, y2) in segs:
+        pts = []
+        for x, y in ((x1, y1), (x2, y2)):
+            i = int(np.clip((y - org[1]) / res, 0, occ.shape[0] - 1)); j = int(np.clip((x - org[0]) / res, 0, occ.shape[1] - 1))
+            ti, tj = ri[i, j], rj[i, j]
+            if np.hypot(ti - i, tj - j) * res > snap_m:
+                raise ValueError(f"gap_walls 점 ({x}, {y})에서 {snap_m} m 안에 막힌 칸이 없습니다")
+            pts.append((int(ti), int(tj)))
+        rr, cc = draw_line(pts[0][0], pts[0][1], pts[1][0], pts[1][1])
+        m = np.zeros_like(occ); m[rr, cc] = True
+        k = max(1, int(round(width_m / res)))          # 0.10 m = 2칸 두께
+        out |= ndimage.binary_dilation(m, structure=np.ones((k, k), bool)) if k > 1 else m
+    return out
 
 
 def _link_dashes(walls, res, link_m, area_m2, width_m):
@@ -421,6 +444,29 @@ def write_map(out_dir, name, lane, org, band_m):
     return img
 
 
+def write_map_minimal(out_dir, name, lane, occ, org, res, margin=2.6):
+    """원본 격자 그대로(0.05 m, 다시 그리거나 흐리지 않음): 차로 254, 원본의 막힌 칸 0(벽 두께·굴곡 그대로), 나머지 205.
+    차로가 막힌 칸 없이 모름·잘라 낸 광선과 맞닿는 곳에만 1칸 벽을 둔다(그 칸 수를 돌려줌)."""
+    os.makedirs(out_dir, exist_ok=True)
+    ii, jj = np.nonzero(lane)
+    m = int(np.ceil(margin / res))
+    i0, i1 = max(ii.min() - m, 0), min(ii.max() + m + 1, lane.shape[0])
+    j0, j1 = max(jj.min() - m, 0), min(jj.max() + m + 1, lane.shape[1])
+    L = lane[i0:i1, j0:j1]
+    O = occ[i0:i1, j0:j1] & ~L
+    rim = ndimage.binary_dilation(L, structure=np.ones((3, 3), bool)) & ~L & ~O
+    img = np.full(L.shape, 205, np.uint8)
+    img[O] = 0
+    img[rim] = 0
+    img[L] = 254
+    o2 = (org[0] + j0 * res, org[1] + i0 * res)
+    Image.fromarray(np.flipud(img)).save(os.path.join(out_dir, name + ".pgm"))
+    with open(os.path.join(out_dir, name + ".yaml"), "w") as f:
+        f.write(f"image: {name}.pgm\nresolution: {res}\norigin: [{o2[0]:.4f}, {o2[1]:.4f}, 0.0]\n"
+                "negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n")
+    return L, o2, int(rim.sum())
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -477,8 +523,8 @@ def widths(lane, cl, org, res=OUT_RES):
     return w, med
 
 
-def figure(path, cfg, occ, free, res, org, lane_out, org_out, cl, title):
-    """정리 전(원본 칸 분류) | 정리 후(차로·호스 띠·중심선) 같은 축척으로 나란히."""
+def figure(path, cfg, occ, free, res, org, lane_out, org_out, cl, title, wall_out=None):
+    """정리 전(원본 칸 분류) | 정리 후(차로·벽·중심선) 같은 축척으로 나란히."""
     s = 20  # px per m
     x0, y0 = org_out
     W, H = lane_out.shape[1] * OUT_RES, lane_out.shape[0] * OUT_RES
@@ -499,7 +545,7 @@ def figure(path, cfg, occ, free, res, org, lane_out, org_out, cl, title):
         return im
     a = raster(occ, free, res, org)
     d = ndimage.distance_transform_edt(~lane_out) * OUT_RES
-    band = (~lane_out) & (d <= float(cfg.get("band_m", 0.10)) + 1e-6)
+    band = wall_out if wall_out is not None else (~lane_out) & (d <= float(cfg.get("band_m", 0.10)) + 1e-6)
     b = raster(band, lane_out, OUT_RES, org_out)
     gap = np.full((a.shape[0], 16, 3), 255, np.uint8)
     im = Image.fromarray(np.concatenate([a, gap, b], 1))
@@ -522,11 +568,16 @@ def figure(path, cfg, occ, free, res, org, lane_out, org_out, cl, title):
 def run(key, cfg, root, figdir):
     occ, free, unknown, res, org, img_path, meta = load_source(cfg)
     lane, walls = lane_at_source(cfg, occ, free, unknown, res, org)
-    lane_out, org_out = resample(cfg, lane, walls, res, org)
+    out_dir = os.path.join(root, cfg["out_dir"])
+    rim = None
+    if cfg.get("minimal", True) and abs(res - OUT_RES) < 1e-6:
+        # 11-29 PM: 정리는 잔상·광선 제거까지만. 원본 격자와 벽(막힌 칸)을 그대로 두고, 계단은 서버의 +smooth가 없앤다
+        lane_out, org_out, rim = write_map_minimal(out_dir, cfg["name"], lane, occ | walls, org, res)
+    else:
+        lane_out, org_out = resample(cfg, lane, walls, res, org)
+        write_map(out_dir, cfg["name"], lane_out, org_out, float(cfg.get("band_m", 0.10)))
     _, areas = holes_report(lane_out, OUT_RES)
     cl = centerline(lane_out, org_out, cfg)
-    out_dir = os.path.join(root, cfg["out_dir"])
-    write_map(out_dir, cfg["name"], lane_out, org_out, float(cfg.get("band_m", 0.10)))
     np.savetxt(os.path.join(out_dir, cfg["name"] + "_centerline.csv"), cl, delimiter=",", fmt="%.4f")
     rec = copy_original(cfg, out_dir, img_path)
     L = float(np.linalg.norm(np.diff(np.vstack([cl, cl[:1]]), axis=0), axis=1).sum())
@@ -536,13 +587,18 @@ def run(key, cfg, root, figdir):
     info = {"key": key, "name": cfg["name"], "src_res": res / float(cfg.get("scale", 1.0)), "scale": float(cfg.get("scale", 1.0)),
             "length_m": round(L, 1), "width_min_m": round(float(med.min()), 2), "width_median_m": round(float(np.median(w)), 2),
             "lane_area_m2": round(float(lane_out.sum()) * OUT_RES ** 2, 1), "size_m": size,
-            "holes_m2": areas[:8], "n_cl": len(cl), "originals": rec}
+            "holes_m2": areas[:8], "n_cl": len(cl), "originals": rec,
+            "mode": "minimal (원본 격자·벽 그대로)" if rim is not None else "resampled", "rim_cells_added": rim}
     with open(os.path.join(out_dir, cfg["name"] + "_clean_info.json"), "w") as f:
         json.dump(info, f, indent=1, ensure_ascii=False)
     if figdir:
         os.makedirs(figdir, exist_ok=True)
+        wall_out = None
+        if rim is not None:
+            wall_out = np.flipud(np.array(Image.open(os.path.join(out_dir, cfg["name"] + ".pgm")))) == 0
         figure(os.path.join(figdir, f"{key}.png"), cfg, occ, free, res, org, lane_out, org_out, cl,
-               f"{cfg.get('event', key)}  L={L:.1f} m  min width={med.min():.2f} m  size={size[0]}x{size[1]} m  holes={areas[:4]}")
+               f"{cfg.get('event', key)}  L={L:.1f} m  min width={med.min():.2f} m  size={size[0]}x{size[1]} m  holes={areas[:4]}",
+               wall_out=wall_out)
     print(json.dumps({k: v for k, v in info.items() if k != "originals"}, ensure_ascii=False), flush=True)
     return info
 

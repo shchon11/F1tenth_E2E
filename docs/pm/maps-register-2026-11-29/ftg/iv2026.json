@@ -4,8 +4,8 @@
  "track": "real:iv2026",
  "duration_s": 165.12,
  "build_s": 5.8,
- "run_wall_s": 41.7,
- "rt_factor": 3.96,
+ "run_wall_s": 75.2,
+ "rt_factor": 2.2,
  "walls": "smooth",
  "resolution_m": 0.0125,
  "device": "cuda",
@@ -14,30 +14,30 @@
  "length_m": 83.4,
  "n_laps": 6,
  "lap_times": [
-  23.88,
-  24.2,
-  23.82,
-  24.27,
-  23.96,
-  24.09
+  24.7,
+  24.24,
+  24.58,
+  24.04,
+  24.07,
+  27.04
  ],
  "laps_clean": 1,
- "contacts": 6,
- "contacts_hard": 6,
- "best_lap": 23.82278776906429,
+ "contacts": 8,
+ "contacts_hard": 8,
+ "best_lap": 24.038989996999277,
  "timing_started": true,
  "sector_s": [
   26.8,
   54.3
  ],
  "start": {
-  "x": -1.7700002193450928,
-  "y": 3.7959978580474854,
-  "yaw": -0.29783797264099116,
+  "x": -1.7708743810653687,
+  "y": 3.796410322189331,
+  "yaw": -0.29691290855407715,
   "wl": 0.6100000000000003,
   "wr": 0.6100000000000003
  },
- "max_rss_mb": 2210,
+ "max_rss_mb": 2207,
  "stages": [
   [
    0.0,
@@ -64,15 +64,15 @@
    "env"
   ],
   [
-   4.6,
+   4.5,
    "warmup"
   ],
   [
-   4.7,
+   4.6,
    "geometry"
   ],
   [
-   4.7,
+   4.6,
    "graph"
   ],
   [
@@ -88,12 +88,12 @@
    "geometry"
   ]
  ],
- "physics_check_same": 23,
- "physics_checked": 23,
- "v_mean": 3.28,
+ "physics_check_same": 0,
+ "physics_checked": 0,
+ "v_mean": 3.24,
  "end_xy": [
-  -14.897,
-  7.522
+  -4.69,
+  -0.76
  ],
  "ftg_opts_override": {}
 }

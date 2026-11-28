@@ -3,53 +3,53 @@
  "name": "CDC 2024",
  "track": "real:cdc2024",
  "duration_s": 77.46000000000001,
- "build_s": 5.1,
- "run_wall_s": 19.9,
- "rt_factor": 3.89,
+ "build_s": 4.9,
+ "run_wall_s": 19.6,
+ "rt_factor": 3.96,
  "walls": "smooth",
- "resolution_m": 0.0125,
+ "resolution_m": 0.012500000186264515,
  "device": "cuda",
  "n_hoses": 2,
  "n_walls_poly": 0,
  "length_m": 34.7,
  "n_laps": 7,
  "lap_times": [
-  10.43,
-  10.24,
-  10.3,
-  10.22,
-  10.28,
-  10.28,
-  10.24
+  10.31,
+  10.25,
+  10.35,
+  10.44,
+  10.36,
+  10.41,
+  10.35
  ],
  "laps_clean": 7,
  "contacts": 0,
  "contacts_hard": 0,
- "best_lap": 10.216864804340933,
+ "best_lap": 10.251077512437224,
  "timing_started": true,
  "sector_s": [
-  13.6,
+  13.8,
   20.4
  ],
  "start": {
-  "x": 6.211153030395508,
-  "y": 0.4310736060142517,
-  "yaw": 2.023843765258789,
+  "x": 6.244210720062256,
+  "y": 0.3461054265499115,
+  "yaw": 1.9806824922561646,
   "wl": 1.2100000000000009,
-  "wr": 1.0900000000000007
+  "wr": 1.0500000000000007
  },
- "max_rss_mb": 2080,
+ "max_rss_mb": 2055,
  "stages": [
   [
    0.0,
    "layout"
   ],
   [
-   1.3,
+   1.2,
    "engine"
   ],
   [
-   1.3,
+   1.2,
    "checkpoint"
   ],
   [
@@ -65,36 +65,36 @@
    "env"
   ],
   [
-   3.9,
+   3.7,
    "warmup"
   ],
   [
-   4.0,
+   3.9,
    "geometry"
   ],
   [
-   4.0,
+   3.9,
    "graph"
   ],
   [
-   4.1,
+   3.9,
    "graph"
   ],
   [
-   5.1,
+   4.9,
    "graph"
   ],
   [
-   5.1,
+   4.9,
    "geometry"
   ]
  ],
- "physics_check_same": 23,
- "physics_checked": 23,
+ "physics_check_same": 0,
+ "physics_checked": 0,
  "v_mean": 3.03,
  "end_xy": [
-  2.796,
-  0.904
+  1.574,
+  1.445
  ],
  "ftg_opts_override": {}
 }

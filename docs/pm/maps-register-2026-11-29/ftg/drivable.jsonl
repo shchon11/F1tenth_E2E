@@ -7,3 +7,4 @@
 {"course": "kr26-hall", "length_m": 46.4, "kappa_car": 1.348, "line_kappa_max": 0.641, "line_r_min_m": 1.56, "line_pts_over_car": 0, "line_clear_min_m": 0.095, "centerline_kappa_max": 3.311, "feasible": true}
 {"course": "icra2025", "length_m": 102.7, "kappa_car": 1.348, "line_kappa_max": 1.218, "line_r_min_m": 0.82, "line_pts_over_car": 0, "line_clear_min_m": 0.081, "centerline_kappa_max": 2.295, "feasible": true}
 {"course": "icra2026-classic", "length_m": 81.5, "kappa_car": 1.348, "line_kappa_max": 0.798, "line_r_min_m": 1.25, "line_pts_over_car": 0, "line_clear_min_m": 0.075, "centerline_kappa_max": 2.21, "feasible": true}
+{"course": "icra2025", "length_m": 102.7, "kappa_car": 1.348, "line_kappa_max": 1.199, "line_r_min_m": 0.83, "line_pts_over_car": 0, "line_clear_min_m": 0.086, "centerline_kappa_max": 2.226, "feasible": true}

@@ -2,99 +2,97 @@
  "course": "iv2024",
  "name": "IV 2024",
  "track": "real:iv2024",
- "duration_s": 97.62,
- "build_s": 5.1,
- "run_wall_s": 24.8,
- "rt_factor": 3.94,
+ "duration_s": 97.8,
+ "build_s": 4.8,
+ "run_wall_s": 23.8,
+ "rt_factor": 4.1,
  "walls": "smooth",
  "resolution_m": 0.0125,
  "device": "cuda",
- "n_hoses": 2,
+ "n_hoses": 4,
  "n_walls_poly": 0,
- "length_m": 45.9,
- "n_laps": 7,
+ "length_m": 46.0,
+ "n_laps": 5,
  "lap_times": [
-  13.84,
-  13.76,
-  13.71,
-  13.8,
-  13.84,
-  13.72,
-  13.76
+  13.81,
+  13.93,
+  14.07,
+  14.04,
+  13.91
  ],
- "laps_clean": 0,
- "contacts": 7,
- "contacts_hard": 2,
- "best_lap": 13.708405312683535,
+ "laps_clean": 1,
+ "contacts": 5,
+ "contacts_hard": 5,
+ "best_lap": 13.81025056216893,
  "timing_started": true,
  "sector_s": [
   15.3,
-  32.6
+  32.4
  ],
  "start": {
-  "x": 0.057003386318683624,
-  "y": 0.06009000539779663,
-  "yaw": 3.0854439735412598,
+  "x": 0.05702052637934685,
+  "y": 0.07734104245901108,
+  "yaw": 3.0882062911987305,
   "wl": 0.9300000000000006,
-  "wr": 0.9200000000000006
+  "wr": 0.9300000000000006
  },
- "max_rss_mb": 2050,
+ "max_rss_mb": 2052,
  "stages": [
   [
    0.0,
    "layout"
   ],
   [
-   1.2,
+   1.1,
    "engine"
   ],
   [
-   1.2,
+   1.1,
    "checkpoint"
   ],
   [
-   1.4,
+   1.3,
    "map"
   ],
   [
-   1.4,
+   1.3,
    "raceline"
   ],
   [
-   1.4,
+   1.3,
    "env"
   ],
   [
-   3.9,
+   3.6,
    "warmup"
   ],
   [
-   4.0,
+   3.7,
    "geometry"
   ],
   [
-   4.0,
+   3.7,
    "graph"
   ],
   [
-   4.0,
+   3.8,
    "graph"
   ],
   [
-   5.0,
+   4.7,
    "graph"
   ],
   [
-   5.0,
+   4.7,
    "geometry"
   ]
  ],
- "physics_check_same": 23,
- "physics_checked": 23,
- "v_mean": 2.99,
+ "physics_check_same": 0,
+ "physics_checked": 0,
+ "v_mean": 2.9,
  "end_xy": [
-  -1.355,
-  0.024
+  -7.409,
+  -4.296
  ],
  "ftg_opts_override": {}
 }

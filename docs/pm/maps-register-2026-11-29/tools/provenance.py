@@ -5,13 +5,15 @@ OV = "docs/pm/maps-register-2026-11-29/overlay/"
 PROV = {
     "iccas2024": dict(
         event="3rd F1TENTH Korea Championship (ICCAS 2024), 제주신화월드, 2024-10-29~11-01", course_name="ICCAS 2024",
-        grade="A", grade_reason="참가 팀 BREATH(한동대)의 ICCAS2024 지도 + 다른 저장소(geonwoo-kim-2002 iccas2024_in)의 같은 트랙",
-        source=dict(repo="livmeraki/backup_breath_autonomous_vehicle", branch="main", path="src/maps/ICCAS2024.pgm (+ .yaml)",
-                    tree_commit="b1590de1204963ed3d4a8ce14bec07861c256372", commit_date="2025-09-06",
-                    commit_message="f1tenth / capstone files 2024-2025", license="none declared"),
-        scale=dict(verdict="1.00 (확인)", evidence=[f"geonwoo-kim-2002 iccas2024_in: 차로 IoU 0.934, 축척 1.000 ({OV}iccas2024_breath_vs_geonwoo.png). 같은 원본에서 나왔을 수 있음"]),
-        cleaning_note="팀이 대회 첫날 쓴 코스 지도 ICCAS2024_inner(같은 격자)가 왼쪽 띠(왼쪽 바깥 통로·왼쪽 빗살 기둥 바깥)와 아래쪽을 코스 밖으로 "
-                      "지움 -> 그 칸을 벽으로 하고(block_with) 홀 SLAM의 벽은 그대로. 중심선 = 그날 팀 중심선.",
+        grade="A", grade_reason="두 저장소의 같은 트랙: 팀 BREATH(참가 명단) ICCAS2024 + geonwoo-kim-2002 iccas2024_in(IoU 0.934, 1.00배)",
+        source=dict(repo="geonwoo-kim-2002/RL-SMPC", branch="main", path="maps/iccas2024_in/iccas2024_in.{pgm,yaml} (+ iccas2024_in_centerline.csv)",
+                    tree_commit="36ce87e2bfe2d16588c3c46e1e08ff675db11ce8", last_commit="1658b02be97ec11f21fcd79ec01fe6de395b1c5f",
+                    commit_date="2025-09-22", license="MIT"),
+        scale=dict(verdict="1.00 (확인)", evidence=[f"BREATH ICCAS2024: 차로 IoU 0.934, 축척 1.000 ({OV}iccas2024_breath_vs_geonwoo.png)"]),
+        cleaning_note="최소 정리(원본 격자·벽 그대로, 광선·잔점만 지움). 중심선 = 같은 저장소의 이 지도용 중심선(반시계).",
+        notes="11-29 거르기: 수색 보고서의 정본이던 BREATH ICCAS2024는 벽이 굵기 일정한 붓 선(약 0.2 m, 회색 212단계의 안티앨리어싱 "
+              "가장자리)으로 다시 칠해져 '그린 지도'에 가까움 -> 벽이 얇고 떨리는 스캔 판(geonwoo)을 정본으로. BREATH의 대회 첫날 코스 지도"
+              "(ICCAS2024_inner)로 코스 밖을 막던 처리도 뺌(그것도 손으로 지운 판). BREATH 판은 original/iccas2024/에 대조용.",
     ),
     "iv2024": dict(
         event="18th F1TENTH Grand Prix at IEEE IV 2024, 제주, 2024-06", course_name="IV 2024",
@@ -23,8 +25,7 @@ PROV = {
             f"coldbell8918 ieee_iv: IoU 0.849, 축척 1.010 ({OV}iv2024_jeju_vs_ieee_iv.png)",
             f"HGU-BREATH IV2024_map: IoU 0.690, 축척 1.020 ({OV}iv2024_jeju_vs_hgu.png). 수색 보고서의 '20 % 짧음'은 축척이 아니라 "
             "HGU 판이 오른쪽 타원 섬에서 트랙을 닫아 그 오른쪽 바닥을 뺀 것"]),
-        cleaning_note="3위 팀 SLAM에는 오른쪽 타원 섬 오른편 바닥까지 빈칸으로 찍혀 있으나, HGU 정리 지도는 타원 섬 왼쪽 가장자리에서 "
-                      "트랙을 닫는다. 대회 트랙의 끝벽으로 보고 그 오른편을 막음(wall_polys).",
+        cleaning_note="최소 정리(원본 격자·벽 그대로). 코스 밖 막음: 팀 경계 자료 근거 — 타원 섬 위·아래 두 틈만 0.10 m 선으로 막음(HGU 정리 지도가 타원 섬 왼쪽에서 트랙을 닫음).",
     ),
     "pnu2025": dict(
         event="2025 F1TENTH PNU-HYUNSONG Championship, 부산대 기계관, 2025-01-22~23", course_name="PNU-HYUNSONG Championship 2025",
@@ -38,8 +39,8 @@ PROV = {
             "(ICCAS 2024 BREATH 9~10칸, RL-SMPC 10칸, IV 2024 jeju·ieee_iv 9칸)와 같음. 같은 호스로 20~25 % 작게 찍혔다면 11~12칸이어야 함",
             "차로 폭 중앙 약 2.0 m(ICCAS 2024 2.1~2.2, IV 2024 1.8), 팀 중심선 45.9 m",
             "한계: 호스 두께로는 해상도 값이 틀린 경우만 걸러지고, 한 방향으로만 줄어든 경우는 못 거름"]),
-        cleaning_note="팀 자신의 트랙 경계(csv/pnu_champ/outer_bound·inner_bound, 픽셀 좌표)가 L자 섬 둘레만 코스로 둠. 위 호스 끝과 "
-                      "상자 사이, 상자 아래 오른쪽을 막아 오른쪽 띠(상자·오른쪽 통로)를 코스 밖으로 뺌. 중심선 = 팀 중심선.",
+        cleaning_note="최소 정리(원본 격자·벽 그대로). 코스 밖 막음: 팀 경계 자료 근거 — 팀 트랙 경계(outer_bound)가 코스 밖으로 둔 오른쪽 띠의 입구 "
+                      "두 곳만 0.10 m 선으로 막음. 중심선 = 팀 중심선(L자 섬 둘레).",
     ),
     "icra2023_long": dict(
         event="ICRA 2023 F1TENTH race, 런던, 2023-05-29~06-02 (긴 배치)", course_name="ICRA 2023 긴 배치",
@@ -77,15 +78,14 @@ PROV = {
     ),
     "icra2026_classic": dict(
         event="ICRA 2026 RoboRacer Autonomous Racing Competition (27th), 빈, 2026-06-01~05 — Classic", course_name="ICRA 2026 Classic",
-        grade="A", grade_reason="주최 측 배포(f1tenth/icra2026_race track/, 대회 사이트 race_resources 링크)",
-        source=dict(repo="f1tenth/icra2026_race", path="track/icra2026_classic.{pgm,yaml}", last_commit="d2f41555",
-                    commit_date="2026-08-27", commit_message="Resources: Add track map files", license="NOASSERTION (GitHub 'Other')"),
-        scale=dict(verdict="1.00 (확인, 해상도 0.019 그대로)", evidence=[
-            f"팀 SLAM cedrichld ICRA_1('ICRA actual map'): IoU 0.926, 축척 1.000 ({OV}icra2026_classic_vs_teamscan.png)",
-            f"AuRoRus 예선 지도: IoU 0.785, 축척 1.000 ({OV}icra2026_classic_vs_quali.png)"]),
-        cleaning_note="점선 경계(블록 줄, 틈 0.4 m 미만)를 반지름 0.25 m 닫힘 연산으로 막힌 벽으로 이음. 0.019 m 격자를 0.05 m로 다시 그림. "
-                      "왼쪽 아래 J자 경계의 바깥(바깥벽 사이)은 코스 밖: 두 팀 경로(RobeSafe 중심선, cedrichld 대회 웨이포인트)가 모두 J 안쪽 "
-                      "-> J 위 끝·오른쪽 끝에서 바깥벽까지 막음(wall_polys). 막은 곳 옆에 막다른 작은 주머니 둘이 남음.",
+        grade="A", grade_reason="팀 cedrichld가 대회 첫날 올린 'ICRA actual map'(2026-06-01, JacobBau04에 같은 파일) + 주최 측 Classic 도면과 1.00배 겹침",
+        source=dict(repo="cedrichld/opp_aware_mppi_f1tenth", branch="main", path="mppi_bringup/maps/ICRA_1.{pgm,yaml} (+ waypoints/old/ICRA/ICRA_11.csv)",
+                    tree_commit="5fec286dd2e5017b1a56226d37f1349ab672c2f7", last_commit="1e9096293ae3864b2cc0813648c427ceac3c98d0",
+                    commit_date="2026-06-01", commit_message="updating with ICRA actual map + raceline", license="MIT"),
+        scale=dict(verdict="1.00 (확인)", evidence=[f"주최 측 Classic 도면(0.019 m): IoU 0.926, 축척 1.000 ({OV}icra2026_classic_vs_teamscan.png)"]),
+        cleaning_note="최소 정리. 점선 경계는 실제로 놓인 블록(콘)이 하나씩 찍힌 그대로 둠(잇지 않음, 잔점 지우기도 끔). 중심선 = 대회 중 웨이포인트 "
+                      "ICRA_11(2026-06-03)을 차로 가운데로 옮긴 것.",
+        notes="11-29 거르기: 주최 측 도면(icra2026_classic, 점선을 자로 그은 설계도)에서 이 팀 스캔으로 정본을 바꿈. 도면은 original/icra2026_classic/에 대조용.",
     ),
     "icra2026_quali": dict(
         event="ICRA 2026 RoboRacer (27th), 빈 — 예선(Quali)", course_name="ICRA 2026 예선",
