@@ -13,11 +13,18 @@ var track: Dictionary = {}
 
 var garage: Node3D                 # 차고 장면(바닥 + LiDAR 시야), 차고 화면에서만 보임
 var in_garage := false
+var hose_view: Node3D              # 편집 중인 호스(M4)
+var hose_editing := false
 
 
 func _ready() -> void:
 	cam.follow = car_view
 	cam.set_mode("follow", true)
+	hose_view = Node3D.new()
+	hose_view.name = "EditHoses"
+	hose_view.set_script(load("res://scripts/race/hose_view.gd"))
+	hose_view.track_view = track_view
+	add_child(hose_view)
 	garage = Node3D.new()
 	garage.name = "Garage"
 	garage.set_script(load("res://scripts/race/garage_view.gd"))
@@ -76,6 +83,33 @@ var preview_key := ""
 ## 출발·결승선(흰 띠): 미리 보기·편집에서 출발선 자리를 그린다(세션은 track의 sectors로 그린다).
 func set_start_line(st: Dictionary) -> void:
 	track_view.set_start_line(st)
+
+
+## 호스 편집(M4): 서버 기하의 호스 대신 앱이 그리는 호스. curves = [[곡선, 굵기, 닫힘], ...]
+func edit_hoses(on: bool, curves: Array = []) -> void:
+	hose_editing = on
+	track_view.show_server_hoses(not on)
+	hose_view.visible = on
+	if on:
+		hose_view.set_hoses(curves)
+	else:
+		hose_view.clear()
+
+
+## 호스 편집(M4): 검사 결과의 바닥(차로) 마스크. 코스 경계가 바뀌면(새 코스의 바닥) 카메라도 맞춘다
+func edit_lane(lane: Dictionary, p_bounds: Rect2 = Rect2()) -> void:
+	track_view.set_lane(lane, p_bounds)
+	if p_bounds.has_area():
+		$Hall.build(track_view.bounds)
+		cam.set_track_rect(track_view.bounds)
+		set_camera(cam.mode, true)
+
+
+## 새 코스(M4): 서버 코스 없이 빈 바닥에서 시작. 코스 기하를 비우고 바닥만.
+func build_blank(p_bounds: Rect2) -> void:
+	var b := [p_bounds.position.x, p_bounds.position.y, p_bounds.end.x, p_bounds.end.y]
+	build_preview({"course": "_new", "geom_key": "_new:%s" % str(b), "hoses": [], "walls_poly": [], "outline": [],
+		"lane": {}, "bounds": b, "length_m": 0.0, "duct_height": 0.33, "centerline": PackedFloat32Array(), "boxes": []})
 
 
 ## 편집 화면: 상자를 바로 다시 그린다(저장 전).
@@ -151,6 +185,8 @@ func build_preview(pv: Dictionary) -> void:
 		track_view.build(pv)
 		$Hall.build(track_view.bounds)
 		cam.set_track_rect(track_view.bounds)
+		if hose_editing:
+			track_view.show_server_hoses(false)
 	boxes_view.setup(pv.get("boxes", []))
 	boxes_view.set_poses([], true)
 	var st: Dictionary = pv.get("start", {})

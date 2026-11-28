@@ -1,12 +1,15 @@
 ## 코스 고르기(round3 13): 왼쪽 낱말 목록(대회 코스 이름), 오른쪽 위 길이·최소 폭·크기, 장면 = 초점 코스 전체.
 ## 위·아래로 초점을 옮기면 장면과 값이 바로 바뀐다. 확인 = 그 코스를 고르고 돌아감. 보조 낱말: 편집 / 새로 만들기 /
-## bag에서 가져오기(둘은 이번 범위 밖이라 흐리게) / 뒤로.
+## bag에서 가져오기 / 뒤로(M4). 사용자가 만든 코스(그린 코스·고친 코스·자동 생성·bag에서 가져온 지도)는 대회 코스 뒤에
+## "만든 코스" 이름표 아래 따로 묶는다(새것이 위).
 ## 코스가 많아져도(15~30개) 쓰게: 연도 내림차순(이름의 연도), 5개 넘으면 줄을 M(92 px)으로 줄이고 6줄 창을 초점을 따라
 ## 굴린다(굴림막대 없음). 좌·우 = 앞·뒤 연도의 첫 코스로 건너뜀, PageUp/PageDown = 5개씩.
 extends Control
 
 signal picked(course_id: String)
 signal edit_pressed(course_id: String)
+signal new_pressed
+signal bag_pressed
 signal back_pressed
 signal focus_course(course_id: String)
 
@@ -51,8 +54,8 @@ func _build() -> void:
 	var col := Kit.column(self, 860, 0)
 	_words = Kit.words(["편집", "새로 만들기", "bag에서 가져오기", "뒤로"])
 	col.add_child(_words)
-	Kit.word_button(_words, "새로 만들기").disabled = true
-	Kit.word_button(_words, "bag에서 가져오기").disabled = true
+	Kit.word_button(_words, "새로 만들기").pressed.connect(func(): new_pressed.emit())
+	Kit.word_button(_words, "bag에서 가져오기").pressed.connect(func(): bag_pressed.emit())
 	Kit.word_button(_words, "편집").pressed.connect(func(): edit_pressed.emit(_focused))
 	Kit.word_button(_words, "뒤로").pressed.connect(func(): back_pressed.emit())
 	_vals = Kit.top_right(self, [["길이", "length"], ["최소 폭", "width"], ["크기", "size"]])
@@ -67,18 +70,32 @@ static func year_of(name: String) -> int:
 
 func bind(p_courses: Array, p_current: String) -> void:
 	_build()
-	courses = p_courses.duplicate()
-	courses.sort_custom(func(a, b):
+	var ev: Array = p_courses.filter(func(c): return not bool(c.get("user", false)))
+	var us: Array = p_courses.filter(func(c): return bool(c.get("user", false)))
+	ev.sort_custom(func(a, b):
 		var ya := year_of(String(a.name))
 		var yb := year_of(String(b.name))
 		return ya > yb if ya != yb else String(a.name) < String(b.name))
+	courses = ev + us                    # 사용자 코스는 서버 순서(새것이 위)
 	current = p_current
 	for b in buttons:
 		b.queue_free()
 	buttons.clear()
+	for c in _list.get_children():
+		if c is MarginContainer:
+			c.queue_free()
 	var many := courses.size() > 5
 	var row_h := 92.0 if many else 108.0
 	for c in courses:
+		if not us.is_empty() and c == us[0]:
+			# 묶음 이름표(작게, 흐리게): 대회 코스와 사용자가 만든 코스를 섞지 않는다
+			var m := MarginContainer.new()
+			m.name = "UserGroup"
+			m.add_theme_constant_override("margin_left", int(Kit.TEXT_X - Kit.COL_X))
+			m.add_theme_constant_override("margin_top", 26)
+			m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			m.add_child(Kit.label("만든 코스", &"Label22"))
+			_list.add_child(m)
 		var b := Kit.word(String(c.name), row_h)
 		if many:
 			b.add_theme_font_size_override("font_size", 52)

@@ -50,7 +50,7 @@ func _build_hoses(hoses: Array) -> void:
 			continue
 		m.surface_set_material(0, mat)
 		var mi := MeshInstance3D.new()
-		mi.name = "hose"
+		mi.name = "hose_%d" % get_child_count()        # 이름이 겹치면 Godot이 "@MeshInstance3D@.." 로 바꾼다(편집에서 이름으로 숨김)
 		mi.mesh = m
 		add_child(mi)
 
@@ -143,10 +143,30 @@ func _build_walls(walls: Array, height: float) -> void:
 		st.create_from_arrays(arrays, Mesh.PRIMITIVE_TRIANGLES)
 		st.generate_normals()
 		var mi := MeshInstance3D.new()
-		mi.name = "wall"
+		mi.name = "wall_%d" % get_child_count()
 		mi.mesh = st.commit()
 		mi.material_override = mat
 		add_child(mi)
+
+
+## 호스 편집(M4): 서버가 그린 호스·벽을 숨기고 앱이 그리는 호스(hose_view)를 보인다
+func show_server_hoses(on: bool) -> void:
+	for c in get_children():
+		var n := String(c.name)
+		if n.begins_with("hose") or n.begins_with("wall"):
+			(c as Node3D).visible = on
+
+
+## 호스 편집(M4): 바닥의 차로 마스크만 바꾼다(검사 결과의 lane). 바닥이 없으면 만든다.
+func set_lane(lane: Dictionary, p_bounds: Rect2 = Rect2()) -> void:
+	if p_bounds.has_area():
+		bounds = p_bounds
+	var f := _floor_mi if is_instance_valid(_floor_mi) else null
+	if f != null:
+		remove_child(f)
+		f.queue_free()
+		_floor_mi = null
+	_build_floor(lane)
 
 
 # ------------------------------------------------------------------ 바닥(차로 마스크) · 계시선

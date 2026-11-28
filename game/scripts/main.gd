@@ -30,6 +30,7 @@ var _last_focus := {}
 var _record_open := ""             # 기록에서 고른 세션: 그 결과가 오면 결과 화면으로
 var _result_from := ""             # 결과 화면을 연 곳(records면 나가기·뒤로가 기록으로)
 var _replay_from := ""
+var courses_current := ""
 
 
 func _ready() -> void:
@@ -75,6 +76,11 @@ func _ready() -> void:
 		setup.choose(cid)
 		show_screen("setup"))
 	courses.edit_pressed.connect(_open_editor)
+	# M4: 새로 만들기·bag에서 가져오기는 그 화면이 들어오면 연결한다(그 전에는 흐리게)
+	for w in ["새로 만들기", "bag에서 가져오기"]:
+		var wb: Button = Kit.word_button(courses._words, w)
+		if wb != null and not (courses.new_pressed.get_connections().size() > 0 if w == "새로 만들기" else courses.bag_pressed.get_connections().size() > 0):
+			wb.disabled = true
 	courses.back_pressed.connect(func(): show_screen("main"))
 	editor.back_pressed.connect(func(): show_screen("courses"))
 	editor.boxes_changed.connect(func(b): world.set_edit_boxes(b))
@@ -82,6 +88,19 @@ func _ready() -> void:
 	editor.test_drive.connect(func(cid, lid):
 		setup.choose(cid, lid)
 		go(setup.spec()))
+	# M4: 호스를 고친 코스의 시험 주행 = 기준 드라이버(Follow-the-Gap), 실차 방식, 상자 없음
+	editor.world = world
+	editor.test_drive_ftg.connect(func(cid):
+		setup.choose(cid)
+		var sp: Dictionary = setup.spec()
+		sp["driver"] = "ftg"
+		sp["exec"] = "real"
+		sp["boxes"] = {"source": "none", "count": 3}
+		sp["remove_at_s"] = null
+		go(sp))
+	editor.course_switched.connect(func(cid):
+		courses_current = cid
+		_request_preview(cid, {"source": "none"}))
 	live.camera_cycle.connect(func():
 		_live_camera = world.next_camera()
 		Prefs.set_value("camera", _live_camera))
@@ -270,6 +289,7 @@ func _on_preview(pv: Dictionary) -> void:
 
 
 func _on_data(kind: String, m: Dictionary) -> void:
+	_events_seen["data:" + kind] = App.elapsed_s()
 	if kind == "record" and _record_open != "" and String(m.get("id", "")) == _record_open:
 		_record_open = ""
 		_result_from = "records"
@@ -442,6 +462,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 ## {"action": 동작} {"click": [x, y]} {"click_rel": [앞 m, 왼쪽 m]}(출발 자리 기준 코스 위 점) {"drag_rel": [[앞, 왼], [앞, 왼]]}
 ## {"rdrag_rel": [[앞, 왼], 가로 px]} {"key": "Delete"} {"type": "글자"} {"layers": {...}} {"seek": 초} {"quit": true}
 ## {"camera": 시점}(확인용 wheel 포함) {"burst": [길이 초, 간격 초, 가로 px, 폴더]}(지금부터 연속 캡처).
+## M4: {"click_sim": [x, y]} {"rclick_sim": [x, y]} {"drag_sim": [[x, y], [x, y]]}(시뮬 좌표, 편집 화면) {"hose_drag": [x, y, dx, dy]}
+## (그 자리 호스를 통째로 끌기) {"wait_data": 종류}(서버 자료 메시지가 올 때까지, 예: course_saved).
 ## 클릭·끌기는 실제 입력 이벤트로 넣는다(viewport.push_input, 1920×1200 화면 좌표). "then": 다음 단계까지 기다릴 초.
 func _run_steps() -> void:
 	if _steps.is_empty():
@@ -457,6 +479,10 @@ func _run_steps() -> void:
 	elif s.has("wait_event"):
 		if not _events_seen.has(String(s.wait_event)):
 			return
+	elif s.has("wait_data"):
+		if not _events_seen.has("data:" + String(s.wait_data)):
+			return
+		_events_seen.erase("data:" + String(s.wait_data))
 	elif s.has("wait_status"):
 		if String(SimLink.state.get("status", "")) != String(s.wait_status):
 			return
@@ -481,6 +507,17 @@ func _run_steps() -> void:
 		get_viewport().push_input(mm, true)
 	elif s.has("click_rel"):
 		_click(_rel(s.click_rel), MOUSE_BUTTON_LEFT)
+	elif s.has("click_sim"):
+		_click(editor._to_screen(Vector2(float(s.click_sim[0]), float(s.click_sim[1]))), MOUSE_BUTTON_LEFT)
+	elif s.has("rclick_sim"):
+		_click(editor._to_screen(Vector2(float(s.rclick_sim[0]), float(s.rclick_sim[1]))), MOUSE_BUTTON_RIGHT)
+	elif s.has("drag_sim"):
+		_drag(editor._to_screen(Vector2(float(s.drag_sim[0][0]), float(s.drag_sim[0][1]))),
+			editor._to_screen(Vector2(float(s.drag_sim[1][0]), float(s.drag_sim[1][1]))), MOUSE_BUTTON_LEFT)
+	elif s.has("hose_drag"):
+		# 호스 통째 옮기기: (x, y) 가까운 호스 곡선의 조절점 사이 한 점을 잡아 (dx, dy)만큼 끈다(실제 끌기)
+		var a: Vector2 = editor.hose_grab_point(Vector2(float(s.hose_drag[0]), float(s.hose_drag[1])))
+		_drag(editor._to_screen(a), editor._to_screen(a + Vector2(float(s.hose_drag[2]), float(s.hose_drag[3]))), MOUSE_BUTTON_LEFT)
 	elif s.has("drag_rel"):
 		_drag(_rel(s.drag_rel[0]), _rel(s.drag_rel[1]), MOUSE_BUTTON_LEFT)
 	elif s.has("rdrag_rel"):

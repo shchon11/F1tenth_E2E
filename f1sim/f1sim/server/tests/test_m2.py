@@ -195,7 +195,9 @@ def test_boxes_enter_physics_and_lidar_exactly(kr26, layouts_tmp, tmp_path, monk
 def test_course_names_unique_and_registered():
     """화면 이름 규칙: 대회 이름 또는 등록 이름 그대로, 같은 이름이 두 번 나오지 않는다(IFAC 2026은 bag 스캔 지도 하나)."""
     cat = LIB.Library().catalog()
-    names = [c["name"] for c in cat["courses"]]
+    allnames = [c["name"] for c in cat["courses"]]
+    assert len(allnames) == len(set(allnames))
+    names = [c["name"] for c in cat["courses"] if not c.get("user")]   # M4: 사용자가 만든 코스는 따로 묶인다
     assert len(names) == len(set(names))
     # 11-29 PM: 현장 스캔(SLAM) 지도만 남김. ICRA 2026 결승 Ground·예선, IROS 2026, RoboRacer China 2026(도면·그림), CPS-IoT Week 2023·CPS Week 2018·
     # ESWeek 2018·CPS-IoT Week 2019(대회 근거 약함)는 library/courses_hold/로 보류(docs/pm/maps-register-2026-11-29/FILTER)

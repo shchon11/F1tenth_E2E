@@ -43,6 +43,14 @@ M3 추가(차고·기록)
               req {op: record_delete, id}                -> records
               req {op: lap_compare, a, b}                -> lap_compare(두 세션 최고 랩의 선과 구간 시간 차)
 
+M4 추가(호스 편집·새 코스·bag에서 가져오기) — 자세한 것은 `m4.py`·`bag_import.py`
+  앱 -> 서버  req {op: hoses_get, course}                 -> hoses(코스의 호스 선 문서 + 검사)
+              req {op: hoses_check, course?, doc, seq, full?} -> hose_check(닫힘·길이·최소 폭·좁은 곳·[최소 반지름])
+              req {op: course_save, course?, doc, name}    -> course_saved + catalog(사용자 코스. 대회 코스는 새 코스로)
+              req {op: course_delete, course}              -> catalog
+              req {op: course_gen, params, seed}           -> course_gen(무작위 트랙의 호스 선 문서)
+              req {op: bag_list|bag_start|bag_status|bag_cancel|bag_diff|bag_save, ...} -> bag_*(가져오기 작업)
+
 세대(gen): 리셋·새 세션마다 1 증가. 앱은 지난 gen의 state를 버린다(기존 콘솔 protocol.py와 같은 규칙).
 좌표: 시뮬 세계 좌표(x, y [m], yaw [rad], z 위). Godot 쪽에서 (x, z, -y)로 바꾼다.
 """
@@ -61,7 +69,10 @@ REQ_OPS = ("catalog", "preview", "layouts", "layout_get", "layout_save", "layout
            "start_save", "replay", "course_reverse",
            # M3: 차고(차 자료)와 기록
            "cars", "car_get", "car_save", "car_copy", "car_delete", "car_reset", "car_check",
-           "records", "record_get", "record_delete", "lap_compare")
+           "records", "record_get", "record_delete", "lap_compare",
+           # M4: 호스 편집·새 코스·bag에서 가져오기
+           "hoses_get", "hoses_check", "course_save", "course_delete", "course_gen",
+           "bag_list", "bag_start", "bag_status", "bag_cancel", "bag_save", "bag_diff")
 SESSION_OPS = ("start",)
 STATUS = ("idle", "building", "ready", "running", "paused", "finished", "stopped")
 

@@ -305,7 +305,8 @@ func _on_payload(p: PackedByteArray) -> void:
 			ack_received.emit(m)
 		"pong":
 			_push(stats.rtt_ms, (Time.get_unix_time_from_system() - float(m.get("t", 0.0))) * 1000.0)
-		"layouts", "layout", "check", "replay", "cars", "car", "car_check", "car_reset", "records", "record", "lap_compare":
+		"layouts", "layout", "check", "replay", "cars", "car", "car_check", "car_reset", "records", "record", "lap_compare", \
+				"hoses", "hose_check", "course_saved", "course_gen", "bag_list", "bag_status", "bag_result", "bag_diff", "bag_saved":
 			data_received.emit(String(m.get("k", "")), m)
 		"error":
 			push_warning("서버 오류: %s" % m.get("note", ""))

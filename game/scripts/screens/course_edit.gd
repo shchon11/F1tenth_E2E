@@ -7,12 +7,19 @@
 ##           오른쪽 끌기·Shift+휠 = 돌리기 / 휠 = 고른 줄 값 / Delete = 지우기 / Esc = 고름 풀기
 ##   키보드·게임패드: 도구에서 확인 = 지도로 들어감(십자 표시). 방향키·왼쪽 스틱 = 움직임, 확인(Ⓐ) = 놓기·고르기,
 ##           Q/E·LB/RB = 돌리기, Delete·Ⓧ = 지우기, 뒤로(Esc·Ⓑ) = 기둥으로. 출발선 도구에서는 방향키가 출발선을 코스를 따라 옮긴다.
+## 호스(M4): 코스의 벽을 호스 한 가닥씩의 선으로 고친다(`HoseDoc`). 대회 코스는 서버가 지도에서 호스 선을 뽑아 주고, 저장하면
+##   늘 새 코스가 된다(원본 보존). 마우스: 호스 누름 = 고르기, 고른 호스의 곡선 누름 = 점 넣기, 점 끌기 = 옮기기, 호스 끌기 = 통째
+##   옮기기, 오른쪽 끌기·Shift+휠 = 돌리기, 빈 곳 누름 = 새 호스(누를 때마다 점, 첫 점 누름 = 고리로 닫기, Enter·오른쪽 누름 = 끝),
+##   고른 끝점 + 빈 곳 = 그 끝에서 잇기, Delete = 점(점이 없으면 호스) 지우기, Ctrl+Z·Ctrl+Y = 되돌리기·다시 하기.
+##   그리는 동안 서버가 닫힘·길이·최소 폭·좁은 곳을 다시 재고(0.2 s 뒤), 손을 멈추면 차가 돌 수 있는 최소 반지름까지(1.2 s 뒤).
 extends Control
 
 signal back_pressed
 signal test_drive(course_id: String, layout_id: String)
 signal boxes_changed(boxes: Array)
 signal start_changed(start: Dictionary)
+signal test_drive_ftg(course_id: String)
+signal course_switched(course_id: String)
 
 const STEP_MOVE := 0.05
 const STEP_ROT := deg_to_rad(15.0)
@@ -44,6 +51,29 @@ var _check_due := -1.0
 var _check_seq := 0
 var _delete_armed := 0.0
 var _naming := false
+
+# 호스 도구(M4)
+var hd: HoseDoc = null
+var hsel := -1
+var psel := -1
+var drawing := -1
+var hdirty := false
+var hcheck: Dictionary = {}
+var _hcheck_seq := 0
+var _hcheck_due := -1.0
+var _hfull_due := -1.0
+var _hdrag := ""
+var _hdrag_last := Vector2.ZERO
+var _hdrag_moved := false
+var _hpending_go := false
+var _hsave_name := ""
+var _hose_box: VBoxContainer
+var _hrows := {}
+var _hwords: MarginContainer
+var _hstatus := {}
+var _hloading := false
+var draft := false
+var made_how := "drawn"
 
 var _title: Label
 var _name_edit: LineEdit
@@ -119,7 +149,6 @@ func _build() -> void:
 		var b := Kit.word(t[1], 92)
 		b.add_theme_font_size_override("font_size", 52)
 		b.set_meta("tool", t[0])
-		b.disabled = t[0] == "hose"            # 벽(호스) 편집은 이번 범위 밖
 		b.pressed.connect(func(): _pick_tool(String(t[0]), true))
 		b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())
 		_tool_box.add_child(b)
@@ -127,7 +156,14 @@ func _build() -> void:
 	# 방향 뒤집기(11-29 PM: 일부 코스는 주행 방향 근거가 없음): 출발선 옆. 누르면 바로 코스 파일에 반영(서버가 지도 이름에 ~rev)
 	_rev_btn = Kit.word("방향 뒤집기", 92)
 	_rev_btn.add_theme_font_size_override("font_size", 52)
-	_rev_btn.pressed.connect(func(): SimLink.request("course_reverse", {"course": String(course.get("id", ""))}))
+	_rev_btn.pressed.connect(func():
+		if draft or (hd != null and hdirty):
+			if hd != null:
+				hd.snapshot()
+				hd.direction = "cw" if hd.direction == "ccw" else "ccw"
+				_hchanged()
+		else:
+			SimLink.request("course_reverse", {"course": String(course.get("id", ""))}))
 	_rev_btn.mouse_entered.connect(func(): _rev_btn.grab_focus())
 	_tool_box.add_child(_rev_btn)
 	_tools.append(_rev_btn)
@@ -145,6 +181,27 @@ func _build() -> void:
 		r.pressed.connect(func(): _on_box_step(String(kv[0]), 1))      # 확인 = 다음 값(SPEC §4-3)
 		_box_box.add_child(r)
 		_rows[kv[0]] = r
+	_hose_box = VBoxContainer.new()
+	_hose_box.add_theme_constant_override("separation", 4)
+	_hose_box.visible = false
+	col.add_child(_hose_box)
+	var dr := Kit.value_row("hose_d", "굵기")
+	dr.stepped.connect(func(_k, d): _hose_step_d(d))
+	dr.typed.connect(func(_k, t): _hose_typed_d(t))
+	dr.pressed.connect(func(): _hose_step_d(1))
+	_hose_box.add_child(dr)
+	_hrows["d"] = dr
+	var hlen := Kit.value_row("hose_len", "호스 길이")
+	hlen.focus_mode = Control.FOCUS_NONE
+	_hose_box.add_child(hlen)
+	_hrows["len"] = hlen
+	_hose_box.add_child(Kit.gap(18))
+	var hw := Kit.words(["끊기", "잇기", "지우기"])
+	_hose_box.add_child(hw)
+	Kit.word_button(hw, "끊기").pressed.connect(func(): hose_split())
+	Kit.word_button(hw, "잇기").pressed.connect(func(): hose_join())
+	Kit.word_button(hw, "지우기").pressed.connect(func(): hose_delete())
+	_hrows["words"] = hw
 	col.add_child(Kit.gap(24))
 	_measures = HBoxContainer.new()
 	_measures.add_theme_constant_override("separation", 64)
@@ -171,7 +228,16 @@ func _build() -> void:
 	_del_btn = Kit.word_button(_words, "삭제")
 	_del_btn.pressed.connect(_on_delete)
 	Kit.word_button(_words, "뒤로").pressed.connect(func(): _back())
+	_hwords = Kit.words(["저장", "되돌리기", "다시 하기", "뒤로"])
+	_hwords.visible = false
+	col.add_child(_hwords)
+	Kit.word_button(_hwords, "저장").pressed.connect(func(): _on_save())
+	Kit.word_button(_hwords, "되돌리기").pressed.connect(func(): hose_undo())
+	Kit.word_button(_hwords, "다시 하기").pressed.connect(func(): hose_redo())
+	Kit.word_button(_hwords, "뒤로").pressed.connect(func(): _back())
 	_status = Kit.top_right(self, [["상자", "n"], ["좁은 틈", "gap"], ["상태", "state"]])
+	_hstatus = Kit.top_right(self, [["고리", "loop"], ["좁은 곳", "narrow"], ["최소 반지름", "radius"]])
+	(_hstatus.loop.get_meta("box") as Control).get_parent().visible = false
 	SimLink.data_received.connect(_on_data)
 
 
@@ -187,11 +253,66 @@ func open(p_course: Dictionary, p_rule_remove: float, layout_id: String = "") ->
 	dirty = false
 	start_dirty = false
 	in_map = false
+	draft = false
+	_hose_reset()
 	_pick_tool("box", false)
 	SimLink.request("layouts", {"course": String(course.id)})
 	if layout_id != "":
 		SimLink.request("layout_get", {"course": String(course.id), "id": layout_id})
 	_refresh()
+
+
+## 새 코스(M4): 저장 전 코스(빈 바닥 또는 자동 생성). 호스 도구로 바로 시작. how = drawn | generated
+func open_draft(doc: Dictionary, how: String = "drawn") -> void:
+	_build()
+	course = {"id": "", "name": "새로 만들기", "user": true}
+	draft = true
+	made_how = how
+	_title.text = "새로 만들기"
+	doc_reset_boxes()
+	_hose_reset()
+	hd = HoseDoc.from_dict(doc)
+	hdirty = true
+	_world_blank()
+	tool = "hose"
+	_pick_tool("hose", false)
+	_hchanged(false)
+	_refresh()
+
+
+func doc_reset_boxes() -> void:
+	doc = {"id": "", "name": "", "boxes": []}
+	check = {}
+	sel = -1
+	dirty = false
+	start_dirty = false
+	in_map = false
+
+
+func _hose_reset() -> void:
+	hd = null
+	hsel = -1
+	psel = -1
+	drawing = -1
+	hdirty = false
+	hcheck = {}
+	_hdrag = ""
+	_hpending_go = false
+	_hloading = false
+	var w := _world()
+	if w != null:
+		w.edit_hoses(false)
+
+
+func _world() -> Node3D:
+	return world if is_instance_valid(world) else null
+
+
+func _world_blank() -> void:
+	var w := _world()
+	if w != null and hd != null:
+		w.build_blank(hd.floor_rect)
+		w.set_camera("plan", true)
 
 
 func bind_view(pv: Dictionary) -> void:
@@ -202,8 +323,11 @@ func bind_view(pv: Dictionary) -> void:
 	if not start_dirty and not st.is_empty():
 		start_xy = Vector2(float(st.x), float(st.y))
 	var s: Dictionary = pv.get("stats", {})
-	_len_l.text = "%.1f m" % float(s.get("length_m", 0.0)) if not s.is_empty() else "—"
-	_wid_l.text = "%.2f m" % float(s.get("min_width_m", 0.0)) if not s.is_empty() else "—"
+	if hd == null:
+		_len_l.text = "%.1f m" % float(s.get("length_m", 0.0)) if not s.is_empty() else "—"
+		_wid_l.text = "%.2f m" % float(s.get("min_width_m", 0.0)) if not s.is_empty() else "—"
+	elif _world() != null:
+		_world().edit_hoses(true, hose_curves())
 	if cursor == Vector2.ZERO:
 		var b: Array = pv.get("bounds", [0, 0, 1, 1])
 		cursor = Vector2((float(b[0]) + float(b[2])) * 0.5, (float(b[1]) + float(b[3])) * 0.5)
@@ -226,7 +350,12 @@ func focus_default() -> void:
 
 # ------------------------------------------------------------------ 서버 답
 func _on_data(kind: String, m: Dictionary) -> void:
-	if not visible or String(m.get("course", "")) != String(course.get("id", "")):
+	if not visible:
+		return
+	if kind in ["hoses", "hose_check", "course_saved"]:
+		_on_hose_data(kind, m)
+		return
+	if String(m.get("course", "")) != String(course.get("id", "")):
 		return
 	match kind:
 		"layouts":
@@ -262,10 +391,23 @@ func _refresh() -> void:
 	if course.is_empty():
 		return
 	_layout_row.set_value(String(doc.name) if String(doc.name) != "" else "새 배치", true)
-	var has_sel: bool = sel >= 0 and sel < doc.boxes.size()
+	var has_sel: bool = sel >= 0 and sel < doc.boxes.size() and tool != "hose"
+	var hmode := tool == "hose"
+	var has_hsel: bool = hmode and hd != null and hsel >= 0 and hsel < hd.hoses.size()
 	_box_box.visible = has_sel
-	_tool_box.visible = not has_sel
+	_hose_box.visible = has_hsel
+	_tool_box.visible = not has_sel and not has_hsel
 	_measures.visible = not has_sel
+	_layout_row.visible = not hmode and not draft
+	_words.visible = not hmode
+	_hwords.visible = hmode
+	(_status.n.get_meta("box") as Control).get_parent().visible = not hmode
+	(_hstatus.loop.get_meta("box") as Control).get_parent().visible = hmode
+	for b in _tools:
+		var t := String(b.get_meta("tool"))
+		(b as Button).disabled = draft and t == "box"
+	if hmode:
+		_refresh_hose()
 	if has_sel:
 		var b: Dictionary = doc.boxes[sel]
 		_rows.size.set_value(_size_text(b))
@@ -286,6 +428,7 @@ func _refresh() -> void:
 		_rows.off.set_value(off_text)
 	_del_btn.disabled = String(doc.id) == ""
 	Kit.word_button(_words, "복제").disabled = String(doc.id) == ""
+	_rev_btn.visible = true
 	_refresh_status()
 	_overlay.queue_redraw()
 
@@ -318,9 +461,21 @@ func _cycle_layout(d: int) -> void:
 
 
 func _pick_tool(t: String, enter_map: bool) -> void:
-	if t == "hose":
+	if t == "box" and draft:
 		return
+	var was := tool
 	tool = t
+	if t == "hose":
+		sel = -1
+		if hd == null and not _hloading and String(course.get("id", "")) != "":
+			_hloading = true
+			SimLink.request("hoses_get", {"course": String(course.id)})
+		elif hd != null and _world() != null:
+			_world().edit_hoses(true, hose_curves())
+	elif hd != null and not hdirty and _world() != null:
+		_world().edit_hoses(false)                 # 고친 것이 없으면 서버 기하로 돌아감
+	if was != t:
+		_refresh()
 	for b in _tools:
 		b.set_meta("on", String(b.get_meta("tool")) == t)
 	if enter_map:
@@ -449,6 +604,13 @@ func rotate_selected(d: float) -> void:
 func set_start(at: Vector2) -> void:
 	var p: Array = _project_cl(at)
 	start_xy = p[0]
+	if hd != null and (draft or hdirty):
+		hd.start = start_xy                  # 새 코스·고친 호스: 저장할 코스에 출발선이 같이 간다
+		hdirty = true
+		_hcheck_due = App.elapsed_s() + 0.2
+		start_changed.emit({"x": start_xy.x, "y": start_xy.y, "yaw": float(p[1])})
+		_overlay.queue_redraw()
+		return
 	start_dirty = true
 	dirty = true
 	start_changed.emit({"x": start_xy.x, "y": start_xy.y, "yaw": float(p[1])})
@@ -468,6 +630,8 @@ func box_at(p: Vector2) -> int:
 ## 중심선에서 가장 가까운 점과 그 방향(상자를 차로 방향으로 놓는다)
 func _project_cl(p: Vector2) -> Array:
 	var cl = view.get("centerline", PackedFloat32Array())
+	if hd != null and (draft or hdirty) and hcheck.get("centerline") is PackedFloat32Array:
+		cl = hcheck.centerline
 	if not (cl is PackedFloat32Array) or (cl as PackedFloat32Array).size() < 4:
 		return [p, 0.0, 0.0]
 	var a: PackedFloat32Array = cl
@@ -503,6 +667,8 @@ func shift_start(ds: float) -> void:
 	var pr: Array = _project_cl(start_xy)
 	var target := float(pr[2]) + ds
 	var cl: PackedFloat32Array = view.get("centerline", PackedFloat32Array())
+	if hd != null and (draft or hdirty) and hcheck.get("centerline") is PackedFloat32Array:
+		cl = hcheck.centerline
 	var n := cl.size() / 2
 	if n < 2:
 		return
@@ -522,6 +688,8 @@ func shift_start(ds: float) -> void:
 
 # ------------------------------------------------------------------ 지도 입력(마우스)
 func _to_sim(local: Vector2) -> Vector2:
+	if get_viewport() == null:
+		return Vector2.ZERO
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return Vector2.ZERO
@@ -536,6 +704,8 @@ func _to_sim(local: Vector2) -> Vector2:
 
 
 func _to_screen(p: Vector2) -> Vector2:
+	if get_viewport() == null:
+		return Vector2.ZERO
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return Vector2.ZERO
@@ -544,6 +714,9 @@ func _to_screen(p: Vector2) -> Vector2:
 
 
 func _map_input(ev: InputEvent) -> void:
+	if tool == "hose":
+		_hose_map_input(ev)
+		return
 	if ev is InputEventMouseButton:
 		var mb := ev as InputEventMouseButton
 		var p := _to_sim(mb.position)
@@ -619,6 +792,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_finish_naming("")
 			get_viewport().set_input_as_handled()
 		return
+	if tool == "hose" and hd != null and _hose_key(ev):
+		get_viewport().set_input_as_handled()
+		return
 	if ev is InputEventKey and (ev as InputEventKey).pressed and (ev as InputEventKey).keycode in [KEY_DELETE, KEY_BACKSPACE]:
 		var fo := get_viewport().gui_get_focus_owner()
 		if not (fo is LineEdit):
@@ -686,6 +862,87 @@ func _unhandled_input(ev: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## 호스 도구의 키: 되돌리기·다시 하기, 지우기, 그리기 끝, 고름 풀기, (지도 안) 십자 움직임·누름·옮기기·돌리기
+func _hose_key(ev: InputEvent) -> bool:
+	if ev is InputEventKey and (ev as InputEventKey).pressed:
+		var k := ev as InputEventKey
+		var fo := get_viewport().gui_get_focus_owner()
+		if fo is LineEdit:
+			return false
+		if k.ctrl_pressed and k.keycode == KEY_Z:
+			if k.shift_pressed:
+				hose_redo()
+			else:
+				hose_undo()
+			return true
+		if k.ctrl_pressed and k.keycode == KEY_Y:
+			hose_redo()
+			return true
+		if k.keycode in [KEY_DELETE, KEY_BACKSPACE] and not (fo is ValueRow and (fo as ValueRow)._typing != ""):
+			hose_delete_point()
+			return true
+		if k.keycode in [KEY_ENTER, KEY_KP_ENTER] and drawing >= 0:
+			hose_finish_drawing()
+			return true
+	if in_map:
+		var dv := Vector2.ZERO
+		if ev.is_action_pressed("ui_left", true): dv.x -= 1
+		if ev.is_action_pressed("ui_right", true): dv.x += 1
+		if ev.is_action_pressed("ui_up", true): dv.y += 1
+		if ev.is_action_pressed("ui_down", true): dv.y -= 1
+		if dv != Vector2.ZERO:
+			var step := STEP_MOVE * (0.4 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
+			dv = _screen_dir(dv) * step
+			cursor += dv
+			if grabbed and hsel >= 0:
+				if psel >= 0:
+					hd.move_point(hsel, psel, cursor)
+				else:
+					hd.move_hose(hsel, dv)
+				_hchanged()
+			_overlay.queue_redraw()
+			return true
+		if ev.is_action_pressed("edit_rot_left") and hsel >= 0:
+			hd.snapshot()
+			hd.rotate_hose(hsel, STEP_ROT * 0.2)
+			_hchanged()
+			return true
+		if ev.is_action_pressed("edit_rot_right") and hsel >= 0:
+			hd.snapshot()
+			hd.rotate_hose(hsel, -STEP_ROT * 0.2)
+			_hchanged()
+			return true
+		if ev.is_action_pressed("edit_delete"):
+			hose_delete_point()
+			return true
+		if ev.is_action_pressed("ui_accept"):
+			if grabbed:
+				grabbed = false
+			else:
+				var kind := hose_press(cursor)
+				if kind != "":
+					hd.snapshot()
+					grabbed = true
+			_overlay.queue_redraw()
+			return true
+		if ev.is_action_pressed("ui_cancel"):
+			if drawing >= 0:
+				hose_finish_drawing()
+			else:
+				_leave_map()
+			return true
+		return false
+	if ev.is_action_pressed("ui_cancel"):
+		if drawing >= 0:
+			hose_finish_drawing()
+			return true
+		if hsel >= 0:
+			hose_select(-1, -1)
+			focus_default()
+			return true
+	return false
+
+
 ## 화면의 위·오른쪽을 시뮬 방향으로(위에서 보는 카메라가 90° 돌아 있을 수 있다)
 func _screen_dir(d: Vector2) -> Vector2:
 	var c := _to_sim(Vector2(600, 500))
@@ -700,6 +957,12 @@ func _process(_dt: float) -> void:
 	if _check_due > 0.0 and App.elapsed_s() >= _check_due:
 		_check_due = -1.0
 		_request_check()
+	if _hcheck_due > 0.0 and App.elapsed_s() >= _hcheck_due:
+		_hcheck_due = -1.0
+		_request_hcheck(false)
+	if _hfull_due > 0.0 and App.elapsed_s() >= _hfull_due and _hdrag == "":
+		_hfull_due = -1.0
+		_request_hcheck(true)
 	if _delete_armed > 0.0 and App.elapsed_s() > _delete_armed:
 		_delete_armed = 0.0
 		_del_btn.text = "삭제"
@@ -709,6 +972,14 @@ func _process(_dt: float) -> void:
 			var dv := _screen_dir(ax) * 1.2 * _dt
 			if tool == "start":
 				shift_start((ax.x + ax.y) * 2.0 * _dt)
+			elif tool == "hose":
+				cursor += dv
+				if grabbed and hd != null and hsel >= 0:
+					if psel >= 0:
+						hd.move_point(hsel, psel, cursor)
+					else:
+						hd.move_hose(hsel, dv)
+					_hchanged()
 			else:
 				cursor += dv
 				if grabbed:
@@ -729,6 +1000,8 @@ func _draw_overlay() -> void:
 		return
 	if App.args.has("debug-overlay"):
 		print("TENTH_OVERLAY n=%d sel=%d p0=%s" % [doc.boxes.size(), sel, str(_to_screen(Vector2(float(doc.boxes[0].x), float(doc.boxes[0].y)))) if doc.boxes.size() > 0 else "-"])
+	if hd != null and (tool == "hose" or hdirty):
+		_draw_hoses_overlay()
 	var bad: Dictionary = _problem_set()
 	for i in doc.boxes.size():
 		var b: Dictionary = doc.boxes[i]
@@ -760,8 +1033,435 @@ func _draw_overlay() -> void:
 		_overlay.draw_line(p + Vector2(0, -16), p + Vector2(0, 16), Look.WHITE, 2.0)
 
 
+
+# ------------------------------------------------------------------ 호스(M4)
+func _on_hose_data(kind: String, m: Dictionary) -> void:
+	match kind:
+		"hoses":
+			if String(m.get("course", "")) != String(course.get("id", "")):
+				return
+			_hloading = false
+			hd = HoseDoc.from_dict(m.get("doc", {}))
+			hsel = -1
+			psel = -1
+			drawing = -1
+			hdirty = false
+			_apply_hcheck(m.get("check", {}))
+			if tool == "hose" and _world() != null:
+				_world().edit_hoses(true, hose_curves())
+			_refresh()
+			_hfull_due = App.elapsed_s() + 0.3
+		"hose_check":
+			if int(m.get("seq", -1)) != _hcheck_seq or hd == null:
+				return
+			_apply_hcheck(m.get("check", {}))
+		"course_saved":
+			if String(m.get("was", "")) != String(course.get("id", "")) and not draft:
+				return
+			var nid := String(m.get("id", ""))
+			for it in SimLink.catalog.get("courses", []):
+				if String(it.id) == nid:
+					course = it
+			draft = false
+			hdirty = false
+			_title.text = String(course.get("name", ""))
+			_apply_hcheck(m.get("check", {}))
+			print("TENTH_COURSE_SAVED %s %s" % [nid, String(course.get("name", ""))])
+			course_switched.emit(nid)
+			SimLink.request("layouts", {"course": nid})
+			_refresh()
+			if _hpending_go:
+				_hpending_go = false
+				test_drive_ftg.emit(nid)
+
+
+func _apply_hcheck(c: Dictionary) -> void:
+	if c.is_empty():
+		return
+	var keep_radius: Variant = hcheck.get("radius_m") if not c.has("radius_m") and not hdirty else null
+	hcheck = c
+	if keep_radius != null:
+		hcheck["radius_m"] = keep_radius
+	var w := _world()
+	if w != null and c.has("lane"):
+		var b: Array = c.get("bounds", [])
+		var r := Rect2(float(b[0]), float(b[1]), float(b[2]) - float(b[0]), float(b[3]) - float(b[1])) if b.size() == 4 and draft else Rect2()
+		w.edit_lane(c.lane, r)
+	_refresh_hose()
+	_overlay.queue_redraw()
+
+
+func hose_curves() -> Array:
+	var out := []
+	if hd == null:
+		return out
+	for i in hd.hoses.size():
+		out.append([hd.curve(i), float(hd.hoses[i].d), bool(hd.hoses[i].closed)])
+	return out
+
+
+func _refresh_hose() -> void:
+	if hd == null:
+		_len_l.text = "—"
+		_wid_l.text = "—"
+		_hstatus.loop.text = "—"
+		_hstatus.narrow.text = "—"
+		_hstatus.radius.text = "—"
+		return
+	var L = hcheck.get("length_m")
+	var W = hcheck.get("min_width_m")
+	_len_l.text = ("%.1f m" % float(L)) if L != null else "—"
+	_wid_l.text = ("%.2f m" % float(W)) if W != null else "—"
+	_hstatus.loop.text = "닫힘" if bool(hcheck.get("closed", false)) else "열림"
+	_hstatus.narrow.text = str(hcheck.get("narrow", []).size()) if bool(hcheck.get("closed", false)) else "—"
+	var R = hcheck.get("radius_m")
+	_hstatus.radius.text = ("%.2f m" % float(R)) if R != null else "—"
+	if hsel >= 0 and hsel < hd.hoses.size():
+		_hrows.d.set_value("%.2f m" % float(hd.hoses[hsel].d))
+		_hrows.len.set_value("%.1f m" % hd.curve_length(hsel), false)
+		Kit.word_button(_hrows.words, "끊기").disabled = psel < 0
+		Kit.word_button(_hrows.words, "잇기").disabled = not hd.is_end(hsel, psel)
+	Kit.word_button(_hwords, "되돌리기").disabled = not hd.can_undo()
+	Kit.word_button(_hwords, "다시 하기").disabled = not hd.can_redo()
+
+
+## 호스를 바꾼 뒤: 장면을 바로 다시 그리고, 0.2 s 뒤 빠른 검사, 1.2 s 뒤 최소 반지름까지
+func _hchanged(mark_dirty: bool = true) -> void:
+	if mark_dirty:
+		hdirty = true
+	if hcheck.has("radius_m"):
+		hcheck.erase("radius_m")
+	var w := _world()
+	if w != null:
+		w.edit_hoses(true, hose_curves())
+	_hcheck_due = App.elapsed_s() + 0.2
+	_hfull_due = App.elapsed_s() + 1.2
+	_refresh()
+	_overlay.queue_redraw()
+
+
+func _request_hcheck(full: bool) -> void:
+	if hd == null:
+		return
+	_hcheck_seq += 1
+	SimLink.request("hoses_check", {"course": String(course.get("id", "")) if not draft else "_new", "doc": hd.to_dict(),
+		"seq": _hcheck_seq, "full": full})
+
+
+func _px_m(px: float) -> float:
+	var a := _to_sim(Vector2(600, 500))
+	var b := _to_sim(Vector2(600 + px, 500))
+	return maxf(a.distance_to(b), 0.01)
+
+
+func _hose_step_d(d: int) -> void:
+	if hd == null or hsel < 0:
+		return
+	hd.snapshot()
+	hd.hoses[hsel].d = clampf(snappedf(float(hd.hoses[hsel].d) + 0.01 * d, 0.01), 0.05, 0.30)
+	hd.touched(hsel)
+	_hchanged()
+
+
+func _hose_typed_d(t: String) -> void:
+	if hd == null or hsel < 0 or not t.strip_edges().is_valid_float():
+		return
+	var v := float(t.strip_edges())
+	if v > 1.0:
+		v /= 100.0                      # cm로 쳤으면 m로
+	hd.snapshot()
+	hd.hoses[hsel].d = clampf(snappedf(v, 0.005), 0.05, 0.30)
+	hd.touched(hsel)
+	_hchanged()
+
+
+func hose_select(hi: int, k: int = -1) -> void:
+	hsel = hi
+	psel = k
+	_refresh()
+	_overlay.queue_redraw()
+
+
+func hose_split() -> void:
+	if hd == null or hsel < 0 or psel < 0:
+		return
+	hd.snapshot()
+	var r: Array = hd.split(hsel, psel)
+	hsel = int(r[0])
+	psel = int(r[1])
+	_hchanged()
+
+
+func hose_join() -> void:
+	if hd == null or hsel < 0 or psel < 0:
+		return
+	hd.snapshot()
+	var n0 := hd.hoses.size()
+	var me: Vector2 = (hd.hoses[hsel].pts as PackedVector2Array)[psel]
+	if hd.join(hsel, psel):
+		# 잇고 나면 번호가 바뀔 수 있다: 이은 자리에서 다시 찾는다
+		var f: Array = hd.point_at(me, 0.2)
+		hsel = int(f[0]) if int(f[0]) >= 0 else mini(hsel, hd.hoses.size() - 1)
+		psel = -1
+		_hchanged()
+	else:
+		hd.undo()
+		hd._redo.clear()
+
+
+func hose_delete() -> void:
+	if hd == null or hsel < 0:
+		return
+	hd.snapshot()
+	hd.delete_hose(hsel)
+	hsel = -1
+	psel = -1
+	drawing = -1
+	_hchanged()
+
+
+func hose_delete_point() -> void:
+	if hd == null or hsel < 0:
+		return
+	if psel < 0:
+		hose_delete()
+		return
+	hd.snapshot()
+	var gone := hd.delete_point(hsel, psel)
+	if gone:
+		hsel = -1
+		psel = -1
+		drawing = -1
+	else:
+		psel = mini(psel, (hd.hoses[hsel].pts as PackedVector2Array).size() - 1)
+	_hchanged()
+
+
+func hose_undo() -> void:
+	if hd != null and hd.undo():
+		hsel = mini(hsel, hd.hoses.size() - 1)
+		psel = -1
+		drawing = -1
+		_hchanged()
+
+
+func hose_redo() -> void:
+	if hd != null and hd.redo():
+		hsel = mini(hsel, hd.hoses.size() - 1)
+		psel = -1
+		drawing = -1
+		_hchanged()
+
+
+## 새 호스 그리기를 끝낸다(점이 하나뿐이면 지움)
+func hose_finish_drawing() -> void:
+	if hd == null or drawing < 0:
+		return
+	if drawing < hd.hoses.size() and (hd.hoses[drawing].pts as PackedVector2Array).size() < 2:
+		hd.delete_hose(drawing)
+		hsel = -1
+	drawing = -1
+	psel = -1
+	_hchanged()
+
+
+## 지도 위 한 번 누름(마우스·확인 단추 공용). 돌려주는 것: 끌기 종류("point" | "hose" | "")
+func hose_press(p: Vector2) -> String:
+	if hd == null:
+		return ""
+	var rp := maxf(_px_m(11.0), 0.05)
+	if drawing >= 0 and drawing < hd.hoses.size():
+		var pts: PackedVector2Array = hd.hoses[drawing].pts
+		if pts.size() >= 3 and pts[0].distance_to(p) < rp:
+			hd.snapshot()
+			hd.hoses[drawing].closed = true
+			hd.touched(drawing)
+			hsel = drawing
+			psel = -1
+			drawing = -1
+			_hchanged()
+			return ""
+		hd.snapshot()
+		psel = hd.extend(drawing, pts.size() - 1, p)
+		hsel = drawing
+		_hchanged()
+		return ""
+	# 고르지 않은 호스를 누르면 먼저 그 호스를 고른다(끌면 통째로 옮김). 고른 호스에서만 점을 잡고 넣는다
+	var h0: Array = hd.hose_at(p, maxf(_px_m(9.0), 0.04))
+	if int(h0[0]) >= 0 and int(h0[0]) != hsel:
+		var near: Array = hd.point_at(p, maxf(_px_m(9.0), 0.04), hsel)
+		if not (hsel >= 0 and int(near[0]) == hsel):
+			hose_select(int(h0[0]), -1)
+			return "hose"
+	var f: Array = hd.point_at(p, rp, hsel)
+	if int(f[0]) >= 0 and (int(f[0]) == hsel or hsel < 0):
+		hose_select(int(f[0]), int(f[1]))
+		return "point"
+	var h: Array = hd.hose_at(p, maxf(_px_m(10.0), 0.05))
+	if int(h[0]) >= 0:
+		if int(h[0]) == hsel:
+			hd.snapshot()
+			psel = hd.insert_point(hsel, hd.insert_index(hsel, h[2]), h[2])
+			_hdrag_moved = true          # 넣은 점을 끄는 동안은 같은 되돌리기 한 번
+			_hchanged()
+			return "point"
+		hose_select(int(h[0]), -1)
+		return "hose"
+	# 빈 곳
+	if hsel >= 0 and hd.is_end(hsel, psel):
+		hd.snapshot()
+		psel = hd.extend(hsel, psel, p)
+		_hchanged()
+		return "point"
+	if hsel >= 0:
+		hose_select(-1, -1)
+		return ""
+	hd.snapshot()
+	drawing = hd.new_hose(p)
+	hsel = drawing
+	psel = 0
+	_hchanged()
+	return ""
+
+
+func _hose_map_input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton:
+		var mb := ev as InputEventMouseButton
+		var p := _to_sim(mb.position)
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			if mb.double_click and drawing >= 0:
+				hose_finish_drawing()
+			else:
+				_hdrag_moved = false
+				_hdrag = hose_press(p)
+				_hdrag_last = p
+		elif mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
+			_hdrag = ""
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed:
+				if drawing >= 0:
+					hose_finish_drawing()
+				else:
+					var h: Array = hd.hose_at(p, maxf(_px_m(10.0), 0.05)) if hd != null else [-1]
+					if int(h[0]) >= 0:
+						hose_select(int(h[0]), -1)
+					_hdrag = "rot" if hsel >= 0 else ""
+					_hdrag_moved = false
+					_hdrag_last = p
+			else:
+				_hdrag = ""
+		elif mb.pressed and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and hsel >= 0 and mb.shift_pressed:
+			hd.snapshot()
+			hd.rotate_hose(hsel, STEP_ROT * 0.2 * (1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0))
+			_hchanged()
+		_map.accept_event()
+	elif ev is InputEventMouseMotion and _hdrag != "" and hd != null and hsel >= 0:
+		var mm := ev as InputEventMouseMotion
+		var p := _to_sim(mm.position)
+		if not _hdrag_moved:
+			hd.snapshot()
+			_hdrag_moved = true
+		match _hdrag:
+			"point":
+				if psel >= 0:
+					hd.move_point(hsel, psel, p)
+			"hose":
+				hd.move_hose(hsel, p - _hdrag_last)
+			"rot":
+				hd.rotate_hose(hsel, -mm.relative.x * 0.004)
+		_hdrag_last = p
+		_hchanged()
+
+
+func _draw_hoses_overlay() -> void:
+	if hd == null:
+		return
+	# 바닥 경계(새 코스): 흐린 선
+	if draft:
+		var r := hd.floor_rect
+		var q := PackedVector2Array([_to_screen(r.position), _to_screen(Vector2(r.end.x, r.position.y)), _to_screen(r.end),
+			_to_screen(Vector2(r.position.x, r.end.y)), _to_screen(r.position)])
+		_overlay.draw_polyline(q, Look.FAINT, 2.0, true)
+	for hi in hd.hoses.size():
+		var pts: PackedVector2Array = hd.hoses[hi].pts
+		var big := hi == hsel
+		for k in pts.size():
+			var sp := _to_screen(pts[k])
+			if big and k == psel:
+				continue
+			# 조절점: 검은 점 + 흰 테(호스가 가늘어도 끊겨 보이지 않게). 고른 호스는 크게
+			_overlay.draw_circle(sp, 6.5 if big else 3.2, Look.INK)
+			_overlay.draw_arc(sp, 7.0 if big else 3.6, 0.0, TAU, 16, Color(Look.WHITE, 0.95 if big else 0.8), 1.5 if big else 1.2, true)
+		if big and psel >= 0 and psel < pts.size():
+			var sp := _to_screen(pts[psel])
+			_overlay.draw_circle(sp, 9.0, Look.WHITE)
+			_overlay.draw_arc(sp, 18.0, 0.0, TAU, 32, Look.WHITE, 3.0, true)
+		if hi == drawing and pts.size() >= 3:
+			_overlay.draw_arc(_to_screen(pts[0]), 14.0, 0.0, TAU, 28, Look.WHITE, 2.0, true)
+	# 좁은 곳: 흰 고리
+	if bool(hcheck.get("closed", false)):
+		for n in hcheck.get("narrow", []):
+			_overlay.draw_arc(_to_screen(Vector2(float(n.x), float(n.y))), 26.0, 0.0, TAU, 40, Look.WHITE, 3.0, true)
+		for t in hcheck.get("tight", []):              # 호스가 0.3 m보다 세게 꺾인 채 남은 곳
+			_overlay.draw_arc(_to_screen(Vector2(float(t.x), float(t.y))), 20.0, 0.0, TAU, 32, Look.WHITE, 3.0, true)
+		if hcheck.has("radius_ok") and not bool(hcheck.get("radius_ok", true)) and hcheck.has("radius_at") and hcheck.has("radius_m"):
+			var ra: Dictionary = hcheck.radius_at
+			_overlay.draw_arc(_to_screen(Vector2(float(ra.x), float(ra.y))), 32.0, 0.0, TAU, 40, Look.WHITE, 3.0, true)
+	if in_map and tool == "hose":
+		var p := _to_screen(cursor)
+		_overlay.draw_line(p + Vector2(-16, 0), p + Vector2(16, 0), Look.WHITE, 2.0)
+		_overlay.draw_line(p + Vector2(0, -16), p + Vector2(0, 16), Look.WHITE, 2.0)
+
+
+## 호스 저장: 사용자 코스는 그대로 덮어쓰고, 대회 코스·새 코스는 이름을 받아 새 코스로
+func _save_hoses(name: String) -> void:
+	if hd == null:
+		return
+	SimLink.request("course_save", {"course": "" if draft else String(course.get("id", "")), "doc": hd.to_dict(),
+		"name": name, "how": made_how if draft else ("edited" if not bool(course.get("user", false)) else "edited")})
+
+
+func _suggest_name() -> String:
+	var names: Array = SimLink.catalog.get("courses", []).map(func(c): return String(c.name))
+	if draft:
+		return ""
+	var base := String(course.get("name", ""))
+	var k := 2
+	while names.has("%s (%d)" % [base, k]):
+		k += 1
+	return "%s (%d)" % [base, k]
+
+
+## 자동 흐름용: near에 가장 가까운 호스 곡선에서 두 조절점 사이 한가운데 점(그 호스를 통째로 끌 자리)
+func hose_grab_point(near: Vector2) -> Vector2:
+	if hd == null:
+		return near
+	var h: Array = hd.hose_at(near, 3.0)
+	if int(h[0]) < 0:
+		return near
+	var pts: PackedVector2Array = hd.hoses[int(h[0])].pts
+	var k := hd.insert_index(int(h[0]), h[2])
+	var a := pts[(k - 1 + pts.size()) % pts.size()]
+	var b := pts[k % pts.size()]
+	var c: Array = hd.hose_at((a + b) * 0.5, 1.0)
+	return c[2] if int(c[0]) == int(h[0]) else h[2]
+
+
+## 시험 자동 흐름용: 이름을 바로 넣고 호스 코스를 저장
+func save_hoses_as(name: String) -> void:
+	_save_hoses(name)
+
+
 # ------------------------------------------------------------------ 저장·복제·삭제·시험 주행
 func _on_save() -> void:
+	if tool == "hose" or (hd != null and hdirty):
+		if hd == null:
+			return
+		if draft or not bool(course.get("user", false)):
+			_start_naming()
+		else:
+			_save_hoses(String(course.get("name", "")))
+		return
 	if String(doc.id) == "" or String(doc.name) == "":
 		_start_naming()
 		return
@@ -779,6 +1479,11 @@ func _start_naming() -> void:
 	_naming = true
 	_title.visible = false
 	_name_edit.visible = true
+	if tool == "hose" or (hd != null and hdirty):
+		_name_edit.text = _suggest_name()
+		_name_edit.grab_focus()
+		_name_edit.select_all()
+		return
 	var n: int = layouts.get("items", []).size() + 1
 	var names: Array = layouts.get("items", []).map(func(it): return String(it.name))
 	while names.has("배치 %d" % n):
@@ -793,7 +1498,12 @@ func _finish_naming(text: String) -> void:
 	_name_edit.visible = false
 	_title.visible = true
 	if text.strip_edges() == "":
+		_hpending_go = false
 		focus_default()
+		return
+	if tool == "hose" or (hd != null and hdirty):
+		_save_hoses(text.strip_edges())
+		Kit.word_button(_hwords, "저장").grab_focus()
 		return
 	doc.name = text.strip_edges()
 	_save()
@@ -828,6 +1538,14 @@ func _on_delete() -> void:
 
 
 func _on_go() -> void:
+	# 호스(M4): 고친 것이 있거나 대회 코스·새 코스면 먼저 저장(이름 받기), 저장 답이 오면 Follow-the-Gap으로 시험 주행
+	if tool == "hose" or (hd != null and hdirty):
+		if hd != null and (hdirty or draft or not bool(course.get("user", false))):
+			_hpending_go = true
+			_on_save()
+		else:
+			test_drive_ftg.emit(String(course.get("id", "")))
+		return
 	# 바꾼 것이 있으면 먼저 저장(이름이 없으면 "배치 N"), 저장 답이 오면 주행
 	if String(doc.name) == "":
 		var n: int = layouts.get("items", []).size() + 1
@@ -858,6 +1576,8 @@ func on_saved_for_go() -> void:
 
 func _back() -> void:
 	in_map = false
+	_hose_reset()
+	draft = false
 	back_pressed.emit()
 
 

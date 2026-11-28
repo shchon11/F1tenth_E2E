@@ -155,7 +155,7 @@ class Courses:
     # -------------------------------------------------------------- 화면용 기하 + 재는 값 (디스크 캐시)
     def _cache_path(self, course: dict) -> str:
         key = hashlib.md5(repr((course["track"], (course.get("duct_diameter") or {}).get("v", 0.30),
-                                course.get("start"), GEOM_VERSION)).encode()).hexdigest()[:12]
+                                course.get("start"), GEOM_VERSION, course.get("updated"))).encode()).hexdigest()[:12]
         return os.path.join(CACHE, f"{course['id']}-{key}.pkl")
 
     def view(self, course: dict) -> dict:

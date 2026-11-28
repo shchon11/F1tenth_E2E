@@ -93,15 +93,49 @@ def validate(kind: str, doc: dict, fname: str = "?") -> None:
         raise LibraryError(f"{fname}: " + "; ".join(bad))
 
 
+#: 사용자가 만든 코스(M4: 호스를 그리거나 고친 코스, 자동 생성, bag에서 가져온 지도). 대회 코스와 따로 둔다:
+#: 코스 파일은 `courses_user/<id>.course.yaml`, 지도는 `course_maps_user/<id>/`. 코스 파일의 `track`은 LIBRARY 기준
+#: 상대 경로(다른 PC·설치본에서도 같은 파일)이고, 읽을 때 절대 경로로 바꾼다(`maps.load`가 경로 이름을 그대로 읽음).
+USER_COURSES = "courses_user"
+USER_MAPS = "course_maps_user"
+MODIFIERS = ("~rev", "~mir")
+USER_ROOT: Optional[str] = None          # 사용자 코스를 둘 곳(기본 LIBRARY). 시험이 임시 폴더로 바꾼다
+
+
+def user_root() -> str:
+    return USER_ROOT or LIBRARY
+
+
+def resolve_track(track: str, root: Optional[str] = None) -> str:
+    """사용자 코스의 상대 지도 경로 -> 절대 경로(끝의 ~rev·~mir는 그대로 붙임). 그 밖의 이름은 그대로."""
+    t = str(track)
+    mods = ""
+    while t.endswith(MODIFIERS):
+        for m in MODIFIERS:
+            if t.endswith(m):
+                mods = m + mods
+                t = t[: -len(m)]
+    if ":" in t or os.path.isabs(t) or not t.endswith(".yaml"):
+        return str(track)
+    return os.path.join(root or user_root(), t) + mods
+
+
 def load_dir(kind: str, root: str = LIBRARY) -> List[dict]:
     out = []
-    for fn in sorted(glob.glob(os.path.join(root, FOLDERS[kind], f"*.{kind}.yaml"))):
+    files = sorted(glob.glob(os.path.join(root, FOLDERS[kind], f"*.{kind}.yaml")))
+    if kind == "course":
+        files += sorted(glob.glob(os.path.join(user_root() if root == LIBRARY else root, USER_COURSES, "*.course.yaml")))
+    for fn in files:
         with open(fn, encoding="utf-8") as f:
             doc = yaml.safe_load(f) or {}
         validate(kind, doc, os.path.relpath(fn, REPO))
         doc["_file"] = os.path.relpath(fn, REPO)
+        if kind == "course" and os.path.basename(os.path.dirname(fn)) == USER_COURSES:
+            doc["user"] = True
+            doc["_track_rel"] = doc["track"]
+            doc["track"] = resolve_track(doc["track"], os.path.dirname(os.path.dirname(fn)))
         out.append(doc)
-    out.sort(key=lambda d: (d.get("order", 99), d["id"]))
+    out.sort(key=lambda d: (1 if d.get("user") else 0, d.get("order", 99), -float(d.get("created", 0) or 0), d["id"]))
     ids = [d["id"] for d in out]
     if len(set(ids)) != len(ids):
         raise LibraryError(f"{FOLDERS[kind]}: id가 겹칩니다 {ids}")
@@ -178,6 +212,7 @@ class Library:
             n_saved = LY.bank_count(saved["bank"]) if saved else 0
             courses.append({
                 "id": c["id"], "name": c["name"], "summary": c.get("summary", ""),
+                "user": bool(c.get("user")), "hoses": bool(c.get("hose_doc")), "based_on": c.get("based_on", ""),
                 "walls": c.get("walls", "smooth"), "sectors": int(c.get("sectors", 3)),
                 "saved_layouts": n_saved, "saved_name": (saved or {}).get("name", ""),
                 "saved_note": (saved or {}).get("note", ""),
