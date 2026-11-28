@@ -32,7 +32,12 @@ exploration floors, correlated noise, KL leashes): the world, the plan format, t
   sum over the 20 coefficients -- and the reward charges every new plan's 0.1-0.9 s for leaving the previous plan's
   0.2-1.0 s (positions and speeds, W laps at the reference gap). No tail loss: the tail is an action now.
 
-usage: python -m f1sim.learn.plan_rl --name NAME [--updates 2000] [--envs 1024] [--seed 1]"""
+* `--recipe NAME` (2026-11-29 redesign; learn/configs/recipes.json, `apply_recipe`): one named configuration instead of more
+  flags -- ideal execution + the car's response (P1, `exec_response`), the previous-plan input (P3), the exploration fixes,
+  session episodes, re-encounter / wedged scenes, the memory's long time scales, the critic's box history. Without it
+  everything drives exactly as before (docs/pm/redesign-2026-11-29/P1_ENV.md).
+
+usage: python -m f1sim.learn.plan_rl --name NAME [--updates 2000] [--envs 1024] [--seed 1] [--recipe p1_base]"""
 from __future__ import annotations
 
 import argparse
@@ -68,7 +73,9 @@ from .scene_replay import SceneReplay
 WORLD = os.path.join(os.path.dirname(__file__), "configs", "plan_world_korea25.json")
 
 
-def build(world: str, envs: int, seed: int, device, overrides=None, fmt: str = "v2"):
+def build(world: str, envs: int, seed: int, device, overrides=None, fmt: str = "v2", resp=None, resp_nominal: bool = False):
+    """`resp` (P1, 2026-11-29): None = ideal execution as before; a response config (`exec_response.load_config`) = ideal
+    execution + the car's response (`GymEnv.enable_ideal(resp=...)`), set before the graphs are captured"""
     a = argparse.Namespace(**json.load(open(world)))
     a.envs, a.seed, a.device = envs, seed, str(device)
     for k, v in (overrides or {}).items():
@@ -80,6 +87,9 @@ def build(world: str, envs: int, seed: int, device, overrides=None, fmt: str = "
         # set before the graphs are captured (the roll reads it then)
         _lim = PS.Limits.from_nominal(env.tracker.nominal, env.tracker.map.lut, M.GRIP_LEVELS.index(1.0), device)
         env.enable_ideal(lag=True, turn=plan3_models(env, _lim, device)[1])
+    elif resp is not None:
+        env.enable_ideal(resp=resp, resp_nominal=resp_nominal, resp_seed=seed)
+        print(f"[plan_rl] 실행 조건: 이상 실행 + 차의 응답 ({env.sim.ideal_resp.describe()})", flush=True)
     else:
         env.enable_ideal()
     if getattr(a, "align_episodes", False):
@@ -651,6 +661,10 @@ class Driver:
         self._hit_car = HIT_CAR
         self.near_on = False                                   # --scene-near-miss: the closest the bodies came this decision
         self.near_gap = None
+        #: (recipe reward.lap "distance") [m] the reference lap: a lap of length L is worth L / lap_ref (the lap bonus and the
+        #: progress shaping; contact prices are in reference laps already, T_REF). None = +1 a lap, as before
+        self.lap_ref = None
+        self.lap_scale = None                                  # (B_l,) the last decision's L / lap_ref
 
     def decision(self, a: torch.Tensor, p=None, charge=None, charge_from=None, charge_to=None, opp_planned: bool = False):
         """drive one decision: `p` a plan already made (v2: from the policy's speed estimate and last command), else
@@ -671,6 +685,10 @@ class Driver:
         idx = PT_IDX.to(a.device)
         pts = torch.stack([x[:, idx], y[:, idx]], -1)
         env.sim.ideal_vcap[lid] = 1e3
+        if getattr(env.sim, "ideal_resp", None) is not None:
+            # (P1) the car's response: the plan reaches the car after the observation delay, the last plan's next commands
+            # go on until then (`exec_response.CarResponse.new_plan` / `on_step`)
+            env.sim.ideal_resp.new_plan(lid, p["cmd_d"], p["cmd_v"])
         restarted = torch.zeros(lid.numel(), dtype=torch.bool, device=a.device)
         if self.opp is not None and not opp_planned:
             self.opp.plan()
@@ -708,6 +726,13 @@ class Driver:
                 ok_ = ok_ & ~wall_hidden
             price, hit = torch.where(ok_, price, torch.zeros_like(price)), ok_.float()
         out = self.pr.decision(pts, price, restarted)
+        if self.lap_ref is not None:
+            # (recipe) the lap bonus and the progress shaping per reference length: a lap of L metres is worth L / lap_ref
+            # (exactly 1 where L is the reference lap itself: (1 - 1) x ... adds 0)
+            sc_ = self.pr.goal.lap[env.sim.tid[lid]].float() / self.lap_ref
+            self.lap_scale = sc_
+            out["reward"] = out["reward"] + (sc_ - 1.0) * (out["lap"] + out["shaping"])
+            out["shaping"] = out["shaping"] * sc_
         out["plan_hit_price"] = out.pop("plan_hit")
         out["plan_hit"] = hit
         self.obs.push_scan()
@@ -855,6 +880,125 @@ def init_actor(actor, sd0: dict) -> str:
         actor.pred.enc.load_state_dict(actor.enc.state_dict())
         return "new"
     return "smooth" if to_smooth else ""
+
+
+RECIPES = os.path.join(os.path.dirname(__file__), "configs", "recipes.json")
+#: what a recipe's sections set, and the old behaviour without one (every run before 2026-11-29)
+RECIPE_DEFAULTS = dict(exec="ideal", exec_config="", exec_nominal=False, prev_plan_in="off", plan_start="estimate",
+                       std_param="max", mean_bound=0.0, session=None, reenc=None, box_hist=None, recipe_dict=None,
+                       lap_reward=None, monitor=None, contact_lg=None)
+
+
+def apply_recipe(args, ap=None) -> str:
+    """(2026-11-29) `--recipe NAME`: the named configuration (learn/configs/recipes.json, or a json file holding one) onto
+    `args`, in place: the execution condition (P1), the actor's options (P3, the exploration fixes, the memory's start), the
+    session episodes, the re-encounter / stuck scenes and the critic's box history. The flags a recipe sets for existing
+    options (--mem-keep-s, --mem-keep-log, --removal-p, --scene-replay, --scene-episode-s) must be left at their defaults
+    on the command line -- the recipe is the one place. Returns what is wrong ('' = fine). Without a recipe every new
+    field takes its old behaviour (RECIPE_DEFAULTS)."""
+    for k, v in RECIPE_DEFAULTS.items():
+        if not hasattr(args, k):
+            setattr(args, k, v)
+    name = str(getattr(args, "recipe", "") or "")
+    if not name:
+        return ""
+    if os.path.isfile(name):
+        rec = json.load(open(name))
+    else:
+        allr = json.load(open(RECIPES))
+        if name not in allr or name.startswith("_"):
+            return f"--recipe {name}: not in {RECIPES} (have: {', '.join(k for k in allr if not k.startswith('_'))})"
+        rec = dict(allr[name])
+        seen = {name}
+        while rec.get("extends"):                               # a recipe on another: its sections, these over them
+            base = str(rec.pop("extends"))
+            if base in seen or base not in allr:
+                return f"--recipe {name}: extends {base} (unknown or a loop)"
+            seen.add(base)
+            rec = {**allr[base], **{k: v for k, v in rec.items() if k != "_doc"}, "_doc": rec.get("_doc", "")}
+    args.recipe_dict = rec
+    known = {"_doc", "exec", "actor", "session", "reencounter", "box_history", "reward", "monitor", "contact_lagrange"}
+    if set(rec) - known:
+        return f"--recipe {name}: unknown sections {sorted(set(rec) - known)}"
+    sets = {}                                                   # existing flags the recipe sets
+    ex = rec.get("exec")
+    if ex:
+        args.exec = str(ex.get("mode", "ideal"))
+        cfgp = str(ex.get("config", "") or "")
+        if cfgp and not os.path.isabs(cfgp):
+            cfgp = os.path.join(os.path.dirname(RECIPES), cfgp)
+        args.exec_config = cfgp
+        args.exec_nominal = bool(ex.get("nominal", False))
+    act = rec.get("actor") or {}
+    args.prev_plan_in = "on" if act.get("prev_plan_in") else "off"
+    args.plan_start = str(act.get("plan_start", "estimate"))
+    args.std_param = str(act.get("std_param", "max"))
+    args.mean_bound = float(act.get("mean_bound", 0.0))
+    if "mem_keep_s" in act and not getattr(args, "init", ""):
+        # the memory's long time scales are a starting value: a run continued from a checkpoint (--init) keeps its GRU
+        sets["mem_keep_s"] = float(act["mem_keep_s"]); sets["mem_keep_log"] = bool(act.get("mem_keep_log", False))
+    if rec.get("session"):
+        args.session = dict(rec["session"])
+        sets["removal_p"] = 1.0
+    if rec.get("reencounter"):
+        args.reenc = dict(rec["reencounter"])
+        sets["scene_replay"] = float(args.reenc["share"]); sets["scene_episode_s"] = float(args.reenc["episode_s"])
+    if rec.get("box_history"):
+        args.box_hist = dict(rec["box_history"])
+    if rec.get("reward"):
+        rw = dict(rec["reward"])
+        if str(rw.get("lap", "lap")) not in ("lap", "distance"):
+            return f"--recipe {name}: reward.lap 'lap' or 'distance'"
+        args.lap_reward = rw if rw.get("lap") == "distance" else None
+    if rec.get("monitor"):
+        args.monitor = dict(rec["monitor"])
+        if args.box_hist is None:
+            return f"--recipe {name}: monitor needs box_history (the encounters it reads)"
+    if rec.get("contact_lagrange"):
+        args.contact_lg = dict(rec["contact_lagrange"])
+        if args.box_hist is None or args.lap_reward is None:
+            return f"--recipe {name}: contact_lagrange needs box_history (passes) and reward.lap distance (ref laps)"
+    for k, v in sets.items():
+        default = ap.get_default(k) if ap is not None else getattr(args, k)
+        have = getattr(args, k)
+        if have != default and have != v:
+            return f"--recipe {name} sets --{k.replace('_', '-')} = {v}; the command line gave {have} (leave it to the recipe)"
+        setattr(args, k, v)
+    return ""
+
+
+def p1_resolve(args) -> str:
+    """(P1/P3, 2026-11-29) what the recipe's options do not go with ('' = fine)"""
+    for k, v in RECIPE_DEFAULTS.items():
+        if not hasattr(args, k):
+            setattr(args, k, v)
+    resp = getattr(args, "exec", "ideal") == "response"
+    new = args.prev_plan_in == "on" or args.plan_start == "command" or args.std_param != "max" or args.mean_bound > 0
+    if args.session is not None or args.reenc is not None or args.box_hist is not None:
+        if args.format != "v2" or args.session_groups or args.level_replay > 0:
+            return "--recipe session / re-encounter / box history: --format v2, without --session-groups / --level-replay"
+        if args.reenc is not None and not args.memory:
+            return "--recipe re-encounter scenes: with --memory (what they are for)"
+    if not (resp or new):
+        return ""
+    if args.format != "v2":
+        return "--recipe (the response execution / previous-plan input / command start / exploration fixes): --format v2 only"
+    if args.exec_nominal and not resp:
+        return "--recipe exec.nominal goes with exec.mode response"
+    bad = [n for n, on in (("--self-opp", args.self_opp > 0), ("--plan-roll", args.plan_roll), ("--roll-grow", args.roll_grow),
+                           ("--branches 2", args.branches == 2), ("--intent", bool(args.intent)), ("--hold-p", args.hold_p > 0),
+                           ("--pace-caps / --line-shifts", bool(args.pace_caps or args.line_shifts)),
+                           ("--commit-plan", args.commit_plan > 0)) if on]
+    if bad:
+        return ("--recipe: not wired for " + ", ".join(bad) +
+                " (the observation-delay schedule, the previous-plan input and the command start assume one plan a decision)")
+    if args.init and (args.prev_plan_in == "on" or args.plan_start == "command"):
+        ck0 = torch.load(args.init, map_location="cpu", weights_only=False)
+        a0 = ck0.get("args") or {}
+        if ("pp_flag" in ck0["actor"]) != (args.prev_plan_in == "on") or str(a0.get("plan_start", "estimate")) != args.plan_start:
+            return ("--init: the checkpoint's previous-plan input / plan start differ from this run's (a different state or "
+                    "action meaning); train from scratch")
+    return ""
 
 
 def _arg_problem(args) -> str:
@@ -1156,6 +1300,12 @@ def main(argv=None):
     ap.add_argument("--format", default="v2", choices=("v1", "v2", "v3"),
                     help="v2 (11-08): raw sensors only, the plan starts from the policy's own speed estimate")
     ap.add_argument("--vest-coef", type=float, default=1.0, help="v2: weight of the speed estimate's loss [per (m/s)^2]")
+    # (2026-11-29 redesign) one named configuration instead of more flags: learn/configs/recipes.json (`apply_recipe`); without
+    # it everything drives exactly as before
+    ap.add_argument("--recipe", default="",
+                    help="a named configuration in learn/configs/recipes.json (or a json file holding one): the execution "
+                         "condition (P1), the actor's options (P3, the exploration fixes, the memory's start), the session "
+                         "episodes, the re-encounter / stuck scenes and the critic's box history. '' = none (as before)")
     ap.add_argument("--save-every", type=int, default=25)
     ap.add_argument("--init", default="", help="v3: start the actor from this v2 checkpoint (its 36 inputs + the servo angle at 0), "
                     "the critic's scan encoder too")
@@ -1731,6 +1881,9 @@ def main(argv=None):
                     help="(11-24) the console's training queue: parse, run the checks that need no environment, print the "
                          "parsed arguments as JSON and exit -- nothing is built, no GPU touched")
     args = ap.parse_args(argv)
+    _why_p1 = apply_recipe(args, ap) or p1_resolve(args)       # (2026-11-29) the named configuration, and what it does not go with
+    if _why_p1:
+        raise SystemExit(_why_p1)
     if args.check_args:
         why = _arg_problem(args)
         if why:
@@ -1800,7 +1953,20 @@ def main(argv=None):
             raise SystemExit("--session-groups EMPTY,BOX,LONG_S,RM_LO,RM_HI: shares adding to <= 1, RM_LO <= RM_HI < LONG_S")
         short_s = float(json.load(open(args.world)).get("episode_s", 40.0))
         ov["episode_s"] = sg[2]                                     # the env's longest episode; the short races are cut below
-    env, lim, world = build(args.world, args.envs, args.seed, dev, overrides=ov, fmt=args.format)
+    if args.session is not None:
+        # (recipe "session", 2026-11-29) an episode is a competition session: this long, boxes in this share of them, the same
+        # layout lap after lap, taken away at one time (`PropRemoval`, removal_p 1); the memory clears only at a new episode
+        ov["episode_s"] = float(args.session["episode_s"])
+        ov["prop_fraction"] = float(args.session["box_share"])
+        ov["removal_s"] = [float(args.session["remove_at_s"])] * 2
+        print(f"[plan_rl] 판 = 대회 세션 (--recipe): {ov['episode_s']:g} s, 상자 있는 판 {ov['prop_fraction'] * 100:.0f} %, 같은 배치로 "
+              f"여러 바퀴, {ov['removal_s'][0]:g} s에 치움, 기억은 판이 바뀔 때만 0", flush=True)
+    resp_cfg = None
+    if args.exec == "response":                    # (P1) the car's response: its values, kept in every checkpoint
+        from ..exec_response import load_config as _resp_load
+        resp_cfg = _resp_load(args.exec_config or None)
+    env, lim, world = build(args.world, args.envs, args.seed, dev, overrides=ov, fmt=args.format, resp=resp_cfg,
+                            resp_nominal=bool(args.exec_nominal))
     grp = None
     if sg is not None:
         # (11-21) races -> 0 long empty, 1 long with boxes taken away, 2 as before; spread over the batch (golden-ratio sequence,
@@ -1845,6 +2011,13 @@ def main(argv=None):
     v3 = args.format == "v3"
     v2 = args.format == "v2" or v3                     # v3 is v2 with the delay-aware plan and the servo angle
     obs = (PlanObs3 if v3 else PlanObs2 if v2 else PlanObs)(env, lim, pr.goal)
+    pp_on = args.prev_plan_in == "on"                  # (P3) the previous plan as output, a state input
+    cmd_start = args.plan_start == "command"           # (P1) a plan starts from the commands in effect
+    if v2:
+        obs.pp_on = pp_on
+        obs.cmd_from_sim = cmd_start
+        if cmd_start:                                  # the first plans too: the spawn speed the cars were given
+            obs.cmd_v = env.sim.cmd[lid, 1].clone().to(obs.cmd_v.dtype)
     cc_on = bool(args.contact_cond)                    # (11-26) --contact-cond: c per episode, log(c) the state's last input
     if cc_on:
         cc_lo, cc_hi = (math.log(float(x_)) for x_ in args.contact_cond.split(","))
@@ -1909,6 +2082,11 @@ def main(argv=None):
         raise SystemExit("--scene-near-miss needs --scene-replay and a world with another car")
     drv.near_on = near_on
     NK = 4 if near_on else 3                                       # scene kinds: wall, box, car (, near miss)
+    reenc = args.reenc                                             # (recipe) re-encounter scenes (lap back, memory from 0)
+    stuck_kind = None
+    if reenc is not None and reenc.get("stuck"):
+        stuck_kind = NK                                            # (recipe) wedged-state scenes: one more kind
+        NK += 1
     pred_on = bool(args.pred_opp)
     if pred_on and not (args.memory and args.mem_front and v2 and not v3 and env.M > 1):
         raise SystemExit("--pred-opp needs --memory --mem-front (v2) and a world with another car")
@@ -2020,6 +2198,47 @@ def main(argv=None):
             return pv
         print(f"[plan_rl] the boxes ahead along the track within {args.box_range:g} m (critic columns {_P0}-{_P0 + _w - 1}, "
               f"--mem-aux target)", flush=True)
+    bh = None                                                      # (recipe "box_history") each box's last encounter, per car
+    if args.box_hist is not None:
+        if env.procedural is None or env.procedural.C == 0:
+            raise SystemExit("--recipe box_history: a world with boxes")
+        from .box_history import BoxHistory
+        bh = BoxHistory(Bl, env.procedural.C, dev, near_m=float(args.box_hist.get("near_m", 2.0)),
+                        approach_m=float(args.box_hist.get("approach_m", 8.0)),
+                        time_scale_s=float(args.box_hist.get("time_scale_s", 10.0)), dt=PS.DT)
+        if args.box_hist.get("critic_input"):
+            if not args.box_range > 0:
+                raise SystemExit("--recipe box_history critic_input: with --box-range (the critic's boxes along the track)")
+            _priv_bh = priv_h
+
+            def priv_h():
+                # the critic only: for its K boxes ahead (the order of its box columns), how the car's last encounter with
+                # each went and how long ago -- never an actor input
+                _ds, _lv, _ = box_along(env, pr.goal, lid)
+                return torch.cat([_priv_bh(), bh.critic_cols(_ds, _lv, args.box_range, PRIV_V2_PROP_SLOTS)], 1)
+            print(f"[plan_rl] critic 전용 입력(--recipe): 앞 상자 {PRIV_V2_PROP_SLOTS}개의 지난 만남 결과(안 닿음/스침/세게)와 지난 뒤 시간",
+                  flush=True)
+    if args.lap_reward is not None:                                # (recipe) the lap bonus per reference length
+        drv.lap_ref = float(args.lap_reward["ref_m"])
+        _Ls = pr.goal.lap.float()
+        print(f"[plan_rl] 바퀴 보상 거리 비례(--recipe): {drv.lap_ref:g} m당 +1 -> 지도별 한 바퀴 "
+              + ", ".join(f"{float(x_):.1f} m = {float(x_) / drv.lap_ref:.3f}" for x_ in _Ls[:6])
+              + (" ..." if _Ls.numel() > 6 else "") + "; 접촉 비용·끊기는 같은 기준 바퀴 단위", flush=True)
+    clg = None                                                     # (recipe) wall / box contact rates as constraints
+    if args.contact_lg is not None:
+        if not hce_on:
+            raise SystemExit("--recipe contact_lagrange: with --hard-contact-ends (the contacts it prices instead of ending)")
+        from .box_history import ContactLagrange
+        clg = ContactLagrange(args.contact_lg, pr.contact_scale * (CONTACT_S + CONTACT_S_PER_MPS * 1.0) / T_REF,
+                              float(args.lap_reward["ref_m"]), dev)
+        print(f"[plan_rl] 벽·상자 접촉 승수(--recipe): 세게 닿음을 끊지 않고 승수 x {clg.base:.3f}기준 바퀴로; 목표 벽 "
+              f"{clg.t_w:g}/기준 바퀴, 상자 {clg.t_b:g}/통과, 시작 승수 {clg.lam}", flush=True)
+    mon = None                                                     # (recipe "monitor") the slowing-down watch
+    if args.monitor is not None:
+        from .box_history import SlowWatch
+        mon = SlowWatch(Bl, int(pr.goal.lap.numel()), dev, after_hit_s=float(args.monitor.get("after_hit_s", 9.0)),
+                        approach_m=float(args.box_hist.get("approach_m", 8.0)), dt=PS.DT, lap_m=pr.goal.lap.float(),
+                        empty_m=float(args.monitor.get("empty_m", 10.0)))
     priv_dim = int(priv_h().shape[1])
     # the competition's sessions: the obstacles stay where they are for a while, then go (`state_rl.PropRemoval`, per race,
     # at a time drawn in removal_s after the episode's start)
@@ -2062,6 +2281,25 @@ def main(argv=None):
     scene_kinds = torch.tensor([_KIND[k.strip()] for k in args.scene_kinds.split(",") if k.strip()], dtype=torch.long, device=dev)
     hist = collections.deque(maxlen=lag_hi + 1)                    # the last decisions' states, the newest last
     since = torch.zeros(Bl, dtype=torch.long, device=dev)          # decisions driven since the row's last restart
+    if reenc is not None:
+        # (recipe "reencounter") a scene begins about a lap before the contact -- from where the car last had the contact's
+        # place `lap_back_m` ahead of it -- with the memory at zero, and runs `episode_s` (to the next approach): states every
+        # `stride` decisions over `history_s`, each with the row's metres along the track and its episode number
+        if scene is None:
+            raise SystemExit("--recipe reencounter: needs the scene store (its share)")
+        re_every = max(int(reenc.get("stride", 10)), 1)
+        lap_hist = collections.deque(maxlen=int(math.ceil(float(reenc["history_s"]) / PS.DT / re_every)) + 1)
+        cum_prog = torch.zeros(Bl, device=dev)                     # [m] along the track since the row's last restart
+        ep_n = torch.zeros(Bl, dtype=torch.long, device=dev)       # the row's episode number
+        sc_prog = torch.zeros(Bl, device=dev)                      # [m] since the row's current episode began
+        st_cfg = reenc.get("stuck") or None
+        still_r = torch.zeros(Bl, dtype=torch.long, device=dev)    # decisions standing
+        since_con = torch.full((Bl,), 10 ** 6, dtype=torch.long, device=dev)   # decisions since a contact began
+        RE = collections.Counter()
+        print(f"[plan_rl] 다시 만남 장면(--recipe): 판의 {args.scene_replay * 100:.0f} %가 세게 닿기 약 한 바퀴 전(그 자리를 "
+              f"{float(reenc['lap_back_m']):g} m 앞에 둔 때)에서 기억 0으로 시작해 {args.scene_episode_s:g} s(다음 접근까지)"
+              + (f"; 끼임 장면: {float(st_cfg['still_s']):g} s 넘게 {float(st_cfg['v_max']):g} m/s 아래로 서 있고 "
+                 f"{float(st_cfg['contact_within_s']):g} s 안에 접촉이 있던 때부터" if st_cfg else ""), flush=True)
     eps_n = torch.randn(Bl, PS.ACT_DIM, device=dev)                # the exploration noise that stays (--noise-corr)
     noise_rho = torch.full((PS.ACT_DIM,), float(args.noise_corr), device=dev)
     nc_lo, nc_hi = ((float(x) for x in args.noise_corr_box.split(",")) if args.noise_corr_box else (0.0, 0.0))
@@ -2173,7 +2411,8 @@ def main(argv=None):
     aux_opp = aux_on and args.aux_opp > 0
     actor = (Actor2(obs.beams, std0=args.std0, state_dim=STATE_DIM3) if v3 else
              Actor2(obs.beams, std0=args.std0, memory=args.memory, aux_dim=(AUXB + (5 if aux_opp else 0)) if aux_on else 0,
-                    **({"state_dim": int(obs.state().shape[1])} if cc_on else {}),     # (11-26) --contact-cond: log(c) last
+                    **({"state_dim": int(obs.state().shape[1])} if (cc_on or pp_on) else {}),  # (11-26) --contact-cond: log(c) last
+                    prev_plan_in=pp_on, std_param=args.std_param, mean_bound=args.mean_bound, plan_start=args.plan_start,
                     mem_front=args.mem_front, mem_value=memv_on, mem_keep_s=args.mem_keep_s,
                     mem_keep_log=args.mem_keep_log, branches=args.branches, box_memory=args.box_memory,
                     aux_in=args.mem_aux_in, pace_caps=args.pace_caps, pace_hold=args.pace_hold,
@@ -2341,7 +2580,7 @@ def main(argv=None):
         else:
             with torch.no_grad():
                 actor.log_std.copy_(PC.init_log_std(cm_K, cm_std[0], cm_std[1], cm_std[2], device=dev))
-        _sd = PC.step_std(torch.maximum(actor.log_std, actor.log_std_floor), cm_Q)
+        _sd = PC.step_std(actor.eff_log_std(), cm_Q)
         print(f"[plan_rl] plan 약속 잡음: 첫 0.1 s 출력의 표준편차 조향 {float(_sd[0]):.3f} 속도 {float(_sd[PS.N_STEP]):.3f}, 10칸 평균 "
               f"{float(_sd[:PS.N_STEP].mean()):.3f} / {float(_sd[PS.N_STEP:].mean()):.3f} (부모 checkpoint의 첫 칸 바닥 조향 "
               f"{args.steer_std_floor:g} 속도 {args.speed_std_floor:g}는 이 모드에서 안 씀)", flush=True)
@@ -2559,6 +2798,9 @@ def main(argv=None):
             T = args.horizon * K_h
             MB = args.minibatches * K_h
         frac = (upd - 1) / max(1, args.updates - 1)
+        if resp_cfg is not None:                                   # (P1) the response's curriculum scale for this update
+            from ..exec_response import curriculum_scale as _resp_scale
+            env.sim.ideal_resp.set_scale(_resp_scale(resp_cfg, upd))
         nc_near = 0.0                                              # --noise-corr-box: share of decisions with the noise held
         nc_stall = 0.0                                             # --noise-corr-stall: share of decisions with the speed noise held
         if args.noise_corr_ramp:                                   # --noise-corr-ramp: in place, read by the rollout below
@@ -2629,6 +2871,14 @@ def main(argv=None):
                                 pol_imu=env.last_result.imu[lid].float().mean(1))
                     if pc_on:                                  # (11-25) the last plan's headings, whether there is one
                         snap.update(pol_rel_psi=obs.rel_psi.clone(), pol_prev_ok=obs.prev_ok.clone())
+                    if pp_on:                                  # (P3) the last plan as output
+                        snap["pol_pp"] = obs.pp.clone()
+                    if reenc is not None:                      # (recipe) where along the track, which episode
+                        snap.update(p1_cum=cum_prog.clone(), p1_ep=ep_n.clone())
+                        if RE["k"] % re_every == 0:
+                            lap_hist.append(snap)
+                        RE["k"] += 1
+                        con0 = env.sim.contact_counts[lid, 0:3].clone()
                     if args.memory:
                         snap["pol_mem"] = obs.mem_h.clone()
                     if aux_seen is not None:
@@ -2858,7 +3108,7 @@ def main(argv=None):
                 v_true = env.sim.state[lid, dyn.IVX].float().clone()
                 if args.dump_rollout:
                     # the first 0.1 s steering the sample commands and the one the mean would have [rad]
-                    vh_ = v_hat.clamp(-PS.V_REV, PS.V_FWD)
+                    vh_ = obs.cmd_v.clamp(-PS.V_REV, PS.V_FWD) if cmd_start else v_hat.clamp(-PS.V_REV, PS.V_FWD)
                     DMP["mean"].append(mean[:, rl_idx].clone()); DMP["std"].append(log_std.exp().expand_as(mean)[:, rl_idx].clone())
                     DMP["d_samp"].append(PS.step_targets(torch.tanh(u), vh_, obs.cmd_d, lim)[0][:, 0].clone())
                     DMP["d_mean"].append(PS.step_targets(torch.tanh(mean), vh_, obs.cmd_d, lim)[0][:, 0].clone())
@@ -2894,8 +3144,10 @@ def main(argv=None):
                     roll_w = torch.stack([_xr[:, _ir], _yr[:, _ir], _pr[:, _ir]], -1)
                     vest_err.append((v_hat - v_true).abs())
                 elif v2:
-                    # the plan starts from what the policy thinks its speed is and what it last commanded
-                    p = PS.roll(torch.tanh(u), v_hat.clamp(-PS.V_REV, PS.V_FWD), obs.cmd_d, lim, cap_ if pace_on else None)
+                    # the plan starts from what the policy thinks its speed is and what it last commanded (P1 --plan-start
+                    # command: from the speed command in effect instead)
+                    v_st = obs.cmd_v.clamp(-PS.V_REV, PS.V_FWD) if cmd_start else v_hat.clamp(-PS.V_REV, PS.V_FWD)
+                    p = PS.roll(torch.tanh(u), v_st, obs.cmd_d, lim, cap_ if pace_on else None)
                     if cm_on:
                         # (11-25) --commit-plan: the promise (the last plan, world points and speeds, `PlanObs.set_plan`), the pose
                         # the new plan starts from, the contacts so far, and the MEAN plan in the world too -- what the policy
@@ -2912,7 +3164,7 @@ def main(argv=None):
                         # (11-24) one roll for every tap (a plan's rows are independent): eight one-row rolls were ~0.08 s a
                         # decision of race32a's 0.62
                         _qs = tap_rows
-                        _pm = PS.roll(torch.tanh(mean[_qs]), v_hat[_qs].clamp(-PS.V_REV, PS.V_FWD), obs.cmd_d[_qs], lim,
+                        _pm = PS.roll(torch.tanh(mean[_qs]), v_st[_qs], obs.cmd_d[_qs], lim,
                                       cap_[_qs] if pace_on else None)
                         _xm, _ym, _ = plan_world(_pm, env.sim.state[lid[_qs]])
                         _ii = PT_IDX.to(dev)
@@ -2921,7 +3173,7 @@ def main(argv=None):
                             tp_.pose0 = env.sim.state[lid[tp_.row], :3].clone()   # where the memory's read-out is measured from
                     vest_err.append((v_hat - v_true).abs())
                     if tailc:
-                        V0.append(v_hat.clamp(-PS.V_REV, PS.V_FWD).clone()); D0.append(obs.cmd_d.clone())
+                        V0.append(v_st.clone()); D0.append(obs.cmd_d.clone())
                         ST0.append(env.sim.state[lid].clone())
                 if hold:
                     # a new plan is kept; rows inside a held plan drive its next 0.1 s, re-expressed from where they are
@@ -2983,9 +3235,36 @@ def main(argv=None):
                 if term_on:                                        # (11-26) --term-split: every box slot along the track now
                     _ds_t, _lv_t, _ps_t = box_along(env, pr.goal, lid)
                     TSR["ds"].append(_ds_t.half()); TSR["live"].append(_lv_t); TSR["pos"].append(_ps_t.half())
+                if bh is not None:                                 # (recipe) the contact counts before the decision
+                    bh_c0 = env.sim.contact_counts[lid].clone()
                 out, p, (xw_, yw_, pw_) = drv.decision(torch.tanh(u), p, charge=newp if hold else None,
                                                        charge_from=roll_cf if roll_on else None, charge_to=roll_ct if roll_on else None,
                                                        opp_planned=pc_orc)
+                if bh is not None:
+                    # each box's encounters: their results (the critic's history input) and the re-encounter counts
+                    _dc = (env.sim.contact_counts[lid] - bh_c0).clamp_min(0)
+                    _ds, _lv, _pos = box_along(env, pr.goal, lid)
+                    bh.step(_ds, _lv, _pos, env.sim.state[lid, :2].float(), _dc[:, 1] > 0, _dc[:, 4] > 0, out["restarted"],
+                            torch.ones(Bl, dtype=torch.bool, device=dev))
+                    if mon is not None:                            # (recipe) is the car slowing down for the boxes
+                        _st = env.sim.state[lid].float()
+                        _c, _s = torch.cos(_st[:, 2])[:, None], torch.sin(_st[:, 2])[:, None]
+                        _cr = env.sim.corners.float()
+                        _px = _st[:, None, 0] + _cr[None, :, 0] * _c - _cr[None, :, 1] * _s
+                        _py = _st[:, None, 1] + _cr[None, :, 0] * _s + _cr[None, :, 1] * _c
+                        _clr = env.procedural.clearance(torch.stack([_px, _py], -1).reshape(-1, 2),
+                                                        env.sim.eid[lid].repeat_interleave(_cr.shape[0])).view(Bl, -1).amin(1)
+                        _tid = env.sim.tid[lid]
+                        _spos = pr.goal.lap[_tid].float() - pr.d_prev.float()      # [m] along the lap from the line
+                        _cn = None
+                        if others is not None:                     # another car within the empty section's reach
+                            _do = (env.sim.state[others, :2].float() - _st[:, None, :2]).norm(dim=-1)
+                            _do = torch.where(env.sim.absent[others], torch.full_like(_do, float("inf")), _do)
+                            _cn = _do.min(1).values < mon.empty
+                        mon.step(_ds, _lv, _pos, _st[:, :2], _st[:, dyn.IVX], out["lap"], _tid, out["restarted"],
+                                 _dc[:, 1] > 0, _clr, s_pos=_spos, car_near=_cn)
+                if clg is not None:                                # (recipe) reference laps driven, for the wall rate
+                    clg.drive(out["progress"], torch.ones(Bl, dtype=torch.bool, device=dev))
                 if hce_on:
                     # a hard contact in this decision (a car's only if the reward charges it, as the scenes count them) ends the
                     # return: the potential after it is left out of the shaping (terminal Phi = 0 -- exact per segment); the
@@ -3001,9 +3280,19 @@ def main(argv=None):
                         LG["ev"] += float((_hd[:, 2] * (~out["restarted"]).float())[ordm & _pres].sum())
                         LG["dec"] += float((ordm & _pres).sum())
                         _hd[:, 2] = 0.0
+                    if clg is not None:                            # (recipe contact_lagrange) walls / boxes priced, not ended
+                        _ok = (~out["restarted"]).float()
+                        _pen = clg.price(_hd[:, 0] * _ok, _hd[:, 1] * _ok)
+                        out["reward"] = out["reward"] - _pen
+                        out["contact"] = out["contact"] + _pen
+                        clg.count(_hd[:, 0] * _ok, _hd[:, 1] * _ok, ordm)
+                        _hd[:, 0] = 0.0; _hd[:, 1] = 0.0
                     _end = (_hd.sum(1) > 0) & ~out["restarted"]
-                    out["reward"] = out["reward"] - pr.shaping_w * args.gamma * pr.phi * _end.float()
-                    out["shaping"] = out["shaping"] - pr.shaping_w * args.gamma * pr.phi * _end.float()
+                    _phs = pr.shaping_w * args.gamma * pr.phi * _end.float()
+                    if drv.lap_scale is not None:                  # (recipe) the shaping in reference laps
+                        _phs = _phs * drv.lap_scale
+                    out["reward"] = out["reward"] - _phs
+                    out["shaping"] = out["shaping"] - _phs
                     HE.append(_end.float())
                 if cc_on and bool(out["restarted"].any()):         # a new episode: a new c
                     pr.cond = torch.where(out["restarted"], cc_draw(Bl), pr.cond)
@@ -3119,9 +3408,14 @@ def main(argv=None):
                         obs.plan_xy[g_l] = Dd["pol_plan_xy"][i_l]; obs.plan_v[g_l] = Dd["pol_plan_v"][i_l]
                         if pc_on:
                             obs.rel_psi[g_l] = Dd["pol_rel_psi"][i_l]; obs.prev_ok[g_l] = Dd["pol_prev_ok"][i_l]
+                        if pp_on:
+                            obs.pp[g_l] = Dd["pol_pp"][i_l]
                         r_ = env.last_result
                         r_.imu[lid[g_l]] = Dd["pol_imu"][i_l][:, None, :].to(r_.imu.dtype)
-                        if args.memory:
+                        if args.memory and reenc is not None and reenc.get("memory_start") == "zero":
+                            # (recipe) never an old policy's memory: the scene starts a lap early so this policy makes its own
+                            obs.mem_h[g_l] = 0.0
+                        elif args.memory:
                             obs.mem_h[g_l] = Dd["pol_mem"][i_l]      # what the car knew then is part of the moment
                         if aux_seen is not None:                 # and which boxes it had passed by then
                             aux_seen[g_l] = Dd["aux_seen"][i_l]; aux_prev_ds[g_l] = Dd["aux_prev_ds"][i_l]
@@ -3156,7 +3450,39 @@ def main(argv=None):
                     if drv.opp is not None and not scene_copies:
                         # (11-16) no scene from a race a copy drives in: the copy's own inputs and memory are not in a scene
                         take = take & ~drv.opp.on[opp_index[others[:, 0]]]
-                    if bool(take.any()):
+                    if reenc is not None:
+                        cum_prog += out["progress"]; sc_prog += out["progress"]
+                    if reenc is not None and bool(take.any()):
+                        # (recipe) a re-encounter scene: from about a lap before the contact -- the newest state of this episode
+                        # with the contact's place at least a lap + lap_back_m ahead (a contact in the first lap: the episode's
+                        # oldest state kept) -- run with the memory at zero through the contact's place to the next approach
+                        rows_ = torch.nonzero(take)[:, 0]
+                        kind_ = hd[rows_].argmax(1)
+                        if near_on:
+                            kind_ = torch.where(near_ev[rows_] & ~(hd[rows_][:, scene_kinds] > 0).any(1), torch.full_like(kind_, 3), kind_)
+                        L_ = pr.goal.lap[env.sim.tid[lid[rows_]]].float()
+                        need_ = L_ + float(reenc["lap_back_m"])
+                        E_ = list(lap_hist)
+                        far_pick = torch.full_like(rows_, -1); old_pick = torch.full_like(rows_, -1)
+                        for e_i in range(len(E_)):                   # oldest first
+                            same_ = E_[e_i]["p1_ep"][rows_] == ep_n[rows_]
+                            far_ = same_ & ((cum_prog[rows_] - E_[e_i]["p1_cum"][rows_]) >= need_)
+                            far_pick = torch.where(far_, torch.full_like(far_pick, e_i), far_pick)       # ends at the newest
+                            old_pick = torch.where(same_ & (old_pick < 0), torch.full_like(old_pick, e_i), old_pick)
+                        pick_ = torch.where(far_pick >= 0, far_pick, old_pick)
+                        RE["taken_lap"] += int((far_pick >= 0).sum()); RE["taken_first_lap"] += int(((far_pick < 0) & (old_pick >= 0)).sum())
+                        RE["taken_none"] += int((pick_ < 0).sum())
+                        for e_i in pick_[pick_ >= 0].unique().tolist():
+                            m_ = pick_ == e_i
+                            r_ = rows_[m_]
+                            new_ = {key: val[r_] for key, val in E_[e_i].items()}
+                            new_["hit_kind"] = kind_[m_]
+                            # [m] from the scene's start to the next approach: to the contact, a lap on, 4 m before the place
+                            new_["d_next"] = (cum_prog[r_] - E_[e_i]["p1_cum"][r_]) + L_[m_] - 4.0
+                            scene.add(new_)
+                        cool[rows_] = 0
+                        sc_new += torch.bincount(kind_[pick_ >= 0], minlength=NK).float()
+                    elif bool(take.any()):
                         rows_ = torch.nonzero(take)[:, 0]
                         k_ = torch.randint(lag_lo, lag_hi + 1, (rows_.numel(),), device=dev, generator=scene.gen)
                         k_ = torch.minimum(k_, since[rows_]).clamp(max=len(hist) - 1)
@@ -3174,6 +3500,29 @@ def main(argv=None):
                             scene.add(new_)
                         cool[rows_] = 0
                         sc_new += torch.bincount(kind_, minlength=NK).float()
+                    if reenc is not None:
+                        # (recipe) wedged: standing (< v_max) for still_s with a contact in the last contact_within_s -> a scene
+                        # from the state this decision began from (the car already wedged), memory at zero like the others
+                        _con = (env.sim.contact_counts[lid, 0:3] - con0).clamp_min(0).sum(1) > 0
+                        since_con = torch.where(_con, torch.zeros_like(since_con), since_con + 1)
+                        _ve = env.sim.state[lid, dyn.IVX].abs()
+                        still_r = torch.where(_ve < (float(st_cfg["v_max"]) if st_cfg else 0.3), still_r + 1, torch.zeros_like(still_r))
+                        if st_cfg:
+                            _st_n = int(round(float(st_cfg["still_s"]) / PS.DT))
+                            _cn_n = int(round(float(st_cfg["contact_within_s"]) / PS.DT))
+                            st_take = ((still_r == _st_n) & (since_con <= _cn_n + _st_n) & ~in_rep0 & ~out["restarted"]
+                                       & (cool >= lag_hi) & (upd >= args.scene_from) & ~take)
+                            if drv.opp is not None and not scene_copies:
+                                st_take = st_take & ~drv.opp.on[opp_index[others[:, 0]]]
+                            if bool(st_take.any()) and len(hist) > 0:
+                                r_ = torch.nonzero(st_take)[:, 0]
+                                new_ = {key: val[r_] for key, val in hist[-1].items()}
+                                new_["hit_kind"] = torch.full((r_.numel(),), stuck_kind, dtype=torch.long, device=dev)
+                                new_["d_next"] = torch.full((r_.numel(),), float("nan"), device=dev)
+                                scene.add(new_)
+                                cool[r_] = 0
+                                sc_new[stuck_kind] += float(r_.numel())
+                                RE["taken_stuck"] += int(r_.numel())
                     # 4. how the scene episodes go
                     rep_hit |= hit & in_rep0
                     ended_ = out["restarted"] & in_rep0
@@ -3181,12 +3530,29 @@ def main(argv=None):
                         g_e = torch.nonzero(ended_).flatten()           # learner i drives race i (checked at the start)
                         s_e = scene.cur[g_e]; ok_e = s_e >= 0
                         k_e = scene.data["hit_kind"][s_e[ok_e]].long()  # what the scene was taken for: wall, box, car
+                        if reenc is not None:
+                            # (recipe) did a re-encounter scene reach the next approach; did a wedged one get going (moved_m)
+                            dn_ = scene.data["d_next"][s_e[ok_e]]
+                            pg_ = sc_prog[g_e[ok_e]]
+                            fin_ = torch.isfinite(dn_)
+                            RE["ended_reenc"] += int(fin_.sum()); RE["reached_next"] += int((fin_ & (pg_ >= dn_)).sum())
+                            if stuck_kind is not None:
+                                sk_ = k_e == stuck_kind
+                                RE["ended_stuck"] += int(sk_.sum())
+                                RE["moved_stuck"] += int((sk_ & (pg_ >= float(st_cfg["moved_m"]))).sum())
                         sc_end_kind += torch.bincount(k_e, minlength=NK)
                         sc_hit_kind += torch.bincount(k_e[rep_hit[g_e][ok_e]], minlength=NK)
                         scene.report(g_e, rep_hit[g_e])
                     sc_dec += int(in_rep0.sum()); sc_end += int(ended_.sum()); sc_end_hit += int((ended_ & rep_hit).sum())
                     rep_hit &= ~out["restarted"]
                 since = torch.where(out["restarted"], torch.zeros_like(since), since + 1)
+                if reenc is not None:                             # (recipe) a new episode: its own track count and number
+                    _rs = out["restarted"]
+                    cum_prog = torch.where(_rs, torch.zeros_like(cum_prog), cum_prog)
+                    sc_prog = torch.where(_rs, torch.zeros_like(sc_prog), sc_prog)
+                    ep_n = ep_n + _rs.long()
+                    still_r = torch.where(_rs, torch.zeros_like(still_r), still_r)
+                    since_con = torch.where(_rs, torch.full_like(since_con, 10 ** 6), since_con)
                 if stall_on:
                     _ve = env.sim.state[lid, dyn.IVX].abs()
                     still_n = torch.where(out["restarted"] | (_ve >= 0.3), torch.zeros_like(still_n), still_n + 1)
@@ -3519,7 +3885,7 @@ def main(argv=None):
                 with torch.no_grad():
                     rec_ = actor.pred_feed(aux_box["pred_q"])
                     pfd.append(float((rec_ - pin_).abs().mean())); pfd_p.append(float((rec_[:, 0] - pin_[:, 0]).abs().mean()))
-                    ls_ = torch.maximum(actor.log_std, actor.log_std_floor).expand(mb_.numel(), -1)
+                    ls_ = actor.eff_log_std().expand(mb_.numel(), -1)
                     fu_ = bFULL[mb_] if roll_on else None
                     fr_ = actor.mem_trunk(fflat_, hcat_, rec_, pc_); a1r_ = actor.trunk_a1
                     if intent_on:
@@ -4225,6 +4591,16 @@ def main(argv=None):
                "tail_loss": (sum(cls_) / len(cls_)) if cls_ else None, "tail_next_05": (sum(ce5) / len(ce5)) if ce5 else None,
                "tail_driven_10": (sum(ce10) / len(ce10)) if ce10 else None, "tail_trunk_ratio": (sum(tr_ratio) / len(tr_ratio)) if tr_ratio else None, "tail_alpha": tail_alpha if args.tail_trunk else None, "near_share": float(near_sum.mean()) / T, "hold_end_wall": float(hb_wall.sum()), "hold_end_box": float(hb_box.sum()),
                "std": [round(float(x), 3) for x in actor.log_std.detach().exp()],
+               # (P1) the std the policy actually samples with (the floor applied), and the response's observation delay so far
+               "std_eff": ([round(float(x), 3) for x in actor.eff_log_std().detach().exp()] if hasattr(actor, "eff_log_std") else None),
+               "resp": ({**env.sim.ideal_resp.obs_stats(), "scale": float(env.sim.ideal_resp.scale)}
+                        if getattr(env.sim, "ideal_resp", None) is not None else None),
+               # (recipe) box encounters this update (re-encounters of a box touched at the last encounter, the re-hit ratio,
+               # the share of decisions closing on such a box) and how the re-encounter / wedged scenes went
+               "box_hist": (bh.stats() if bh is not None else None),
+               "monitor": (mon.stats() if mon is not None else None),
+               "contact_lagrange": (clg.update(float(bh.n_enc)) if clg is not None else None),
+               "reenc": ({k_: v_ for k_, v_ in RE.items() if k_ != "k"} if reenc is not None else None),
                "aux_loss": (sum(als) / len(als)) if als else None, "aux_acc": (sum(aac) / len(aac)) if aac else None,
                "aux_far_recall": (sum(aac_far) / len(aac_far)) if aac_far else None,
                "aux_present": (sum(akn) / len(akn)) if akn else None,   # share of decisions with a box in the target
@@ -4286,7 +4662,7 @@ def main(argv=None):
         if cm_on:
             # (11-25) --commit-plan: "std" stays the per-output std (each step's marginal under the coefficient noise, what the
             # site and tools read), "std_coef" the coefficients' own [turn deg 0..9, speed deg 0..9]
-            _ls_eff = torch.maximum(actor.log_std, actor.log_std_floor).detach()
+            _ls_eff = actor.eff_log_std().detach()
             row.update(cm_log, cm_w=cm_w, std=[round(float(x), 3) for x in PC.step_std(_ls_eff, cm_Q)],
                        std_coef=[round(float(x), 3) for x in _ls_eff.exp()])
         if car_on or drv.opp is not None:
@@ -4399,6 +4775,17 @@ def main(argv=None):
             row.update(contact_cond_gmean=float(_cv.log().mean().exp()), contact_cond_lo=float(_cv.min()),
                        contact_cond_hi=float(_cv.max()))
         log.write(json.dumps(row) + "\n"); log.flush()
+        if bh is not None:                                          # (recipe) per update
+            bh.reset_counts()
+            print(f"[plan_rl] 상자 만남(--recipe): {json.dumps(row['box_hist'])}", flush=True)
+        if mon is not None:
+            mon.reset_counts()
+            print(f"[plan_rl] 느려짐 감시(--recipe): {json.dumps(row['monitor'])}", flush=True)
+        if clg is not None:
+            print(f"[plan_rl] 벽·상자 접촉 승수(--recipe): {json.dumps(row['contact_lagrange'])}", flush=True)
+        if reenc is not None:
+            print(f"[plan_rl] 다시 만남·끼임 장면(--recipe): {json.dumps(row['reenc'])}", flush=True)
+            _k = RE["k"]; RE.clear(); RE["k"] = _k
         print(f"[{time.strftime('%H:%M')}] 업데이트 {upd} | 바퀴 {row['laps_per_min']:.2f}/분 | 속도 {row['speed']:.2f} m/s | 멈춤 "
               f"{row['stopped'] * 100:.0f} % " + (f"(서 있는 벌점 {row['stall_s_per_min']:.1f} s/분) " if args.stall_s > 0 else "")
               + f"| 접촉 벽 {row['contacts_wall_per_min']:.2f} 상자 {row['contacts_prop_per_min']:.2f} 차 "
@@ -4474,7 +4861,8 @@ def main(argv=None):
         if (upd % args.save_every == 0 or upd == args.updates) and args.dist_rank == 0:
             torch.save({"actor": actor.state_dict(), "critic": critic.state_dict(), "args": vars(args), "world": vars(world),
                         "priv_dim": priv_dim, "beams": obs.beams, "update": upd, "format": FORMAT3 if v3 else FORMAT2 if v2 else "plan_steps",
-                        **({"roll_c": grow_c} if grow_on else {})},
+                        **({"roll_c": grow_c} if grow_on else {}),
+                        **({"exec_response_config": resp_cfg} if resp_cfg is not None else {})},   # (P1) what it trained under
                        os.path.join(run, f"plan_u{upd}.pt"))
         if grow_on:
             # (11-22) --roll-grow: one more step committed once laps/min (the last 3 updates) is back to keep x its level before

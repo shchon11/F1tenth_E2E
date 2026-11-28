@@ -1462,11 +1462,23 @@ class F1VecEnv:
                 self._tw_carry = plan_tw.Carry(self.B, self.sim.control_dt, self.device, grip=e.learner_plan == "tw5g")
             self._tw_amax = None                            # tw5g: (G, V) steady-state lateral acceleration of MAP's table
 
-    def enable_ideal(self, lag: bool = False, turn=None, learner: bool = True) -> None:
+    def enable_ideal(self, lag: bool = False, turn=None, learner: bool = True, resp=None, resp_nominal: bool = False,
+                     resp_seed: Optional[int] = None) -> None:
         """Ideal execution for the learner's rows (11-07 redesign): set `ideal_cmd` (B, 2) -- steering [rad], speed [m/s,
         signed] -- before every `step` and the rows drive exactly that (`Sim.ideal_rows`), contacts resolved as usual.
         Before the first step / graph capture: the roll reads the flag when it is compiled. `learner` False (11-24, an exam
-        whose learner MAP drives): only the `ideal_extra` rows drive exactly (a frozen copy of the policy as the other car)"""
+        whose learner MAP drives): only the `ideal_extra` rows drive exactly (a frozen copy of the policy as the other car)
+        `resp` (P1, 2026-11-29): ideal execution + the car's response (`exec_response`): a config dict / json path / True (the
+        default file). The command goes through the car's delays and lags before the kinematic bicycle, and a new plan reaches
+        the car after the observation delay (`exec_response.CarResponse.new_plan`, which the caller calls every decision).
+        `resp_nominal`: every car the nominal values (no randomisation)."""
+        if resp is not None and resp is not False:
+            if lag:
+                raise ValueError("enable_ideal: lag (plan_steps3) and resp (the car's response) are two ways of the same thing")
+            from .exec_response import CarResponse, load_config
+            self.sim.set_ideal_response(CarResponse(load_config(resp), self.B, self.device, self.sim.dt, self.sim.control_dt,
+                                                    seed=int(self.cfg.sim.seed if resp_seed is None else resp_seed),
+                                                    nominal=resp_nominal))
         self.ideal_learner = bool(learner)
         self.sim.ideal_rows = self.learner.clone() if learner else torch.zeros_like(self.learner)
         self.ideal_cmd = torch.zeros(self.B, 2, device=self.device)
@@ -3399,6 +3411,9 @@ class F1VecEnv:
             m_i = self._ideal_mask()
             self.sim.ideal_rows.copy_(m_i)
             cmd = torch.where(m_i[:, None], self.ideal_cmd, cmd)
+            if getattr(self.sim, "ideal_resp", None) is not None:
+                # (P1) the observation delay: inside it a new plan has not reached the car, the last plan's next command goes on
+                cmd = self.sim.ideal_resp.on_step(cmd, m_i)
         steer_norm = cmd[:, 0] / self.s_max
         r = self.sim.step(cmd)
         self.last_cmd = cmd

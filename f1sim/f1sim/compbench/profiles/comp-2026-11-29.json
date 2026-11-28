@@ -1,0 +1,11 @@
+{
+  "name": "comp-2026-11-29",
+  "version": "1.0.0",
+  "description": "The re-identified competition car (2026-11-29): f1sim/profiles/default_comp_car_pre_place.yaml's values (car values from the August competition bags + the pre-competition venue, 11-28 re-identification; not its scanner place, which is the driver's), command delay 0.033 s (library/cars/traxxas-slash-4x4.car.yaml, corrected by the 11-29 delay budget), every value the profile identified whose code default range is absolute pinned at its value (front grip ratio 1.04, servo lag 0.0298 s, command delay 0.033 s, motor lag 0.053 s, LiDAR noise 0.0044 m, LiDAR height 0.11 m), the profile's own ranges (friction x0.88-1.35, steering trim -0.035..-0.01 rad), every other parameter the code's default randomisation. Friction is drawn (state_rl.build_env friction 'config'), the MAP steering table is servo-neutral (core fix 11-29), and learned drivers decode their plans with the limits of the car they trained on.",
+  "physics_profile": "default_comp_car_pre_place",
+  "pin_identified": true,
+  "friction": "config",
+  "plan_limits": "trained",
+  "cfg": {"actuator.cmd_delay": 0.033},
+  "ranges": {}
+}

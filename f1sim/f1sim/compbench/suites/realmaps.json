@@ -1,7 +1,7 @@
 {
  "name": "realmaps",
- "version": "1.0.0",
- "purpose": "competition-map suite (2026-11-29, docs/pm/maps-register-2026-11-29): the training venue (IFAC 2026, k26scan with the exam3 layouts, as in dev) plus every competition track now in the catalogue as the unseen floors -- replacing dev's lab12x16 / lab16x07, which were pre-competition test floors, not competition tracks. Boxed where the lane allows it (min width >= 1.2 m and median width >= 1.6 m, the course file's rule), box-free otherwise. All floors with smoothed walls ('+smooth'); the registered maps carry their own centre line (the loop the race ran) and race direction. NOT RUNNABLE YET: every new bank is still to be built and frozen (bank_sha256 null, 'build' gives the commands); compbench refuses an unfrozen bank.",
+ "version": "2.0.0",
+ "purpose": "competition-map suite (2026-11-29, docs/pm/maps-register-2026-11-29, measured in docs/pm/compbench2-2026-11-29): the training venue (IFAC 2026, k26scan with the exam3 layouts, as in dev) plus the 12 other competition tracks scanned at the venue (FILTER.md) as unseen floors. Boxed where the lane allows it (min width >= 1.2 m and median >= 1.6 m, the course file's rule), box-free otherwise. All floors with smoothed walls ('+smooth'). DEVELOPMENT suite: banks seed 20261129, sessions seed 20261129; realmaps_confirm.json is the same design with other layouts and seeds, for final verdicts only.",
  "world": "f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json",
  "host_ckpt": "~/f1sim_runs/pick_scan31b_u475/state_latest.pt",
  "host_ckpt_note": "baselines drive through exam_record.py, which needs a plan_steps2 checkpoint of this world for its loop (its plan is computed and never reaches the car; it also sets the LiDAR place 0.12555 m, the same for every November checkpoint)",
@@ -22,7 +22,7 @@
   "remove_at": 60,
   "M": 10,
   "map": "k26scan",
-  "matches": 128,
+  "matches": 512,
   "rule": "first to M laps (own laps from own start when half a lap apart; one common line = the leading car's otherwise) within the time limit wins; if neither, the one further along wins (ties within 0.5 m = half a win)",
   "starts": {
    "half_lap": "REPRESENTATIVE (preset roboracer-korea-1v1): opposite sides of the lap, both standing, own laps from own line, no yield duty",
@@ -32,70 +32,19 @@
    {
     "id": "selfcopy",
     "kind": "race4",
-    "ref": "~/f1sim_runs/exam4_ref/plan_u500.pt",
+    "ref": "self",
     "paces": [
-     0.7,
      0.8,
      0.9,
-     0.95
+     0.95,
+     1.0
     ],
-    "note": "a frozen copy of scan31b u500 at 0.70-0.95 of its pace; exam_record's race4 runs the copy on IDEAL execution whatever the condition (a known bias: ~9 % faster than the same pace under MAP), its starts are half a lap or 5 m behind (no side-by-side), half the matches boxed"
-   },
-   {
-    "id": "ftg_k26comp",
-    "kind": "slot",
-    "slot": {
-     "kind": "ftg"
-    },
-    "settings_from": "baseline_settings korea_2026_competition race",
-    "options": {
-     "max_speed": 7.210195504919446,
-     "safety_radius": 17,
-     "max_lidar_dist": 8.086843513821734,
-     "track_width": 1.691335212526323,
-     "radius_mode": "stopping_passable",
-     "r_min": 0.7126292306388392,
-     "r_max": 4.532010673481452,
-     "t_react": 0.39939999594014036,
-     "a_brake": 7.091946230811433,
-     "scan_quantile": 0.6041039357596871,
-     "scan_gain": 0.4625910516959505,
-     "gap_margin": 0.23808984327171676,
-     "target": "middle"
-    },
-    "note": "Follow-the-Gap tuned on the neighbouring map (audit C's opponent)"
-   },
-   {
-    "id": "forzaeth_default",
-    "kind": "slot",
-    "slot": {
-     "kind": "forzaeth"
-    },
-    "note": "the env's ForzaETH opponent (simplified spliner on the min-time line with limits 7 / 6.5 / 4, the other car's true state): an opponent slot takes no stack settings, so it cannot be the tuned modular stack (audit C's opponent)"
-   },
-   {
-    "id": "disparity_k26comp",
-    "kind": "slot",
-    "slot": {
-     "kind": "disparity"
-    },
-    "options": {
-     "top_speed": 6.453021953060854,
-     "tolerance": 0.29687918259014723,
-     "disparity_threshold": 0.46406729689975434,
-     "side_margin": 0.21676999577629208,
-     "d_near": 0.5594246213552496,
-     "d_mid": 2.2376984854209985,
-     "d_far": 6.713095456262995,
-     "v_min": 0.8937097468575695
-    },
-    "note": "Disparity Extender, korea_2026_competition solo setting; only if it qualifies"
+    "note": "a frozen copy of the DRIVER ITSELF at 0.8 / 0.9 / 0.95 / 1.0 of its pace (exam_record race4, plan_rl.SelfOpponents). exam_record runs the copy on IDEAL execution whatever the condition (not changed here: it is not the same execution as our car's MAP)"
    }
   ],
   "not_runnable": "the October v2 policy as an opponent: opponent_pool._observation_of refuses it in this world's env (it emits 8 action dimensions, the env's cars take 10) -- past checkpoints race only as race4 copies (plan_steps2)",
   "maps": [
-   "k26scan",
-   "lab12x16"
+   "k26scan"
   ],
   "preset": {
    "name": "roboracer-korea-1v1",
@@ -106,23 +55,29 @@
    "note": "the representative rule (PM 11-28); side_by_side (30 cm, same line) is auxiliary"
   },
   "catch_up": "a car catches the other when it first comes within 3 m behind it along the track; after that: contacts, time lost against its own pace before the catch, passes, and the result",
-  "opponents_rule": "1v1 tables use the self-copy and only the opponents that pass the qualification table (python -m f1sim.compbench qualify); the old opponents are not tuned further (PM 11-28: rebuilding them is a separate task)"
+  "opponents_rule": "1v1 tables use the self-copy and only the opponents that pass the qualification table (python -m f1sim.compbench qualify); the old opponents are not tuned further (PM 11-28: rebuilding them is a separate task)",
+  "note_matches": "race4: 512 races (n_env 1024) = 16 conditions (start half-lap / 5 m behind x 4 paces x boxed / empty) x 32 -> 64 half-lap races per pace (32 boxed, 32 empty)"
  },
  "conditions": {
   "ideal": {
    "mode": "ideal",
-   "profile": "real-2026-11",
-   "note": "the plan driven exactly (kinematic, no delay / servo lag / tyre forces): the training condition, reference only; meaningless for baselines (they publish commands) and for v2 policies"
+   "profile": "comp-2026-11-29",
+   "note": "the plan driven exactly (kinematic, no delay / servo lag / tyre forces): the training condition, reference only; meaningless for baselines and v2 policies"
   },
   "real": {
    "mode": "map",
-   "profile": "real-2026-11",
-   "note": "REPRESENTATIVE: MAP follows the plan, full dynamics, the default randomisation"
+   "profile": "comp-2026-11-29",
+   "note": "REPRESENTATIVE: the re-identified car (default_comp_car_pre_place + command delay 0.033 s), MAP follows the plan through a servo-neutral steering table, plans decoded with the trained car's limits"
   },
   "stress": {
    "mode": "map",
-   "profile": "stress-2026-11",
-   "note": "real + pessimistic friction / delay / servo / LiDAR noise"
+   "profile": "comp-stress-2026-11-29",
+   "note": "real + pessimistic friction / front-rear grip ratio / delay (+ per-command jitter) / servo / LiDAR noise"
+  },
+  "legacy": {
+   "mode": "map",
+   "profile": "real-2026-11",
+   "note": "the old default physics (params.py, friction pinned x1.0 / front 0.92) exactly as dev's 'real': the bridge to the 11-28 tables"
   }
  },
  "scoring": {
@@ -151,7 +106,7 @@
    "sessions": 64,
    "boxes": true,
    "role": "UNSEEN competition floor: ICCAS 2025 (course kr25-iccas, real:korea_2025_iccas+duct); lap / width: see the course file; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:korea_2025_iccas+duct+smooth' /data/compbench/banks/realmaps_korea_2025_iccas_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_korea_2025_iccas_refline.npz /data/compbench/banks/realmaps_korea_2025_iccas 64 20261129 'real:korea_2025_iccas+duct+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_korea_2025_iccas  # -> bank_sha256"
+   "build": "python -m f1sim.compbench.layouts refline 'real:korea_2025_iccas+duct+smooth' /data/compbench/banks/realmaps_korea_2025_iccas_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_korea_2025_iccas_refline.npz /data/compbench/banks/realmaps_korea_2025_iccas 64 20261129 'real:korea_2025_iccas+duct+smooth'"
   },
   {
    "id": "icra2022",
@@ -161,7 +116,7 @@
    "sessions": 64,
    "boxes": true,
    "role": "UNSEEN competition floor: ICRA 2022 (course icra2022, real:icra2022+duct); lap / width: see the course file; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:icra2022+duct+smooth' /data/compbench/banks/realmaps_icra2022_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2022_refline.npz /data/compbench/banks/realmaps_icra2022 64 20261129 'real:icra2022+duct+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_icra2022  # -> bank_sha256"
+   "build": "python -m f1sim.compbench.layouts refline 'real:icra2022+duct+smooth' /data/compbench/banks/realmaps_icra2022_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2022_refline.npz /data/compbench/banks/realmaps_icra2022 64 20261129 'real:icra2022+duct+smooth'"
   },
   {
    "id": "iv2026",
@@ -181,7 +136,7 @@
    "sessions": 64,
    "boxes": true,
    "role": "UNSEEN competition floor: ICRA 2026 Classic (course icra2026-classic, library/course_maps/icra2026 (icra2026_classic.yaml, icra2026_classic_centerline.csv, original/icra2026_classic/, source.yaml)); lap 81.2 m, min width 1.38 m, median width 2.13 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:icra2026_classic+smooth' /data/compbench/banks/realmaps_icra2026_classic_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2026_classic_refline.npz /data/compbench/banks/realmaps_icra2026_classic 64 20261129 'real:icra2026_classic+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_icra2026_classic  # -> bank_sha256"
+   "build": "python -m f1sim.compbench.layouts refline 'real:icra2026_classic+smooth' /data/compbench/banks/realmaps_icra2026_classic_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2026_classic_refline.npz /data/compbench/banks/realmaps_icra2026_classic 64 20261129 'real:icra2026_classic+smooth'"
   },
   {
    "id": "icra2025",
@@ -201,7 +156,7 @@
    "sessions": 64,
    "boxes": true,
    "role": "UNSEEN competition floor: PNU-HYUNSONG Championship 2025 (course pnu2025, library/course_maps/pnu2025 (pnu2025.yaml, pnu2025_centerline.csv, original/pnu2025/, source.yaml)); lap 45.0 m, min width 1.48 m, median width 2.05 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:pnu2025+smooth' /data/compbench/banks/realmaps_pnu2025_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_pnu2025_refline.npz /data/compbench/banks/realmaps_pnu2025 64 20261129 'real:pnu2025+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_pnu2025  # -> bank_sha256"
+   "build": "python -m f1sim.compbench.layouts refline 'real:pnu2025+smooth' /data/compbench/banks/realmaps_pnu2025_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_pnu2025_refline.npz /data/compbench/banks/realmaps_pnu2025 64 20261129 'real:pnu2025+smooth'"
   },
   {
    "id": "iccas2024",
@@ -211,7 +166,7 @@
    "sessions": 64,
    "boxes": true,
    "role": "UNSEEN competition floor: ICCAS 2024 (course iccas2024, library/course_maps/iccas2024 (iccas2024.yaml, iccas2024_centerline.csv, original/iccas2024/, source.yaml)); lap 42.4 m, min width 1.48 m, median width 2.36 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:iccas2024+smooth' /data/compbench/banks/realmaps_iccas2024_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_iccas2024_refline.npz /data/compbench/banks/realmaps_iccas2024 64 20261129 'real:iccas2024+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_iccas2024  # -> bank_sha256"
+   "build": "python -m f1sim.compbench.layouts refline 'real:iccas2024+smooth' /data/compbench/banks/realmaps_iccas2024_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_iccas2024_refline.npz /data/compbench/banks/realmaps_iccas2024 64 20261129 'real:iccas2024+smooth'"
   },
   {
    "id": "iv2024",
@@ -221,7 +176,7 @@
    "sessions": 64,
    "boxes": true,
    "role": "UNSEEN competition floor: IV 2024 (course iv2024, library/course_maps/iv2024 (iv2024.yaml, iv2024_centerline.csv, original/iv2024/, source.yaml)); lap 46.0 m, min width 1.31 m, median width 1.82 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:iv2024+smooth' /data/compbench/banks/realmaps_iv2024_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_iv2024_refline.npz /data/compbench/banks/realmaps_iv2024 64 20261129 'real:iv2024+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_iv2024  # -> bank_sha256"
+   "build": "python -m f1sim.compbench.layouts refline 'real:iv2024+smooth' /data/compbench/banks/realmaps_iv2024_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_iv2024_refline.npz /data/compbench/banks/realmaps_iv2024 64 20261129 'real:iv2024+smooth'"
   },
   {
    "id": "cdc2024",
@@ -231,7 +186,7 @@
    "sessions": 64,
    "boxes": true,
    "role": "UNSEEN competition floor: CDC 2024 (course cdc2024, library/course_maps/cdc2024 (cdc2024.yaml, cdc2024_centerline.csv, original/cdc2024/, source.yaml)); lap 34.7 m, min width 1.6 m, median width 2.28 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:cdc2024+smooth' /data/compbench/banks/realmaps_cdc2024_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_cdc2024_refline.npz /data/compbench/banks/realmaps_cdc2024 64 20261129 'real:cdc2024+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_cdc2024  # -> bank_sha256"
+   "build": "python -m f1sim.compbench.layouts refline 'real:cdc2024+smooth' /data/compbench/banks/realmaps_cdc2024_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_cdc2024_refline.npz /data/compbench/banks/realmaps_cdc2024 64 20261129 'real:cdc2024+smooth'"
   },
   {
    "id": "icra2023_long",
@@ -241,7 +196,7 @@
    "sessions": 64,
    "boxes": true,
    "role": "UNSEEN competition floor: ICRA 2023 긴 배치 (course icra2023-long, library/course_maps/icra2023 (icra2023_long.yaml, icra2023_long_centerline.csv, original/icra2023_long/, source.yaml)); lap 59.4 m, min width 1.46 m, median width 1.98 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:icra2023_long+smooth' /data/compbench/banks/realmaps_icra2023_long_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2023_long_refline.npz /data/compbench/banks/realmaps_icra2023_long 64 20261129 'real:icra2023_long+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_icra2023_long  # -> bank_sha256"
+   "build": "python -m f1sim.compbench.layouts refline 'real:icra2023_long+smooth' /data/compbench/banks/realmaps_icra2023_long_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2023_long_refline.npz /data/compbench/banks/realmaps_icra2023_long 64 20261129 'real:icra2023_long+smooth'"
   },
   {
    "id": "icra2023_short",
@@ -251,7 +206,7 @@
    "sessions": 64,
    "boxes": true,
    "role": "UNSEEN competition floor: ICRA 2023 짧은 배치 (course icra2023-short, library/course_maps/icra2023 (icra2023_short.yaml, icra2023_short_centerline.csv, original/icra2023_short/, source.yaml)); lap 50.3 m, min width 1.39 m, median width 1.73 m; 64 layouts x 3 boxes on the course centre line, judged passable (min-time line, 0.10 m clearance), one session each",
-   "build": "python -m f1sim.compbench.layouts refline 'real:icra2023_short+smooth' /data/compbench/banks/realmaps_icra2023_short_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2023_short_refline.npz /data/compbench/banks/realmaps_icra2023_short 64 20261129 'real:icra2023_short+smooth' && python -m f1sim.compbench.layouts sha /data/compbench/banks/realmaps_icra2023_short  # -> bank_sha256"
+   "build": "python -m f1sim.compbench.layouts refline 'real:icra2023_short+smooth' /data/compbench/banks/realmaps_icra2023_short_refline.npz && python -m f1sim.compbench.layouts bounded f1sim/f1sim/learn/configs/plan_world_korea26scan_qual.json /data/compbench/banks/realmaps_icra2023_short_refline.npz /data/compbench/banks/realmaps_icra2023_short 64 20261129 'real:icra2023_short+smooth'"
   },
   {
    "id": "german2022",
@@ -264,5 +219,5 @@
    "build": "python -m f1sim.compbench.layouts empty 'real:german_open2022+smooth' /data/compbench/banks/empty_german_open2022 && python -m f1sim.compbench.layouts sha /data/compbench/banks/empty_german_open2022  # -> bank_sha256"
   }
  ],
- "map_rule": "unseen floors = every competition course in library/courses except the training venue; boxed iff the course file opens random layouts (min width >= 1.2 m and median >= 1.6 m)"
+ "map_rule": "unseen floors = every competition course in library/courses except the training venue; boxed iff the course file opens random layouts (min width >= 1.2 m and median >= 1.6 m); progress (laps, distance, DNF) from the walls-only distance field where its lap is >= 0.8 of the course's centre line, else from the course's centre line (score.FIELD_MIN_RATIO)"
 }

@@ -125,6 +125,195 @@ def n_layouts(bank_dir):
     return int(e["sid"].shape[0])
 
 
+#: (11-29, compbench2) the walls-only distance field is the progress measure where its lap is at least this share of the
+#: course's centre line; below it the field does not follow the course (measured: ICRA 2026 Classic 0.61, ICRA 2023 long
+#: 0.45, German Open 2022 0.17 -- a lane narrower than the field's 1.0 m route or gaps between the course's cones; every
+#: other map 0.82-0.95 with the distance left falling all the way round) and the course's own centre line is used instead
+FIELD_MIN_RATIO = 0.8
+_CL_CACHE = {}
+
+
+def course_line(track: str, step: float = 0.05):
+    """(points (N, 2), arc length at each (N,), lap length) of `track`'s centre line in the race direction, resampled every
+    `step` m (the loader's line: a registered course's own centre line csv, else the traced one)"""
+    if track in _CL_CACHE:
+        return _CL_CACHE[track]
+    from f1sim import maps
+    cl = np.asarray(maps.load(track).centerline, float)
+    seg = np.linalg.norm(np.diff(np.vstack([cl, cl[:1]]), axis=0), axis=1)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    Lc = float(s[-1])
+    q = np.arange(0.0, Lc, step)
+    xy = np.stack([np.interp(q, s, np.concatenate([cl[:, 0], cl[:1, 0]])), np.interp(q, s, np.concatenate([cl[:, 1], cl[:1, 1]]))], 1)
+    _CL_CACHE[track] = (xy, q, Lc)
+    return _CL_CACHE[track]
+
+
+def centerline_rem(xy, rs, line, win=3.0, jump=1.5):
+    """(T+1, B) [m] the distance left to the centre line's start along it, the field's stand-in: each snapshot's nearest
+    centre-line point within `win` m (along the line) of the last one -- the whole line again after a restart or when
+    nothing within `win` is closer than `jump` m"""
+    cl, s_cl, Lc = line
+    xy = np.asarray(xy, float)
+    T1, B = xy.shape[:2]
+    rem = np.full((T1, B), np.nan)
+    prev = None
+    ar = np.arange(B)
+    for t in range(T1):
+        p = xy[t]
+        d2 = ((p[:, None, :] - cl[None]) ** 2).sum(-1)
+        jg = d2.argmin(1)
+        if prev is None:
+            j = jg
+        else:
+            ds = np.abs(np.mod(s_cl[None] - prev[:, None] + 0.5 * Lc, Lc) - 0.5 * Lc)
+            dw = np.where(ds <= win, d2, np.inf)
+            jw = dw.argmin(1)
+            bad = dw[ar, jw] > jump ** 2
+            if 0 < t <= rs.shape[0]:
+                bad |= rs[t - 1]
+            j = np.where(bad, jg, jw)
+        prev = s_cl[j]
+        rem[t] = np.mod(Lc - prev, Lc)
+    return rem
+
+
+SPIN_BETA_DEG, SPIN_MIN_SPEED, SPIN_GAP_S = 45.0, 1.0, 1.0
+
+
+def spins(vx, vy, dt):
+    """(11-29, the new simulator server's rule `server.quali.QualiSession._spin_check`) spin events of one session: body slip
+    angle atan2(vy, max(|vx|, 0.3)) beyond 45 deg at more than 1 m/s; a new event once the condition was off for >= 1 s"""
+    beta = np.degrees(np.arctan2(vy, np.maximum(np.abs(vx), 0.3)))
+    on = (np.abs(beta) > SPIN_BETA_DEG) & (np.hypot(vx, vy) > SPIN_MIN_SPEED)
+    n, last = 0, -1e9
+    for k in np.nonzero(on)[0]:
+        if k * dt - last >= SPIN_GAP_S:
+            n += 1
+        last = k * dt
+    return n
+
+
+# ------------------------------------------------------------------------------------------- re-contact (11-29, PM)
+#: (docs/pm/memory-use-2026-11-29, its "목표 지표") an ENCOUNTER = a run of decisions with the car's centre within 2.0 m of a
+#: box's centre (the box where it stood at the session start), before the removal; a box contact onset (weak or hard) belongs to
+#: the box whose outline is nearest the car body after that decision, and to that box's encounter containing it (else the
+#: nearest in time) -- ideal-collisions-2026-11-28/scripts/events.py (encounters, attach_contacts), ported here unchanged.
+#: Per session, over consecutive encounters of the same box: pairs after a touched encounter (re_nc) and how many were touched
+#: again (re_cc); pairs after a clean one (re_nn, second encounter on) and how many were touched (re_cn); hard contacts with a
+#: box already touched this session (rehard).
+ENC_NEAR = 2.0
+
+
+def _body(x, y, yaw, hl, hw):
+    c, s_ = np.cos(yaw), np.sin(yaw)
+    q = np.array([[hl, hw], [hl, -hw], [-hl, -hw], [-hl, hw]])
+    return np.stack([x + q[:, 0] * c - q[:, 1] * s_, y + q[:, 0] * s_ + q[:, 1] * c], -1)
+
+
+def _pt_seg(p, a, b):
+    ab = b - a
+    t = np.clip(((p - a) * ab).sum(-1) / np.maximum((ab * ab).sum(-1), 1e-12), 0, 1)
+    return np.linalg.norm(p - (a + t[..., None] * ab), axis=-1)
+
+
+def _signed_clear(A, Bp):
+    """A (4, 2) a car body, Bp (M, 2) a convex box outline -> signed clearance [m] (apart: distance; overlapping: -SAT depth)"""
+    ea = np.roll(A, -1, 0) - A
+    eb = np.roll(Bp, -1, 0) - Bp
+    na = np.stack([-ea[:, 1], ea[:, 0]], -1); na /= np.linalg.norm(na, axis=-1, keepdims=True) + 1e-12
+    nb = np.stack([-eb[:, 1], eb[:, 0]], -1); nb /= np.linalg.norm(nb, axis=-1, keepdims=True) + 1e-12
+    axes = np.concatenate([na, nb], 0)
+    pa, pb = A @ axes.T, Bp @ axes.T
+    sat = np.maximum(pb.min(0) - pa.max(0), pa.min(0) - pb.max(0)).max()
+    if sat <= 0:
+        return float(sat)
+    d1 = _pt_seg(A[:, None, :], Bp[None, :, :], np.roll(Bp, -1, 0)[None, :, :]).min()
+    d2 = _pt_seg(Bp[:, None, :], A[None, :, :], np.roll(A, -1, 0)[None, :, :]).min()
+    return float(min(d1, d2))
+
+
+def _boxes(z, fp, t, b):
+    """z: a dict of the record's sid, pose, fp_<k> arrays and its file list"""
+    out = []
+    for j, k in enumerate(z["sid"][t, b]):
+        if k < 0 or f"fp_{int(k)}" not in z["files"]:
+            continue
+        if int(k) not in fp:
+            fp[int(k)] = z[f"fp_{int(k)}"].astype(float)
+        q, p = fp[int(k)], z["pose"][t, b, j]
+        c, s_ = np.cos(p[2]), np.sin(p[2])
+        out.append(np.stack([p[0] + q[:, 0] * c - q[:, 1] * s_, p[1] + q[:, 0] * s_ + q[:, 1] * c], 1))
+    return out
+
+
+def recontact(z, st, d, b, rm_k, hl, hw, fp):
+    """(per-session counts dict, encounters) of session b (see ENC_NEAR's note)"""
+    T = min(d.shape[0], rm_k)
+    enc = []
+    for j, P in enumerate(_boxes(z, fp, 0, b)):
+        c = P.mean(0)
+        near = np.linalg.norm(st[:T, b, :2] - c[None], axis=1) < ENC_NEAR
+        if not near.any():
+            continue
+        idx = np.nonzero(near)[0]
+        for r in np.split(idx, np.nonzero(np.diff(idx) > 1)[0] + 1):
+            enc.append(dict(j=j, t0=max(0, int(r[0]) - 1), t1=min(T - 1, int(r[-1]) + 1), any=0, hard=0))
+    for col, key in ((1, "any"), (4, "hard")):
+        for t in np.nonzero(d[:T, b, col] > 0)[0]:
+            polys = _boxes(z, fp, t, b)
+            if not polys:
+                continue
+            body = _body(*st[min(t + 1, st.shape[0] - 1), b, :3], hl, hw)
+            j = int(np.argmin([_signed_clear(body, P) for P in polys]))
+            cand = [e for e in enc if e["j"] == j]
+            if not cand:
+                continue
+            e = min(cand, key=lambda e: 0 if e["t0"] <= t <= e["t1"] else min(abs(t - e["t0"]), abs(t - e["t1"])))
+            e[key] += 1
+    out = dict(enc_n=len(enc), re_nc=0, re_cc=0, re_nn=0, re_cn=0, rehard=0)
+    by = {}
+    for e in enc:
+        by.setdefault(e["j"], []).append(e)
+    for L in by.values():
+        L.sort(key=lambda e: e["t0"])
+        ever = False
+        for i, e in enumerate(L):
+            c = (e["any"] > 0) or (e["hard"] > 0)
+            if i > 0:
+                pc = (L[i - 1]["any"] > 0) or (L[i - 1]["hard"] > 0)
+                if pc:
+                    out["re_nc"] += 1; out["re_cc"] += int(c)
+                else:
+                    out["re_nn"] += 1; out["re_cn"] += int(c)
+            if ever and e["hard"] > 0:
+                out["rehard"] += 1
+            ever = ever or c
+    return out, enc
+
+
+def recontact_stats(rows):
+    """(re-contact rate %, re-contact ratio, re-hard per boxed session, pairs after a touch) over session rows"""
+    rows = [r for r in rows if "re_nc" in r and r.get("box")]
+    nc = sum(r["re_nc"] for r in rows); cc = sum(r["re_cc"] for r in rows)
+    nn = sum(r["re_nn"] for r in rows); cn = sum(r["re_cn"] for r in rows)
+    m1 = cc / nc if nc else np.nan
+    m2 = m1 / (cn / nn) if (nn and cn) else np.nan
+    m3 = float(np.mean([r["rehard"] for r in rows])) if rows else np.nan
+    return np.array([100 * m1, m2, m3, nc], float)
+
+
+def recontact_boot(rows, n=2000, seed=0):
+    """session bootstrap of `recontact_stats` -> (estimate, lo, hi) per statistic (the pair count: the estimate only)"""
+    rows = [r for r in rows if "re_nc" in r and r.get("box")]
+    est = recontact_stats(rows)
+    if not rows:
+        return est, np.full(4, np.nan), np.full(4, np.nan)
+    rng = np.random.default_rng(seed)
+    bs = np.array([recontact_stats([rows[i] for i in rng.integers(0, len(rows), len(rows))]) for _ in range(n)])
+    return est, np.nanpercentile(bs, 2.5, 0), np.nanpercentile(bs, 97.5, 0)
+
+
 def score_record(fn, M=10):
     z = np.load(fn, allow_pickle=False)
     dt = float(z["dt"])
@@ -140,22 +329,37 @@ def score_record(fn, M=10):
     on = z["on"][:T]
     opp = on.any(0)
     d = new_counts(z["cnt"].astype(np.float32), rs)          # (T, B, 6) onsets w/p/c, hard w/p/c
-    P = progress(z["rem"], L)
-    stuck = stuck_mask(P)
-    bw = backwards_m(st[:, :, 3], z["rem"], rs, L)
-    held = z["held"] if "held" in z.files else None
     job = {}
     jf = fn[:-4] + ".job.json"
     if os.path.exists(jf):
         job = json.load(open(jf))
+    rem, orem, prog = z["rem"], (z["orem"] if "orem" in z.files else None), "field"
+    if job.get("track") and not os.environ.get("COMPBENCH_FIELD_ONLY"):
+        line = course_line(job["track"])
+        if float(np.median(L)) < FIELD_MIN_RATIO * line[2]:
+            rem = centerline_rem(st[:, :, :2], rs, line)
+            if orem is not None and opp.any():
+                orem = centerline_rem(z["op"].astype(float)[:, :, :2], rs, line)
+            L = np.full(B, line[2])
+            prog = "centerline"
+    P = progress(rem, L)
+    stuck = stuck_mask(P)
+    bw = backwards_m(st[:, :, 3], rem, rs, L)
+    held = z["held"] if "held" in z.files else None
     bank = job.get("bank")
     if bank and not os.path.isdir(bank):                     # a record made on another machine: this machine's copy
         from . import DATA
         bank = os.path.join(DATA, "banks", os.path.basename(bank.rstrip("/")))
     n_lay = n_layouts(bank) if bank else int(os.environ.get("COMPBENCH_LAYOUTS", "64"))
     S = []
+    hl, hw = (0.5 * float(z["car"][0]), 0.5 * float(z["car"][1])) if "car" in z.files else (0.29, 0.155)
+    fp = {}
+    # the arrays the re-contact count reads, out of the npz once (every z[...] decompresses the whole array again)
+    zb = {"sid": sid, "pose": z["pose"], "files": z.files, **{k: z[k] for k in z.files if k.startswith("fp_")}} \
+        if "pose" in z.files else None
     for b in range(B):
-        k0 = first_crossing(z["rem"][:, b], L[b])
+        rc = recontact(zb, st, d, b, k_rm, hl, hw, fp)[0] if (box[b] and zb is not None) else {}
+        k0 = first_crossing(rem[:, b], L[b])
         laps, lt = laps_from_progress(k0, P[:, b], L[b], dt)
         hard_l = [float(d[s:e, b, 3:5].sum()) for s, e in laps]
         any_l = [float(d[s:e, b, 0:2].sum()) for s, e in laps]
@@ -182,22 +386,27 @@ def score_record(fn, M=10):
                    box_hard_before=float(d[:k_rm, b, 4].sum()), wall_hard_after=float(d[k_rm:, b, 3].sum()),
                    clean=float(d[:, b, 3:5].sum() == 0), stuck_s=float(stuck[:, b].sum() * dt),
                    dnf=float(dnf_why != ""), dnf_why=dnf_why, backwards_m=float(bw[b]), restarts=int(rs[:, b].sum()),
-                   laps_before=len(before), laps_after=len(after), **{f"sev_{k}": v for k, v in sev.items()})
+                   laps_before=len(before), laps_after=len(after),
+                   spins=float(spins(st[:T, b, 3], z["vy"][:T, b].astype(float), dt)) if "vy" in z.files else np.nan, **rc,
+                   **{f"sev_{k}": v for k, v in sev.items()})
         S.append(row)
     R = dict(file=os.path.abspath(fn), name=str(z["name"]), mode=str(z["mode"]), secs=T * dt, rm_t=rm_t, B=B,
              map_id=job.get("map_id", str(z["map"]) if "map" in z.files else "?"), seed=int(z["seed"]) if "seed" in z.files else None,
              suite=job.get("suite"), suite_sha256=job.get("suite_sha256"), condition=job.get("condition"),
-             driver=(job.get("driver") or {}).get("id"), profile=(job.get("profile") or {}).get("name"), sessions=S)
+             driver=(job.get("driver") or {}).get("id"), profile=(job.get("profile") or {}).get("name"), progress=prog,
+             sessions=S)
     if opp.any():
-        R["race"] = race(z, dt, T, B, L, P, d, rs, M, n_lay)
+        R["race"] = race(z, dt, T, B, L, P, d, rs, M, n_lay, rem=rem, orem=orem)
         R["M"] = M
     return R
 
 
-def race(z, dt, T, B, L, P, d, rs, M, n_lay):
-    Po = progress(z["orem"], L)
+def race(z, dt, T, B, L, P, d, rs, M, n_lay, rem=None, orem=None):
+    rem = z["rem"] if rem is None else rem
+    orem = z["orem"] if orem is None else orem
+    Po = progress(orem, L)
     st, op = z["st"].astype(float), z["op"].astype(float)
-    r0, ro0 = fill_nan(z["rem"])[0], fill_nan(z["orem"])[0]
+    r0, ro0 = fill_nan(rem)[0], fill_nan(orem)[0]
     off = np.mod((ro0 - r0) + 0.5 * L, L) - 0.5 * L                    # ego ahead of opp by off [m]
     half = np.abs(np.abs(off) - 0.5 * L) < 1.5
     off = np.where(half, -np.abs(off), off)

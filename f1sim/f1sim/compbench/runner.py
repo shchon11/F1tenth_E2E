@@ -153,7 +153,8 @@ def run_race(driver: str, suite: str, condition: str, opponent: str, starts=None
         job = base_job(s, condition, m, drv, seed, s["race"]["secs"], s["race"]["remove_at"], 2 * int(s["race"]["matches"]))
         job.update(out=out, opponent=o, start=start, M=int(s["race"]["M"]))
         if o["kind"] == "race4":
-            job["race4"] = dict(ref=resolve_path(o["ref"]), paces=o["paces"])
+            # "self" (11-29, compbench2): the copy is the driver's own checkpoint (a true self-copy at each pace)
+            job["race4"] = dict(ref=(drv["ckpt"] if o["ref"] == "self" else resolve_path(o["ref"])), paces=o["paces"])
             job["all_boxes"] = False
         else:
             sl = dict(slot, spawn="ahead" if start == "half_lap" else "alongside")

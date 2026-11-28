@@ -44,10 +44,11 @@ def main(job_path):
     from f1sim.learn.plan_reward import GoalField
     from f1sim.sim import CONTACT_FRAME_COLUMNS as CC
     from f1sim import props as _props
-    from .engine_exam import install_profile, install_map
+    from .engine_exam import install_profile, install_map, install_friction
 
     SEED, secs, rm_t = int(job["seed"]), float(job["secs"]), float(job["remove_at"])
     install_profile(job, C, torch)
+    install_friction(job, SR)               # (11-29) the profile's friction mode; plan limits: a v2 plan does not read them
     track = install_map(job, C)
     ck = job["driver"]["ckpt"]
     model, meta = load_checkpoint(ck, dev, allow_oracle=True, allow_conditional=True, allow_controller=False)

@@ -557,6 +557,9 @@ class PlanRunner:
             env.ext_plan_kv = (self.kk, self.vv)
             if self.mode == "ideal":
                 env.sim.ideal_vcap[lid[due]] = 1e3
+                if getattr(env.sim, "ideal_resp", None) is not None:
+                    # (P1) the car's response: this decision's plan reaches the car after the observation delay
+                    env.sim.ideal_resp.new_plan(lid[due], p["cmd_d"][due], p["cmd_v"][due])
         if self.follower is not None:
             from ..plan_follow import to_car
             st_now = env.sim.state[lid]
@@ -599,6 +602,10 @@ class PlanRunner:
 # the simulator's true speed, training only) and the last steering command.
 STATE_DIM2 = 6 + 2 + 2 * (PS.N_STEP - 1) + PS.N_STEP
 FORMAT2 = "plan_steps2"
+#: (P3, 2026-11-29) the previous plan as it was output: its 10 points (x, y) in the car's frame at the decision that drew it
+#: (no transform by the car's motion since -- that would need the true pose or a hand-made odometry, neither allowed) and its
+#: steering at the 10 points [rad]. `PlanObs2.pp`; zero before an episode's first plan
+PP_DIM = 3 * PS.N_STEP
 
 # (11-24, the race phase agreed with the user) where the nearest other car will be: 10 points 0.1 .. 1.0 s ahead, in the
 # car's frame at the decision, [m] / PRED_SCALE, and a 'visible' logit -- from the policy's own inputs only
@@ -853,9 +860,31 @@ class Actor2(nn.Module):
                  mem_keep_log: bool = False, branches: int = 1, box_memory: int = 0, aux_in: bool = False,
                  pace_caps: str = "", pace_hold: int = 10, pace_floor: float = 0.05, line_shifts: str = "",
                  pred_opp: bool = False, pred_smooth: bool = False, pred_kin=None, pred_clear: bool = False, pc_geom=None,
-                 intent: str = "", intent_trunk: bool = False):
+                 intent: str = "", intent_trunk: bool = False, prev_plan_in: bool = False, std_param: str = "max",
+                 mean_bound: float = 0.0, plan_start: str = "estimate"):
         super().__init__()
         self.branches = int(branches)
+        # (P1/P3, 2026-11-29; `plan_rl --exec response` turns these on, every older checkpoint has them off)
+        #   prev_plan_in: the state also reads the previous plan as it was output (`PlanObs2.pp`, PP_DIM numbers, before
+        #     `cond`); a persistent `pp_flag` buffer marks such a checkpoint, so a loader tells it apart (and an older loader
+        #     refuses it instead of driving it with the wrong inputs)
+        #   std_param: "max" = max(log_std, floor) (a parameter under its floor gets no gradient and stays there -- every run
+        #     before), "softplus" = floor + softplus(K (log_std - floor)) / K (the same floor, a gradient everywhere; `eff_log_std`)
+        #   mean_bound B > 0: the plan head's pre-tanh means are B tanh(m / B) (a forward hook on `pi`, the weights' names
+        #     unchanged) -- the speed output's mean sat past |2.5| in 45 % of decisions, where the noise moves the action by
+        #     nothing and the score adds only variance; 0 = unbounded (every run before)
+        #   plan_start: "estimate" = the plan starts from the speed estimate and the last steering command (v2 as trained),
+        #     "command" = from the commands in effect at the observation (the last plan's steering and speed 0.1 s in)
+        if std_param not in ("max", "softplus"):
+            raise ValueError("std_param: max or softplus")
+        if plan_start not in ("estimate", "command"):
+            raise ValueError("plan_start: estimate or command")
+        self.prev_plan_in = bool(prev_plan_in)
+        self.std_param = str(std_param)
+        self.mean_bound = float(mean_bound or 0.0)
+        self.plan_start = str(plan_start)
+        if self.mean_bound > 0 and (int(branches) != 1 or intent):
+            raise ValueError("mean_bound: one plan, no intent")
         # (11-21 redesign, the user "ㄱㄱ": speed only, a level every 1 s, absolute caps, a floor per level) the pace: every
         # `pace_hold` decisions the policy picks one of 1 + len(caps) levels -- no cap, then each cap [m/s] -- and every plan
         # until the next pick is drawn under it (`plan_steps.roll` cap). The plan's own noise is taken back by the next
@@ -879,6 +908,7 @@ class Actor2(nn.Module):
         if self.branches not in (1, 2):
             raise ValueError("branches: 1 or 2")
         sd = (STATE_DIM2 + (1 if self.branches == 2 else 0) + ((self.pace_levels + 1) if self.pace_levels else 0)
+              + (PP_DIM if self.prev_plan_in else 0)
               if state_dim is None else int(state_dim))
         self.mem_front = bool(mem_front) and int(memory) > 0
         self.enc = ScanEncoder(beams)
@@ -984,6 +1014,26 @@ class Actor2(nn.Module):
                                      "the trunk's input)")
                 self.intent_trunk = True
                 self.intent_in = nn.Parameter(torch.zeros(self.intent_k, hidden))
+        if self.prev_plan_in:                              # (P3) made last: an actor without it draws its start exactly as before
+            self.register_buffer("pp_flag", torch.ones(()))
+        if self.mean_bound > 0:
+            _B = self.mean_bound
+            self.pi.register_forward_hook(lambda _m, _i, out: _B * torch.tanh(out / _B))
+
+    #: sharpness of the "softplus" floor: log std = floor + softplus(K (p - floor)) / K. K = 4 keeps the std within ~5 % of the
+    #: parameter's own once it is 0.4 above the floor in log (the 0.6 start over a 0.3 / 0.4 floor drives 0.61 / 0.63), and the
+    #: gradient under the floor is sigmoid(K (p - floor)) -- small, never 0, so Adam can bring the parameter back
+    SOFT_FLOOR_K = 4.0
+
+    def eff_log_std(self) -> torch.Tensor:
+        """(20,) the log std the policy samples and scores with: `std_param` "max" max(log_std, floor) (as before),
+        "softplus" floor + softplus(K (log_std - floor)) / K where a floor is set (the parameter itself elsewhere)"""
+        if self.std_param == "max":
+            return torch.maximum(self.log_std, self.log_std_floor)
+        fin = torch.isfinite(self.log_std_floor)
+        fl = torch.where(fin, self.log_std_floor, torch.zeros_like(self.log_std_floor))
+        k = self.SOFT_FLOOR_K
+        return torch.where(fin, fl + nn.functional.softplus(k * (self.log_std - fl)) / k, self.log_std)
 
     def intent_init(self, lim: PS.Limits, lat: float) -> None:
         """the intents' start (`plan_intent.init_bias`): intent k's 1 s plan point linspace(-lat, lat, K)[k] m to the side"""
@@ -1029,7 +1079,7 @@ class Actor2(nn.Module):
             br = logits.argmax(1)
             self.branch_out, self.logits_out, self.means_out = br, logits, means
             return means[torch.arange(f.shape[0], device=f.device), br], log_std, v_hat
-        log_std = torch.maximum(self.log_std, self.log_std_floor)
+        log_std = self.eff_log_std()
         if self.pace_levels:
             self.pace_logits_out = self.pace_head(f)
         if self.intent_k:                                    # pi_high's logits; the mean returned is without the intent
@@ -1047,7 +1097,7 @@ class Actor2(nn.Module):
         mid, gap = raw[:, 0, 0], nn.functional.softplus(raw[:, 1, 0])
         first = torch.stack([mid + 0.5 * gap, mid - 0.5 * gap], 1)
         means = torch.cat([first[:, :, None], raw[:, :, 1:]], 2)
-        log_std = torch.maximum(self.log_std, self.log_std_floor)
+        log_std = self.eff_log_std()
         return means, self.choice(f), log_std.expand(f.shape[0], -1), self.v_est(f)[:, 0] * 5.0
 
     def keep_init(self, keep_s: float, log: bool = False, cell: Optional[nn.GRUCell] = None) -> None:
@@ -1218,6 +1268,13 @@ class PlanObs2(PlanObs):
         # (`intent_priv`)
         self.intent_z = self.intent_left = None
         self.intent_k = self.intent_hold = 0
+        # (P3, 2026-11-29) the previous plan as output (PP_DIM): kept always (cheap), read into the state only with `pp_on`
+        # (an actor with `prev_plan_in`; `plan_v2` sets it from the actor). `cmd_from_sim`: a start / restart takes the speed
+        # command in effect from the simulator (the spawn speed the car was given) -- with plan_start "command", where the
+        # plan starts from `cmd_v`; without it a fresh row reads 0 as before
+        self.pp = torch.zeros(Bl, PP_DIM, device=dev)
+        self.pp_on = False
+        self.cmd_from_sim = False
         super().__init__(env, lim, goal, rows)
 
     def pace_on(self, levels: int, hold: int) -> None:
@@ -1245,6 +1302,9 @@ class PlanObs2(PlanObs):
             return
         self.rel[rows] = 0.0; self.rel_v[rows] = 0.0; self.cmd_d[rows] = 0.0; self.cmd_v[rows] = 0.0
         self.rel_psi[rows] = 0.0; self.prev_ok[rows] = False
+        self.pp[rows] = 0.0
+        if self.cmd_from_sim:
+            self.cmd_v[rows] = self.env.sim.cmd[self.lid[rows], 1].to(self.cmd_v.dtype)
         if getattr(self, "mem_h", None) is not None:
             self.mem_h[rows] = 0.0                                   # a new episode remembers nothing
         if self.prev_branch is not None:
@@ -1264,10 +1324,14 @@ class PlanObs2(PlanObs):
         rel = torch.stack([dx * c + dy * s_, -dx * s_ + dy * c], -1)
         rpsi = p["psi"][:, idx] - h1[:, None]
         cd, cv = p["delta"][:, i1], p["v"][:, i1]
+        ip = torch.arange(1, PS.N_STEP + 1, device=x1.device) * PS.SUB
+        pp = torch.cat([p["x"][:, ip], p["y"][:, ip], p["delta"][:, ip]], 1)      # (P3) as output, in the frame it was drawn in
         if rows is None:
             self.rel, self.rel_v, self.cmd_d, self.cmd_v = rel, p["pv"].clone(), cd.clone(), cv.clone()   # its own (see `set_plan`)
             self.rel_psi = rpsi.clone(); self.prev_ok = torch.ones_like(self.prev_ok)
+            self.pp = pp.clone()
         else:
+            self.pp = torch.where(rows[:, None], pp, self.pp)
             self.rel_psi = torch.where(rows[:, None], rpsi, self.rel_psi)
             self.prev_ok = self.prev_ok | rows
             self.rel = torch.where(rows[:, None, None], rel, self.rel)
@@ -1292,6 +1356,8 @@ class PlanObs2(PlanObs):
         if self.pace_idx is not None:                               # the level in force and the share of its hold left
             s = torch.cat([s, nn.functional.one_hot(self.pace_idx, self.pace_k).to(s.dtype),
                            (self.pace_left.to(s.dtype) / float(self.pace_hold))[:, None]], 1)
+        if self.pp_on:                                              # (P3) the previous plan as output
+            s = torch.cat([s, self.pp.to(s.dtype)], 1)
         if self.cond is not None:                                   # (11-26) --contact-cond: log(c), last
             s = torch.cat([s, self.cond.to(s.dtype)[:, None]], 1)
         return s
@@ -1346,11 +1412,38 @@ def load_actor2(ck: dict, device, check_mount: bool = True) -> Actor2:
                    pc_geom=(ck["actor"]["pc_geom"].tolist() if "pc_geom" in ck["actor"] else None),
                    # (11-26) --contact-cond: one more state input (log c, last) -- the size the checkpoint's input statistics have
                    **({"state_dim": int(ck["actor"]["norm.mean"].numel())} if ck["args"].get("contact_cond") else {}),
-                   intent=str(ck["args"].get("intent", "") or ""), intent_trunk="intent_in" in ck["actor"]
-                   ).to(device)
+                   intent=str(ck["args"].get("intent", "") or ""), intent_trunk="intent_in" in ck["actor"],
+                   **p1_actor_kwargs(ck)).to(device)
     actor.load_state_dict(ck["actor"])
     actor.eval()
     return actor
+
+
+def p1_actor_kwargs(ck: dict) -> dict:
+    """(P1/P3, 2026-11-29) the actor options a checkpoint was trained with: {} for every checkpoint before them (so they load
+    exactly as before); a `prev_plan_in` one also gives its state size (the input statistics' length)"""
+    a = ck.get("args") or {}
+    kw = {}
+    if "pp_flag" in ck["actor"]:
+        kw["prev_plan_in"] = True
+        if not a.get("contact_cond"):                  # (with --contact-cond the caller passes the same size already)
+            kw["state_dim"] = int(ck["actor"]["norm.mean"].numel())
+    if str(a.get("std_param", "max") or "max") != "max":
+        kw["std_param"] = str(a["std_param"])
+    if float(a.get("mean_bound", 0) or 0) > 0:
+        kw["mean_bound"] = float(a["mean_bound"])
+    if str(a.get("plan_start", "estimate") or "estimate") != "estimate":
+        kw["plan_start"] = str(a["plan_start"])
+    return kw
+
+
+def exec_condition(ck: dict) -> dict:
+    """(P1) the execution a checkpoint was trained in: {"exec": "ideal"} or {"exec": "response", "config": the response
+    config it was trained with (`exec_response`)}"""
+    a = ck.get("args") or {}
+    if str(a.get("exec", "ideal") or "ideal") == "response":
+        return {"exec": "response", "config": ck.get("exec_response_config")}
+    return {"exec": "ideal"}
 
 
 def plan_v2(actor: Actor2, obs: PlanObs2, lim: PS.Limits, sample: bool = False, eps: Optional[torch.Tensor] = None,
@@ -1365,6 +1458,9 @@ def plan_v2(actor: Actor2, obs: PlanObs2, lim: PS.Limits, sample: bool = False, 
     two = getattr(actor, "branches", 1) == 2
     if two and getattr(obs, "prev_branch", None) is None:
         obs.prev_branch = torch.zeros(obs.scans.shape[0], device=obs.scans.device)
+    obs.pp_on = bool(getattr(actor, "prev_plan_in", False))          # (P3) the state reads the previous plan as output
+    cmd_start = getattr(actor, "plan_start", "estimate") == "command"
+    obs.cmd_from_sim = cmd_start
     h = None
     if getattr(actor, "memory", 0):
         h = getattr(obs, "mem_h", None)
@@ -1404,7 +1500,9 @@ def plan_v2(actor: Actor2, obs: PlanObs2, lim: PS.Limits, sample: bool = False, 
                                                            "sample" if sample else "argmax", fix)
             mean = actor.intent_mean(mean, obs.intent_z)
     u = mean + log_std.exp() * (torch.randn_like(mean) if eps is None else eps) if sample else mean      # `eps`: the caller's noise (e.g. held)
-    p = PS.roll(torch.tanh(u), v_hat.detach().clamp(-PS.V_REV, PS.V_FWD), obs.cmd_d, lim, cap)     # `cap`: a speed cap per row
+    # (P1) plan_start "command": the speed the plan starts from is the command in effect (`obs.cmd_v`), not the estimate
+    v0 = obs.cmd_v.clamp(-PS.V_REV, PS.V_FWD) if cmd_start else v_hat.detach().clamp(-PS.V_REV, PS.V_FWD)
+    p = PS.roll(torch.tanh(u), v0, obs.cmd_d, lim, cap)     # `cap`: a speed cap per row
     return u, mean, log_std, v_hat, p
 
 

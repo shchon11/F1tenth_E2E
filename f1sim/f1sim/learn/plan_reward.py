@@ -89,7 +89,71 @@ def _grid_graph(node: np.ndarray, res: float):
     return sparse.csr_matrix((np.concatenate(wts), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n)), idx
 
 
-def _field_one(edt: np.ndarray, res: float, origin, start_xy, start_yaw, clear: float = CLEAR) -> np.ndarray:
+#: (11-29) the finish line's cross-section is "too long" when its free run through the start exceeds this many lane widths
+#: (2 x the start's wall distance): the line then runs ALONG the lane, not across it (`_line_runs_along`)
+LINE_ALONG_FACTOR = 3.0
+CHORD_SWEEP_DEG = 60.0    # [deg] `_chord_normal` looks this far either side of the start heading
+
+
+def _line_band(free: np.ndarray, X: np.ndarray, Y: np.ndarray, start_xy, t: np.ndarray, res: float, i0: int, j0: int):
+    """(the finish line's cells: the free band |A| < res through the start, its 8-connected part holding the start; A)"""
+    from scipy import ndimage
+    A = (X - start_xy[0]) * t[0] + (Y - start_xy[1]) * t[1]
+    band = free & (np.abs(A) < res)
+    bl, _ = ndimage.label(band, structure=np.ones((3, 3)))
+    return bl == bl[i0, j0], A
+
+
+def _line_runs_along(edt: np.ndarray, res: float, origin, start_xy, start_yaw) -> bool:
+    """True when the line square to `start_yaw` through the start runs along the lane instead of across it: its free part
+    holding the start reaches further than LINE_ALONG_FACTOR lane widths. (11-29, `real:map12x16+smooth~rev`: the reversed
+    centre line starts on a 0.23 rad kink at the loop's seam, the square line lies along the long straight next to the
+    start hairpin and cuts the lane lengthwise -> a 1.01 m 'lap' and NaN at 70 % of the decisions.) False on every map
+    the field was built for before (the line crosses the lane there), whose fields are therefore unchanged."""
+    H, W = edt.shape
+    i0 = int(round((start_xy[1] - origin[1]) / res)); j0 = int(round((start_xy[0] - origin[0]) / res))
+    if not (0 <= i0 < H and 0 <= j0 < W) or not edt[i0, j0] > res:
+        return False                                          # `_field_one` raises its own error
+    lim = LINE_ALONG_FACTOR * 2.0 * float(edt[i0, j0])
+    # a window round the start, larger than the limit: a part of the line inside it already tells (and it stays cheap
+    # on the 4x-finer smoothed grids)
+    h = int(math.ceil((lim + 1.0) / res))
+    ia, ib, ja, jb = max(0, i0 - h), min(H, i0 + h + 1), max(0, j0 - h), min(W, j0 + h + 1)
+    free = edt[ia:ib, ja:jb] > res
+    ii, jj = np.mgrid[ia:ib, ja:jb]
+    X = origin[0] + jj * res; Y = origin[1] + ii * res
+    t = np.array([math.cos(start_yaw), math.sin(start_yaw)])
+    barrier, _ = _line_band(free, X, Y, start_xy, t, res, i0 - ia, j0 - ja)
+    n = np.array([-t[1], t[0]])
+    B = (X[barrier] - start_xy[0]) * n[0] + (Y[barrier] - start_xy[1]) * n[1]
+    return float(B.max() - B.min()) > lim
+
+
+def _chord_normal(free: np.ndarray, res: float, origin, start_xy, start_yaw) -> float:
+    """[rad] the heading (within CHORD_SWEEP_DEG of `start_yaw`) whose square line through the start has the shortest free
+    run: the lane's cross-section at the start"""
+    H, W = free.shape
+    best, best_len = float(start_yaw), float("inf")
+    r = np.arange(1, int(20.0 / res)) * res                   # up to 20 m each way
+    for dd in np.radians(np.arange(-CHORD_SWEEP_DEG, CHORD_SWEEP_DEG + 0.5, 1.0)):
+        phi = float(start_yaw) + float(dd)
+        n = np.array([-math.sin(phi), math.cos(phi)])
+        tot = 0.0
+        for sgn in (1.0, -1.0):
+            px = start_xy[0] + sgn * r * n[0]; py = start_xy[1] + sgn * r * n[1]
+            j = np.round((px - origin[0]) / res).astype(int); i = np.round((py - origin[1]) / res).astype(int)
+            ok = (i >= 0) & (i < H) & (j >= 0) & (j < W)
+            f = np.zeros(r.shape, bool)
+            f[ok] = free[i[ok], j[ok]]
+            stop = np.flatnonzero(~f)
+            tot += float(r[stop[0]]) if stop.size else float(r[-1])
+        if tot < best_len - 1e-9:
+            best, best_len = phi, tot
+    return best
+
+
+def _field_one(edt: np.ndarray, res: float, origin, start_xy, start_yaw, clear: float = CLEAR,
+               chord: bool = False) -> np.ndarray:
     """(H, W) shortest distance [m] to the finish line, not crossing the line backwards; NaN in the walls. The line:
     across the track through `start_xy`, square to `start_yaw`.
     The route keeps `clear` from every wall, so it follows the course: one cell of clearance let it cut through the
@@ -112,6 +176,10 @@ def _field_one(edt: np.ndarray, res: float, origin, start_xy, start_yaw, clear: 
     if lab[i0, j0] == 0:
         raise ValueError(f"the start point is nearer a wall than {clear} m")
     wide &= lab == lab[i0, j0]
+    if chord:
+        # (11-29) the square line ran along the lane (`_line_runs_along`): the line across the lane at the start instead,
+        # behind / ahead still by the start heading (the sweep stays within 60 deg of it)
+        start_yaw = _chord_normal(free, res, origin, start_xy, start_yaw)
     t = np.array([math.cos(start_yaw), math.sin(start_yaw)])
     A = (X - start_xy[0]) * t[0] + (Y - start_xy[1]) * t[1]
     band = free & (np.abs(A) < res)
@@ -157,12 +225,16 @@ class GoalField:
         os.makedirs(CACHE, exist_ok=True)
         for k in range(T):
             g = edt[off[k]: off[k] + Hs[k] * Ws[k]].reshape(Hs[k], Ws[k])
-            key = hashlib.sha1(g.tobytes() + np.array([res[k], *org[k], *xy0[k], yaw0[k], CLEAR], np.float64).tobytes()).hexdigest()[:20]
+            # (11-29) a start whose square line runs along the lane gets the line across it (`_line_runs_along`, a key of its
+            # own: the broken field cached under the old key is never read again); every other field and key as before
+            chord = _line_runs_along(g, float(res[k]), org[k], xy0[k], float(yaw0[k]))
+            key = hashlib.sha1(g.tobytes() + np.array([res[k], *org[k], *xy0[k], yaw0[k], CLEAR], np.float64).tobytes()
+                               + (b"chord" if chord else b"")).hexdigest()[:20]
             fn = os.path.join(CACHE, key + ".npy")
             if os.path.exists(fn):
                 D = np.load(fn)
             else:
-                D = _field_one(g, float(res[k]), org[k], xy0[k], float(yaw0[k]))
+                D = _field_one(g, float(res[k]), org[k], xy0[k], float(yaw0[k]), chord=chord)
                 np.save(fn, D)
             flat[off[k]: off[k] + Hs[k] * Ws[k]] = D.reshape(-1)
             lap[k] = float(np.nanmax(D))

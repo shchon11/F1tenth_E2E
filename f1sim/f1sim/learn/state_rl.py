@@ -99,8 +99,15 @@ def build_env(a, device, extra=None):
     _mx = float(os.environ.get("F1SIM_LIDAR_MOUNT_X") or 0.0) if _mx is None else float(_mx or 0.0)
     if _mx > 0:
         cfg.lidar.mount_x = _mx
-    cfg.rand.ranges["vehicle.mu"] = (1.0, 1.0)
-    cfg.rand.ranges["vehicle.mu_f_scale"] = (0.92, 0.92)
+    # friction: pinned at x1.0 (front 0.92) for every world -- the default, unchanged. (11-29, compbench2) `a.friction` =
+    # "config" leaves both ranges as the Config has them (`params.RandomizationConfig` or whatever a physics profile put
+    # there before make_env): an exam condition can then draw friction from its own profile
+    _fr = str(getattr(a, "friction", "pin") or "pin")
+    if _fr not in ("pin", "config"):
+        raise ValueError(f"friction must be 'pin' or 'config', not {_fr!r}")
+    if _fr == "pin":
+        cfg.rand.ranges["vehicle.mu"] = (1.0, 1.0)
+        cfg.rand.ranges["vehicle.mu_f_scale"] = (0.92, 0.92)
     _tilt = float(getattr(a, "lidar_tilt", 0.0) or 0.0)           # (11-17) the measured bound instead of the unmeasured +-0.02
     if _tilt > 0:
         cfg.rand.ranges["lidar.mount_roll"] = (-_tilt, _tilt)

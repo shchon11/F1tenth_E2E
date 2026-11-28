@@ -1,0 +1,143 @@
+{
+  "_doc": "plan_rl --recipe NAME: 새 학습 구성(2026-11-29 재설계)을 이름 있는 설정 하나로 묶는 곳. 흩어진 명령줄 인자를 늘리지 않기 위해 P1·P3·결함 수정·반복 충돌 대책은 여기에만 둠. 읽는 곳: f1sim/f1sim/learn/plan_rl.py (apply_recipe). 근거: docs/pm/redesign-2026-11-29/P1_ENV.md. 레시피가 정하는 항목은 명령줄에서 따로 바꾸면 거절됨(레시피를 고치거나 새 이름을 만들 것). 레시피 없이 돌리면 모든 것이 수정 전과 같음.",
+  "p1_base": {
+    "_doc": "본 학습(RUN_PLAN.md)의 구성: 이상 실행 + 차의 응답(P1), 직전 계획 입력(P3), 탐색 결함 수리, 판 = 대회 세션, 다시 만남 장면(한 바퀴 전 시작, 기억 0에서), 끼임 장면, 긴 시간 척도 기억 초기화, critic 전용 상자 만남 이력. 보상(2026-11-29 저녁 정리): 바퀴 보상은 지금 방식(출발선 +1, 세게 닿으면 그 뒤 끊기, 약한 접촉 작은 비용)을 기준 길이당 +1로(거리 비례, 여러 지도에서 같은 값). 넣지 않음: 연속 바퀴형, 재접촉 가중 벌점, 랩타임 볼록 보상.",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response.json",
+      "nominal": false
+    },
+    "actor": {
+      "prev_plan_in": true,
+      "plan_start": "command",
+      "std_param": "softplus",
+      "mean_bound": 1.5,
+      "mem_keep_s": 30.0,
+      "mem_keep_log": true
+    },
+    "session": {
+      "episode_s": 120.0,
+      "box_share": 0.8,
+      "remove_at_s": 60.0
+    },
+    "reencounter": {
+      "share": 0.25,
+      "episode_s": 20.0,
+      "lap_back_m": 3.0,
+      "history_s": 30.0,
+      "stride": 10,
+      "memory_start": "zero",
+      "stuck": {
+        "v_max": 0.3,
+        "still_s": 1.0,
+        "contact_within_s": 3.0,
+        "moved_m": 5.0
+      }
+    },
+    "box_history": {
+      "critic_input": true,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    },
+    "reward": {
+      "_doc": "lap: 'lap' = 출발선을 지날 때 +1(지금), 'distance' = +L/ref_m(L = 그 지도의 벽 기준 한 바퀴 길이). 접촉 비용·끊기 값은 원래 기준 바퀴(T_REF 7.5 s) 단위라 그대로 같은 단위. ref_m = IFAC 2026 스캔 지도(k26scan)의 벽 기준 한 바퀴 41.817818 m -> 그 지도에서는 지금과 비트 단위로 같은 값. 진행 shaping도 같은 배율.",
+      "lap": "distance",
+      "ref_m": 41.817818
+    },
+    "monitor": {
+      "_doc": "학습 기록 'monitor'(책임자 기준: 안 박는 게 우선, 필요 없는 곳까지 조심하는 것은 잘못): 빈 구간 속도(트랙 따라 empty_m 안에 상자·다른 차 없음; 0.5 m 구간별 평균과 랩 환산), 박은 뒤 after_hit_s 안 그 상자가 아닌 곳의 속도 변화(같은 구간 대비), 상자 바퀴 랩 / 빈 바퀴 랩, 상자 8 m 앞~통과 접근 속도, 박은 뒤 9 s 안 다른 상자 접근 속도 변화, 통과 여유(차 외곽-상자 거리) 분포, 재접촉 비(box_hist). 기준선 대비 5 % 넘게 느려지면 대책 검토.",
+      "after_hit_s": 9.0,
+      "empty_m": 10.0
+    }
+  },
+  "p1_base_contact_lagrange": {
+    "_doc": "p1_base + 접촉률 목표를 제약으로 두는 승수(준비만; 기본 학습에서는 쓰지 않음).",
+    "extends": "p1_base",
+    "contact_lagrange": {
+      "_doc": "준비만 해 둔 수단(기본 끔): 세게 닿은 벽·상자 접촉을 return 끊기 대신 승수 x (기준 접촉 시간값 = 대회장 계수 x (0.5 + 1 x 1 m/s) s / 7.5 s, 약 0.164 기준 바퀴)로 값을 매기고, update마다 승수 <- clip(승수 + lr (접촉률/목표 - 1), 0, max). 접촉률 단위: 벽 = 기준 바퀴(ref_m)당, 상자 = 통과(만남)당. 목표값은 결정해야 할 값(아래는 자리 표시: 지금 이상 실행 수준).",
+      "wall": {
+        "target_per_ref_lap": 0.002,
+        "init": 16.0,
+        "lr": 2.0,
+        "max": 60.0
+      },
+      "box": {
+        "target_per_pass": 0.005,
+        "init": 16.0,
+        "lr": 2.0,
+        "max": 60.0
+      }
+    }
+  },
+  "measure_now": {
+    "_doc": "측정용(학습 아님): 지금 구성(hs43b의 판·장면 그대로, 이상 실행)에서 상자 만남 이력만 셈 -- 다시 만남 사건 수의 기준. 기존 체크포인트를 --init으로, --lr 0.",
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "measure_session_ideal": {
+    "_doc": "측정용: p1_base의 판·장면 구성(세션 120 s, 다시 만남·끼임 장면)을 기존 체크포인트로(정책 쪽 변경은 끔), 이상 실행.",
+    "session": {
+      "episode_s": 120.0,
+      "box_share": 0.8,
+      "remove_at_s": 60.0
+    },
+    "reencounter": {
+      "share": 0.25,
+      "episode_s": 20.0,
+      "lap_back_m": 3.0,
+      "history_s": 30.0,
+      "stride": 10,
+      "memory_start": "zero",
+      "stuck": {
+        "v_max": 0.3,
+        "still_s": 1.0,
+        "contact_within_s": 3.0,
+        "moved_m": 5.0
+      }
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "measure_session_response": {
+    "_doc": "측정용: measure_session_ideal + 차의 응답(P1 실행 조건).",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response.json",
+      "nominal": false
+    },
+    "session": {
+      "episode_s": 120.0,
+      "box_share": 0.8,
+      "remove_at_s": 60.0
+    },
+    "reencounter": {
+      "share": 0.25,
+      "episode_s": 20.0,
+      "lap_back_m": 3.0,
+      "history_s": 30.0,
+      "stride": 10,
+      "memory_start": "zero",
+      "stuck": {
+        "v_max": 0.3,
+        "still_s": 1.0,
+        "contact_within_s": 3.0,
+        "moved_m": 5.0
+      }
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  }
+}

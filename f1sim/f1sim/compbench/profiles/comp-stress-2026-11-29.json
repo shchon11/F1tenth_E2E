@@ -1,0 +1,17 @@
+{
+  "name": "comp-stress-2026-11-29",
+  "version": "1.0.0",
+  "description": "comp-2026-11-29 with pessimistic ranges: friction x0.80-1.05 (low grip) and front/rear grip ratio 0.92-1.04 (the old world's 0.92 to the profile's 1.04: spin-prone to push-prone), command delay 0.02-0.04 s plus a per-command jitter of 0-20 ms (40 Hz commands against the VESC's 50 Hz PWM; delay budget 11-29), servo lag 0.03-0.05 s (the competition car's range, delay budget 11-29), LiDAR noise 0.008-0.015 m. Observation-side delays (scan reception, inference on the Orin) are NOT modelled: the core has no such delay.",
+  "physics_profile": "default_comp_car_pre_place",
+  "pin_identified": true,
+  "friction": "config",
+  "plan_limits": "trained",
+  "cfg": {"actuator.cmd_delay": 0.033, "actuator.cmd_delay_jitter": 0.02},
+  "ranges": {
+    "vehicle.mu": [0.80, 1.05],
+    "vehicle.mu_f_scale": [0.92, 1.04],
+    "actuator.cmd_delay": [0.02, 0.04],
+    "actuator.servo_tau": [0.03, 0.05],
+    "lidar.noise_std": [0.008, 0.015]
+  }
+}

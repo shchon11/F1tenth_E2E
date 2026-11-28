@@ -1,0 +1,12 @@
+env state: 같음 (200, 6, 8)
+env scan: 같음 (200, 6, 1081)
+env col: 같음 (200, 6)
+u1 actor: 키 같음 (28), 값이 다른 텐서 0 []
+u1 critic: 키 같음 (19), 값이 다른 텐서 0 []
+u1 args에 새로 생긴 항목(기본값으로 기록): box_hist=None, contact_lg=None, exec=ideal, exec_config=, exec_nominal=False, lap_reward=None, mean_bound=0.0, monitor=None, plan_start=estimate, prev_plan_in=off, recipe=, recipe_dict=None, reenc=None, session=None, std_param=max
+u2 actor: 키 같음 (28), 값이 다른 텐서 0 []
+u2 critic: 키 같음 (19), 값이 다른 텐서 0 []
+u2 args에 새로 생긴 항목(기본값으로 기록): box_hist=None, contact_lg=None, exec=ideal, exec_config=, exec_nominal=False, lap_reward=None, mean_bound=0.0, monitor=None, plan_start=estimate, prev_plan_in=off, recipe=, recipe_dict=None, reenc=None, session=None, std_param=max
+progress update 1: 다른 항목 []; 새 항목 ['box_hist', 'contact_lagrange', 'monitor', 'reenc', 'resp', 'std_eff']
+progress update 2: 다른 항목 []; 새 항목 ['box_hist', 'contact_lagrange', 'monitor', 'reenc', 'resp', 'std_eff']
+회귀 시험: 통과 (수정 전과 비트 단위로 같음)

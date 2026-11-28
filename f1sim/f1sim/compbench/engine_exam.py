@@ -180,29 +180,138 @@ def build_ego(env, spec, track_name):
     return C.build_ego_driver(env, kind, str(spec.get("weights") or ""), dict(spec.get("options") or {}))
 
 
+#: the car file's place for the scanner is the November checkpoints' (0.12555 m); the scanner place is the DRIVER's (its
+#: checkpoint's, set by exam_record / engine_v2), so a physics profile never moves it
+PROFILE_SKIP = ("lidar.mount_x", "lidar.mount_y")
+
+
+def apply_physics(cfg, prof: dict) -> dict:
+    """a compbench physics profile onto a built Config, in order (2026-11-29, compbench2):
+      1. `physics_profile`: a `f1sim/profiles/*.yaml` car (`profiles.loader.overrides`): its values into the Config's fields
+         (not the scanner place, PROFILE_SKIP), its own `randomization` entries into `cfg.rand.ranges`
+      2. `cfg`: dotted field values (e.g. the corrected command delay 0.033 s of the car file)
+      3. `pin_identified`: every field the YAML profile identified whose Config range is ABSOLUTE (not a scale about the
+         nominal) and that neither the YAML nor this profile gives a range of its own is pinned at its value -- otherwise
+         the code's default range (e.g. command delay 0.02-0.05 s, front grip ratio 0.85-1.0) silently replaces the
+         identified value under randomisation
+      4. `ranges`: this profile's own ranges, last
+    Returns what was done (for the log and the record)."""
+    done = {"physics_profile": None, "values": {}, "yaml_ranges": {}, "pinned": {}, "ranges": {}, "cfg": {}}
+    yrange = {}
+    applied = {}
+    if prof.get("physics_profile"):
+        from f1sim.profiles.loader import load_profile, overrides
+        yp = load_profile(prof["physics_profile"])
+        d, _skipped = overrides(yp)
+        done["physics_profile"] = os.path.basename(yp.get("_path", prof["physics_profile"]))
+        for g, kv in d.items():
+            if g == "rand":
+                yrange = {k: tuple(float(x) for x in v) for k, v in kv["ranges"].items()}
+                continue
+            for k, v in kv.items():
+                key = f"{g}.{k}"
+                if key in PROFILE_SKIP:
+                    continue
+                setattr(getattr(cfg, g), k, v)
+                applied[key] = v
+        cfg.rand.ranges.update(yrange)
+        done["values"], done["yaml_ranges"] = dict(applied), dict(yrange)
+    for key, val in (prof.get("cfg") or {}).items():
+        _set_dotted(cfg, key, val)
+        applied[key] = val
+        done["cfg"][key] = val
+    own = {k: tuple(float(x) for x in v) for k, v in (prof.get("ranges") or {}).items()}
+    if prof.get("pin_identified"):
+        scale = set(cfg.rand.scale_fields)
+        for key in applied:
+            if key in cfg.rand.ranges and key not in scale and key not in yrange and key not in own:
+                g, k = key.split(".")
+                v = float(getattr(getattr(cfg, g), k))
+                cfg.rand.ranges[key] = (v, v)
+                done["pinned"][key] = v
+    for key, rng in own.items():
+        cfg.rand.ranges[key] = rng
+        done["ranges"][key] = rng
+    return done
+
+
+def trained_limits(orig_fn):
+    """`plan_steps.Limits.from_nominal` wrapped (the new simulator server's `plan_limits=trained`, `server.engine._trained_limits`,
+    rewritten here so that compbench does not import the server package): a learned driver's plan (-1..1 actions -> curvature,
+    acceleration) is decoded with the limits of the car it trained on -- params.py's default car, its nominal values and its
+    steering table -- whatever car it now drives, so the same output is the same plan"""
+    def from_trained(nominal, lut, grip_level, device, margin=None):
+        from f1sim.params import Config
+        from f1sim import map_controller as M
+        lut_t, nom_t = M.config_lut(Config(), device="cpu")
+        return orig_fn(nom_t, lut_t, grip_level, device, margin=margin)
+    return from_trained
+
+
+def install_plan_limits(job):
+    prof = job.get("profile") or {}
+    if str(prof.get("plan_limits", "car")) != "trained":
+        return
+    from f1sim import plan_steps as PS
+    orig = PS.Limits.__dict__["from_nominal"]
+    PS.Limits.from_nominal = staticmethod(trained_limits(orig.__func__))
+    print("[compbench] plan limits: the trained car's (params.py default car and its steering table)", flush=True)
+
+
+def steer_step_deg(env) -> float:
+    """[deg] the largest wheel-angle step near straight ahead through MAP's table and the env's calibration (the 11-29 double
+    correction made it ~2.6 deg; servo-neutral tables give ~0.1)"""
+    import torch
+    from f1sim import map_controller as M
+    trk = getattr(env, "tracker", None)
+    if trk is None or not hasattr(trk, "map"):
+        return float("nan")
+    lut = trk.map.lut
+    nom = env.sim.params.nominal
+    a = torch.linspace(-0.3, 0.3, 61, device=lut.table.device)
+    raw = lut.lookup(a, torch.full_like(a, 4.0), torch.full_like(a, M.GRIP_LEVELS.index(1.0), dtype=torch.long))
+    gain, bias = float(nom["steer_gain"]), float(nom["steer_bias"])
+    w = gain * ((raw - bias) / gain) + bias
+    return float(torch.rad2deg((w[1:] - w[:-1]).abs().max()))
+
+
 def install_profile(job, C, torch):
-    """the physics profile: `cfg.rand.ranges` and dotted cfg fields set right before `common.make_env` builds the env (after
-    state_rl.build_env's own settings, so a profile can also replace its friction pin); the draws actually made are printed"""
+    """the physics profile (`apply_physics`) set right before `common.make_env` builds the env (after state_rl.build_env's
+    own settings, so a profile can also replace its friction pin); the draws actually made are printed"""
     prof = job.get("profile") or {}
     _mk = C.make_env
 
     def make_env(*a, **k):
         cfg = k.get("cfg")
         if cfg is not None:
-            for key, rng in (prof.get("ranges") or {}).items():
-                cfg.rand.ranges[key] = tuple(float(x) for x in rng)
-            for key, val in (prof.get("cfg") or {}).items():
-                _set_dotted(cfg, key, val)
+            done = apply_physics(cfg, prof)
+            print(f"[compbench] physics profile {prof.get('name')}: " + json.dumps(done, default=str), flush=True)
         env = _mk(*a, **k)
         P = env.sim.P
-        for key in ("mu", "mu_f_scale", "cmd_delay", "servo_tau", "noise_std", "steer_bias", "a_max"):
+        for key in ("mu", "mu_f_scale", "cmd_delay", "servo_tau", "noise_std", "steer_bias", "steer_gain", "a_max",
+                    "motor_tau", "B_f", "B_r"):
             if key in P and torch.is_tensor(P[key]):
                 x = P[key].float()
                 print(f"[compbench] physics {key}: min {float(x.min()):.4f} mean {float(x.mean()):.4f} max {float(x.max()):.4f}",
                       flush=True)
+        print(f"[compbench] cmd_delay_jitter {float(env.cfg.actuator.cmd_delay_jitter):.3f} s; MAP table near-straight step "
+              f"{steer_step_deg(env):.3f} deg", flush=True)
         return env
 
     C.make_env = make_env
+
+
+def install_friction(job, SR):
+    """`state_rl.build_env`'s friction mode from the profile ("pin" = the worlds' x1.0 / front 0.92, the default; "config" =
+    the profile's)"""
+    mode = str((job.get("profile") or {}).get("friction", "pin"))
+    _be = SR.build_env
+
+    def build_env(a, device, extra=None):
+        a.friction = mode
+        return _be(a, device, extra=extra)
+
+    SR.build_env = build_env
 
 
 def install_map(job, C):
@@ -252,6 +361,8 @@ def main(job_path):
     import world_of
 
     install_profile(job, C, torch)
+    install_friction(job, SR)
+    install_plan_limits(job)
     track = install_map(job, C)
     world_of.exam_bank = lambda world: job["bank"]
     ego = job.get("ego")

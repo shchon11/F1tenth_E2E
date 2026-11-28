@@ -289,9 +289,30 @@ class SteerLUT:
         return y0 + t * (y1 - y0)
 
 
+def servo_neutral(P_row: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+    """`P_row` with the servo's gain 1 and trim 0: the car the steering tables are built for.
+
+    Every MAP in this simulator hands its steering to the env, and the env takes the car's servo trim
+    and gain out of it on the way to the actuators (`F1VecEnv._calibrate_tracker` -> ``(raw - trim) /
+    gain`` for the plan follower, `_external_commands` for every external driver). What the table
+    returns must therefore be the wheel angle wanted, not a servo command: a table built through the
+    car's own trim and gain (a profile's 1.035 / -0.023 rad) corrected the servo a second time, and the
+    near-straight lookups jumped +-1.3 deg (2026-11-29, docs/pm/app-drive-diag-2026-11-29: a 2 Hz weave,
+    then spins in the hairpins). Cars with gain 1 and trim 0 -- `params.py`'s default car, every table
+    before 11-29 -- give the same dict, so the same cache key and the same table, bit for bit."""
+    out = dict(P_row)
+    for k, v in (("steer_gain", 1.0), ("steer_bias", 0.0)):
+        if k in out:
+            x = out[k]
+            out[k] = torch.full_like(x, v) if torch.is_tensor(x) else type(x)(v)
+    return out
+
+
 def lut_for(P_row: Dict[str, torch.Tensor], grip_mu: Sequence[float], *, wheel: bool, dt: float, s_max: float,
             device, cache_dir: Optional[str] = None) -> SteerLUT:
-    """`build_lut` behind an on-disk cache keyed by the parameters that shape it."""
+    """`build_lut` behind an on-disk cache keyed by the parameters that shape it, for the car of `P_row` with its
+    servo trim and gain taken out (`servo_neutral`: the env applies the servo calibration, once)."""
+    P_row = servo_neutral(P_row)
     cache_dir = cache_dir or os.path.join(os.path.expanduser("~"), ".cache", "f1sim", "map_lut")
     key = {k: [round(float(x), 9) for x in v.reshape(-1)[:1].tolist()] if torch.is_tensor(v) else v
            for k, v in sorted(P_row.items()) if torch.is_tensor(v) or isinstance(v, (int, float))}
