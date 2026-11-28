@@ -217,8 +217,8 @@ func cycle_speed(d: int, wrap: bool = false) -> void:
 	SimLink.command_with("speed", {"x": SPEEDS[_speed_i]})
 
 
-func set_camera_label(mode: String) -> void:
-	%CamBtn.text = "카메라 " + {"chase": "추격", "top": "위", "free": "자유"}.get(mode, mode)
+func set_camera_label(_mode: String) -> void:
+	%CamBtn.text = "시점"
 
 
 func set_view(name: String, on: bool) -> void:

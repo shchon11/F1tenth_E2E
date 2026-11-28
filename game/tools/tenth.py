@@ -42,8 +42,8 @@ OUT = os.path.join(GAME, "out")
 LINKED = ("project.godot", "scenes", "scripts", "assets", "theme", "tests", "bench", ".godot")
 
 
-# 메모리 엄수(PM 11-28): 서버·앱·시험은 모두 2.5 GB 상한 scope 안에서 띄운다(교체 없음). 시작 전 여유 3 GB 확인.
-SCOPE = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2500M", "-p", "MemorySwapMax=0"]
+# 메모리 엄수(PM 11-28/29): 서버·앱·시험은 모두 3 GB 상한 scope 안에서 띄운다(교체 없음, TENTH_MEM_MAX로 바꿈). 시작 전 여유 3 GB 확인.
+SCOPE = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=" + os.environ.get("TENTH_MEM_MAX", "3G"), "-p", "MemorySwapMax=0"]
 MIN_FREE_GB = 3.0
 
 
@@ -438,7 +438,8 @@ def cmd_flow(a) -> int:
     plan = a.plan or f"setup:3,live:{a.live1:g},live:{a.live2:g},result:4"
     app = start_app([f"--server=127.0.0.1:{a.port}", "--transport=tcp", f"--spec={json.dumps(spec, ensure_ascii=False)}",
                      f"--go-after={a.go_after}", f"--capture-plan={plan}", f"--capture-dir={out}",
-                     f"--metrics={os.path.join(OUT, 'flow_metrics.json')}"] + (["--camera=" + a.camera] if a.camera else []),
+                     f"--metrics={os.path.join(OUT, 'flow_metrics.json')}"] + (["--camera=" + a.camera] if a.camera else [])
+                    + ([f"--burst={a.burst}"] if a.burst else []),
                     name="godot_flow")
     srv.mark(); app.mark()
     t_end = time.time() + a.seconds / 0.4 + 240
@@ -509,16 +510,17 @@ def main(argv=None) -> int:
     f.add_argument("--live2", type=float, default=45.0)
     f.add_argument("--plan", default="", help="캡처 계획을 직접: setup:3,live:15,result:4")
     f.add_argument("--camera", default="")
+    f.add_argument("--burst", default="", help="연속 캡처: live:<시작 초>:<길이 초>:<간격 초>[:<가로 픽셀>]")
     f.add_argument("--out", default=os.path.join(OUT, "flow"))
     for name in ("shot", "bench", "probe"):
         p = sub.add_parser(name)
         p.add_argument("--seconds", type=float, default=8.0)
-        p.add_argument("--track", default="real/korea26")
+        p.add_argument("--track", default="real:korea26_scan+duct")
         p.add_argument("--cars", type=int, default=2)
         p.add_argument("--compile", action="store_true", help="서버 물리 루프를 CPU inductor로 컴파일(실시간 확보)")
         if name == "shot":
             p.add_argument("--out", default=os.path.join(OUT, "race.png"))
-            p.add_argument("--camera", default="chase", choices=("chase", "top"))
+            p.add_argument("--camera", default="follow", choices=("follow", "full", "chase", "top"))
             p.add_argument("--autostart", action="store_true", default=True)
             p.add_argument("--inject", default="", help="예: race_toggle@4,race_toggle@5 (동작@초)")
             p.add_argument("--uncapped", action="store_true", help="fps 제한·수직 동기 끔(렌더 여유 측정)")

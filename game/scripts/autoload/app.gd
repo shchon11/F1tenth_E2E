@@ -23,6 +23,13 @@ var _plan: Array = []        # [[화면, 초, 찍음], ...]
 var _entered := {}           # 화면 -> 처음 들어간 시각
 var _plan_done_at := -1.0
 var _shots := 0
+# --burst=<화면>:<시작 초>:<길이 초>:<간격 초>[:<가로 픽셀>] : 연속 캡처(카메라 흔들림 측정). 메모리에 줄여 담았다가
+# 끝나면 한꺼번에 PNG로 쓴다(찍는 동안 디스크 쓰기로 프레임이 밀리지 않게) + 프레임마다 카메라·차 자세 JSON.
+var _burst := {}
+var _burst_imgs: Array = []
+var _burst_log: Array = []
+var _burst_next := 0.0
+var _burst_done := true
 
 
 func _ready() -> void:
@@ -36,6 +43,11 @@ func _ready() -> void:
 	for item in String(args.get("capture-plan", "")).split(",", false):
 		var p := item.split(":")
 		_plan.append([p[0], float(p[1]), false])
+	if args.has("burst"):
+		var b := String(args["burst"]).split(":")
+		_burst = {"screen": b[0], "start": float(b[1]), "len": float(b[2]), "dt": float(b[3]),
+			"w": int(b[4]) if b.size() > 4 else 960}
+		_burst_done = false
 	_t0_ms = Time.get_ticks_msec()
 	var size := capture_size()
 	if offscreen:
@@ -101,12 +113,54 @@ func _process(_dt: float) -> void:
 			_shots += 1
 			var d := String(args.get("capture-dir", "user://captures"))
 			_capture_to(d.path_join("%02d_%s_%ds.png" % [_shots, item[0], int(item[1])]))
-	if not _plan.is_empty() and _plan_done_at < 0.0 and _plan.all(func(x): return x[2]):
+	if not _burst_done and _entered.has(_burst.screen):
+		var bt := t - float(_entered[_burst.screen]) - float(_burst.start)
+		if bt >= _burst_next and bt <= float(_burst.len) + 1e-6:
+			_burst_next += float(_burst.dt)
+			_burst_grab(bt)
+		elif bt > float(_burst.len):
+			_burst_done = true
+			_burst_save()
+	if (not _plan.is_empty() or not _burst.is_empty()) and _plan_done_at < 0.0 and _plan.all(func(x): return x[2]) and _burst_done:
 		_plan_done_at = t
 	if _plan_done_at > 0.0 and t - _plan_done_at >= float(args.get("quit-after-plan", 1.5)):
 		finish()
 	if args.has("quit-after") and t >= float(args["quit-after"]):
 		finish()
+
+
+func _burst_grab(bt: float) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var w := int(_burst.w)
+	if w > 0 and img.get_width() > w:
+		img.resize(w, int(round(float(img.get_height()) * w / img.get_width())), Image.INTERPOLATE_BILINEAR)
+	_burst_imgs.append(img)
+	var cam := get_viewport().get_camera_3d()
+	var row := {"t": bt, "frame": Engine.get_frames_drawn()}
+	if cam != null:
+		var e := cam.global_transform.basis.get_euler()
+		var o := cam.global_transform.origin
+		row["cam"] = [o.x, o.y, o.z, e.x, e.y, e.z, cam.fov]
+	var car := get_tree().root.find_child("Car", true, false) as Node3D
+	if car != null:
+		var co := car.global_transform.origin
+		row["car"] = [co.x, co.y, co.z, car.global_transform.basis.get_euler().y]
+	row["sim_t"] = float(SimLink.state.get("t", 0.0))
+	_burst_log.append(row)
+
+
+func _burst_save() -> void:
+	var d := String(args.get("capture-dir", "user://captures")).path_join("burst")
+	var abs_dir := d if d.is_absolute_path() else ProjectSettings.globalize_path("res://").path_join(d)
+	DirAccess.make_dir_recursive_absolute(abs_dir)
+	for i in _burst_imgs.size():
+		(_burst_imgs[i] as Image).save_png(abs_dir.path_join("b_%03d.png" % i))
+	var f := FileAccess.open(abs_dir.path_join("burst.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(_burst_log, " "))
+	f.close()
+	print("TENTH_BURST %s %d" % [abs_dir, _burst_imgs.size()])
+	_burst_imgs.clear()
 
 
 ## 화면 이름이 바뀔 때 main.gd가 부른다(캡처 계획의 기준 시각).

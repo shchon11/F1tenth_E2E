@@ -13,7 +13,7 @@ var track: Dictionary = {}
 
 func _ready() -> void:
 	cam.follow = car_view
-	cam.set_mode("chase")
+	cam.set_mode("follow", true)
 
 
 func build(p_track: Dictionary) -> void:
@@ -21,7 +21,7 @@ func build(p_track: Dictionary) -> void:
 	preview_course = ""
 	track_view.build(p_track)
 	lidar_view.configure(p_track.get("lidar", {}))
-	cam.track_rect = track_view.bounds
+	cam.set_track_rect(track_view.bounds)
 	boxes_view.setup(p_track.get("boxes", []))
 	set_camera(cam.mode)
 	print("TENTH_TRACK %s %.1f m hoses=%d hose_vertices=%d" % [p_track.get("name", "?"), float(p_track.get("length_m", 0.0)),
@@ -37,12 +37,11 @@ func build_preview(pv: Dictionary) -> void:
 		preview_course = String(pv.get("course", ""))
 		track = pv
 		track_view.build(pv)
-		cam.track_rect = track_view.bounds
+		cam.set_track_rect(track_view.bounds)
 	boxes_view.setup(pv.get("boxes", []))
 	boxes_view.set_poses([], true)
 	var st: Dictionary = pv.get("start", {})
 	if not st.is_empty():
-		car_view._has_target = false
 		car_view.set_state({"x": st.x, "y": st.y, "yaw": st.yaw, "steer": 0.0})
 	lidar_view._mesh.clear_surfaces()
 	plan_view.set_plan(null)
@@ -53,7 +52,7 @@ func build_preview(pv: Dictionary) -> void:
 func apply_state(st: Dictionary) -> void:
 	var cars: Array = st.get("cars", [])
 	if cars.size() > 0:
-		car_view.set_state(cars[0])
+		car_view.push(cars[0], float(st.get("t", 0.0)), String(st.get("status", "")))
 	var scans: Array = st.get("scans", [])
 	if scans.size() > 0 and lidar_view.visible:
 		lidar_view.set_scan(scans[0])
@@ -63,8 +62,8 @@ func apply_state(st: Dictionary) -> void:
 		boxes_view.set_poses(st.get("boxes", []), bool(st.get("boxes_on", false)))
 
 
-func set_camera(mode: String) -> void:
-	cam.set_mode(mode)
+func set_camera(mode: String, instant: bool = false) -> void:
+	cam.set_mode(mode, instant)
 	# 위에서 보기는 정사영이라 거리 안개를 끈다
 	$WorldEnvironment.environment.fog_enabled = mode != "top"
 	if lidar_view.material_override:

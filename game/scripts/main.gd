@@ -15,7 +15,7 @@ var _flow_spec: Dictionary = {}
 var _flow_applied := false
 var _go_at := -1.0
 var _run_at := -1.0
-var _live_camera := "chase"
+var _live_camera := "follow"
 
 
 func _ready() -> void:
@@ -42,7 +42,7 @@ func _ready() -> void:
 	setup.pick_changed.connect(_on_pick)
 	live.camera_cycle.connect(func():
 		_live_camera = world.next_camera()
-		live.set_camera_label(_live_camera))
+		Prefs.set_value("camera", _live_camera))
 	live.layer_toggled.connect(func(n, on): world.set_layer(n, on))
 	result_screen.again_pressed.connect(func(): go(last_spec))
 	result_screen.change_pressed.connect(func(): show_screen("setup"))
@@ -51,9 +51,9 @@ func _ready() -> void:
 		var parsed = JSON.parse_string(String(App.args["spec"]))
 		if typeof(parsed) == TYPE_DICTIONARY:
 			_flow_spec = parsed
+	_live_camera = String(Prefs.get_value("camera", "follow"))
 	if App.args.has("camera"):
 		_live_camera = String(App.args["camera"])
-		live.set_camera_label(_live_camera)
 	show_screen("main")
 	var ep := App.server_endpoint()
 	SimLink.open(String(App.arg("transport", "tcp")), ep[0], ep[1])
