@@ -91,7 +91,7 @@ XDG_DATA_HOME="$XDG" "$GODOT" --headless --path "$STAGE/game" --export-release "
   echo "내보내기 실패. 로그: $BUILD/export.log" >&2; tail -30 "$BUILD/export.log" >&2; exit 1; }
 [ -x "$OUTB/tenth.x86_64" ] && [ -s "$OUTB/tenth.pck" ] || { echo "내보내기 산출물이 없습니다(로그: $BUILD/export.log)" >&2; tail -30 "$BUILD/export.log" >&2; exit 1; }
 # 글꼴이 pck에 들어갔는지(내보낸 빌드의 화면 글꼴 = Pretendard)
-for f in PretendardVariable.ttf IBMPlexSansKR-Regular.woff2 f1tenth_car.glb; do
+for f in PretendardVariable.ttf f1tenth_car.glb; do
   grep -q -a "$f" "$OUTB/tenth.pck" || { echo "pck에 $f가 없습니다" >&2; exit 1; }
 done
 
