@@ -1,0 +1,38 @@
+{
+ "key": "iv2026",
+ "name": "iv2026",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 83.4,
+ "width_min_m": 1.07,
+ "width_median_m": 1.7,
+ "lane_area_m2": 151.6,
+ "size_m": [
+  26.85,
+  20.0
+ ],
+ "holes_m2": [
+  88.14
+ ],
+ "n_cl": 834,
+ "originals": [
+  {
+   "file": "original/iv2026/mppi_bringup__maps__IV1.yaml",
+   "bytes": 121,
+   "sha256": "cadfd7304d9c19e7477d1d2b5a54c8e2d342a2e9a014324a89f839b7a4a0acd7",
+   "from": "/data/tenth/map_paths/IV-2026_RobeSafe/mppi_bringup__maps__IV1.yaml"
+  },
+  {
+   "file": "original/iv2026/mppi_bringup__maps__IV1.pgm",
+   "bytes": 355064,
+   "sha256": "55e078212e05f1757a92b22afb635c97a8d6fee13edc07343202ca26eafc3779",
+   "from": "/data/tenth/map_paths/IV-2026_RobeSafe/mppi_bringup__maps__IV1.pgm"
+  },
+  {
+   "file": "original/iv2026/mppi_bringup__waypoints__IV15.csv",
+   "bytes": 88641,
+   "sha256": "1002fd97e2277b8fc718c029d94192457e62d450d6e01813c125a06bade8856f",
+   "from": "/data/tenth/map_paths/IV-2026_RobeSafe/mppi_bringup__waypoints__IV15.csv"
+  }
+ ]
+}

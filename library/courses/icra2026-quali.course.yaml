@@ -1,0 +1,20 @@
+schema: tenth.course/1
+id: icra2026-quali
+name: "ICRA 2026 예선"
+summary: "ICRA 2026 RoboRacer 대회(빈) 예선 코스. 팀 AuRoRus가 가져온 대회 지도(Classic 배치에서 왼쪽 아래 구간을 뺀 것)."
+order: 13
+track: real:icra2026_quali
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: ccw
+direction_note: "AuRoRus 예선 info.json 출발선이 반시계(같은 배치인 Classic의 팀 경로와 같은 방향)"
+start: {x: -0.158, y: -4.506}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 81.7, min_width_m: 1.21, median_width_m: 1.81, size_m: [16.0, 17.4]}
+map_files: "library/course_maps/icra2026 (icra2026_quali.yaml, icra2026_quali_centerline.csv, original/icra2026_quali/, source.yaml)"
+layouts:
+  random:
+    refline: centerline
+    note: "중심선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음."
+trained_here: []

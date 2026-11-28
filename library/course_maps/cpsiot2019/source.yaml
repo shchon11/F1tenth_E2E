@@ -1,0 +1,78 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: cpsiot2019
+  event: CPS-IoT Week 2019 F1TENTH race, 몬트리올, 2019-04-15~18
+  course_name: CPS-IoT Week 2019
+  grade: B
+  grade_reason: F1TENTH 시뮬레이터에 들어 있던 개최 도시 이름 지도(mtl), 단일 계열
+  source:
+    repo: felrock/racecar_simulator (찾은 가장 이른 사본, 2020-02-10)
+    branch: master
+    path: maps/mtl.{pgm,yaml}
+    tree_commit: 85bb91f0daa70bd208cc5026d1d1aedfbaf662c0
+    license: none declared
+  files:
+    original:
+    - file: original/cpsiot2019/mtl.yaml
+      bytes: 131
+      sha256: 713bc56d5d5826860742840a151dab7ae253c699b744a18d472e659a5452d95f
+      from: /data/tenth/map_candidates/github/CPS-IoT-Week-2019_felrock_racecar_simulator/mtl.yaml
+    - file: original/cpsiot2019/mtl.pgm
+      bytes: 279668
+      sha256: f69866ea1dc9615ffd74f20b63bb644f3409670eb680b7703d392efaceb80a23
+      from: /data/tenth/map_candidates/github/CPS-IoT-Week-2019_felrock_racecar_simulator/mtl.pgm
+    cleaned:
+    - cpsiot2019.yaml
+    - cpsiot2019.pgm
+    - cpsiot2019_centerline.csv
+    - cpsiot2019_clean_info.json
+  scale:
+    verdict: 미확인 (실제 SLAM 흔적이 있어 1.00으로 둠)
+    evidence:
+    - 같은 대회 다른 판 없음. 차로가 넓음(중앙 3.8 m)
+  cleaning: {}
+  cleaning_note: ''
+  direction:
+    value: null
+    evidence: '모름: 경로 파일 없음. 중심선은 반시계로 둠'
+  measured_cleaned:
+    length_m: 60.4
+    width_min_m: 1.78
+    width_median_m: 3.78
+    lane_area_m2: 236.7
+    size_m:
+    - 22.55
+    - 17.1
+    holes_m2:
+    - 9.4
+  search_record:
+    maps:
+    - event: CPS-IoT Week 2019 F1TENTH race (Montreal) - organizer simulator map
+      nature: racecar_simulator map (earliest copy 2020-02-10)
+      grade: B
+      evidence: name mtl = venue city, organizer simulator package
+      repo: felrock/racecar_simulator
+      branch: master
+      image_path: maps/mtl.pgm
+      yaml_path: maps/mtl.yaml
+      tree_commit: 85bb91f0daa70bd208cc5026d1d1aedfbaf662c0
+      last_commit_touching_image: ''
+      commit_date: ''
+      commit_message: ''
+      image_blob: 0070dd714ce01e7deff4217d22ce3100ab8c8d5a
+      license: none declared
+      resolution_m: 0.05
+      image_size_m:
+      - 27.85
+      - 25.1
+      track_bbox_m:
+      - 22.55
+      - 17.3
+      free_area_m2: 238.1
+      width_median_m: 3.4
+      scale_check: ''
+      files:
+      - mtl.pgm
+      - mtl.yaml

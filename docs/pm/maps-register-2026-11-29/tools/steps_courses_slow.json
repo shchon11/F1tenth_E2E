@@ -1,0 +1,82 @@
+[
+{
+"wait_screen": "main"
+},
+{
+"sleep": 4
+},
+{
+"press": "코스",
+"then": 3.0
+},
+{
+"key": "PageUp",
+"then": 0.6
+},
+{
+"key": "PageUp",
+"then": 0.6
+},
+{
+"key": "PageUp",
+"then": 0.6
+},
+{
+"key": "PageUp",
+"then": 0.6
+},
+{
+"key": "PageUp",
+"then": 0.6
+},
+{
+"sleep": 4
+},
+{
+"action": "ui_down",
+"then": 18.0
+},
+{
+"shot": "course_icra2026-final_slow"
+},
+{
+"action": "ui_down",
+"then": 2.0
+},
+{
+"action": "ui_down",
+"then": 2.0
+},
+{
+"action": "ui_down",
+"then": 18.0
+},
+{
+"shot": "course_iros2026_slow"
+},
+{
+"action": "ui_down",
+"then": 18.0
+},
+{
+"shot": "course_iv2026_slow"
+},
+{
+"action": "ui_down",
+"then": 2.0
+},
+{
+"action": "ui_down",
+"then": 2.0
+},
+{
+"action": "ui_down",
+"then": 18.0
+},
+{
+"shot": "course_icra2025_slow"
+},
+{
+"quit": true
+}
+]

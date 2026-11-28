@@ -1,0 +1,39 @@
+{
+ "key": "china2026",
+ "name": "china2026",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 86.2,
+ "width_min_m": 1.14,
+ "width_median_m": 1.54,
+ "lane_area_m2": 151.7,
+ "size_m": [
+  20.8,
+  12.3
+ ],
+ "holes_m2": [
+  70.79,
+  1.44
+ ],
+ "n_cl": 862,
+ "originals": [
+  {
+   "file": "original/china2026/point_lio_competition_track.yaml",
+   "bytes": 158,
+   "sha256": "52419b7425688df8204ab5d1f98e9499710fec3781f0e3ed1fa6def184c94c1f",
+   "from": "/data/tenth/map_candidates/intl/RoboRacer-China-2026_npu-ius-lab/point_lio_competition_track.yaml"
+  },
+  {
+   "file": "original/china2026/point_lio_competition_track.pgm",
+   "bytes": 247888,
+   "sha256": "b6f6f107996685098c75f955ce196e7c6d00a03ea894e213c6cae26bd16cd5a3",
+   "from": "/data/tenth/map_candidates/intl/RoboRacer-China-2026_npu-ius-lab/point_lio_competition_track.pgm"
+  },
+  {
+   "file": "original/china2026/controller__src__f1tenth_dynamic_mpcc__data__tracks__racelineV2__centerline.csv",
+   "bytes": 35756,
+   "sha256": "d8e431158bc5c146a43640e3d6761648d95aabd792c2a19f55ffdc0774e39622",
+   "from": "/data/tenth/map_paths/RoboRacer-China-2026_npu-ius-lab/controller__src__f1tenth_dynamic_mpcc__data__tracks__racelineV2__centerline.csv"
+  }
+ ]
+}

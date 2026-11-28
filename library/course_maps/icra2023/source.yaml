@@ -1,0 +1,170 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: icra2023_long
+  event: ICRA 2023 F1TENTH race, 런던, 2023-05-29~06-02 (긴 배치)
+  course_name: ICRA 2023 긴 배치
+  grade: A
+  grade_reason: 커밋 'Maps from icra 2023'(2023-05-29) + 다른 팀(DAG00DAG33 b, 같은 날 'first day icra') 판
+  source:
+    repo: F1Tenth-INI/f1tenth_development_gym
+    branch: main
+    path: utilities/maps/london3_original/london3.{pgm,yaml}
+    tree_commit: ba2dfe357614591465c8c6bb9639cf7e0ef89396
+    last_commit: 6f418fd7b0e6f5dbcd6bf0d84ea3d117b21afab0
+    commit_date: '2023-05-29'
+    commit_message: Maps from icra 2023
+    license: MIT
+  files:
+    original:
+    - file: original/icra2023_long/london3.yaml
+      bytes: 140
+      sha256: ae9de8aa307f8b8cb0c163a9784b840ee82c894aa4dab668ad1053b2aa7c44c3
+      from: /data/tenth/map_candidates/github/ICRA-2023_F1Tenth-INI_f1tenth_development_gym/london3.yaml
+    - file: original/icra2023_long/london3.pgm
+      bytes: 297543
+      sha256: b0a9d8854b38841c44f91b766c2fd1afe5467a886d2935d111fa95be82b7a76d
+      from: /data/tenth/map_candidates/github/ICRA-2023_F1Tenth-INI_f1tenth_development_gym/london3.pgm
+    - file: original/icra2023_long/utilities__maps__london3_large__london3_large_wp.csv
+      bytes: 45737
+      sha256: dcc96f3e09de0393d82522b03515d254e30151328360c5513bef6b5cc3293a11
+      from: /data/tenth/map_paths/ICRA-2023_F1Tenth-INI_f1tenth_development_gym/utilities__maps__london3_large__london3_large_wp.csv
+    cleaned:
+    - icra2023_long.yaml
+    - icra2023_long.pgm
+    - icra2023_long_centerline.csv
+    - icra2023_long_clean_info.json
+  scale:
+    verdict: 1.00 (확인)
+    evidence:
+    - 'DAG00DAG33 b(0.1 m): IoU 0.731, 축척 1.000 (docs/pm/maps-register-2026-11-29/overlay/icra2023_london3_vs_dag_b.png)'
+  cleaning:
+    guide: /data/tenth/map_paths/ICRA-2023_F1Tenth-INI_f1tenth_development_gym/utilities__maps__london3_large__london3_large_wp.csv
+  cleaning_note: ''
+  direction:
+    value: ccw
+    evidence: INI london3_large_wp(같은 지도 원점) 반시계, DAG00DAG33 대회 첫날 주행 기록 paths/icra_01~04도 같은 방향. 중심선은 london3_large_wp를 차로 가운데로 옮긴 것
+  measured_cleaned:
+    length_m: 59.4
+    width_min_m: 1.44
+    width_median_m: 1.96
+    lane_area_m2: 132.3
+    size_m:
+    - 24.45
+    - 8.2
+    holes_m2:
+    - 16.96
+    - 4.63
+  search_record:
+    maps:
+    - event: ICRA 2023 F1TENTH race (London)
+      nature: team SLAM map (INI), commit 2023-05-29 'Maps from icra 2023' (race week)
+      grade: A
+      evidence: commit message + date; venue outline shared by Billo-Officiel icra2023 (IoU 0.65 at x1.08, different inner routing) and connected-autonomous-mobility
+        icra2023-track (pre-event drawing)
+      repo: F1Tenth-INI/f1tenth_development_gym
+      branch: main
+      image_path: utilities/maps/london3_original/london3.pgm
+      yaml_path: utilities/maps/london3_original/london3.yaml
+      tree_commit: ba2dfe357614591465c8c6bb9639cf7e0ef89396
+      last_commit_touching_image: 6f418fd7b0e6f5dbcd6bf0d84ea3d117b21afab0
+      commit_date: '2023-05-29T13:27:38Z'
+      commit_message: Maps from icra 2023
+      image_blob: 1c6fb42df7116e7133655c349ac3373d2bbf0435
+      license: MIT
+      resolution_m: 0.05000000074505806
+      image_size_m:
+      - 28.55
+      - 26.05
+      track_bbox_m:
+      - 24.45
+      - 8.2
+      free_area_m2: 133.4
+      width_median_m: 1.8
+      scale_check: ref of the group
+      files:
+      - london3.pgm
+      - london3.yaml
+  notes: '같은 지도(london3) 위에 INI가 두 경로를 둠: london3_large(긴 배치, 오른쪽 끝 브래킷 바깥으로 돎)와 london3_small(브래킷 안쪽으로 돎). SLAM에는 두 길이 모두 열려 있어 그대로 둠(INI의 london3_large
+    지도도 브래킷 안을 막지 않음). 중심선은 긴 배치 경로.'
+- id: icra2023_short
+  event: ICRA 2023 F1TENTH race, 런던 (짧은 배치)
+  course_name: ICRA 2023 짧은 배치
+  grade: A
+  grade_reason: 팀 VAUL 지도 + VAUL 레이스라인 저장소 커밋 'F1tenth icra race short and long'(2023-05-30)
+  source:
+    repo: vaul-ulaval/f1tenth_gym_ros (포크 Billo-Officiel/f1tenth_gym_ros에서 받음)
+    branch: dev-humble
+    path: maps/icra2023.{pgm,yaml}
+    tree_commit: d3f7452fcf1450e9ab03f2ad030d168e8360e1bd
+    last_commit: 9bb979259a3b2e0d2fea3f364f55786c0ef3b77b
+    license: MIT
+  files:
+    original:
+    - file: original/icra2023_short/icra2023.yaml
+      bytes: 126
+      sha256: 1ccda4fdf9231fb44fb122894dd302120e394609eae69a80f3e32fe52f97fb42
+      from: /data/tenth/map_candidates/github/ICRA-2023_Billo-Officiel_f1tenth_gym_ros/icra2023.yaml
+    - file: original/icra2023_short/icra2023.pgm
+      bytes: 132031
+      sha256: f053c31073962b4d2bfe829d0da4f17983e3351c83813e5890911be366cf2128
+      from: /data/tenth/map_candidates/github/ICRA-2023_Billo-Officiel_f1tenth_gym_ros/icra2023.pgm
+    cleaned:
+    - icra2023_short.yaml
+    - icra2023_short.pgm
+    - icra2023_short_centerline.csv
+    - icra2023_short_clean_info.json
+  scale:
+    verdict: 미확인 (1.00으로 둠)
+    evidence:
+    - 짧은 배치의 다른 팀 판 없음. 같은 홀 긴 배치와 바깥 윤곽만 겹치면 INI london3 1.08배(IoU 0.752), DAG b 1.11배(IoU 0.781) (docs/pm/maps-register-2026-11-29/overlay/icra2023_long_vs_short_outline.png,
+      icra2023_dagb_vs_short_outline.png). 두 배치는 바깥 호스 위치도 달라(왼쪽 위 언덕 모양) 윤곽 비교로 축척을 정할 수 없음
+  cleaning:
+    direction: ccw
+  cleaning_note: ''
+  direction:
+    value: ccw
+    evidence: '상충: INI london3_small_wp(대회에서 쓴 속도표 speed_scaling_done_at_icra 동봉)와 Billo 시뮬 출발 자세는 반시계, VAUL 레이스라인 파일(race_f1tenth_icra_2023*.raceline)은
+      시계. 대회 현장 설정이 남은 INI 쪽(반시계)을 따름'
+  measured_cleaned:
+    length_m: 50.3
+    width_min_m: 1.39
+    width_median_m: 1.71
+    lane_area_m2: 90.3
+    size_m:
+    - 22.4
+    - 7.0
+    holes_m2:
+    - 23.8
+  search_record:
+    maps:
+    - event: ICRA 2023 F1TENTH race (London)
+      nature: team VAUL (Universite Laval) map of the ICRA 2023 SHORT layout; Billo-Officiel is a fork of vaul-ulaval/f1tenth_gym_ros (maps/icra2023.pgm);
+        Napattnpp copy named race_f1tenth_icra_2023_short
+      grade: A
+      evidence: VAUL raceline repo vaul-ulaval/f1tenth-raceline-optim commit 2023-05-30 'F1tenth icra race short and long' (inputs/tracks/race_f1tenth_icra_2023.csv);
+        same hall outline as INI london3 (x1.08), different inner routing = short vs long layout
+      repo: Billo-Officiel/f1tenth_gym_ros
+      branch: dev-humble
+      image_path: maps/icra2023.pgm
+      yaml_path: maps/icra2023.yaml
+      tree_commit: d3f7452fcf1450e9ab03f2ad030d168e8360e1bd
+      last_commit_touching_image: 9bb979259a3b2e0d2fea3f364f55786c0ef3b77b
+      commit_date: '2026-06-26T19:36:49Z'
+      commit_message: Multi-agent working
+      image_blob: 2a9cd8f76ffa86b85fd21dec63283613efe0b937
+      license: MIT
+      resolution_m: 0.05
+      image_size_m:
+      - 24.9
+      - 13.25
+      track_bbox_m:
+      - 22.4
+      - 7.0
+      free_area_m2: 90.4
+      width_median_m: 1.62
+      scale_check: IoU 0.65, scale 1.08 vs london3
+      files:
+      - icra2023.pgm
+      - icra2023.yaml

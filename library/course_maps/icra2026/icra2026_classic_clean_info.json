@@ -1,0 +1,38 @@
+{
+ "key": "icra2026_classic",
+ "name": "icra2026_classic",
+ "src_res": 0.019,
+ "scale": 1.0,
+ "length_m": 81.5,
+ "width_min_m": 1.44,
+ "width_median_m": 1.99,
+ "lane_area_m2": 170.0,
+ "size_m": [
+  17.4,
+  16.1
+ ],
+ "holes_m2": [
+  52.27
+ ],
+ "n_cl": 816,
+ "originals": [
+  {
+   "file": "original/icra2026_classic/icra2026_classic.yaml",
+   "bytes": 128,
+   "sha256": "8691d32e508efe4b02b7e0e9b5b8cdec6588e29eb34ff6030bec2227de8cb8ec",
+   "from": "/data/tenth/map_candidates/intl/ICRA-2026_f1tenth-official/icra2026_classic.yaml"
+  },
+  {
+   "file": "original/icra2026_classic/icra2026_classic.pgm",
+   "bytes": 947062,
+   "sha256": "f03f22904ebbbbda11e110fe528815aeb92d79a3ec7dfb1ef7a2326128a28f60",
+   "from": "/data/tenth/map_candidates/intl/ICRA-2026_f1tenth-official/icra2026_classic.pgm"
+  },
+  {
+   "file": "original/icra2026_classic/src__base_system__rbsf_worlds__tracks__icra2026_classic__icra2026_classic_centerline.csv",
+   "bytes": 26707,
+   "sha256": "b9a10ff144c7cd0d179860f0e446ee31267c7a598c24d9f7443b8fcdfc06db68",
+   "from": "/data/tenth/map_paths/ICRA-2026_f1tenth-official/src__base_system__rbsf_worlds__tracks__icra2026_classic__icra2026_classic_centerline.csv"
+  }
+ ]
+}

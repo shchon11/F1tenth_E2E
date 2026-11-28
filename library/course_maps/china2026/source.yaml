@@ -1,0 +1,60 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: china2026
+  event: RoboRacer China 2026 (저장소 표기 그대로; 주최 측 쪽은 못 찾음)
+  course_name: RoboRacer China 2026
+  grade: B
+  grade_reason: 팀 TianRacer(README에 2위) 저장소의 대회 트랙 지도, 단일 출처
+  source:
+    repo: npu-ius-lab/Roboracer_China_2026
+    branch: gazebo-simulation
+    path: simulation_ws/src/roboracer_gazebo/config/point_lio_competition_track.{pgm,yaml}
+    license: 모델 GPL-3.0(모델 폴더 LICENSE), 저장소 최상위 미정
+  files:
+    original:
+    - file: original/china2026/point_lio_competition_track.yaml
+      bytes: 158
+      sha256: 52419b7425688df8204ab5d1f98e9499710fec3781f0e3ed1fa6def184c94c1f
+      from: /data/tenth/map_candidates/intl/RoboRacer-China-2026_npu-ius-lab/point_lio_competition_track.yaml
+    - file: original/china2026/point_lio_competition_track.pgm
+      bytes: 247888
+      sha256: b6f6f107996685098c75f955ce196e7c6d00a03ea894e213c6cae26bd16cd5a3
+      from: /data/tenth/map_candidates/intl/RoboRacer-China-2026_npu-ius-lab/point_lio_competition_track.pgm
+    - file: original/china2026/controller__src__f1tenth_dynamic_mpcc__data__tracks__racelineV2__centerline.csv
+      bytes: 35756
+      sha256: d8e431158bc5c146a43640e3d6761648d95aabd792c2a19f55ffdc0774e39622
+      from: /data/tenth/map_paths/RoboRacer-China-2026_npu-ius-lab/controller__src__f1tenth_dynamic_mpcc__data__tracks__racelineV2__centerline.csv
+    cleaned:
+    - china2026.yaml
+    - china2026.pgm
+    - china2026_centerline.csv
+    - china2026_clean_info.json
+  scale:
+    verdict: 미확인
+    evidence:
+    - 같은 대회 다른 판 없음. ICRA 2026 Classic과 같은 계열 배치(점선 경계, 음표 섬)
+  cleaning:
+    link_m: 0.8
+    link_area_m2: 0.3
+    guide: /data/tenth/map_paths/RoboRacer-China-2026_npu-ius-lab/controller__src__f1tenth_dynamic_mpcc__data__tracks__racelineV2__centerline.csv
+    guide_recenter: false
+  cleaning_note: 점선 경계(작은 블록 줄, 블록 간격 약 0.9 m)는 작은 벽 덩어리마다 가장 가까운 이웃 둘(0.8 m 안, 서로 반대쪽)까지 0.15 m 선을 그어 막힌 벽으로 이음(link_m). 중심선 = 팀 racelineV2 중심선(점선
+    사이를 지그재그로 지남).
+  direction:
+    value: ccw
+    evidence: npu racelinev1·V2·smooth·newmap_20260822가 모두 반시계, 출발 자세 +x. 중심선은 racelineV2 중심선을 그대로 씀
+  measured_cleaned:
+    length_m: 86.2
+    width_min_m: 1.14
+    width_median_m: 1.54
+    lane_area_m2: 151.7
+    size_m:
+    - 20.8
+    - 12.3
+    holes_m2:
+    - 70.79
+    - 1.44
+  search_record:
+    error: /data/tenth/map_candidates/intl/RoboRacer-China-2026_npu-ius-lab/source.yaml 읽기 실패

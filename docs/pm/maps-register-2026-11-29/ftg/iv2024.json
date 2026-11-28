@@ -1,0 +1,100 @@
+{
+ "course": "iv2024",
+ "name": "IV 2024",
+ "track": "real:iv2024",
+ "duration_s": 97.62,
+ "build_s": 5.1,
+ "run_wall_s": 24.8,
+ "rt_factor": 3.94,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 2,
+ "n_walls_poly": 0,
+ "length_m": 45.9,
+ "n_laps": 7,
+ "lap_times": [
+  13.84,
+  13.76,
+  13.71,
+  13.8,
+  13.84,
+  13.72,
+  13.76
+ ],
+ "laps_clean": 0,
+ "contacts": 7,
+ "contacts_hard": 2,
+ "best_lap": 13.708405312683535,
+ "timing_started": true,
+ "sector_s": [
+  15.3,
+  32.6
+ ],
+ "start": {
+  "x": 0.057003386318683624,
+  "y": 0.06009000539779663,
+  "yaw": 3.0854439735412598,
+  "wl": 0.9300000000000006,
+  "wr": 0.9200000000000006
+ },
+ "max_rss_mb": 2050,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   1.2,
+   "engine"
+  ],
+  [
+   1.2,
+   "checkpoint"
+  ],
+  [
+   1.4,
+   "map"
+  ],
+  [
+   1.4,
+   "raceline"
+  ],
+  [
+   1.4,
+   "env"
+  ],
+  [
+   3.9,
+   "warmup"
+  ],
+  [
+   4.0,
+   "geometry"
+  ],
+  [
+   4.0,
+   "graph"
+  ],
+  [
+   4.0,
+   "graph"
+  ],
+  [
+   5.0,
+   "graph"
+  ],
+  [
+   5.0,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 2.99,
+ "end_xy": [
+  -1.355,
+  0.024
+ ],
+ "ftg_opts_override": {}
+}

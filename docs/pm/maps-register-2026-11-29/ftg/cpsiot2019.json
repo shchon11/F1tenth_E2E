@@ -1,0 +1,99 @@
+{
+ "course": "cpsiot2019",
+ "name": "CPS-IoT Week 2019",
+ "track": "real:cpsiot2019",
+ "duration_s": 123.72,
+ "build_s": 5.8,
+ "run_wall_s": 45.0,
+ "rt_factor": 2.75,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 2,
+ "n_walls_poly": 0,
+ "length_m": 60.4,
+ "n_laps": 6,
+ "lap_times": [
+  19.45,
+  19.99,
+  20.08,
+  20.31,
+  20.21,
+  20.24
+ ],
+ "laps_clean": 6,
+ "contacts": 0,
+ "contacts_hard": 0,
+ "best_lap": 19.44813441348992,
+ "timing_started": true,
+ "sector_s": [
+  16.6,
+  40.2
+ ],
+ "start": {
+  "x": -6.561596393585205,
+  "y": -0.23200275003910065,
+  "yaw": -1.5757328271865845,
+  "wl": 1.7900000000000014,
+  "wr": 1.7500000000000013
+ },
+ "max_rss_mb": 2186,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   1.7,
+   "engine"
+  ],
+  [
+   1.8,
+   "checkpoint"
+  ],
+  [
+   1.9,
+   "map"
+  ],
+  [
+   1.9,
+   "raceline"
+  ],
+  [
+   1.9,
+   "env"
+  ],
+  [
+   4.5,
+   "warmup"
+  ],
+  [
+   4.6,
+   "geometry"
+  ],
+  [
+   4.6,
+   "graph"
+  ],
+  [
+   4.7,
+   "graph"
+  ],
+  [
+   5.7,
+   "graph"
+  ],
+  [
+   5.7,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 3.09,
+ "end_xy": [
+  -3.461,
+  -6.53
+ ],
+ "ftg_opts_override": {}
+}

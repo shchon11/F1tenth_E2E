@@ -1,0 +1,44 @@
+{
+ "key": "icra2026_final",
+ "name": "icra2026_final",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 163.9,
+ "width_min_m": 0.91,
+ "width_median_m": 1.76,
+ "lane_area_m2": 326.1,
+ "size_m": [
+  32.5,
+  37.8
+ ],
+ "holes_m2": [
+  191.15
+ ],
+ "n_cl": 1639,
+ "originals": [
+  {
+   "file": "original/icra2026_final/map.yaml",
+   "bytes": 181,
+   "sha256": "d12c7741fc0bc66af9887eefc566446e984ba7c50d5ed6c2247b37eeb426513c",
+   "from": "/data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Final_Ground/map.yaml"
+  },
+  {
+   "file": "original/icra2026_final/map.png",
+   "bytes": 10362,
+   "sha256": "63d51a9803d0bac0f7354827512034b72c90c7e7a0e45f7917d9495072e8fc16",
+   "from": "/data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Final_Ground/map.png"
+  },
+  {
+   "file": "original/icra2026_final/map.tiff",
+   "bytes": 2293,
+   "sha256": "9b23b3f77cd96ff445316d4b8a14a151ecfb60cd8d232256a75b5a304a84efd7",
+   "from": "/data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Final_Ground/map.tiff"
+  },
+  {
+   "file": "original/icra2026_final/info.json",
+   "bytes": 411,
+   "sha256": "1cdab085cc2f4c20463f1d5531fd7bafb580f1c5fff95fcffd1f715cfd443543",
+   "from": "/data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Final_Ground/info.json"
+  }
+ ]
+}

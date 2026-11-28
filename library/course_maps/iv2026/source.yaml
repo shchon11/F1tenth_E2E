@@ -1,0 +1,289 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: iv2026
+  event: IEEE IV 2026 RoboRacer Autonomous Racing Competition (28th), 디트로이트, 2026-06-22~25
+  course_name: IV 2026
+  grade: B
+  grade_reason: '팀 cedrichld의 대회장 지도 IV1: 같은 폴더 웨이포인트 IV1~16이 대회 기간(2026-06-22~23) 날짜이고 실행 설정이 IV15를 씀. 단일 출처'
+  source:
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    path: mppi_bringup/maps/IV1.{pgm,yaml} (+ waypoints/IV15.csv)
+    tree_commit: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    license: MIT
+  files:
+    original:
+    - file: original/iv2026/mppi_bringup__maps__IV1.yaml
+      bytes: 121
+      sha256: cadfd7304d9c19e7477d1d2b5a54c8e2d342a2e9a014324a89f839b7a4a0acd7
+      from: /data/tenth/map_paths/IV-2026_RobeSafe/mppi_bringup__maps__IV1.yaml
+    - file: original/iv2026/mppi_bringup__maps__IV1.pgm
+      bytes: 355064
+      sha256: 55e078212e05f1757a92b22afb635c97a8d6fee13edc07343202ca26eafc3779
+      from: /data/tenth/map_paths/IV-2026_RobeSafe/mppi_bringup__maps__IV1.pgm
+    - file: original/iv2026/mppi_bringup__waypoints__IV15.csv
+      bytes: 88641
+      sha256: 1002fd97e2277b8fc718c029d94192457e62d450d6e01813c125a06bade8856f
+      from: /data/tenth/map_paths/IV-2026_RobeSafe/mppi_bringup__waypoints__IV15.csv
+    cleaned:
+    - iv2026.yaml
+    - iv2026.pgm
+    - iv2026_centerline.csv
+    - iv2026_clean_info.json
+  scale:
+    verdict: 미확인 (팀 SLAM, 1.00으로 둠)
+    evidence:
+    - 같은 대회의 다른 팀 판 없음. 차로 폭 1.1~1.7 m
+  cleaning:
+    guide: /data/tenth/map_paths/IV-2026_RobeSafe/mppi_bringup__waypoints__IV15.csv
+  cleaning_note: ''
+  direction:
+    value: cw
+    evidence: cedrichld IV 웨이포인트 15개 중 14개가 시계(첫 파일 IV1만 반시계), 실행 설정(IV_main launch)이 IV15(시계)를 씀. 중심선은 IV15를 차로 가운데로 옮긴 것
+  measured_cleaned:
+    length_m: 83.4
+    width_min_m: 1.07
+    width_median_m: 1.7
+    lane_area_m2: 151.6
+    size_m:
+    - 26.85
+    - 20.0
+    holes_m2:
+    - 88.14
+  search_record:
+  - file: src__base_system__rbsf_worlds__tracks__iv2026__iv2026_centerline.csv
+    repo: RobeSafe-UAH/rbsf-racing
+    branch: main
+    tree_sha: de1f4fa21f236a35f055d72d13bebb3164da5f2a
+    path: src/base_system/rbsf_worlds/tracks/iv2026/iv2026_centerline.csv
+    url: https://raw.githubusercontent.com/RobeSafe-UAH/rbsf-racing/main/src/base_system/rbsf_worlds/tracks/iv2026/iv2026_centerline.csv
+    blob_sha: b647c50ce4ac7b5dd078bc4b8d9532b7bbeb04a8
+    check: blob sha matches cached tree
+  - file: src__base_system__rbsf_worlds__tracks__iv2026__iv2026.yaml
+    repo: RobeSafe-UAH/rbsf-racing
+    branch: main
+    tree_sha: de1f4fa21f236a35f055d72d13bebb3164da5f2a
+    path: src/base_system/rbsf_worlds/tracks/iv2026/iv2026.yaml
+    url: https://raw.githubusercontent.com/RobeSafe-UAH/rbsf-racing/main/src/base_system/rbsf_worlds/tracks/iv2026/iv2026.yaml
+    blob_sha: a0db047b80d7337a44d002295ab822148c9e5093
+    check: blob sha matches cached tree
+  - file: src__base_system__rbsf_worlds__tracks__iv2026__iv2026_original.yaml
+    repo: RobeSafe-UAH/rbsf-racing
+    branch: main
+    tree_sha: de1f4fa21f236a35f055d72d13bebb3164da5f2a
+    path: src/base_system/rbsf_worlds/tracks/iv2026/iv2026_original.yaml
+    url: https://raw.githubusercontent.com/RobeSafe-UAH/rbsf-racing/main/src/base_system/rbsf_worlds/tracks/iv2026/iv2026_original.yaml
+    blob_sha: b8002de7ddff65e7c159dbd94648a92f4e50525e
+    check: blob sha matches cached tree
+  - file: README.md
+    repo: RobeSafe-UAH/rbsf-racing
+    branch: main
+    tree_sha: de1f4fa21f236a35f055d72d13bebb3164da5f2a
+    path: README.md
+    url: https://raw.githubusercontent.com/RobeSafe-UAH/rbsf-racing/main/README.md
+    blob_sha: 8addde400e3fa5760b2ae47066605fe25546bc7a
+    check: blob sha matches cached tree
+  - file: src__base_system__rbsf_worlds__tracks__README.md
+    repo: RobeSafe-UAH/rbsf-racing
+    branch: main
+    tree_sha: de1f4fa21f236a35f055d72d13bebb3164da5f2a
+    path: src/base_system/rbsf_worlds/tracks/README.md
+    url: https://raw.githubusercontent.com/RobeSafe-UAH/rbsf-racing/main/src/base_system/rbsf_worlds/tracks/README.md
+    blob_sha: ed3692567b53f6e073c48580dc51334b34e794cd
+    check: blob sha matches cached tree
+  - file: scripts__tracks__drawn_track.py
+    repo: RobeSafe-UAH/rbsf-racing
+    branch: main
+    tree_sha: de1f4fa21f236a35f055d72d13bebb3164da5f2a
+    path: scripts/tracks/drawn_track.py
+    url: https://raw.githubusercontent.com/RobeSafe-UAH/rbsf-racing/main/scripts/tracks/drawn_track.py
+    blob_sha: 7e3b6eb1ab724be55f86f146931dcd0ffc1ae284
+    check: blob sha matches cached tree
+  - file: src__base_system__rbsf_worlds__tracks__icra2026_master__icra2026_master.yaml
+    repo: RobeSafe-UAH/rbsf-racing
+    branch: main
+    tree_sha: de1f4fa21f236a35f055d72d13bebb3164da5f2a
+    path: src/base_system/rbsf_worlds/tracks/icra2026_master/icra2026_master.yaml
+    url: https://raw.githubusercontent.com/RobeSafe-UAH/rbsf-racing/main/src/base_system/rbsf_worlds/tracks/icra2026_master/icra2026_master.yaml
+    blob_sha: bf4df915d538f6fd974e1aee7a4ee6e1a838074d
+    check: blob sha matches cached tree
+  - file: src__base_system__rbsf_worlds__tracks__icra2026_classic__icra2026_classic_original.yaml
+    repo: RobeSafe-UAH/rbsf-racing
+    branch: main
+    tree_sha: de1f4fa21f236a35f055d72d13bebb3164da5f2a
+    path: src/base_system/rbsf_worlds/tracks/icra2026_classic/icra2026_classic_original.yaml
+    url: https://raw.githubusercontent.com/RobeSafe-UAH/rbsf-racing/main/src/base_system/rbsf_worlds/tracks/icra2026_classic/icra2026_classic_original.yaml
+    blob_sha: 33a054f4a9b5df77b05b061e55078d2ed14a13b1
+    check: blob sha matches cached tree
+  - file: src__base_system__rbsf_worlds__tracks__iros2026__iros2026_original.yaml
+    repo: RobeSafe-UAH/rbsf-racing
+    branch: main
+    tree_sha: de1f4fa21f236a35f055d72d13bebb3164da5f2a
+    path: src/base_system/rbsf_worlds/tracks/iros2026/iros2026_original.yaml
+    url: https://raw.githubusercontent.com/RobeSafe-UAH/rbsf-racing/main/src/base_system/rbsf_worlds/tracks/iros2026/iros2026_original.yaml
+    blob_sha: e0c2732f9bb5999b16b72fbc8201d876382a4be1
+    check: blob sha matches cached tree
+  - file: mppi_bringup__maps__IV1.yaml
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/maps/IV1.yaml
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/maps/IV1.yaml
+    blob_sha: 6cef1f2f1b4db587a9bc7f0eb7a316d58fe7891f
+    check: blob sha matches cached tree
+  - file: mppi_bringup__maps__IV1.pgm
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/maps/IV1.pgm
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/maps/IV1.pgm
+    blob_sha: 8910778f7c14517e0f089804d46aa7bf103196c2
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV1.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV1.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV1.csv
+    blob_sha: dead1a459066b7be8ba3579c7a0e7a8669bfb98d
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV8.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV8.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV8.csv
+    blob_sha: 692394553400a585e4afec9201909f5b6cda0a18
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV16.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV16.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV16.csv
+    blob_sha: a8e528e1bc605c67c29b81121f3000aad54d2a3e
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV2.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV2.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV2.csv
+    blob_sha: 3493c3f3910526107eaeffa93a5bd010b4d8813f
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV3.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV3.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV3.csv
+    blob_sha: 829e692e081f0aa5280d7ee6b04343c5c2b223b6
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV4.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV4.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV4.csv
+    blob_sha: ee0b991b0982ccbd05476ec66fb775bd5f9b71a8
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV5.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV5.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV5.csv
+    blob_sha: None
+    check: 'download failed: HTTP Error 404: Not Found'
+  - file: mppi_bringup__waypoints__IV6.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV6.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV6.csv
+    blob_sha: df6fd604195beafeeeef4acb4fe95de1ac3ea9a9
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV7.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV7.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV7.csv
+    blob_sha: c37c3b408d6158586386cdf4ded35eab54cdf0fc
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV9.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV9.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV9.csv
+    blob_sha: 12cb235a1a7c983ef4a954a870f7d52d16bc829b
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV10.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV10.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV10.csv
+    blob_sha: 8d91cf7f2f10614299c13b0aa38ac190eec8dfdc
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV11.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV11.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV11.csv
+    blob_sha: 67da8c26d53baaf5452a7bd57eb0180b4062856d
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV12.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV12.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV12.csv
+    blob_sha: 8396afee7ce0e98e6b5cfaef51db334feb704fa9
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV13.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV13.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV13.csv
+    blob_sha: 4ffebd7b2c0624a729488fd223e198efff026b46
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV14.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV14.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV14.csv
+    blob_sha: 3ea793a9c1506dc83fb779de4d06df1bbf660c5b
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV15.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV15.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV15.csv
+    blob_sha: e0e36fc4d452e130949296ccfd0336be098c1358
+    check: blob sha matches cached tree
+  - file: mppi_bringup__waypoints__IV_centerline.csv
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/waypoints/IV_centerline.csv
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/waypoints/IV_centerline.csv
+    blob_sha: f6713ed00ec14684a68787ed114a3be0f2210335
+    check: blob sha matches cached tree
+  - file: mppi_bringup__launch__IV_main.launch.py
+    repo: cedrichld/opp_aware_mppi_f1tenth
+    branch: main
+    tree_sha: 5fec286dd2e5017b1a56226d37f1349ab672c2f7
+    path: mppi_bringup/launch/IV_main.launch.py
+    url: https://raw.githubusercontent.com/cedrichld/opp_aware_mppi_f1tenth/main/mppi_bringup/launch/IV_main.launch.py
+    blob_sha: aa4ff344df3d20d26e889c3fb4eef97f549e10bf
+    check: blob sha matches cached tree
+  notes: 수색 보고서의 후보였던 주최 측 시뮬 지도(IV_2026_SIM, RobeSafe 사본, '가배치' 그림, 139.6 m)는 실제 대회장 지도 IV1(83.4 m)과 배치가 전혀 달라 등록하지 않음. 원본은 /data/tenth/map_candidates/intl/IV-2026_RobeSafe/에
+    그대로.

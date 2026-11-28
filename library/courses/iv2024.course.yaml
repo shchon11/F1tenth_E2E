@@ -1,0 +1,20 @@
+schema: tenth.course/1
+id: iv2024
+name: "IV 2024"
+summary: "IEEE IV 2024 F1TENTH Grand Prix(제주) 코스. 3위 팀(F1T_Lab)이 SLAM으로 만든 지도를 정리한 것."
+order: 31
+track: real:iv2024
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: ccw
+direction_note: "HGU-BREATH 웨이포인트 IV2024.csv('Made waypoints for IV2024')와 3위 팀 README의 지름길 구역·목표점(아래 바깥 통로를 +x로 달림)이 모두 반시계"
+start: {x: 0.057, y: 0.06}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 45.9, min_width_m: 1.31, median_width_m: 1.81, size_m: [13.3, 7.6]}
+map_files: "library/course_maps/iv2024 (iv2024.yaml, iv2024_centerline.csv, original/iv2024/, source.yaml)"
+layouts:
+  random:
+    refline: centerline
+    note: "중심선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음."
+trained_here: []

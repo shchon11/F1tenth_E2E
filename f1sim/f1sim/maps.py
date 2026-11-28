@@ -69,6 +69,36 @@ REAL = {
                          dict(keep_region=True, unknown_floor_depth=5.0)),   # raw SLAM: spray, specks. The outline is a hose too
                                                                               # (track built from ducts in a bigger hall): floor beyond
 }
+# Competition tracks gathered from public repositories (2026-11-29, docs/pm/maps-register-2026-11-29/REPORT.md). Each is
+# kept in the repository's `library/course_maps/<event>/`: the original files untouched under `original/`, next to a
+# cleaned 0.05 m map (lane 254, a 0.10 m hose band 0, the rest unknown 205; SLAM spray and specks removed, outline maps
+# filled) and its centre line `<id>_centerline.csv` (the loop the race runs, in the race direction), which the loader
+# picks up instead of tracing one. Load as `real:<id>` like the entries above; `+smooth` (the course's walls) applies.
+COURSE_MAPS = os.path.join(os.environ.get("TENTH_LIBRARY") or os.path.normpath(os.path.join(_HERE, "..", "library")),
+                           "course_maps")
+COMPETITION_MAPS = {
+    # id: (folder, note) -- the note is the one-line description `tracks._REAL` repeats
+    "iccas2024": ("iccas2024", "3rd F1TENTH Korea Championship (ICCAS 2024, Jeju) track, team BREATH SLAM map, cleaned"),
+    "iv2024": ("iv2024", "F1TENTH Grand Prix at IEEE IV 2024 (Jeju) track, 3rd-place team SLAM map, cleaned"),
+    "pnu2025": ("pnu2025", "2025 F1TENTH PNU-HYUNSONG Championship track, winning team Jeoktoma SLAM map, cleaned"),
+    "icra2023_long": ("icra2023", "ICRA 2023 F1TENTH race (London) long layout, team INI SLAM map, cleaned"),
+    "icra2023_short": ("icra2023", "ICRA 2023 F1TENTH race (London) short layout, team VAUL SLAM map, cleaned"),
+    "icra2025": ("icra2025", "ICRA 2025 RoboRacer race (Atlanta) track, competition map imported by team AuRoRus, cleaned"),
+    "icra2026_classic": ("icra2026", "ICRA 2026 RoboRacer race (Vienna) Classic track, organizer map, dashed borders closed"),
+    "icra2026_quali": ("icra2026", "ICRA 2026 RoboRacer race (Vienna) qualifying track, competition map imported by AuRoRus"),
+    "icra2026_final": ("icra2026", "ICRA 2026 RoboRacer race (Vienna) final track ground level, map imported by AuRoRus"),
+    "iros2026": ("iros2026", "IROS 2026 RoboRacer race (Pittsburgh) track, organizer outline map, lane filled"),
+    "cdc2024": ("cdc2024", "CDC 2024 F1TENTH race (Milan) track, team INI SLAM map, cleaned"),
+    "iv2026": ("iv2026", "IEEE IV 2026 RoboRacer race (Detroit) track, organizer simulation map, lane filled"),
+    "german_open2022": ("german_open2022", "F1TENTH German Open 2022 track, team INI SLAM map, cleaned"),
+    "cps2018": ("cps2018", "CPS Week 2018 F1TENTH race (Porto) track, F1TENTH simulator SLAM map, cleaned"),
+    "esweek2018": ("esweek2018", "ESWeek 2018 F1TENTH race (Torino) track, F1TENTH simulator SLAM map, cleaned"),
+    "cpsiot2019": ("cpsiot2019", "CPS-IoT Week 2019 F1TENTH race (Montreal) track, F1TENTH simulator SLAM map, cleaned"),
+    "china2026": ("china2026", "RoboRacer China 2026 track, team TianRacer map, dashed borders closed"),
+    "cpsiot2023": ("cpsiot2023", "CPS-IoT Week 2023 F1TENTH race track (file cps_2023), team TUM SLAM map, cleaned"),
+}
+for _id, (_folder, _note) in COMPETITION_MAPS.items():
+    REAL[_id] = (os.path.join(COURSE_MAPS, _folder, _id + ".yaml"), "duct", 0.35, _note)
 #: The hand-written entries above. Everything else in `REAL` comes from the map registry
 #: (`map_registry`: one folder per map made from a recording, no code edit per map) and is re-read
 #: by `refresh_registered`.

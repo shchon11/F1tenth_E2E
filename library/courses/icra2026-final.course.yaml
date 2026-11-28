@@ -1,0 +1,18 @@
+schema: tenth.course/1
+id: icra2026-final
+name: "ICRA 2026 결승 Ground"
+summary: "ICRA 2026 RoboRacer 대회(빈) 결승 코스의 바닥층(Ground). 팀 AuRoRus가 가져온 대회 지도. 다리 위 층(Bridge)은 2차원 시뮬에서 뺌."
+order: 14
+track: real:icra2026_final
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: ccw
+direction_note: "AuRoRus Final_Ground 출발선, cedrichld ICRA_under_main(2026-06-04), RobeSafe Master 중심선(다리에서 8자로 교차, 합산 면적 기준)이 반시계"
+start: {x: 12.239, y: -6.407}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 163.9, min_width_m: 0.93, median_width_m: 1.76, size_m: [32.5, 37.8]}
+map_files: "library/course_maps/icra2026 (icra2026_final.yaml, icra2026_final_centerline.csv, original/icra2026_final/, source.yaml)"
+layouts:
+  none_reason: "차로가 좁아 상자를 두지 않습니다(최소 폭 0.93 m, 중앙 폭 1.76 m; 기준 최소 1.2 m · 중앙 1.6 m)."
+trained_here: []

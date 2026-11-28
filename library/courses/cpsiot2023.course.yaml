@@ -1,0 +1,18 @@
+schema: tenth.course/1
+id: cpsiot2023
+name: "CPS-IoT Week 2023"
+summary: "CPS-IoT Week 2023 F1TENTH 대회 코스(파일 이름 cps_2023). TUM 팀 저장소의 SLAM 지도를 정리한 것. 대회 장소·날짜는 저장소 글로 확인 못함."
+order: 42
+track: real:cpsiot2023
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: cw
+direction_note: "racelines/cps_2023.csv와 _v2가 모두 시계(같은 지도와 함께 4개 저장소에 복사돼 원작 팀은 불명). 중심선은 그 레이스라인을 차로 가운데로 옮긴 것"
+start: {x: 1.381, y: 1.138}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 41.8, min_width_m: 1.11, median_width_m: 1.48, size_m: [15.2, 16.1]}
+map_files: "library/course_maps/cpsiot2023 (cpsiot2023.yaml, cpsiot2023_centerline.csv, original/cpsiot2023/, source.yaml)"
+layouts:
+  none_reason: "차로가 좁아 상자를 두지 않습니다(최소 폭 1.11 m, 중앙 폭 1.48 m; 기준 최소 1.2 m · 중앙 1.6 m)."
+trained_here: []

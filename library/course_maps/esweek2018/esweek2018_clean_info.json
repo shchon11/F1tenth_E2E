@@ -1,0 +1,33 @@
+{
+ "key": "esweek2018",
+ "name": "esweek2018",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 59.3,
+ "width_min_m": 1.56,
+ "width_median_m": 2.24,
+ "lane_area_m2": 135.9,
+ "size_m": [
+  10.55,
+  22.85
+ ],
+ "holes_m2": [
+  10.26,
+  1.37
+ ],
+ "n_cl": 593,
+ "originals": [
+  {
+   "file": "original/esweek2018/torino.yaml",
+   "bytes": 133,
+   "sha256": "52ae00e3f476065865570326ab1a2989ad6d40656d49255c31f76a835a64082e",
+   "from": "/data/tenth/map_candidates/github/ESWeek-2018_felrock_racecar_simulator/torino.yaml"
+  },
+  {
+   "file": "original/esweek2018/torino.pgm",
+   "bytes": 464994,
+   "sha256": "3eb774495a852df9158060f63379cf85c615c9e1d5980d7926f7b01f1ffc3256",
+   "from": "/data/tenth/map_candidates/github/ESWeek-2018_felrock_racecar_simulator/torino.pgm"
+  }
+ ]
+}

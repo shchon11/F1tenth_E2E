@@ -1,0 +1,18 @@
+schema: tenth.course/1
+id: iv2026
+name: "IV 2026"
+summary: "IEEE IV 2026 RoboRacer 대회(디트로이트) 코스. 주최 측 시뮬 지도(1픽셀 벽선)를 팀 RobeSafe가 보관한 사본에서 차로를 채운 것. 실제 대회장 배치와 다를 수 있음."
+order: 11
+track: real:iv2026
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: cw
+direction_note: "cedrichld IV 웨이포인트 15개 중 14개가 시계(첫 파일 IV1만 반시계), 실행 설정(IV_main launch)이 IV15(시계)를 씀. 중심선은 IV15를 차로 가운데로 옮긴 것"
+start: {x: -1.77, y: 3.796}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 83.4, min_width_m: 1.07, median_width_m: 1.71, size_m: [26.8, 19.9]}
+map_files: "library/course_maps/iv2026 (iv2026.yaml, iv2026_centerline.csv, original/iv2026/, source.yaml)"
+layouts:
+  none_reason: "차로가 좁아 상자를 두지 않습니다(최소 폭 1.07 m, 중앙 폭 1.71 m; 기준 최소 1.2 m · 중앙 1.6 m)."
+trained_here: []

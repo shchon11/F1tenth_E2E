@@ -1,0 +1,32 @@
+{
+ "key": "iv2024",
+ "name": "iv2024",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 45.9,
+ "width_min_m": 1.29,
+ "width_median_m": 1.79,
+ "lane_area_m2": 83.7,
+ "size_m": [
+  13.4,
+  7.6
+ ],
+ "holes_m2": [
+  8.78
+ ],
+ "n_cl": 460,
+ "originals": [
+  {
+   "file": "original/iv2024/jeju.yaml",
+   "bytes": 123,
+   "sha256": "f2d8868d174eff3dff8897c063f8fb34ba93f850f2b295530a44ad98a9435304",
+   "from": "/data/tenth/map_candidates/github/IV-2024_HoJaeLee-unknowbk_IEEE-IV-2024-f1tenth-3rd_place/jeju.yaml"
+  },
+  {
+   "file": "original/iv2024/jeju.png",
+   "bytes": 2374,
+   "sha256": "70e346bc3f697d6f5d9147528dd41bfd560ed69edb34b0b26465f426834f121d",
+   "from": "/data/tenth/map_candidates/github/IV-2024_HoJaeLee-unknowbk_IEEE-IV-2024-f1tenth-3rd_place/jeju.png"
+  }
+ ]
+}

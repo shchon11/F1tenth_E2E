@@ -1,0 +1,32 @@
+{
+ "key": "cdc2024",
+ "name": "cdc2024",
+ "src_res": 0.05000000074505806,
+ "scale": 1.0,
+ "length_m": 34.7,
+ "width_min_m": 1.58,
+ "width_median_m": 2.25,
+ "lane_area_m2": 80.1,
+ "size_m": [
+  12.3,
+  14.1
+ ],
+ "holes_m2": [
+  11.14
+ ],
+ "n_cl": 347,
+ "originals": [
+  {
+   "file": "original/cdc2024/Milan1.yaml",
+   "bytes": 157,
+   "sha256": "5500a6d4a9c4f471d4d0cd46d2fa3dc13c705a5ce08d73dd8f636fee07d86e37",
+   "from": "/data/tenth/map_candidates/github/CDC-2024_F1Tenth-INI_f1tenth_development_gym/Milan1.yaml"
+  },
+  {
+   "file": "original/cdc2024/Milan1.pgm",
+   "bytes": 86292,
+   "sha256": "424ad8a3b761887461eb7ce0132fe43afd3dc80366c530022e773417a9d19402",
+   "from": "/data/tenth/map_candidates/github/CDC-2024_F1Tenth-INI_f1tenth_development_gym/Milan1.pgm"
+  }
+ ]
+}

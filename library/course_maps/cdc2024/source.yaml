@@ -1,0 +1,83 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: cdc2024
+  event: CDC 2024 F1TENTH race (22nd), 밀라노, 2024-12
+  course_name: CDC 2024
+  grade: A
+  grade_reason: 팀 INI Milan1 + 다른 팀(anjrew cdc_2024) 같은 트랙
+  source:
+    repo: F1Tenth-INI/f1tenth_development_gym
+    branch: main
+    path: utilities/maps/Milan1/Milan1.{pgm,yaml}
+    tree_commit: ba2dfe357614591465c8c6bb9639cf7e0ef89396
+    last_commit: af6ef6eada8b9b2bf22354c185cadb7a92713948
+    commit_date: '2025-02-17'
+    commit_message: new maps from f1t system
+    license: MIT
+  files:
+    original:
+    - file: original/cdc2024/Milan1.yaml
+      bytes: 157
+      sha256: 5500a6d4a9c4f471d4d0cd46d2fa3dc13c705a5ce08d73dd8f636fee07d86e37
+      from: /data/tenth/map_candidates/github/CDC-2024_F1Tenth-INI_f1tenth_development_gym/Milan1.yaml
+    - file: original/cdc2024/Milan1.pgm
+      bytes: 86292
+      sha256: 424ad8a3b761887461eb7ce0132fe43afd3dc80366c530022e773417a9d19402
+      from: /data/tenth/map_candidates/github/CDC-2024_F1Tenth-INI_f1tenth_development_gym/Milan1.pgm
+    cleaned:
+    - cdc2024.yaml
+    - cdc2024.pgm
+    - cdc2024_centerline.csv
+    - cdc2024_clean_info.json
+  scale:
+    verdict: 1.00 (확인, ±2 %)
+    evidence:
+    - 'anjrew cdc_2024: IoU 0.884, 축척 0.980 (docs/pm/maps-register-2026-11-29/overlay/cdc2024_milan1_vs_anjrew.png)'
+  cleaning:
+    direction: ccw
+  cleaning_note: ''
+  direction:
+    value: ccw
+    evidence: INI Milan1_wp.csv(2024-12-18 저장, best_trial_time과 같은 파일)가 반시계
+  measured_cleaned:
+    length_m: 34.7
+    width_min_m: 1.58
+    width_median_m: 2.25
+    lane_area_m2: 80.1
+    size_m:
+    - 12.3
+    - 14.1
+    holes_m2:
+    - 11.14
+  search_record:
+    maps:
+    - event: CDC 2024 F1TENTH race (Milan)
+      nature: team map (INI)
+      grade: A
+      evidence: IoU 0.93 at scale 1.015 vs anjrew cdc_2024
+      repo: F1Tenth-INI/f1tenth_development_gym
+      branch: main
+      image_path: utilities/maps/Milan1/Milan1.pgm
+      yaml_path: utilities/maps/Milan1/Milan1.yaml
+      tree_commit: ba2dfe357614591465c8c6bb9639cf7e0ef89396
+      last_commit_touching_image: af6ef6eada8b9b2bf22354c185cadb7a92713948
+      commit_date: '2025-02-17T10:10:57Z'
+      commit_message: new maps from f1t system
+      image_blob: 2bc231bf24c4b9e9e824cd020ea46fb64660efdc
+      license: MIT
+      resolution_m: 0.05000000074505806
+      image_size_m:
+      - 14.0
+      - 15.4
+      track_bbox_m:
+      - 12.3
+      - 14.1
+      free_area_m2: 80.7
+      width_median_m: 2.19
+      scale_check: IoU 0.93, scale 1.015
+      files:
+      - Milan1.pgm
+      - Milan1.yaml
+  notes: '수색 보고서의 기준 판 anjrew cdc_2024 대신 INI Milan1을 씀: anjrew 판은 아래쪽 벽과 안쪽 호스가 두 겹으로 찍힌 SLAM 이중상이 있음.'

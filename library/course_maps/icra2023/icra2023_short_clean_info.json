@@ -1,0 +1,32 @@
+{
+ "key": "icra2023_short",
+ "name": "icra2023_short",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 50.3,
+ "width_min_m": 1.39,
+ "width_median_m": 1.71,
+ "lane_area_m2": 90.3,
+ "size_m": [
+  22.4,
+  7.0
+ ],
+ "holes_m2": [
+  23.8
+ ],
+ "n_cl": 503,
+ "originals": [
+  {
+   "file": "original/icra2023_short/icra2023.yaml",
+   "bytes": 126,
+   "sha256": "1ccda4fdf9231fb44fb122894dd302120e394609eae69a80f3e32fe52f97fb42",
+   "from": "/data/tenth/map_candidates/github/ICRA-2023_Billo-Officiel_f1tenth_gym_ros/icra2023.yaml"
+  },
+  {
+   "file": "original/icra2023_short/icra2023.pgm",
+   "bytes": 132031,
+   "sha256": "f053c31073962b4d2bfe829d0da4f17983e3351c83813e5890911be366cf2128",
+   "from": "/data/tenth/map_candidates/github/ICRA-2023_Billo-Officiel_f1tenth_gym_ros/icra2023.pgm"
+  }
+ ]
+}

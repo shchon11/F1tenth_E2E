@@ -1,0 +1,79 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: esweek2018
+  event: ESWeek 2018 F1TENTH race, 토리노, 2018-09-30~10-05
+  course_name: ESWeek 2018
+  grade: B
+  grade_reason: F1TENTH 시뮬레이터에 들어 있던 개최 도시 이름 지도(torino), 단일 계열
+  source:
+    repo: felrock/racecar_simulator (찾은 가장 이른 사본, 2020-02-10)
+    branch: master
+    path: maps/torino.{pgm,yaml}
+    tree_commit: 85bb91f0daa70bd208cc5026d1d1aedfbaf662c0
+    license: none declared
+  files:
+    original:
+    - file: original/esweek2018/torino.yaml
+      bytes: 133
+      sha256: 52ae00e3f476065865570326ab1a2989ad6d40656d49255c31f76a835a64082e
+      from: /data/tenth/map_candidates/github/ESWeek-2018_felrock_racecar_simulator/torino.yaml
+    - file: original/esweek2018/torino.pgm
+      bytes: 464994
+      sha256: 3eb774495a852df9158060f63379cf85c615c9e1d5980d7926f7b01f1ffc3256
+      from: /data/tenth/map_candidates/github/ESWeek-2018_felrock_racecar_simulator/torino.pgm
+    cleaned:
+    - esweek2018.yaml
+    - esweek2018.pgm
+    - esweek2018_centerline.csv
+    - esweek2018_clean_info.json
+  scale:
+    verdict: 미확인 (실제 SLAM 흔적이 있어 1.00으로 둠)
+    evidence:
+    - 같은 대회 다른 판 없음
+  cleaning: {}
+  cleaning_note: ''
+  direction:
+    value: null
+    evidence: '모름: 경로 파일 없음. 중심선은 반시계로 둠'
+  measured_cleaned:
+    length_m: 59.3
+    width_min_m: 1.56
+    width_median_m: 2.24
+    lane_area_m2: 135.9
+    size_m:
+    - 10.55
+    - 22.85
+    holes_m2:
+    - 10.26
+    - 1.37
+  search_record:
+    maps:
+    - event: ESWeek 2018 F1TENTH race (Torino) - organizer simulator map
+      nature: racecar_simulator map (earliest copy found 2020-02-10)
+      grade: B
+      evidence: name = venue city, organizer simulator package; single lineage
+      repo: felrock/racecar_simulator
+      branch: master
+      image_path: maps/torino.pgm
+      yaml_path: maps/torino.yaml
+      tree_commit: 85bb91f0daa70bd208cc5026d1d1aedfbaf662c0
+      last_commit_touching_image: ''
+      commit_date: ''
+      commit_message: ''
+      image_blob: 9ae7e9121775f6ab93e85b22d03032ab1ed4f1e2
+      license: none declared
+      resolution_m: 0.05
+      image_size_m:
+      - 32.65
+      - 35.6
+      track_bbox_m:
+      - 10.55
+      - 22.85
+      free_area_m2: 138.2
+      width_median_m: 2.1
+      scale_check: ''
+      files:
+      - torino.pgm
+      - torino.yaml

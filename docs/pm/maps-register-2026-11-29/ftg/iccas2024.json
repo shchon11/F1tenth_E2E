@@ -1,0 +1,98 @@
+{
+ "course": "iccas2024",
+ "name": "ICCAS 2024",
+ "track": "real:iccas2024",
+ "duration_s": 98.52,
+ "build_s": 5.3,
+ "run_wall_s": 25.8,
+ "rt_factor": 3.82,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 2,
+ "n_walls_poly": 0,
+ "length_m": 46.4,
+ "n_laps": 6,
+ "lap_times": [
+  14.9,
+  14.76,
+  14.64,
+  14.61,
+  14.66,
+  14.83
+ ],
+ "laps_clean": 6,
+ "contacts": 0,
+ "contacts_hard": 0,
+ "best_lap": 14.608618113661741,
+ "timing_started": true,
+ "sector_s": [
+  14.2,
+  30.2
+ ],
+ "start": {
+  "x": 7.937995910644531,
+  "y": -6.148002624511719,
+  "yaw": 1.803666591644287,
+  "wl": 1.1100000000000008,
+  "wr": 1.1300000000000008
+ },
+ "max_rss_mb": 2080,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   1.4,
+   "engine"
+  ],
+  [
+   1.4,
+   "checkpoint"
+  ],
+  [
+   1.5,
+   "map"
+  ],
+  [
+   1.5,
+   "raceline"
+  ],
+  [
+   1.5,
+   "env"
+  ],
+  [
+   4.0,
+   "warmup"
+  ],
+  [
+   4.1,
+   "geometry"
+  ],
+  [
+   4.1,
+   "graph"
+  ],
+  [
+   4.2,
+   "graph"
+  ],
+  [
+   5.2,
+   "graph"
+  ],
+  [
+   5.2,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 2.81,
+ "end_xy": [
+  3.492,
+  -5.79
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "iccas2024": {"direction": "ccw", "note": "팀 BREATH의 대회 첫날(2024-10-29) 묶음 ICCAS2024_inner의 중심선·lane_optimal·traj_race_cl이 모두 반시계, 스택 설정 clockwise False. 날짜 없는 inner1_rev(시계)도 저장소에 있음. 중심선은 그 첫날 중심선을 그대로 씀"},
+ "iv2024": {"direction": "ccw", "note": "HGU-BREATH 웨이포인트 IV2024.csv('Made waypoints for IV2024')와 3위 팀 README의 지름길 구역·목표점(아래 바깥 통로를 +x로 달림)이 모두 반시계"},
+ "pnu2025": {"direction": "ccw", "note": "1위 팀의 lane_optimal·traj_race_cl·centerline이 모두 반시계, 스택 설정 clockwise False. 중심선은 팀 중심선(csv/pnu_champ/centerline.csv)을 그대로 씀"},
+ "icra2023_long": {"direction": "ccw", "note": "INI london3_large_wp(같은 지도 원점) 반시계, DAG00DAG33 대회 첫날 주행 기록 paths/icra_01~04도 같은 방향. 중심선은 london3_large_wp를 차로 가운데로 옮긴 것"},
+ "icra2023_short": {"direction": "ccw", "note": "상충: INI london3_small_wp(대회에서 쓴 속도표 speed_scaling_done_at_icra 동봉)와 Billo 시뮬 출발 자세는 반시계, VAUL 레이스라인 파일(race_f1tenth_icra_2023*.raceline)은 시계. 대회 현장 설정이 남은 INI 쪽(반시계)을 따름"},
+ "icra2025": {"direction": "cw", "note": "AuRoRus info.json 출발·결승선(y축이 아래로 향함을 뒤집어 해석), Shreyas0812가 직접 주행해 기록한 manual_wp, PascalBjorstorp icra_2025.csv가 모두 시계"},
+ "icra2026_classic": {"direction": "ccw", "note": "cedrichld 대회 웨이포인트 ICRA_1~12(2026-06-01~03), RobeSafe 중심선, AuRoRus 예선 출발선이 모두 반시계"},
+ "icra2026_quali": {"direction": "ccw", "note": "AuRoRus 예선 info.json 출발선이 반시계(같은 배치인 Classic의 팀 경로와 같은 방향)"},
+ "icra2026_final": {"direction": "ccw", "note": "AuRoRus Final_Ground 출발선, cedrichld ICRA_under_main(2026-06-04), RobeSafe Master 중심선(다리에서 8자로 교차, 합산 면적 기준)이 반시계"},
+ "iros2026": {"direction": null, "note": "모름: 주최 측 지도는 방향 없는 도면. RobeSafe가 출처 없이 ccw를 쓰고 주최 측 tube_layout 점 순서도 반시계로 읽히나 근거가 약함. 중심선은 반시계로 둠"},
+ "cdc2024": {"direction": "ccw", "note": "INI Milan1_wp.csv(2024-12-18 저장, best_trial_time과 같은 파일)가 반시계"},
+ "iv2026": {"direction": "cw", "note": "cedrichld IV 웨이포인트 15개 중 14개가 시계(첫 파일 IV1만 반시계), 실행 설정(IV_main launch)이 IV15(시계)를 씀. 중심선은 IV15를 차로 가운데로 옮긴 것"},
+ "german_open2022": {"direction": null, "note": "모름: INI 폴더에 pgm·yaml·pbstream만 있고 경로 파일이 없음. 중심선은 반시계로 둠"},
+ "cps2018": {"direction": null, "note": "모름: racecar_simulator·f1tenth_simulator에 경로 파일 없음(Diandry 웨이포인트는 이 지도에 맞지 않음). 중심선은 반시계로 둠"},
+ "esweek2018": {"direction": null, "note": "모름: 경로 파일 없음. 중심선은 반시계로 둠"},
+ "cpsiot2019": {"direction": null, "note": "모름: 경로 파일 없음. 중심선은 반시계로 둠"},
+ "china2026": {"direction": "ccw", "note": "npu racelinev1·V2·smooth·newmap_20260822가 모두 반시계, 출발 자세 +x. 중심선은 racelineV2 중심선을 그대로 씀"},
+ "cpsiot2023": {"direction": "cw", "note": "racelines/cps_2023.csv와 _v2가 모두 시계(같은 지도와 함께 4개 저장소에 복사돼 원작 팀은 불명). 중심선은 그 레이스라인을 차로 가운데로 옮긴 것"}
+}

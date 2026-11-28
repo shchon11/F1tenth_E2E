@@ -1,0 +1,50 @@
+{
+ "key": "iccas2024",
+ "name": "iccas2024",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 46.4,
+ "width_min_m": 1.46,
+ "width_median_m": 2.24,
+ "lane_area_m2": 107.1,
+ "size_m": [
+  12.4,
+  17.45
+ ],
+ "holes_m2": [
+  9.84
+ ],
+ "n_cl": 464,
+ "originals": [
+  {
+   "file": "original/iccas2024/ICCAS2024.yaml",
+   "bytes": 128,
+   "sha256": "6ad5a058fc1fede242cee551f12688b0668d2a3861b3349b0224c99fab190933",
+   "from": "/data/tenth/map_candidates/github/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/ICCAS2024.yaml"
+  },
+  {
+   "file": "original/iccas2024/ICCAS2024.pgm",
+   "bytes": 184765,
+   "sha256": "d7bc73cb32640dce6a235485dbdc7632fe39373d2e27f75d7a78a5a9d8df574d",
+   "from": "/data/tenth/map_candidates/github/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/ICCAS2024.pgm"
+  },
+  {
+   "file": "original/iccas2024/ICCAS2024_inner.yaml",
+   "bytes": 134,
+   "sha256": "926c7170e9957bdd4f18fd7cd1ac6d061d1d0f227715245dee2e4c9b2a3b1ae2",
+   "from": "/data/tenth/map_candidates/github/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/ICCAS2024_inner.yaml"
+  },
+  {
+   "file": "original/iccas2024/ICCAS2024_inner.pgm",
+   "bytes": 184765,
+   "sha256": "569b4e46e8e02100a06fe85a17dc3b5a3bcdb72992ce131098e99836bfbc25a4",
+   "from": "/data/tenth/map_candidates/github/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/ICCAS2024_inner.pgm"
+  },
+  {
+   "file": "original/iccas2024/zip2024-10-29__ICCAS2024_inner__centerline.csv",
+   "bytes": 28234,
+   "sha256": "d84547dece3b4678de902756d4a03fcaf83d2b48a3533805c13a4e4abe6a01b2",
+   "from": "/data/tenth/map_paths/ICCAS-2024_livmeraki_backup_breath_autonomous_vehicle/zip2024-10-29__ICCAS2024_inner__centerline.csv"
+  }
+ ]
+}

@@ -1,0 +1,92 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: iv2024
+  event: 18th F1TENTH Grand Prix at IEEE IV 2024, 제주, 2024-06
+  course_name: IV 2024
+  grade: A
+  grade_reason: 저장소 이름이 IEEE IV 2024 3위 팀 + 다른 팀(coldbell8918 ieee_iv) 판과 같은 트랙
+  source:
+    repo: HoJaeLee-unknowbk/IEEE-IV-2024-f1tenth-3rd_place
+    branch: main
+    path: map/jeju.png (+ jeju.yaml, image 이름은 jeju1.pgm으로 적혀 있음)
+    tree_commit: f0e55db3f6b3f4e4a5482b55aee11d183b88f1fb
+    last_commit: 16041c95804ec34668ce3233cb09dcf48902c26c
+    commit_date: '2024-06-24'
+    license: none declared
+  files:
+    original:
+    - file: original/iv2024/jeju.yaml
+      bytes: 123
+      sha256: f2d8868d174eff3dff8897c063f8fb34ba93f850f2b295530a44ad98a9435304
+      from: /data/tenth/map_candidates/github/IV-2024_HoJaeLee-unknowbk_IEEE-IV-2024-f1tenth-3rd_place/jeju.yaml
+    - file: original/iv2024/jeju.png
+      bytes: 2374
+      sha256: 70e346bc3f697d6f5d9147528dd41bfd560ed69edb34b0b26465f426834f121d
+      from: /data/tenth/map_candidates/github/IV-2024_HoJaeLee-unknowbk_IEEE-IV-2024-f1tenth-3rd_place/jeju.png
+    cleaned:
+    - iv2024.yaml
+    - iv2024.pgm
+    - iv2024_centerline.csv
+    - iv2024_clean_info.json
+  scale:
+    verdict: 1.00 (확인)
+    evidence:
+    - 'coldbell8918 ieee_iv: IoU 0.849, 축척 1.010 (docs/pm/maps-register-2026-11-29/overlay/iv2024_jeju_vs_ieee_iv.png)'
+    - 'HGU-BREATH IV2024_map: IoU 0.690, 축척 1.020 (docs/pm/maps-register-2026-11-29/overlay/iv2024_jeju_vs_hgu.png). 수색 보고서의 ''20 % 짧음''은 축척이
+      아니라 HGU 판이 오른쪽 타원 섬에서 트랙을 닫아 그 오른쪽 바닥을 뺀 것'
+  cleaning:
+    direction: ccw
+    wall_polys:
+    - - - 4.5
+        - -8.5
+      - - 14.0
+        - -8.5
+      - - 14.0
+        - 2.0
+      - - 4.5
+        - 2.0
+  cleaning_note: 3위 팀 SLAM에는 오른쪽 타원 섬 오른편 바닥까지 빈칸으로 찍혀 있으나, HGU 정리 지도는 타원 섬 왼쪽 가장자리에서 트랙을 닫는다. 대회 트랙의 끝벽으로 보고 그 오른편을 막음(wall_polys).
+  direction:
+    value: ccw
+    evidence: HGU-BREATH 웨이포인트 IV2024.csv('Made waypoints for IV2024')와 3위 팀 README의 지름길 구역·목표점(아래 바깥 통로를 +x로 달림)이 모두 반시계
+  measured_cleaned:
+    length_m: 45.9
+    width_min_m: 1.29
+    width_median_m: 1.79
+    lane_area_m2: 83.7
+    size_m:
+    - 13.4
+    - 7.6
+    holes_m2:
+    - 8.78
+  search_record:
+    maps:
+    - event: 18th F1TENTH Grand Prix at IEEE IV 2024 (Jeju)
+      nature: team SLAM map of the 3rd-place team (F1T_Lab per results page), committed 2024-06-24
+      grade: A
+      evidence: repo name says IEEE IV 2024 3rd place; matches coldbell8918 ieee_iv (IoU 0.88, scale 1.01)
+      repo: HoJaeLee-unknowbk/IEEE-IV-2024-f1tenth-3rd_place
+      branch: main
+      image_path: map/jeju.png
+      yaml_path: map/jeju.yaml
+      tree_commit: f0e55db3f6b3f4e4a5482b55aee11d183b88f1fb
+      last_commit_touching_image: 16041c95804ec34668ce3233cb09dcf48902c26c
+      commit_date: '2024-06-24T16:04:35Z'
+      commit_message: Add files via upload
+      image_blob: 47f11113e9ebac0c858fafb0bc4ead2708a9ca1d
+      license: none declared
+      resolution_m: 0.05
+      image_size_m:
+      - 24.55
+      - 9.05
+      track_bbox_m:
+      - 17.85
+      - 7.75
+      free_area_m2: 109.3
+      width_median_m: 1.8
+      scale_check: ref of the group
+      files:
+      - jeju.png
+      - jeju.yaml

@@ -1,0 +1,100 @@
+{
+ "course": "pnu2025",
+ "name": "PNU-HYUNSONG Championship 2025",
+ "track": "real:pnu2025",
+ "duration_s": 96.0,
+ "build_s": 5.5,
+ "run_wall_s": 26.0,
+ "rt_factor": 3.7,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 2,
+ "n_walls_poly": 0,
+ "length_m": 45.0,
+ "n_laps": 7,
+ "lap_times": [
+  12.49,
+  12.68,
+  12.72,
+  12.63,
+  12.54,
+  12.45,
+  12.62
+ ],
+ "laps_clean": 7,
+ "contacts": 0,
+ "contacts_hard": 0,
+ "best_lap": 12.451394752371556,
+ "timing_started": true,
+ "sector_s": [
+  15.0,
+  30.0
+ ],
+ "start": {
+  "x": 3.75,
+  "y": -3.3500006198883057,
+  "yaw": 1.5707963705062866,
+  "wl": 0.7200000000000004,
+  "wr": 0.8600000000000005
+ },
+ "max_rss_mb": 2131,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   1.3,
+   "engine"
+  ],
+  [
+   1.3,
+   "checkpoint"
+  ],
+  [
+   1.5,
+   "map"
+  ],
+  [
+   1.5,
+   "raceline"
+  ],
+  [
+   1.5,
+   "env"
+  ],
+  [
+   4.2,
+   "warmup"
+  ],
+  [
+   4.3,
+   "geometry"
+  ],
+  [
+   4.3,
+   "graph"
+  ],
+  [
+   4.3,
+   "graph"
+  ],
+  [
+   5.4,
+   "graph"
+  ],
+  [
+   5.4,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 3.34,
+ "end_xy": [
+  1.44,
+  -10.147
+ ],
+ "ftg_opts_override": {}
+}

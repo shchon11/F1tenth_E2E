@@ -1,0 +1,100 @@
+{
+ "course": "german2022",
+ "name": "German Open 2022",
+ "track": "real:german_open2022",
+ "duration_s": 75.30000000000001,
+ "build_s": 5.1,
+ "run_wall_s": 20.3,
+ "rt_factor": 3.71,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 2,
+ "n_walls_poly": 0,
+ "length_m": 33.5,
+ "n_laps": 7,
+ "lap_times": [
+  9.4,
+  9.37,
+  9.36,
+  9.48,
+  9.36,
+  9.35,
+  9.35
+ ],
+ "laps_clean": 7,
+ "contacts": 0,
+ "contacts_hard": 0,
+ "best_lap": 9.352181774468335,
+ "timing_started": true,
+ "sector_s": [
+  9.9,
+  22.3
+ ],
+ "start": {
+  "x": 3.3270673751831055,
+  "y": 0.12349260598421097,
+  "yaw": -0.13564641773700714,
+  "wl": 1.1100000000000008,
+  "wr": 0.9500000000000006
+ },
+ "max_rss_mb": 2066,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   1.2,
+   "engine"
+  ],
+  [
+   1.2,
+   "checkpoint"
+  ],
+  [
+   1.4,
+   "map"
+  ],
+  [
+   1.4,
+   "raceline"
+  ],
+  [
+   1.4,
+   "env"
+  ],
+  [
+   3.9,
+   "warmup"
+  ],
+  [
+   4.0,
+   "geometry"
+  ],
+  [
+   4.0,
+   "graph"
+  ],
+  [
+   4.1,
+   "graph"
+  ],
+  [
+   5.1,
+   "graph"
+  ],
+  [
+   5.1,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 3.27,
+ "end_xy": [
+  1.272,
+  0.535
+ ],
+ "ftg_opts_override": {}
+}

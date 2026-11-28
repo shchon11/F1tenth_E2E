@@ -1,0 +1,18 @@
+schema: tenth.course/1
+id: china2026
+name: "RoboRacer China 2026"
+summary: "RoboRacer China 2026 코스. 팀 TianRacer(2위) 저장소의 대회장 지도. 점선 경계(블록 줄)는 막힌 벽으로 이음."
+order: 15
+track: real:china2026
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: ccw
+direction_note: "npu racelinev1·V2·smooth·newmap_20260822가 모두 반시계, 출발 자세 +x. 중심선은 racelineV2 중심선을 그대로 씀"
+start: {x: -5.402, y: 0.252}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 86.2, min_width_m: 1.11, median_width_m: 1.56, size_m: [20.7, 12.2]}
+map_files: "library/course_maps/china2026 (china2026.yaml, china2026_centerline.csv, original/china2026/, source.yaml)"
+layouts:
+  none_reason: "차로가 좁아 상자를 두지 않습니다(최소 폭 1.11 m, 중앙 폭 1.56 m; 기준 최소 1.2 m · 중앙 1.6 m)."
+trained_here: []

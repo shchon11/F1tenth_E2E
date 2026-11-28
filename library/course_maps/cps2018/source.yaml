@@ -1,0 +1,82 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: cps2018
+  event: CPS Week 2018 F1TENTH race, 포르투, 2018-04-10~13
+  course_name: CPS Week 2018
+  grade: B
+  grade_reason: F1TENTH 시뮬레이터(racecar_simulator)에 들어 있던 개최 도시 이름 지도(porto), 단일 계열
+  source:
+    repo: felrock/racecar_simulator (찾은 가장 이른 사본, 2020-02-10)
+    branch: master
+    path: maps/porto.{pgm,yaml}
+    tree_commit: 85bb91f0daa70bd208cc5026d1d1aedfbaf662c0
+    license: none declared
+  files:
+    original:
+    - file: original/cps2018/porto.yaml
+      bytes: 131
+      sha256: 7653d5888ecd4fe560918e3c69a9b20ff12a7b5e0d002e3681ac74373f93dd3e
+      from: /data/tenth/map_candidates/github/CPS-Week-2018_felrock_racecar_simulator/porto.yaml
+    - file: original/cps2018/porto.pgm
+      bytes: 262198
+      sha256: 404a72551715fbf48ebcbd5b3b4093fcdf62934fb815898b144a017fe2c02efe
+      from: /data/tenth/map_candidates/github/CPS-Week-2018_felrock_racecar_simulator/porto.pgm
+    cleaned:
+    - cps2018.yaml
+    - cps2018.pgm
+    - cps2018_centerline.csv
+    - cps2018_clean_info.json
+  scale:
+    verdict: 1.00 (racecar_simulator 판, 아래 판정)
+    evidence:
+    - '두 판: racecar_simulator porto(0.05, 트랙 15.7×5.35 m, 차로 1.3~2.0 m) / Diandry f1_10_sim porto_track(0.04, 24.9×11.4 m, 차로 2.0~3.3 m)'
+    - porto는 벽 떨림·바깥으로 뻗은 광선 등 실제 LiDAR SLAM 흔적이 있음. porto_track은 벽이 완전히 매끈하고 광선이 없어 (gmapping 기본 캔버스 ±100 m, 0.04 m) Gazebo 세계를 지도로 만든 것으로 보임
+      -> 미터 축척을 보증하지 못함
+    - 두 판은 축척만 다른 것이 아니라 모양도 다름(가로세로 비 2.9 대 2.2, 겹침 docs/pm/maps-register-2026-11-29/overlay/cps2018_felrock_vs_diandry.png)
+    - 실제 SLAM 판의 축척(1.00)을 씀. porto_track은 등록하지 않음
+  cleaning: {}
+  cleaning_note: ''
+  direction:
+    value: null
+    evidence: '모름: racecar_simulator·f1tenth_simulator에 경로 파일 없음(Diandry 웨이포인트는 이 지도에 맞지 않음). 중심선은 반시계로 둠'
+  measured_cleaned:
+    length_m: 30.9
+    width_min_m: 1.29
+    width_median_m: 1.61
+    lane_area_m2: 54.1
+    size_m:
+    - 15.65
+    - 5.35
+    holes_m2:
+    - 11.2
+  search_record:
+    maps:
+    - event: CPS Week 2018 F1TENTH race (Porto) - organizer simulator map
+      nature: racecar_simulator copy (2020-02-10)
+      grade: B
+      evidence: name; scale conflict 1.77x with porto_track
+      repo: felrock/racecar_simulator
+      branch: master
+      image_path: maps/porto.pgm
+      yaml_path: maps/porto.yaml
+      tree_commit: 85bb91f0daa70bd208cc5026d1d1aedfbaf662c0
+      last_commit_touching_image: ''
+      commit_date: ''
+      commit_message: ''
+      image_blob: 10b111c28d5d481954e78f746500db0e65cf6210
+      license: none declared
+      resolution_m: 0.05
+      image_size_m:
+      - 25.6
+      - 25.6
+      track_bbox_m:
+      - 15.7
+      - 5.35
+      free_area_m2: 54.8
+      width_median_m: 1.54
+      scale_check: ''
+      files:
+      - porto.pgm
+      - porto.yaml

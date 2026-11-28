@@ -1,0 +1,62 @@
+{
+ "key": "icra2025",
+ "name": "icra2025",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 102.7,
+ "width_min_m": 1.0,
+ "width_median_m": 1.47,
+ "lane_area_m2": 167.4,
+ "size_m": [
+  26.25,
+  13.6
+ ],
+ "holes_m2": [
+  31.96
+ ],
+ "n_cl": 1027,
+ "originals": [
+  {
+   "file": "original/icra2025/icra_race_2.yaml",
+   "bytes": 129,
+   "sha256": "6832028dead9c45cfe1cc1ae3de3664db617cd5291c71075d734eecca6b8e5ff",
+   "from": "/data/tenth/map_candidates/intl/ICRA-2025_Shreyas0812-SLAM/icra_race_2.yaml"
+  },
+  {
+   "file": "original/icra2025/icra_race_2.pgm",
+   "bytes": 358995,
+   "sha256": "52782333308353434389244abc7b3a4c7ee7ab332cff0f9230b9154a93d7b180",
+   "from": "/data/tenth/map_candidates/intl/ICRA-2025_Shreyas0812-SLAM/icra_race_2.pgm"
+  },
+  {
+   "file": "original/icra2025/map.tiff",
+   "bytes": 1300,
+   "sha256": "245e3d06d2de90dfe2a4d863ca6e82b6c8e403f73362532f307b3df3a0c6ce35",
+   "from": "/data/tenth/map_candidates/github/ICRA-2025_Noce99_AuRoRus/Atlanta_2025/map.tiff"
+  },
+  {
+   "file": "original/icra2025/info.json",
+   "bytes": 421,
+   "sha256": "66b44b46e6f0fa80fe23e8b98b2003e4b9e88eb631622d58f99959124c498abd",
+   "from": "/data/tenth/map_candidates/github/ICRA-2025_Noce99_AuRoRus/Atlanta_2025/info.json"
+  },
+  {
+   "file": "original/icra2025/map.yaml",
+   "bytes": 191,
+   "sha256": "e8625b452e06390be134e775b117255b544259fd2865941fb80f9ac97da374fd",
+   "from": "/data/tenth/map_candidates/github/ICRA-2025_Noce99_AuRoRus/Atlanta_2025/map.yaml"
+  },
+  {
+   "file": "original/icra2025/map.png",
+   "bytes": 4770,
+   "sha256": "46944fbd802179f30e63d80da0f54ca9b46491c4026c9197fb9e4fe8b387e3ab",
+   "from": "/data/tenth/map_candidates/github/ICRA-2025_Noce99_AuRoRus/Atlanta_2025/map.png"
+  },
+  {
+   "file": "original/icra2025/pure_pursuit_lane__config__manual_wp_spline.csv",
+   "bytes": 23421,
+   "sha256": "9d78b22629368c8b879a0c15e1bfa4093bf9aaaa96326c0b3b3610b56f642e8f",
+   "from": "/data/tenth/map_paths/ICRA-2025_Shreyas0812-SLAM/pure_pursuit_lane__config__manual_wp_spline.csv"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+schema: tenth.course/1
+id: cps2018
+name: "CPS Week 2018"
+summary: "CPS Week 2018 F1TENTH 대회(포르투) 코스. F1TENTH 시뮬레이터에 들어 있던 개최 도시 이름 지도(porto)를 정리한 것."
+order: 70
+track: real:cps2018
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: unknown
+direction_note: "모름: racecar_simulator·f1tenth_simulator에 경로 파일 없음(Diandry 웨이포인트는 이 지도에 맞지 않음). 중심선은 반시계로 둠"
+start: {x: 0.495, y: 1.758}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 30.9, min_width_m: 1.33, median_width_m: 1.62, size_m: [15.6, 5.3]}
+map_files: "library/course_maps/cps2018 (cps2018.yaml, cps2018_centerline.csv, original/cps2018/, source.yaml)"
+layouts:
+  random:
+    refline: centerline
+    note: "중심선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음."
+trained_here: []

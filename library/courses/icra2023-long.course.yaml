@@ -1,0 +1,20 @@
+schema: tenth.course/1
+id: icra2023-long
+name: "ICRA 2023 긴 배치"
+summary: "ICRA 2023 F1TENTH 대회(런던) 긴 배치. 팀 INI가 대회 주간에 SLAM으로 만든 지도(london3)를 정리한 것."
+order: 40
+track: real:icra2023_long
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: ccw
+direction_note: "INI london3_large_wp(같은 지도 원점) 반시계, DAG00DAG33 대회 첫날 주행 기록 paths/icra_01~04도 같은 방향. 중심선은 london3_large_wp를 차로 가운데로 옮긴 것"
+start: {x: -8.069, y: 1.548}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 59.4, min_width_m: 1.46, median_width_m: 1.97, size_m: [24.4, 8.1]}
+map_files: "library/course_maps/icra2023 (icra2023_long.yaml, icra2023_long_centerline.csv, original/icra2023_long/, source.yaml)"
+layouts:
+  random:
+    refline: centerline
+    note: "중심선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음."
+trained_here: []

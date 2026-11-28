@@ -1,0 +1,39 @@
+{
+ "key": "icra2023_long",
+ "name": "icra2023_long",
+ "src_res": 0.05000000074505806,
+ "scale": 1.0,
+ "length_m": 59.4,
+ "width_min_m": 1.44,
+ "width_median_m": 1.96,
+ "lane_area_m2": 132.3,
+ "size_m": [
+  24.45,
+  8.2
+ ],
+ "holes_m2": [
+  16.96,
+  4.63
+ ],
+ "n_cl": 594,
+ "originals": [
+  {
+   "file": "original/icra2023_long/london3.yaml",
+   "bytes": 140,
+   "sha256": "ae9de8aa307f8b8cb0c163a9784b840ee82c894aa4dab668ad1053b2aa7c44c3",
+   "from": "/data/tenth/map_candidates/github/ICRA-2023_F1Tenth-INI_f1tenth_development_gym/london3.yaml"
+  },
+  {
+   "file": "original/icra2023_long/london3.pgm",
+   "bytes": 297543,
+   "sha256": "b0a9d8854b38841c44f91b766c2fd1afe5467a886d2935d111fa95be82b7a76d",
+   "from": "/data/tenth/map_candidates/github/ICRA-2023_F1Tenth-INI_f1tenth_development_gym/london3.pgm"
+  },
+  {
+   "file": "original/icra2023_long/utilities__maps__london3_large__london3_large_wp.csv",
+   "bytes": 45737,
+   "sha256": "dcc96f3e09de0393d82522b03515d254e30151328360c5513bef6b5cc3293a11",
+   "from": "/data/tenth/map_paths/ICRA-2023_F1Tenth-INI_f1tenth_development_gym/utilities__maps__london3_large__london3_large_wp.csv"
+  }
+ ]
+}

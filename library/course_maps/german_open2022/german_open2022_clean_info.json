@@ -1,0 +1,32 @@
+{
+ "key": "german2022",
+ "name": "german_open2022",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 33.5,
+ "width_min_m": 0.84,
+ "width_median_m": 1.65,
+ "lane_area_m2": 56.3,
+ "size_m": [
+  17.55,
+  6.9
+ ],
+ "holes_m2": [
+  5.65
+ ],
+ "n_cl": 335,
+ "originals": [
+  {
+   "file": "original/german_open2022/Germany2022.yaml",
+   "bytes": 137,
+   "sha256": "529943ff0c8e44bbc614b3b8319da620e35a022cef88fe1111db3adcc2cbe1ca",
+   "from": "/data/tenth/map_candidates/github/German-Open-2022_F1Tenth-INI_f1tenth_development_gym/Germany2022.yaml"
+  },
+  {
+   "file": "original/german_open2022/Germany2022.pgm",
+   "bytes": 211752,
+   "sha256": "dda24e74131880886cfa2b445db10ec85b1ed8942a3e43dfd083d5de4b2b2041",
+   "from": "/data/tenth/map_candidates/github/German-Open-2022_F1Tenth-INI_f1tenth_development_gym/Germany2022.pgm"
+  }
+ ]
+}

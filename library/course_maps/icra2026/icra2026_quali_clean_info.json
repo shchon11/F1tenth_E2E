@@ -1,0 +1,44 @@
+{
+ "key": "icra2026_quali",
+ "name": "icra2026_quali",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 81.7,
+ "width_min_m": 1.19,
+ "width_median_m": 1.81,
+ "lane_area_m2": 157.9,
+ "size_m": [
+  16.05,
+  17.4
+ ],
+ "holes_m2": [
+  58.89
+ ],
+ "n_cl": 817,
+ "originals": [
+  {
+   "file": "original/icra2026_quali/map.yaml",
+   "bytes": 181,
+   "sha256": "385d466e3e1680eae0382083f00e9a94324592b12f1874da91484b817ad586f2",
+   "from": "/data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Quali/map.yaml"
+  },
+  {
+   "file": "original/icra2026_quali/map.png",
+   "bytes": 2894,
+   "sha256": "f8a933e0542e5d5f76cb38cf8a0af7d2f2fee3282a61dee8f3313b89ae439a2d",
+   "from": "/data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Quali/map.png"
+  },
+  {
+   "file": "original/icra2026_quali/map.tiff",
+   "bytes": 855,
+   "sha256": "59d7b7bb653f74a67b2319987a1d2d56d0e05e4ab29bc4c8204c3d5c04338fcb",
+   "from": "/data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Quali/map.tiff"
+  },
+  {
+   "file": "original/icra2026_quali/info.json",
+   "bytes": 409,
+   "sha256": "961b73256cd72862dbffa0f9d089a61aae7af0af1e3da8bff6b6352b4b01619b",
+   "from": "/data/tenth/map_candidates/github/ICRA-2026_Noce99_AuRoRus/Vienna_2026_Quali/info.json"
+  }
+ ]
+}

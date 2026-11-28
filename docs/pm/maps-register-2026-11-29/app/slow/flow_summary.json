@@ -1,0 +1,16 @@
+{
+ "captures": [
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/slow/01_course_icra2026-final_slow.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/slow/02_course_iros2026_slow.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/slow/03_course_iv2026_slow.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/slow/04_course_icra2025_slow.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 2.5,
+ "app_cpu_pct": 13.9,
+ "server_peak_rss_mb": 659,
+ "app_peak_rss_mb": 816,
+ "rt_running": [],
+ "session": null,
+ "result": null
+}

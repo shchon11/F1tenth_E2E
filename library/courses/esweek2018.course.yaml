@@ -1,0 +1,20 @@
+schema: tenth.course/1
+id: esweek2018
+name: "ESWeek 2018"
+summary: "ESWeek 2018 F1TENTH 대회(토리노) 코스. F1TENTH 시뮬레이터에 들어 있던 개최 도시 이름 지도(torino)를 정리한 것."
+order: 71
+track: real:esweek2018
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: unknown
+direction_note: "모름: 경로 파일 없음. 중심선은 반시계로 둠"
+start: {x: -0.695, y: 16.258}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 59.3, min_width_m: 1.61, median_width_m: 2.25, size_m: [10.5, 22.8]}
+map_files: "library/course_maps/esweek2018 (esweek2018.yaml, esweek2018_centerline.csv, original/esweek2018/, source.yaml)"
+layouts:
+  random:
+    refline: centerline
+    note: "중심선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음."
+trained_here: []

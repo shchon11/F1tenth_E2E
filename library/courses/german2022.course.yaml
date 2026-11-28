@@ -1,0 +1,18 @@
+schema: tenth.course/1
+id: german2022
+name: "German Open 2022"
+summary: "F1TENTH German Open 2022 코스. 팀 INI가 SLAM으로 만든 지도(Germany2022)를 정리한 것. 같은 대회 다른 판 없음."
+order: 50
+track: real:german_open2022
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: unknown
+direction_note: "모름: INI 폴더에 pgm·yaml·pbstream만 있고 경로 파일이 없음. 중심선은 반시계로 둠"
+start: {x: 3.327, y: 0.123}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 33.5, min_width_m: 0.86, median_width_m: 1.66, size_m: [17.5, 6.8]}
+map_files: "library/course_maps/german_open2022 (german_open2022.yaml, german_open2022_centerline.csv, original/german_open2022/, source.yaml)"
+layouts:
+  none_reason: "차로가 좁아 상자를 두지 않습니다(최소 폭 0.86 m, 중앙 폭 1.66 m; 기준 최소 1.2 m · 중앙 1.6 m)."
+trained_here: []

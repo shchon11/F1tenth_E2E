@@ -1,0 +1,94 @@
+{
+ "course": "icra2026-final",
+ "name": "ICRA 2026 결승 Ground",
+ "track": "real:icra2026_final",
+ "duration_s": 310.02000000000004,
+ "build_s": 6.0,
+ "run_wall_s": 79.3,
+ "rt_factor": 3.91,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 2,
+ "n_walls_poly": 0,
+ "length_m": 163.9,
+ "n_laps": 0,
+ "lap_times": [],
+ "laps_clean": 0,
+ "contacts": 35,
+ "contacts_hard": 3,
+ "best_lap": null,
+ "timing_started": true,
+ "sector_s": [
+  54.6,
+  105.0
+ ],
+ "start": {
+  "x": 12.239418983459473,
+  "y": -6.406534671783447,
+  "yaw": 2.404977798461914,
+  "wl": 0.7800000000000005,
+  "wr": 0.7300000000000004
+ },
+ "max_rss_mb": 2320,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   2.0,
+   "engine"
+  ],
+  [
+   2.0,
+   "checkpoint"
+  ],
+  [
+   2.2,
+   "map"
+  ],
+  [
+   2.2,
+   "raceline"
+  ],
+  [
+   2.2,
+   "env"
+  ],
+  [
+   4.7,
+   "warmup"
+  ],
+  [
+   4.8,
+   "geometry"
+  ],
+  [
+   4.8,
+   "graph"
+  ],
+  [
+   4.8,
+   "graph"
+  ],
+  [
+   5.8,
+   "graph"
+  ],
+  [
+   5.8,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 1.23,
+ "end_xy": [
+  -5.204,
+  10.531
+ ],
+ "ftg_opts_override": {
+  "max_speed": 3.0
+ }
+}

@@ -1,0 +1,53 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: iros2026
+  event: IROS 2026 RoboRacer Autonomous Racing Competition, 피츠버그, 2026-09-27~30
+  course_name: IROS 2026
+  grade: A
+  grade_reason: 주최 측 배포(f1tenth/iros2026_race assets/maps, 대회 사이트 race_resources 링크)
+  source:
+    repo: f1tenth/iros2026_race
+    path: assets/maps/IROS2026.{png,yaml}
+    last_commit: a9cdd791
+    commit_date: '2026-09-26'
+    commit_message: Offer the IROS track map for download on Race Resources
+    license: NOASSERTION (GitHub 'Other')
+  files:
+    original:
+    - file: original/iros2026/IROS2026.yaml
+      bytes: 119
+      sha256: 483ff1d6d1bcb2a71aaf11f47608dae54131e2b5d5b0e29e419c9d8fc8803194
+      from: /data/tenth/map_candidates/intl/IROS-2026_f1tenth-official/IROS2026.yaml
+    - file: original/iros2026/IROS2026.png
+      bytes: 11002
+      sha256: 44ba81a754211f59fb3c0b6985e80736dffd7fd5bb8a4d2196eed97b3cf4c73b
+      from: /data/tenth/map_candidates/intl/IROS-2026_f1tenth-official/IROS2026.png
+    cleaned:
+    - iros2026.yaml
+    - iros2026.pgm
+    - iros2026_centerline.csv
+    - iros2026_clean_info.json
+  scale:
+    verdict: 주최 측 도면 그대로 (0.05 m)
+    evidence:
+    - 팀 판 없음(RobeSafe 사본은 바이트 동일). 차로 폭 1.7~2.9 m로 규정(1.2 m 이상)과 맞음
+  cleaning:
+    open_m: 0.0
+  cleaning_note: '벽 선(1~2픽셀)만 있는 윤곽선 지도: 두 선 사이 영역(씨앗 없이 가장자리에 닿지 않는 가장 큰 빈칸)을 차로로 채움. 격자점 표시(기둥으로 보이는 검은 점)는 차로 경계에 걸린 것만 벽으로 남음.'
+  direction:
+    value: null
+    evidence: '모름: 주최 측 지도는 방향 없는 도면. RobeSafe가 출처 없이 ccw를 쓰고 주최 측 tube_layout 점 순서도 반시계로 읽히나 근거가 약함. 중심선은 반시계로 둠'
+  measured_cleaned:
+    length_m: 209.1
+    width_min_m: 1.7
+    width_median_m: 2.26
+    lane_area_m2: 492.6
+    size_m:
+    - 44.0
+    - 23.5
+    holes_m2:
+    - 312.25
+  search_record:
+    error: /data/tenth/map_candidates/intl/IROS-2026_f1tenth-official/source.yaml 읽기 실패

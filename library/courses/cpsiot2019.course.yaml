@@ -1,0 +1,20 @@
+schema: tenth.course/1
+id: cpsiot2019
+name: "CPS-IoT Week 2019"
+summary: "CPS-IoT Week 2019 F1TENTH 대회(몬트리올) 코스. F1TENTH 시뮬레이터에 들어 있던 개최 도시 이름 지도(mtl)를 정리한 것."
+order: 60
+track: real:cpsiot2019
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: unknown
+direction_note: "모름: 경로 파일 없음. 중심선은 반시계로 둠"
+start: {x: -6.562, y: -0.232}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 60.4, min_width_m: 1.79, median_width_m: 3.78, size_m: [22.5, 17.1]}
+map_files: "library/course_maps/cpsiot2019 (cpsiot2019.yaml, cpsiot2019_centerline.csv, original/cpsiot2019/, source.yaml)"
+layouts:
+  random:
+    refline: centerline
+    note: "중심선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음."
+trained_here: []

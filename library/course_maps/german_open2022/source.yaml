@@ -1,0 +1,93 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: german_open2022
+  event: F1TENTH German Open 2022
+  course_name: German Open 2022
+  grade: B
+  grade_reason: 팀 INI 지도 이름(Germany2022)만, 단일 출처
+  source:
+    repo: F1Tenth-INI/f1tenth_development_gym
+    branch: main
+    path: utilities/maps/Germany2022/Germany2022.{pgm,yaml}
+    tree_commit: ba2dfe357614591465c8c6bb9639cf7e0ef89396
+    last_commit: af6ef6eada8b9b2bf22354c185cadb7a92713948
+    commit_date: '2025-02-17'
+    commit_message: new maps from f1t system
+    license: MIT
+  files:
+    original:
+    - file: original/german_open2022/Germany2022.yaml
+      bytes: 137
+      sha256: 529943ff0c8e44bbc614b3b8319da620e35a022cef88fe1111db3adcc2cbe1ca
+      from: /data/tenth/map_candidates/github/German-Open-2022_F1Tenth-INI_f1tenth_development_gym/Germany2022.yaml
+    - file: original/german_open2022/Germany2022.pgm
+      bytes: 211752
+      sha256: dda24e74131880886cfa2b445db10ec85b1ed8942a3e43dfd083d5de4b2b2041
+      from: /data/tenth/map_candidates/github/German-Open-2022_F1Tenth-INI_f1tenth_development_gym/Germany2022.pgm
+    cleaned:
+    - german_open2022.yaml
+    - german_open2022.pgm
+    - german_open2022_centerline.csv
+    - german_open2022_clean_info.json
+  scale:
+    verdict: 미확인
+    evidence:
+    - 같은 대회 다른 판 없음
+  cleaning:
+    open_m: 0.25
+    wall_polys:
+    - - - -3.0
+        - 3.3
+      - - 0.0
+        - 3.3
+      - - 2.9
+        - 3.75
+      - - 2.9
+        - 7.0
+      - - -3.0
+        - 7.0
+  cleaning_note: 왼쪽 위 바깥으로 퍼진 광선 영역을 열림 0.25 m와 막는 다각형으로 잘라 냄.
+  direction:
+    value: null
+    evidence: '모름: INI 폴더에 pgm·yaml·pbstream만 있고 경로 파일이 없음. 중심선은 반시계로 둠'
+  measured_cleaned:
+    length_m: 33.5
+    width_min_m: 0.84
+    width_median_m: 1.65
+    lane_area_m2: 56.3
+    size_m:
+    - 17.55
+    - 6.9
+    holes_m2:
+    - 5.65
+  search_record:
+    maps:
+    - event: F1TENTH German Open 2022
+      nature: team map (INI)
+      grade: B
+      evidence: file name Germany2022 only, single source
+      repo: F1Tenth-INI/f1tenth_development_gym
+      branch: main
+      image_path: utilities/maps/Germany2022/Germany2022.pgm
+      yaml_path: utilities/maps/Germany2022/Germany2022.yaml
+      tree_commit: ba2dfe357614591465c8c6bb9639cf7e0ef89396
+      last_commit_touching_image: af6ef6eada8b9b2bf22354c185cadb7a92713948
+      commit_date: '2025-02-17T10:10:57Z'
+      commit_message: new maps from f1t system
+      image_blob: 483682f674bc446e0d924384b678962e05479113
+      license: MIT
+      resolution_m: 0.05
+      image_size_m:
+      - 36.5
+      - 14.5
+      track_bbox_m:
+      - 17.85
+      - 8.05
+      free_area_m2: 66.3
+      width_median_m: 1.44
+      scale_check: ''
+      files:
+      - Germany2022.pgm
+      - Germany2022.yaml

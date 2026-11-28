@@ -1,0 +1,20 @@
+schema: tenth.course/1
+id: pnu2025
+name: "PNU-HYUNSONG Championship 2025"
+summary: "2025 F1TENTH PNU-HYUNSONG Championship(부산대) 코스. 1위 팀 Jeoktoma가 SLAM으로 만든 지도를 정리한 것."
+order: 21
+track: real:pnu2025
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: ccw
+direction_note: "1위 팀의 lane_optimal·traj_race_cl·centerline이 모두 반시계, 스택 설정 clockwise False. 중심선은 팀 중심선(csv/pnu_champ/centerline.csv)을 그대로 씀"
+start: {x: 3.75, y: -3.35}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 45.0, min_width_m: 1.48, median_width_m: 2.05, size_m: [10.9, 18.3]}
+map_files: "library/course_maps/pnu2025 (pnu2025.yaml, pnu2025_centerline.csv, original/pnu2025/, source.yaml)"
+layouts:
+  random:
+    refline: centerline
+    note: "중심선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음."
+trained_here: []

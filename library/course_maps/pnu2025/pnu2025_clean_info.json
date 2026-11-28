@@ -1,0 +1,50 @@
+{
+ "key": "pnu2025",
+ "name": "pnu2025",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 45.0,
+ "width_min_m": 1.44,
+ "width_median_m": 2.02,
+ "lane_area_m2": 97.8,
+ "size_m": [
+  11.0,
+  18.4
+ ],
+ "holes_m2": [
+  27.88
+ ],
+ "n_cl": 450,
+ "originals": [
+  {
+   "file": "original/pnu2025/pnu_champ.yaml",
+   "bytes": 127,
+   "sha256": "cc2ed8b99e4bc52ab92d986070f7c6207cde4b9a5d9115e4393226bd6aff1169",
+   "from": "/data/tenth/map_candidates/korea/PNU-HYUNSONG-2025_columncat-jeoktoma/pnu_champ.yaml"
+  },
+  {
+   "file": "original/pnu2025/pnu_champ.pgm",
+   "bytes": 129811,
+   "sha256": "c01fd54b1a6c578134f0866ec3a3238fdc9cd08ab154d58a68ac8ba41bf2235e",
+   "from": "/data/tenth/map_candidates/korea/PNU-HYUNSONG-2025_columncat-jeoktoma/pnu_champ.pgm"
+  },
+  {
+   "file": "original/pnu2025/csv__pnu_champ__outer_bound.csv",
+   "bytes": 1609,
+   "sha256": "f66893d7bf6acf37d949e7df6d98088a3a2f6ddca46820688e4f65bd2b312068",
+   "from": "/data/tenth/map_paths/PNU-HYUNSONG-2025_columncat-jeoktoma/csv__pnu_champ__outer_bound.csv"
+  },
+  {
+   "file": "original/pnu2025/csv__pnu_champ__inner_bound.csv",
+   "bytes": 1618,
+   "sha256": "47486c7e500c4bfd6c30248e7b82750a7dc5ca881ea79127269dbd36351ab8e3",
+   "from": "/data/tenth/map_paths/PNU-HYUNSONG-2025_columncat-jeoktoma/csv__pnu_champ__inner_bound.csv"
+  },
+  {
+   "file": "original/pnu2025/csv__pnu_champ__centerline.csv",
+   "bytes": 15467,
+   "sha256": "82f339593d7913f7a96e5231940dadfad597bb40719ae8b7436e36f133f725c3",
+   "from": "/data/tenth/map_paths/PNU-HYUNSONG-2025_columncat-jeoktoma/csv__pnu_champ__centerline.csv"
+  }
+ ]
+}

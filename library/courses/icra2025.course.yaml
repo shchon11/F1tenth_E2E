@@ -1,0 +1,18 @@
+schema: tenth.course/1
+id: icra2025
+name: "ICRA 2025"
+summary: "ICRA 2025 RoboRacer 대회(애틀랜타) 코스. 팀 AuRoRus가 가져온 대회 지도(해상도 0.05 m 판; 0.07로 잘못 적힌 사본은 버림)."
+order: 20
+track: real:icra2025
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: cw
+direction_note: "AuRoRus info.json 출발·결승선(y축이 아래로 향함을 뒤집어 해석), Shreyas0812가 직접 주행해 기록한 manual_wp, PascalBjorstorp icra_2025.csv가 모두 시계"
+start: {x: 1.011, y: 0.416}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 102.7, min_width_m: 1.02, median_width_m: 1.48, size_m: [26.2, 13.5]}
+map_files: "library/course_maps/icra2025 (icra2025.yaml, icra2025_centerline.csv, original/icra2025/, source.yaml)"
+layouts:
+  none_reason: "차로가 좁아 상자를 두지 않습니다(최소 폭 1.02 m, 중앙 폭 1.48 m; 기준 최소 1.2 m · 중앙 1.6 m)."
+trained_here: []

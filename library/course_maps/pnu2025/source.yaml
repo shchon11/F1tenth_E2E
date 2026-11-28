@@ -1,0 +1,96 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: pnu2025
+  event: 2025 F1TENTH PNU-HYUNSONG Championship, 부산대 기계관, 2025-01-22~23
+  course_name: PNU-HYUNSONG Championship 2025
+  grade: B
+  grade_reason: 1위 팀 Jeoktoma(부산대) 저장소의 pnu_champ 지도 하나(같은 대회 다른 판 없음)
+  source:
+    repo: columncat/F1Tenth-Racer
+    branch: main
+    path: maps/pnu_champ.{yaml,pgm}
+    commit_date: 2025-02-16 한 번 올림(이후 README만 수정, 해상도 바꾼 이력 없음)
+    license: MIT 파생(f1tenth-racing-stack-ICRA22) 표기, 지도 파일 자체 라이선스 미확인
+  files:
+    original:
+    - file: original/pnu2025/pnu_champ.yaml
+      bytes: 127
+      sha256: cc2ed8b99e4bc52ab92d986070f7c6207cde4b9a5d9115e4393226bd6aff1169
+      from: /data/tenth/map_candidates/korea/PNU-HYUNSONG-2025_columncat-jeoktoma/pnu_champ.yaml
+    - file: original/pnu2025/pnu_champ.pgm
+      bytes: 129811
+      sha256: c01fd54b1a6c578134f0866ec3a3238fdc9cd08ab154d58a68ac8ba41bf2235e
+      from: /data/tenth/map_candidates/korea/PNU-HYUNSONG-2025_columncat-jeoktoma/pnu_champ.pgm
+    - file: original/pnu2025/csv__pnu_champ__outer_bound.csv
+      bytes: 1609
+      sha256: f66893d7bf6acf37d949e7df6d98088a3a2f6ddca46820688e4f65bd2b312068
+      from: /data/tenth/map_paths/PNU-HYUNSONG-2025_columncat-jeoktoma/csv__pnu_champ__outer_bound.csv
+    - file: original/pnu2025/csv__pnu_champ__inner_bound.csv
+      bytes: 1618
+      sha256: 47486c7e500c4bfd6c30248e7b82750a7dc5ca881ea79127269dbd36351ab8e3
+      from: /data/tenth/map_paths/PNU-HYUNSONG-2025_columncat-jeoktoma/csv__pnu_champ__inner_bound.csv
+    - file: original/pnu2025/csv__pnu_champ__centerline.csv
+      bytes: 15467
+      sha256: 82f339593d7913f7a96e5231940dadfad597bb40719ae8b7436e36f133f725c3
+      from: /data/tenth/map_paths/PNU-HYUNSONG-2025_columncat-jeoktoma/csv__pnu_champ__centerline.csv
+    cleaned:
+    - pnu2025.yaml
+    - pnu2025.pgm
+    - pnu2025_centerline.csv
+    - pnu2025_clean_info.json
+  scale:
+    verdict: 미확인 (1.00으로 둠, 근거는 '맞음' 쪽)
+    evidence:
+    - 같은 대회의 다른 판 없음, 랩 기록·rosbag 없음, 기사에 트랙 크기 없음
+    - '지도에 찍힌 칸막이 호스 두께(양쪽이 보이는 곳의 최빈값) 9칸 = 0.40~0.45 m: 축척이 1.00~1.01로 교차 확인된 다른 대회 지도(ICCAS 2024 BREATH 9~10칸, RL-SMPC 10칸, IV 2024 jeju·ieee_iv
+      9칸)와 같음. 같은 호스로 20~25 % 작게 찍혔다면 11~12칸이어야 함'
+    - 차로 폭 중앙 약 2.0 m(ICCAS 2024 2.1~2.2, IV 2024 1.8), 팀 중심선 45.9 m
+    - '한계: 호스 두께로는 해상도 값이 틀린 경우만 걸러지고, 한 방향으로만 줄어든 경우는 못 거름'
+  cleaning:
+    wall_polys:
+    - - - 4.95
+        - -1.15
+      - - 5.3
+        - -1.15
+      - - 5.3
+        - 0.8
+      - - 4.95
+        - 0.8
+    - - - 7.3
+        - -6.75
+      - - 9.95
+        - -6.75
+      - - 9.95
+        - -6.35
+      - - 7.3
+        - -6.35
+    guide: /data/tenth/map_paths/PNU-HYUNSONG-2025_columncat-jeoktoma/csv__pnu_champ__centerline.csv
+    guide_recenter: false
+  cleaning_note: 팀 자신의 트랙 경계(csv/pnu_champ/outer_bound·inner_bound, 픽셀 좌표)가 L자 섬 둘레만 코스로 둠. 위 호스 끝과 상자 사이, 상자 아래 오른쪽을 막아 오른쪽 띠(상자·오른쪽 통로)를 코스
+    밖으로 뺌. 중심선 = 팀 중심선.
+  direction:
+    value: ccw
+    evidence: 1위 팀의 lane_optimal·traj_race_cl·centerline이 모두 반시계, 스택 설정 clockwise False. 중심선은 팀 중심선(csv/pnu_champ/centerline.csv)을 그대로 씀
+  measured_cleaned:
+    length_m: 45.0
+    width_min_m: 1.44
+    width_median_m: 2.02
+    lane_area_m2: 97.8
+    size_m:
+    - 11.0
+    - 18.4
+    holes_m2:
+    - 27.88
+  search_record:
+    event: 2025 PNU-HYUNSONG Championship (F1TENTH PNU-HYUNSONG Championship, Pusan National University, 2025-01-22..23)
+    kind: team map (name pnu_champ); single source
+    grade: B
+    source: https://github.com/columncat/F1Tenth-Racer  path maps/pnu_champ.{yaml,pgm}  (repo pushed 2025-02-20; README says team Jeoktoma (PNU)
+      entered and won 1st)
+    license: repo says derived from MIT f1tenth-racing-stack-ICRA22; no separate license for the map file confirmed
+    resolution_m_per_px: 0.05
+    size: 346x375 px, free bbox 11.0 x 18.6 m, free area 137 m2, lane width ~1.8 m
+    scale_confidence: unverified (team SLAM; no second map of the same venue found)
+    downloaded: 2026-11-29

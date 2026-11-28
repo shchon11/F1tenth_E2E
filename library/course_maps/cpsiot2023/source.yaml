@@ -1,0 +1,66 @@
+# 대회 지도 출처·판정 기록(2026-11-29). 원본은 original/에 그대로(1 MB 넘는 그림은 gzip, sha256은 원본 기준).
+written: '2026-11-29'
+tool: docs/pm/maps-register-2026-11-29/tools (clean_map.py, configs.py)
+maps:
+- id: cpsiot2023
+  event: CPS-IoT Week 2023 F1TENTH race (파일 이름 cps_2023; 장소·날짜는 저장소 글로 확인 못함)
+  course_name: CPS-IoT Week 2023
+  grade: B (근거 약함)
+  grade_reason: TUM-AVS RoboRacer-Evaluation의 파티클 필터 지도 이름 cps_2023뿐(사본 vikasdotvivek/f1tenth)
+  source:
+    repo: TUM-AVS/RoboRacer-Evaluation
+    path: src/particle_filter/maps/cps_2023.{pgm,yaml}
+    license: none declared
+  files:
+    original:
+    - file: original/cpsiot2023/cps_2023.yaml
+      bytes: 125
+      sha256: 4aa5b5768e38fa81af09b7fba83312a63554fd08cd956b7587ab19af33ebf35f
+      from: /data/tenth/map_candidates/intl/CPS-IoT-Week-2023_TUM-AVS/cps_2023.yaml
+    - file: original/cpsiot2023/cps_2023.pgm
+      bytes: 91568
+      sha256: 7da1b13836f50b327d59ffac47f64adaf057c867eb8f6619bd2bbd45ec1c138f
+      from: /data/tenth/map_candidates/intl/CPS-IoT-Week-2023_TUM-AVS/cps_2023.pgm
+    - file: original/cpsiot2023/racelines__legacy__cps_2023.csv
+      bytes: 22975
+      sha256: a36014add795c350145859b9189b0843fd11e35d01c8e45b9eecd5c9dbe059ce
+      from: /data/tenth/map_paths/CPS-IoT-Week-2023_TUM-AVS/racelines__legacy__cps_2023.csv
+    cleaned:
+    - cpsiot2023.yaml
+    - cpsiot2023.pgm
+    - cpsiot2023_centerline.csv
+    - cpsiot2023_clean_info.json
+  scale:
+    verdict: 미확인
+    evidence:
+    - 같은 대회 다른 판 없음(cps_2023_old는 같은 크기의 이전 판)
+  cleaning:
+    guide: /data/tenth/map_paths/CPS-IoT-Week-2023_TUM-AVS/racelines__legacy__cps_2023.csv
+  cleaning_note: 오른쪽 위 C자 호스 섬의 바깥쪽 길도 열려 있음(그대로 둠). 중심선 = 팀 레이스라인(C자 섬 안쪽 머리핀)을 차로 가운데로 옮긴 것.
+  direction:
+    value: cw
+    evidence: racelines/cps_2023.csv와 _v2가 모두 시계(같은 지도와 함께 4개 저장소에 복사돼 원작 팀은 불명). 중심선은 그 레이스라인을 차로 가운데로 옮긴 것
+  measured_cleaned:
+    length_m: 41.8
+    width_min_m: 1.1
+    width_median_m: 1.46
+    lane_area_m2: 86.8
+    size_m:
+    - 15.2
+    - 16.2
+    holes_m2:
+    - 36.02
+    - 4.89
+  search_record:
+    event: CPS-IoT Week 2023 F1TENTH race (file name cps_2023; official list has cps2023-race.f1tenth.org; place/date unverified)
+    nature: team SLAM map used in a benchmarking repo
+    source: https://github.com/TUM-AVS/RoboRacer-Evaluation/tree/HEAD/src/particle_filter/maps (identical copy in vikasdotvivek/f1tenth)
+    files: cps_2023.{yaml,pgm}
+    license: none declared
+    res: 0.1 m/px
+    size: 28.7x31.9 m incl. unknown margin
+    width: about 1.4 m median (1.2-1.9)
+    grade: B
+    note: cps_2023_old.pgm same size, not downloaded. Event link not confirmed by the repo text.
+    downloaded: 2026-11-29
+  notes: '등록함: 대회 공식 목록에 cps2023-race가 있고, 파일 이름이 대회 이름·연도와 맞으며, F1TENTH 대회 팀(TUM)의 평가 저장소 지도임. 다만 대회 지도라는 글은 없으므로 근거 약함으로 표시.'

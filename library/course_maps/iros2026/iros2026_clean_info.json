@@ -1,0 +1,32 @@
+{
+ "key": "iros2026",
+ "name": "iros2026",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 209.1,
+ "width_min_m": 1.7,
+ "width_median_m": 2.26,
+ "lane_area_m2": 492.6,
+ "size_m": [
+  44.0,
+  23.5
+ ],
+ "holes_m2": [
+  312.25
+ ],
+ "n_cl": 2091,
+ "originals": [
+  {
+   "file": "original/iros2026/IROS2026.yaml",
+   "bytes": 119,
+   "sha256": "483ff1d6d1bcb2a71aaf11f47608dae54131e2b5d5b0e29e419c9d8fc8803194",
+   "from": "/data/tenth/map_candidates/intl/IROS-2026_f1tenth-official/IROS2026.yaml"
+  },
+  {
+   "file": "original/iros2026/IROS2026.png",
+   "bytes": 11002,
+   "sha256": "44ba81a754211f59fb3c0b6985e80736dffd7fd5bb8a4d2196eed97b3cf4c73b",
+   "from": "/data/tenth/map_candidates/intl/IROS-2026_f1tenth-official/IROS2026.png"
+  }
+ ]
+}

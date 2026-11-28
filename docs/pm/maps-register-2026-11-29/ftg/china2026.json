@@ -1,0 +1,92 @@
+{
+ "course": "china2026",
+ "name": "RoboRacer China 2026",
+ "track": "real:china2026",
+ "duration_s": 170.16,
+ "build_s": 5.5,
+ "run_wall_s": 43.1,
+ "rt_factor": 3.94,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 3,
+ "n_walls_poly": 0,
+ "length_m": 86.2,
+ "n_laps": 0,
+ "lap_times": [],
+ "laps_clean": 0,
+ "contacts": 30,
+ "contacts_hard": 26,
+ "best_lap": null,
+ "timing_started": true,
+ "sector_s": [
+  30.0,
+  55.5
+ ],
+ "start": {
+  "x": -5.402015209197998,
+  "y": 0.25180843472480774,
+  "yaw": -0.08433987200260164,
+  "wl": 1.1600000000000008,
+  "wr": 0.9400000000000006
+ },
+ "max_rss_mb": 2110,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   1.6,
+   "engine"
+  ],
+  [
+   1.6,
+   "checkpoint"
+  ],
+  [
+   1.7,
+   "map"
+  ],
+  [
+   1.7,
+   "raceline"
+  ],
+  [
+   1.7,
+   "env"
+  ],
+  [
+   4.3,
+   "warmup"
+  ],
+  [
+   4.4,
+   "geometry"
+  ],
+  [
+   4.4,
+   "graph"
+  ],
+  [
+   4.4,
+   "graph"
+  ],
+  [
+   5.4,
+   "graph"
+  ],
+  [
+   5.4,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 1.54,
+ "end_xy": [
+  -9.225,
+  8.374
+ ],
+ "ftg_opts_override": {}
+}

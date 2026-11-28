@@ -1,0 +1,20 @@
+schema: tenth.course/1
+id: iccas2024
+name: "ICCAS 2024"
+summary: "제3회 F1TENTH Korea Championship(ICCAS 2024, 제주) 코스. 팀 BREATH가 SLAM으로 만든 지도를 정리한 것."
+order: 30
+track: real:iccas2024
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: ccw
+direction_note: "팀 BREATH의 대회 첫날(2024-10-29) 묶음 ICCAS2024_inner의 중심선·lane_optimal·traj_race_cl이 모두 반시계, 스택 설정 clockwise False. 날짜 없는 inner1_rev(시계)도 저장소에 있음. 중심선은 그 첫날 중심선을 그대로 씀"
+start: {x: 7.938, y: -6.148}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 46.4, min_width_m: 1.49, median_width_m: 2.25, size_m: [12.3, 17.4]}
+map_files: "library/course_maps/iccas2024 (iccas2024.yaml, iccas2024_centerline.csv, original/iccas2024/, source.yaml)"
+layouts:
+  random:
+    refline: centerline
+    note: "중심선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음."
+trained_here: []

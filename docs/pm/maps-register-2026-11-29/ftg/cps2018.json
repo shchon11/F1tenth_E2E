@@ -1,0 +1,101 @@
+{
+ "course": "cps2018",
+ "name": "CPS Week 2018",
+ "track": "real:cps2018",
+ "duration_s": 70.62,
+ "build_s": 5.2,
+ "run_wall_s": 18.1,
+ "rt_factor": 3.91,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 2,
+ "n_walls_poly": 0,
+ "length_m": 30.9,
+ "n_laps": 8,
+ "lap_times": [
+  8.58,
+  8.52,
+  8.56,
+  8.45,
+  8.47,
+  8.48,
+  8.49,
+  8.42
+ ],
+ "laps_clean": 8,
+ "contacts": 0,
+ "contacts_hard": 0,
+ "best_lap": 8.421031776142172,
+ "timing_started": true,
+ "sector_s": [
+  6.3,
+  21.1
+ ],
+ "start": {
+  "x": 0.4950110912322998,
+  "y": 1.758233666419983,
+  "yaw": 3.0928354263305664,
+  "wl": 0.9300000000000006,
+  "wr": 0.8500000000000005
+ },
+ "max_rss_mb": 2050,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   1.2,
+   "engine"
+  ],
+  [
+   1.2,
+   "checkpoint"
+  ],
+  [
+   1.4,
+   "map"
+  ],
+  [
+   1.4,
+   "raceline"
+  ],
+  [
+   1.4,
+   "env"
+  ],
+  [
+   4.0,
+   "warmup"
+  ],
+  [
+   4.1,
+   "geometry"
+  ],
+  [
+   4.1,
+   "graph"
+  ],
+  [
+   4.1,
+   "graph"
+  ],
+  [
+   5.2,
+   "graph"
+  ],
+  [
+   5.2,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 3.21,
+ "end_xy": [
+  -7.015,
+  1.708
+ ],
+ "ftg_opts_override": {}
+}

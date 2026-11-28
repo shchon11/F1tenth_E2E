@@ -1,0 +1,92 @@
+{
+ "course": "icra2025",
+ "name": "ICRA 2025",
+ "track": "real:icra2025",
+ "duration_s": 199.86,
+ "build_s": 5.5,
+ "run_wall_s": 50.3,
+ "rt_factor": 3.97,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 2,
+ "n_walls_poly": 0,
+ "length_m": 102.7,
+ "n_laps": 0,
+ "lap_times": [],
+ "laps_clean": 0,
+ "contacts": 41,
+ "contacts_hard": 31,
+ "best_lap": null,
+ "timing_started": true,
+ "sector_s": [
+  35.5,
+  68.2
+ ],
+ "start": {
+  "x": 1.0110141038894653,
+  "y": 0.4163752794265747,
+  "yaw": -0.03553476557135582,
+  "wl": 0.9200000000000006,
+  "wr": 0.9100000000000006
+ },
+ "max_rss_mb": 2123,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   1.6,
+   "engine"
+  ],
+  [
+   1.7,
+   "checkpoint"
+  ],
+  [
+   1.8,
+   "map"
+  ],
+  [
+   1.8,
+   "raceline"
+  ],
+  [
+   1.8,
+   "env"
+  ],
+  [
+   4.3,
+   "warmup"
+  ],
+  [
+   4.4,
+   "geometry"
+  ],
+  [
+   4.4,
+   "graph"
+  ],
+  [
+   4.4,
+   "graph"
+  ],
+  [
+   5.3,
+   "graph"
+  ],
+  [
+   5.4,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 2.76,
+ "end_xy": [
+  19.089,
+  -2.689
+ ],
+ "ftg_opts_override": {}
+}

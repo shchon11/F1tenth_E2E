@@ -200,3 +200,57 @@
 4. `korea26x12`는 (나)로 보내도 영향이 가장 작다. 권고: 지움.
 5. `Oschersleben_map`(IROS 2022 경기 자료)을 (가)로 추가할지.
 6. ICRA 2022의 두 판 중 어느 쪽이 대회 크기인지 확인.
+
+## 7. 갱신: 대회 지도 등록 뒤의 삭제 실행 계획 (2026-11-29, `docs/pm/maps-register-2026-11-29/REPORT.md` 뒤)
+
+이 절은 계획만이다. 아무것도 지우지 않았다.
+
+### 7-1. 이번 등록 뒤 기준
+
+| 남김(대회 지도) | 내용 |
+|---|---|
+| 기존 3 | `real:korea26_scan`(IFAC 2026, 정본), `real:korea_2025_iccas`(ICCAS 2025), `real:icra2022`(ICRA 2022) |
+| 새로 18 | `maps.COMPETITION_MAPS`(파일은 저장소 `library/course_maps/<대회>/`, 원본은 `original/`): `iccas2024`, `iv2024`, `pnu2025`, `icra2023_long`, `icra2023_short`, `icra2025`, `icra2026_classic`, `icra2026_quali`, `icra2026_final`, `iros2026`, `cdc2024`, `iv2026`, `german_open2022`, `cps2018`, `esweek2018`, `cpsiot2019`, `china2026`, `cpsiot2023`. `tracks._REAL` 슬러그 `real/iccas24` … `real/cpsiot23` |
+| 새 시뮬 코스 | `library/courses/` 21개(기존 3 + 새 18) |
+
+| 지움 | 등록 id / 이름 |
+|---|---|
+| 생성기 | `gen/*`(`gen:competition|hallway|circuit|control|serpentine:<seed>`, `gen:recipe:<seed>`) |
+| 실제 서킷 축소판 | `rt/*` 23개(`_RT_KNOWN`, 학습 분할의 `rt/spielberg`·`rt/oschersleben`, 검증의 `rt/monza` 포함) |
+| f1tenth_gym 기본 지도 | `gym/*` 5개 |
+| TU Wien BlackBox | `real/bb21-1..3`, `real/bb22-1..3`(`blackbox2021_*`, `blackbox2022_*`) |
+| 대회 전 시험 장소 | `real/lab12x16`(`map12x16`), `real/lab16x07`(`map16x07`) |
+| IFAC 2026 중복·축척 판 | `real/korea26`(`korea_2026_competition`, bag /map), `real/korea26x12`(`korea_2026_x1p2`, 1.2배) |
+
+### 7-2. 먼저 할 것(대체가 준비돼야 지울 수 있음)
+
+1. **진행 중 측정이 끝났는지 PM이 확인**: compbench dev·confirm(둘 다 `map12x16`·`map16x07`), `cap_exam.py`, 학습 큐. 끝나기 전에는 아래 어떤 파일도 고치지 않는다.
+2. **compbench 대체**: 새 묶음 `f1sim/f1sim/compbench/suites/realmaps.json`(이번에 새 파일로 씀)의 은행을 만들고 sha256을 고정한다(항목마다 `build` 명령). 고정 뒤 dev·confirm 대신 쓸지 PM이 정한다. dev·confirm 파일 자체는 지난 결과의 기록이므로 지우지 말고 둔다(그 은행 `labdev_*`, `labconf_*`, `empty_map16x07*`, `grid_map*`도 결과를 재현하려면 남김).
+3. **학습·검증 분할 대체**(`tracks.py`): `TRAIN_RULES`(지금 `REAL_TRAIN_IDS` = icra22 + bb21/bb22, `RT_TRAIN_IDS`, `GEN_TRAIN_IDS`, `KOREA26_ID = real/korea26`)와 `HELDOUT_RULES`·`HELDOUT_OBSTACLE_RULES`(iccas25, bb22-3, rt/monza, gen, lab 두 지도)를 대회 지도로 다시 짠다. 제안: 학습 = `real/korea26-scan`, 검증 = 나머지 대회 지도(상자 있음/없음은 `realmaps.json`과 같은 규칙). 이것은 `--tracks train`의 뜻을 바꾸므로 PM 결정 사항.
+4. **이름만 빌려 쓰는 곳 옮기기**: `library/drivers/ftg.driver.yaml`의 `baseline.setting.track: korea_2026_competition`(튜닝 표 `learn/baseline_settings`의 키, 지도를 읽지는 않음) -> 표의 키를 `korea26_scan`으로 복사하고 이 줄을 바꾼다. `f1sim_ros`의 기본 지도 `gen:competition:0`(`vesc_sim_node.py:78`, `launch/f1tenth_stack_sim.launch.py:23`, `bridge_node.py:80`) -> `real:korea26_scan`.
+
+### 7-3. 고칠 파일(순서대로, 지도 묶음별)
+
+| 순서 | 묶음 | 코드 | 시험 |
+|---|---|---|---|
+| ① | `korea26x12` | `maps.py`(REAL 항목), `tracks.py`(`_REAL` 줄), `viewer/console/window.py`, `assets/maps/korea_2026_x1p2.yaml` | `test_console_map_card.py` |
+| ② | lab 두 지도 | `maps.py`, `tracks.py`(`_REAL`, `HELDOUT_BASE_IDS`, `HELDOUT_RULES`), `compbench/__main__.py`·`layouts.py`(기본값·도움말), `learn/common.py`, `learn/state_rl.py`, `learn/opponent_census.py`, `learn/benchmark/{suite.py,experts.py,suite-v2*.example.json}`, `params.py`·`dynamics.py`·`bag_profile/measure.py`(주석·기본값 확인), `hard_obstacles.py`, `scripts/gen_sim_bags.py`, `game/scripts/ui/look.gd`, `assets/maps/map12x16.*`·`map16x07.*`. 물리 프로필 `profiles/pre_car_map*.yaml`은 지도가 아니라 측정값이라 그대로(이름만 지도) | `test_heldout_split.py`, `test_map_registry.py`, `test_map_sets.py`, `test_tracks.py`, `tracks_oracle.py`, `test_training_schema.py`, `test_raceline.py`, `test_gym_env.py`, `test_console_guidance.py`, `test_console_startup.py`, `benchmark/test_traffic.py`, `game/tests/fixtures/catalog.json`, `game/tests/test_m2.gd`, `server/tests/test_m1.py` |
+| ③ | `korea26`(bag /map) | `maps.py`, `tracks.py`(`_REAL`, `KOREA26_ID`, `CONSOLE_TRACKS`), `compbench/{drivers,report,tune}.py`, `learn/aligned_floor.py`, `learn/state_rl.py`, `learn/watch_gui.py`, `learn/configs/plan_world_korea26_*.json`·`plan_world_korea_2026_*.json`(옛 학습 설정: 지우지 말고 기록으로), `prop_triton.py`, `server/{server,session}.py`(옛 M0 세션 기본값 `real/korea26`), `viewer/console/{catalog,env_editor,window}.py`, `viewer/console/training_schema.json`, `viewer/sim_worker.py`, `scripts/gen_sim_bags.py`, `assets/maps/korea_2026_competition.*`. 옛 체크포인트 `korea26_*.pt` 8개·상자 은행 `prop_banks_*_korea_2026_competition`은 이 지도로만 재현되므로 지울지 PM 결정(§6-1) | `test_console_layout_edit.py`, `test_console_map_card.py`, `test_console_props.py`, `test_console_startup.py`, `test_console_training.py`, `test_dagger_solo_mix.py`, `test_graph_fastpath.py`, `test_heldout_split.py`, `test_map_registry.py`, `test_tracks.py`, `tracks_oracle.py`, `server/tests/test_server_wire.py`, `game/tests/fixtures/catalog.json` |
+| ④ | BlackBox 6 | `maps.py`(REAL 6줄, `TUW`), `tracks.py`(`_REAL` 6줄, `REAL_TRAIN_IDS`, `HELDOUT_*`), `learn/{aligned_floor,common,ppo,probe_hidden}.py`, `learn/benchmark/{suite.py,suite-v2*.example.json}`, `teacher.py`, `track.py`(주석), `viewer/console/{protocol,training}.py`, `viewer/console/training_schema.json`, `viewer/sim_worker.py` | `test_bare_obstacles.py`, `test_console_map_card.py`, `test_console_obstacle_choice.py`, `test_console_training.py`, `test_hard_obstacles.py`, `test_heldout_split.py`, `test_opponent_diversity.py`, `test_opponent_slots.py`, `test_procedural_obstacles.py`, `test_raceline.py`, `test_raceline_feasibility.py`, `test_recorder.py`, `test_spawn_race.py`, `test_tracks.py`, `test_training_schema.py`, `tracks_oracle.py` |
+| ⑤ | gym 5 | `maps.py`(`GYM_MAPS`, `GYM_BOUNDARY`, `gym:` 분기, `catalog()`), `tracks.py`(`gym_map_names`, `_gym_entry`, `get()` 분기, `FAMILIES`), `viewer/console/{catalog,env_editor}.py`, `viewer/sim_worker.py`, `learn/baselines/{common,end2race}.py`(주석), `f1sim_ros/launch/f1tenth_stack_sim.launch.py` | `test_heldout_split.py`, `test_multitrack.py` |
+| ⑥ | rt 23 | `maps.py`(`RACETRACKS`, `rt:` 분기, `racetrack_names`), `tracks.py`(`_RT_KNOWN`, `racetrack_dirs`, `_rt_entry`, `RT_TRAIN_IDS`, `HELDOUT_RULES`의 `rt/monza`, `FAMILIES`), 그 밖 코드 약 70파일(`git grep -lE "rt:|rt/|_RT_KNOWN|racetrack"`, 대부분 학습·콘솔·교사 쪽 기본값·예시) | 27파일: `benchmark/test_result_integrity.py`, `test_asset_obstacles.py`, `test_aurorus_opponent.py`, `test_console_geometry_v2.py`, `test_console_gl_lifecycle.py`, `test_console_map_card.py`, `test_console_props.py`, `test_console_session.py`, `test_console_training.py`, `test_future_head.py`, `test_heldout_split.py`, `test_interaction_penalties.py`, `test_map_wp4.py`, `test_multitrack.py`, `test_plan_commit.py`, `test_plan_grad_cost.py`, `test_plan_intent.py`, `test_plan_memory_value.py`, `test_policy_sensor_contract.py`, `test_pred_clear.py`, `test_rollout_teacher.py`, `test_sim_audit.py`, `test_spawn_race.py`, `test_spliner_teacher.py`, `test_tracks.py`, `test_training_setup.py`, `tracks_oracle.py` |
+| ⑦ | 생성기 | `maps.py`(`gen:`·`gen:recipe:` 분기, `random_set`), `tracks.py`(`GEN_*`, `_gen_entry`), `track.py`(`generate_random`, `_gen_*`, `from_waypoints`·`_rasterize_loop`는 쓰는 곳 확인 뒤), `trackgen.py`, `viewer/console/env_editor.py`(무작위 트랙), `f1sim_ros` 기본값, 그 밖 약 45파일(`git grep -lE "gen:|gen/|generate_random"`). 새 생성기가 나오기 전에는 하지 않는다(§5-3) | 97파일(대부분 시험이 짧은 생성 트랙을 픽스처로 씀). 시험용 고정 지도를 대회 지도 하나(`real:cps2018`, 30.9 m, 가장 짧음)로 바꾸는 픽스처 하나를 먼저 만들고 옮긴다 |
+
+①이 가장 작고 ⑦이 가장 크다. ①~④는 실측 지도 목록 정리라 한 번에, ⑤⑥은 서브모듈 제거와 같이, ⑦은 따로.
+
+### 7-4. 디스크(§5-2 그대로, 바뀐 점만)
+
+- 대회 지도 3개(IFAC 2026 스캔, ICRA 2022, ICCAS 2025)의 원본은 이미 `library/course_maps/`에 있다(§5-1 ⓪ 끝). 남은 일은 `maps.py`의 경로를 서브모듈·`~/.f1sim/maps`에서 저장소 안으로 바꾸는 것(경로만, id 그대로)이고, 그 뒤에야 `external/korea_teams`·`external/f1tenth-racing-stack-ICRA22`를 지울 수 있다.
+- 이번 18개는 처음부터 저장소 안(`library/course_maps`, 원본 포함 약 9 MB)이라 서브모듈과 무관하다.
+- 설치본(`packaging/tenth`)은 `library/`를 통째로 복사하므로 새 지도 파일은 설치본·연구실 PC에 자동으로 따라간다(PM이 설치본 갱신). 다만 서버는 처음 여는 코스의 화면용 기하를 `<DATA>/cache/course/`에 만들므로 연구실 PC에서는 첫 미리보기가 1~3 s 걸린다.
+
+### 7-5. 단계마다 확인
+
+- ①~④ 뒤: `PYTHONPATH=f1sim .venv/bin/python -m pytest -q -p no:cacheprovider f1sim/tests/test_tracks.py f1sim/tests/test_map_registry.py f1sim/tests/test_heldout_split.py f1sim/f1sim/server/tests` (플러그인 자동 로드 끔: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`), `python3 game/tools/tenth.py test`, 콘솔 지도 목록, 새 시뮬 코스 목록 21개.
+- ⑤⑥ 뒤: 위 + `test_multitrack.py`, `test_training_setup.py`, 전체 `f1sim/tests`.
+- 지운 뒤 매번: `maps.load('real:korea26_scan+duct+smooth')`, `maps.load('real:cps2018+smooth')`, `tracks.catalog()`가 오류 없이 도는지.

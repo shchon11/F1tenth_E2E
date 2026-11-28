@@ -1,0 +1,20 @@
+schema: tenth.course/1
+id: icra2023-short
+name: "ICRA 2023 짧은 배치"
+summary: "ICRA 2023 F1TENTH 대회(런던) 짧은 배치. 팀 VAUL의 지도를 정리한 것."
+order: 41
+track: real:icra2023_short
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: ccw
+direction_note: "상충: INI london3_small_wp(대회에서 쓴 속도표 speed_scaling_done_at_icra 동봉)와 Billo 시뮬 출발 자세는 반시계, VAUL 레이스라인 파일(race_f1tenth_icra_2023*.raceline)은 시계. 대회 현장 설정이 남은 INI 쪽(반시계)을 따름"
+start: {x: -1.232, y: -0.85}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 50.3, min_width_m: 1.39, median_width_m: 1.73, size_m: [22.3, 6.9]}
+map_files: "library/course_maps/icra2023 (icra2023_short.yaml, icra2023_short_centerline.csv, original/icra2023_short/, source.yaml)"
+layouts:
+  random:
+    refline: centerline
+    note: "중심선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음."
+trained_here: []

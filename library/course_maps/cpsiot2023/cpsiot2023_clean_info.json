@@ -1,0 +1,39 @@
+{
+ "key": "cpsiot2023",
+ "name": "cpsiot2023",
+ "src_res": 0.1,
+ "scale": 1.0,
+ "length_m": 41.8,
+ "width_min_m": 1.1,
+ "width_median_m": 1.46,
+ "lane_area_m2": 86.8,
+ "size_m": [
+  15.2,
+  16.2
+ ],
+ "holes_m2": [
+  36.02,
+  4.89
+ ],
+ "n_cl": 418,
+ "originals": [
+  {
+   "file": "original/cpsiot2023/cps_2023.yaml",
+   "bytes": 125,
+   "sha256": "4aa5b5768e38fa81af09b7fba83312a63554fd08cd956b7587ab19af33ebf35f",
+   "from": "/data/tenth/map_candidates/intl/CPS-IoT-Week-2023_TUM-AVS/cps_2023.yaml"
+  },
+  {
+   "file": "original/cpsiot2023/cps_2023.pgm",
+   "bytes": 91568,
+   "sha256": "7da1b13836f50b327d59ffac47f64adaf057c867eb8f6619bd2bbd45ec1c138f",
+   "from": "/data/tenth/map_candidates/intl/CPS-IoT-Week-2023_TUM-AVS/cps_2023.pgm"
+  },
+  {
+   "file": "original/cpsiot2023/racelines__legacy__cps_2023.csv",
+   "bytes": 22975,
+   "sha256": "a36014add795c350145859b9189b0843fd11e35d01c8e45b9eecd5c9dbe059ce",
+   "from": "/data/tenth/map_paths/CPS-IoT-Week-2023_TUM-AVS/racelines__legacy__cps_2023.csv"
+  }
+ ]
+}

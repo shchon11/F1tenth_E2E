@@ -1,0 +1,100 @@
+{
+ "course": "icra2023-short",
+ "name": "ICRA 2023 짧은 배치",
+ "track": "real:icra2023_short",
+ "duration_s": 105.53999999999999,
+ "build_s": 5.2,
+ "run_wall_s": 26.8,
+ "rt_factor": 3.94,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 2,
+ "n_walls_poly": 0,
+ "length_m": 50.3,
+ "n_laps": 7,
+ "lap_times": [
+  13.97,
+  14.24,
+  13.91,
+  13.96,
+  14.11,
+  14.17,
+  14.06
+ ],
+ "laps_clean": 3,
+ "contacts": 4,
+ "contacts_hard": 0,
+ "best_lap": 13.907956933525707,
+ "timing_started": true,
+ "sector_s": [
+  15.8,
+  32.3
+ ],
+ "start": {
+  "x": -1.2319998741149902,
+  "y": -0.8500000238418579,
+  "yaw": 0.0,
+  "wl": 1.0700000000000007,
+  "wr": 0.9700000000000006
+ },
+ "max_rss_mb": 2081,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   1.4,
+   "engine"
+  ],
+  [
+   1.4,
+   "checkpoint"
+  ],
+  [
+   1.6,
+   "map"
+  ],
+  [
+   1.6,
+   "raceline"
+  ],
+  [
+   1.6,
+   "env"
+  ],
+  [
+   4.0,
+   "warmup"
+  ],
+  [
+   4.1,
+   "geometry"
+  ],
+  [
+   4.1,
+   "graph"
+  ],
+  [
+   4.2,
+   "graph"
+  ],
+  [
+   5.2,
+   "graph"
+  ],
+  [
+   5.2,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 3.23,
+ "end_xy": [
+  10.671,
+  2.087
+ ],
+ "ftg_opts_override": {}
+}

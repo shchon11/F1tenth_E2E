@@ -1,0 +1,20 @@
+schema: tenth.course/1
+id: iros2026
+name: "IROS 2026"
+summary: "IROS 2026 RoboRacer 대회(피츠버그) 코스. 주최 측이 배포한 윤곽선 지도(벽 선만 그린 바닥 도면)의 두 선 사이를 차로로 채운 것."
+order: 10
+track: real:iros2026
+walls: smooth
+duct_diameter: {v: 0.30, u: m, src: assumed}
+direction: unknown
+direction_note: "모름: 주최 측 지도는 방향 없는 도면. RobeSafe가 출처 없이 ccw를 쓰고 주최 측 tube_layout 점 순서도 반시계로 읽히나 근거가 약함. 중심선은 반시계로 둠"
+start: {x: 23.349, y: 28.287}
+start_rule: "가장 긴 직선(앞뒤 1.5 m 방향 차이 15° 미만이 이어진 구간)의 시작 + 1.5 m, 계시선이 양쪽 벽에 닿는 첫 자리"
+sectors: 3
+measured: {length_m: 209.1, min_width_m: 1.71, median_width_m: 2.27, size_m: [43.9, 23.5]}
+map_files: "library/course_maps/iros2026 (iros2026.yaml, iros2026_centerline.csv, original/iros2026/, source.yaml)"
+layouts:
+  random:
+    refline: centerline
+    note: "중심선 위에 구간마다 하나씩 무작위로 놓음. 지나갈 수 있는지는 검사하지 않음."
+trained_here: []

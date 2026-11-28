@@ -1,0 +1,32 @@
+{
+ "key": "cps2018",
+ "name": "cps2018",
+ "src_res": 0.05,
+ "scale": 1.0,
+ "length_m": 30.9,
+ "width_min_m": 1.29,
+ "width_median_m": 1.61,
+ "lane_area_m2": 54.1,
+ "size_m": [
+  15.65,
+  5.35
+ ],
+ "holes_m2": [
+  11.2
+ ],
+ "n_cl": 309,
+ "originals": [
+  {
+   "file": "original/cps2018/porto.yaml",
+   "bytes": 131,
+   "sha256": "7653d5888ecd4fe560918e3c69a9b20ff12a7b5e0d002e3681ac74373f93dd3e",
+   "from": "/data/tenth/map_candidates/github/CPS-Week-2018_felrock_racecar_simulator/porto.yaml"
+  },
+  {
+   "file": "original/cps2018/porto.pgm",
+   "bytes": 262198,
+   "sha256": "404a72551715fbf48ebcbd5b3b4093fcdf62934fb815898b144a017fe2c02efe",
+   "from": "/data/tenth/map_candidates/github/CPS-Week-2018_felrock_racecar_simulator/porto.pgm"
+  }
+ ]
+}

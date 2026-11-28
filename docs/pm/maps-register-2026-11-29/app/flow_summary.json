@@ -1,0 +1,33 @@
+{
+ "captures": [
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/01_course_icra2026-classic.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/02_course_icra2026-final.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/03_course_icra2026-quali.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/04_course_kr26-hall.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/05_course_iros2026.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/06_course_iv2026.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/07_course_china2026.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/08_course_kr25-iccas.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/09_course_icra2025.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/10_course_pnu2025.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/11_course_cdc2024.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/12_course_iccas2024.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/13_course_iv2024.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/14_course_cpsiot2023.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/15_course_icra2023-long.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/16_course_icra2023-short.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/17_course_german2022.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/18_course_icra2022.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/19_course_cpsiot2019.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/20_course_cps2018.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/maps-register-2026-11-29/app/21_course_esweek2018.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 1.9,
+ "app_cpu_pct": 14.3,
+ "server_peak_rss_mb": 652,
+ "app_peak_rss_mb": 814,
+ "rt_running": [],
+ "session": null,
+ "result": null
+}

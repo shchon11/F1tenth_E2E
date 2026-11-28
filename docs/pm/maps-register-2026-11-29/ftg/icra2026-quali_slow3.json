@@ -1,0 +1,96 @@
+{
+ "course": "icra2026-quali",
+ "name": "ICRA 2026 예선",
+ "track": "real:icra2026_quali",
+ "duration_s": 162.06,
+ "build_s": 4.6,
+ "run_wall_s": 41.3,
+ "rt_factor": 3.92,
+ "walls": "smooth",
+ "resolution_m": 0.0125,
+ "device": "cuda",
+ "n_hoses": 2,
+ "n_walls_poly": 0,
+ "length_m": 81.7,
+ "n_laps": 1,
+ "lap_times": [
+  73.4
+ ],
+ "laps_clean": 0,
+ "contacts": 15,
+ "contacts_hard": 1,
+ "best_lap": 73.39731326138852,
+ "timing_started": true,
+ "sector_s": [
+  27.2,
+  54.0
+ ],
+ "start": {
+  "x": -0.15799006819725037,
+  "y": -4.506189823150635,
+  "yaw": 0.039779938757419586,
+  "wl": 0.9300000000000006,
+  "wr": 0.8600000000000005
+ },
+ "max_rss_mb": 2132,
+ "stages": [
+  [
+   0.0,
+   "layout"
+  ],
+  [
+   0.7,
+   "engine"
+  ],
+  [
+   0.7,
+   "checkpoint"
+  ],
+  [
+   0.9,
+   "map"
+  ],
+  [
+   0.9,
+   "raceline"
+  ],
+  [
+   0.9,
+   "env"
+  ],
+  [
+   3.3,
+   "warmup"
+  ],
+  [
+   3.5,
+   "geometry"
+  ],
+  [
+   3.5,
+   "graph"
+  ],
+  [
+   3.5,
+   "graph"
+  ],
+  [
+   4.5,
+   "graph"
+  ],
+  [
+   4.5,
+   "geometry"
+  ]
+ ],
+ "physics_check_same": 23,
+ "physics_checked": 23,
+ "v_mean": 1.08,
+ "end_xy": [
+  6.106,
+  4.843
+ ],
+ "ftg_opts_override": {
+  "max_speed": 3.0
+ }
+}
