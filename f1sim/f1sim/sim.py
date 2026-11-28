@@ -263,6 +263,10 @@ class Simulator:
         #: speed follow the nominal car's command path from their true state, the poses the kinematic bicycle
         self.ideal_lag = False
         self.ideal_turn = None                 # `plan_steps3.Turning`: how much the car turns (MAP's table), with ideal_lag
+        #: (P1, 2026-11-29) ideal execution through the car's response (`exec_response.CarResponse`, `set_ideal_response`):
+        #: the rows' command goes through its delay, the servo PWM, servo, tyre/yaw lag and the VESC speed loop, drawn per car,
+        #: before the kinematic bicycle. None = off (every run before it); set before the roll is first compiled / captured.
+        self.ideal_resp = None
         #: Car-car contact seen inside the roll (`SimParams.car_response`), latched like `wall_touched`: the
         #: response pushes two cars apart within the step, so the step-end test alone would miss it.
         self.car_touched = torch.zeros(num_envs, dtype=torch.bool, device=self.device)
@@ -974,6 +978,21 @@ class Simulator:
         self.wall_impact.index_fill_(0, env_ids, 0.0)
         self.steps.index_fill_(0, env_ids, 0)
         self._resample_car_dims(env_ids)
+        if self.ideal_resp is not None:                # (P1) the car's response: new draws, state at the spawn
+            self.ideal_resp.reset(env_ids, self.state[env_ids])
+
+    def set_ideal_response(self, resp) -> None:
+        """(P1, 2026-11-29) ideal execution through the car's response (`exec_response.CarResponse`) for the `ideal_rows`.
+        Before the roll is first compiled / captured. Makes the command history long enough for the response's longest delay
+        and draws every car's values now (a later `reset` draws them again)."""
+        need = int(math.ceil(resp.max_delay() / self.control_dt)) + 2
+        if need > self.hist_len:
+            # the history only grows: a longer one changes no lookup of the cars on the physics path (theirs are clamped to
+            # their own, shorter, delay range)
+            self.hist_len = need
+            self.cmd_hist = self.cmd[:, None, :].expand(self.B, need, 2).clone()
+        self.ideal_resp = resp
+        resp.reset(torch.arange(self.B, device=self.device), self.state)
 
     # ------------------------------------------------------------------ warm-up
     def warmup(self):
@@ -995,6 +1014,8 @@ class Simulator:
                                                      "contact_pt", "contact_pt_sev", "contact_now",
                                                      "contact_held", "contact_counts",
                                                      "car_touched", "car_impact_roll", "_odom_t_prev")}
+        if getattr(self, "ideal_resp", None) is not None:      # (P1) the response's own state too
+            keep.update({"_resp_" + k: v.clone() for k, v in self.ideal_resp.state_tensors().items()})
         odom, t, phase = self.odom.state.clone(), self.t, self._imu_phase
         # The throw-away steps consume randomness from two places, not one: `self.gen` (spawn draws,
         # command-delay jitter) and the GLOBAL torch generator, which is what imu.sample's
@@ -1010,6 +1031,9 @@ class Simulator:
         for _ in range(self.imu_period):
             self.step(torch.zeros(self.B, 2, device=self.device))
         for k, v in keep.items():
+            if k.startswith("_resp_"):
+                getattr(self.ideal_resp, k[len("_resp_"):]).copy_(v)
+                continue
             getattr(self, k).copy_(v)
         self.odom.state.copy_(odom); self.t = t; self._imu_phase = phase
         self.gen.set_state(rng_local)
@@ -1452,7 +1476,12 @@ class Simulator:
             st_prev = state
             state, ax, ay = self._step_dynamics(state, steer_tgt, a_cmd, ax, P, P["servo_tau"], self.dt,
                                                 wheel=wheel_on)
-            if self.ideal_rows is not None and self.ideal_lag:
+            tan_r = None
+            if self.ideal_rows is not None and self.ideal_resp is not None:
+                # (P1) the command through the car's response, per car (`exec_response.CarResponse.substep`): delays, servo PWM,
+                # servo, tyre/yaw lag, the VESC speed loop -- then the same kinematic bicycle as below, on the lagged steering
+                d_i, v_i, tan_r = self.ideal_resp.substep(k, st_prev, cmd_hist, P, self.hist_len, ar)
+            elif self.ideal_rows is not None and self.ideal_lag:
                 # the command through the nominal car's path (`plan_steps3`): the last control step's command for the
                 # first `delay`, then this one's; the servo and the speed loop as first-order lags inside their limits
                 from . import plan_steps3 as _P3
@@ -1480,7 +1509,10 @@ class Simulator:
                 d_i = torch.minimum(torch.maximum(d_i, s0_i - P["sv_max"] * self.dt), s0_i + P["sv_max"] * self.dt)
             if self.ideal_rows is not None:
                 L_i = P["lf"] + P["lr"]
-                tan_i = torch.tan(self.ideal_turn.eff(d_i, v_i) if (self.ideal_lag and self.ideal_turn is not None) else d_i)
+                if tan_r is not None:
+                    tan_i = tan_r
+                else:
+                    tan_i = torch.tan(self.ideal_turn.eff(d_i, v_i) if (self.ideal_lag and self.ideal_turn is not None) else d_i)
                 b_i = torch.atan(P["lr"] / L_i * tan_i)
                 r_i = v_i * torch.cos(b_i) * tan_i / L_i
                 vy_i = v_i * torch.tan(b_i)
