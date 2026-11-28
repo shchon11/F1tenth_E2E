@@ -55,3 +55,31 @@ def test_cells_near_the_walls_read_their_own_side():
     i_top, i_bot, j = int(6.15 / RES), int(1.85 / RES), int(6.0 / RES)   # hugging the island, above and below it
     assert abs(D[i_top, j] - D[int(7.0 / RES), j]) < 1.0     # the top wall strip reads the top corridor
     assert abs(D[i_bot, j] - D[int(1.0 / RES), j]) < 1.0
+
+
+def _ring_with_cone_row():
+    """(2026-11-29) a 14 x 10 m box, a 10 x 4 m island (bottom corridor 3 m wide), and in the bottom corridor a row of five
+    0.25 m cones at y = 1.375-1.625 (x = 3.0, 3.75, 4.5, 5.25, 6.0; gaps 0.5 m) splitting it into two lanes. The finish line
+    through (4.6, 2.3), square to +x, hits the cone at x = 4.5 -- ICRA 2026 Classic's start, where the line ended at a cone"""
+    H, W = int(10 / RES), int(14 / RES)
+    wall = np.zeros((H, W), bool)
+    wall[[0, -1], :] = True; wall[:, [0, -1]] = True
+    wall[int(3 / RES):int(7 / RES), int(2 / RES):int(12 / RES)] = True
+    for x in (3.0, 3.75, 4.5, 5.25, 6.0):
+        wall[int(1.375 / RES):int(1.625 / RES), int(x / RES):int((x + 0.25) / RES)] = True
+    return ndimage.distance_transform_edt(~wall).astype(np.float32) * RES
+
+
+def test_finish_line_through_a_cone_row_closes_the_bypass():
+    edt = _ring_with_cone_row()
+    start = np.array([4.6, 2.3])
+    D0 = _field_one(edt, RES, (0.0, 0.0), start, 0.0)
+    past = (int(2.3 / RES), int(5.0 / RES))                  # 0.4 m past the line, same lane
+    # the line ended at the cone: from just past it the route went round the cone row's end and back through the other
+    # lane -- a few metres instead of a lap, and the lap (the largest distance) read about half the loop
+    assert D0[past] < 12.0 and np.nanmax(D0) < 25.0
+    D1 = _field_one(edt, RES, (0.0, 0.0), start, 0.0, line_through_small=True)
+    assert D1[past] > 30.0 and np.nanmax(D1) > 30.0          # the whole loop (about 38 m along the corridors' middles)
+    j = int(4.6 / RES)
+    assert D1[int(0.7 / RES), j] == 0.0 and D1[int(2.3 / RES), j] == 0.0   # the line spans both lanes
+    assert np.isfinite(D1[edt > RES]).mean() > 0.999

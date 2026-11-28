@@ -89,6 +89,20 @@ def _grid_graph(node: np.ndarray, res: float):
     return sparse.csr_matrix((np.concatenate(wts), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n)), idx
 
 
+#: (2026-11-29, P1) a field whose lap (its largest distance) is shorter than LAP_SHORT x the course's own length is rebuilt
+#: (`_field_repaired`); every other field and its cache key stay exactly as before. Measured on the 13 competition scans
+#: (docs/pm/redesign-2026-11-29/scripts/p1_goal_diag.py): healthy fields read 0.87-0.95 of the course length, the broken
+#: ones 0.17 (German Open 2022: the lane narrows to 0.83 m, so the route's 0.5 m clearance cut the lap in two), 0.45 (ICRA
+#: 2023 long layout: a drivable passage off the race loop shortens the lap) and 0.61 (ICRA 2026 Classic: the finish line
+#: ended at a cone and the route passed the line beside the cone line)
+LAP_SHORT = 0.80
+LAP_REPAIRED = 0.85       # a rebuilt field is used when its lap reads at least this share of the course length
+#: wall pieces smaller than this [m^2] (cones, a single box: 0.06-0.16 m^2 on the scans) do not end the finish line in a repair
+SMALL_OBST_M2 = 0.3
+#: (line through small pieces, route clearance [m]) tried in this order: the least change first
+REPAIR_STEPS = ((True, CLEAR), (False, 0.45), (True, 0.45), (False, 0.40), (True, 0.40), (False, 0.35), (True, 0.35))
+
+
 #: (11-29) the finish line's cross-section is "too long" when its free run through the start exceeds this many lane widths
 #: (2 x the start's wall distance): the line then runs ALONG the lane, not across it (`_line_runs_along`)
 LINE_ALONG_FACTOR = 3.0
@@ -153,7 +167,7 @@ def _chord_normal(free: np.ndarray, res: float, origin, start_xy, start_yaw) -> 
 
 
 def _field_one(edt: np.ndarray, res: float, origin, start_xy, start_yaw, clear: float = CLEAR,
-               chord: bool = False) -> np.ndarray:
+               chord: bool = False, line_through_small: bool = False) -> np.ndarray:
     """(H, W) shortest distance [m] to the finish line, not crossing the line backwards; NaN in the walls. The line:
     across the track through `start_xy`, square to `start_yaw`.
     The route keeps `clear` from every wall, so it follows the course: one cell of clearance let it cut through the
@@ -183,8 +197,15 @@ def _field_one(edt: np.ndarray, res: float, origin, start_xy, start_yaw, clear: 
     t = np.array([math.cos(start_yaw), math.sin(start_yaw)])
     A = (X - start_xy[0]) * t[0] + (Y - start_xy[1]) * t[1]
     band = free & (np.abs(A) < res)
+    if line_through_small:
+        # (2026-11-29, a repair only) the line goes on through small wall pieces (cones, a box) to the next large wall, as
+        # a timing line spans the whole track: ICRA 2026 Classic's line stopped at a cone and the route passed it beside
+        occ = ~(edt > res)
+        lo, _ = ndimage.label(occ, structure=np.ones((3, 3)))
+        small = (np.bincount(lo.reshape(-1)) * res * res < SMALL_OBST_M2)[lo] & occ
+        band = (free | small) & (np.abs(A) < res)
     bl, _ = ndimage.label(band, structure=np.ones((3, 3)))
-    barrier = bl == bl[i0, j0]
+    barrier = (bl == bl[i0, j0]) & free
     src = wide & ~barrier & ndimage.binary_dilation(barrier, iterations=2) & (A < 0)
     node = wide & ~barrier
     G, idx = _grid_graph(node, res)
@@ -207,6 +228,38 @@ def _field_one(edt: np.ndarray, res: float, origin, start_xy, start_yaw, clear: 
         D[fill] = vals
     D[barrier] = 0.0                                          # on the line: just crossed / about to
     return D
+
+
+def _field_repaired(g: np.ndarray, res: float, origin, start_xy, start_yaw, chord: bool, course_m: float, key: str,
+                    name: str = ""):
+    """(2026-11-29) a field whose lap read short (< LAP_SHORT x the course length): REPAIR_STEPS in order, the first whose lap
+    reads >= LAP_REPAIRED x the course length is used. Cached under its own key (the original key + 'repair1') with a note
+    of what was changed; a map no step repairs is noted too (so it is not tried again) and keeps its field, with a warning.
+    Only the reward's field changes: the walls the LiDAR sees and the collisions are the map's as before.
+    Returns (D or None, note dict)."""
+    import json
+    rkey = hashlib.sha1((key + "repair1").encode()).hexdigest()[:20]
+    fn, fj = os.path.join(CACHE, rkey + ".npy"), os.path.join(CACHE, rkey + ".json")
+    if os.path.exists(fj):
+        note = json.load(open(fj))
+        return (np.load(fn) if note.get("ok") else None), note
+    tried = []
+    for through, clear in REPAIR_STEPS:
+        try:
+            D = _field_one(g, res, origin, start_xy, start_yaw, clear=clear, chord=chord, line_through_small=through)
+        except ValueError as e:                               # the start nearer a wall than this clearance etc.
+            tried.append(dict(line_through_small=through, clear=clear, error=str(e)))
+            continue
+        r = float(np.nanmax(D)) / max(course_m, 1e-6)
+        tried.append(dict(line_through_small=through, clear=clear, lap_ratio=round(r, 4)))
+        if r >= LAP_REPAIRED:
+            np.save(fn, D)
+            note = dict(ok=True, track=name, line_through_small=through, clear=clear, lap_ratio=r, tried=tried)
+            json.dump(note, open(fj, "w"), indent=1)
+            return D, note
+    note = dict(ok=False, track=name, tried=tried)
+    json.dump(note, open(fj, "w"), indent=1)
+    return None, note
 
 
 class GoalField:
@@ -236,6 +289,19 @@ class GoalField:
             else:
                 D = _field_one(g, float(res[k]), org[k], xy0[k], float(yaw0[k]), chord=chord)
                 np.save(fn, D)
+            course_m = float(track.length[k])
+            if float(np.nanmax(D)) < LAP_SHORT * course_m:
+                # (2026-11-29) the lap reads short: the repaired field (`_field_repaired`), or this one with a warning
+                nm = track.tracks[k].name if hasattr(track, "tracks") else str(k)
+                D2, note = _field_repaired(g, float(res[k]), org[k], xy0[k], float(yaw0[k]), chord, course_m, key, nm)
+                if D2 is not None:
+                    D = D2
+                    print(f"[goal_field] {nm}: lap read {float(np.nanmax(np.load(fn))):.1f} of {course_m:.1f} m -> repaired "
+                          f"(line through small pieces {note['line_through_small']}, clearance {note['clear']} m): "
+                          f"{float(np.nanmax(D)):.1f} m", flush=True)
+                else:
+                    print(f"[goal_field] WARNING {nm}: the lap reads {float(np.nanmax(D)):.1f} of {course_m:.1f} m and no "
+                          f"repair step fixes it ({note['tried']}): this map's reward field is not usable", flush=True)
             flat[off[k]: off[k] + Hs[k] * Ws[k]] = D.reshape(-1)
             lap[k] = float(np.nanmax(D))
         self.field = torch.from_numpy(flat).to(device)

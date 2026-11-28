@@ -1,0 +1,41 @@
+{
+ "ok": false,
+ "track": "icra2023_long",
+ "tried": [
+  {
+   "line_through_small": true,
+   "clear": 0.5,
+   "lap_ratio": 0.452
+  },
+  {
+   "line_through_small": false,
+   "clear": 0.45,
+   "lap_ratio": 0.4458
+  },
+  {
+   "line_through_small": true,
+   "clear": 0.45,
+   "lap_ratio": 0.4458
+  },
+  {
+   "line_through_small": false,
+   "clear": 0.4,
+   "lap_ratio": 0.4407
+  },
+  {
+   "line_through_small": true,
+   "clear": 0.4,
+   "lap_ratio": 0.4407
+  },
+  {
+   "line_through_small": false,
+   "clear": 0.35,
+   "lap_ratio": 0.4355
+  },
+  {
+   "line_through_small": true,
+   "clear": 0.35,
+   "lap_ratio": 0.4355
+  }
+ ]
+}

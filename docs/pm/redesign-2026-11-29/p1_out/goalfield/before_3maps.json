@@ -1,0 +1,52 @@
+{
+ "real:german_open2022+smooth": {
+  "track": "real:german_open2022+smooth",
+  "lap_m": 5.793159484863281,
+  "ratio": 0.17311381719203156,
+  "chord": false,
+  "centerline_m": 33.464454650878906,
+  "grow_m": 0.0,
+  "grow_share": 0.0,
+  "grow_max_jump_m": 0.0,
+  "nan_share": 0.0,
+  "centre_wall_min_m": 0.41551923751831055,
+  "centre_wall_min_at_s": 26.9,
+  "route_from_1m_m": Infinity
+ },
+ "real:icra2023_long+smooth": {
+  "track": "real:icra2023_long+smooth",
+  "lap_m": 26.822128295898438,
+  "ratio": 0.4519906717614822,
+  "chord": false,
+  "centerline_m": 59.34221649169922,
+  "grow_m": 16.238917350769043,
+  "grow_share": 0.27364864864864863,
+  "grow_max_jump_m": 0.20885276794433594,
+  "nan_share": 0.0,
+  "grow_at_s": [
+   15.0,
+   31.1
+  ],
+  "centre_wall_min_m": 0.6803032755851746,
+  "centre_wall_min_at_s": 14.6,
+  "route_from_1m_m": 24.798365078067917
+ },
+ "real:icra2026_classic+smooth": {
+  "track": "real:icra2026_classic+smooth",
+  "lap_m": 49.162776947021484,
+  "ratio": 0.605741837963446,
+  "chord": false,
+  "centerline_m": 81.16127014160156,
+  "grow_m": 24.849376537181712,
+  "grow_share": 0.3061728395061728,
+  "grow_max_jump_m": 0.21249961853027344,
+  "nan_share": 0.0,
+  "grow_at_s": [
+   1.0,
+   25.7
+  ],
+  "centre_wall_min_m": 0.4725264608860016,
+  "centre_wall_min_at_s": 0.4,
+  "route_from_1m_m": 26.724295900687363
+ }
+}
