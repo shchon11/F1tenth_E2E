@@ -523,6 +523,8 @@ func _run_steps() -> void:
 		live.set_layers_temp(s.layers)
 	elif s.has("spec"):
 		setup.apply_spec(s.spec)
+	elif s.has("diag"):
+		_diag(String(s.diag))
 	elif s.has("bev_heading"):
 		live.set_bev_heading(String(s.bev_heading))
 	elif s.has("camera"):
@@ -539,6 +541,45 @@ func _run_steps() -> void:
 	print("TENTH_STEP ", JSON.stringify(s))
 	_steps.pop_front()
 	_step_wait = now + float(s.get("then", 0.25))
+
+
+## 진단용(자동 흐름 {"diag": 이름}): 장면 요소를 하나씩 끄고 캡처해 화면 얼룩의 원인을 가린다
+func _diag(name: String) -> void:
+	var env: Environment = world.get_node("WorldEnvironment").environment
+	match name:
+		"no_fill": (world.get_node("Fill") as Light3D).visible = false
+		"no_sun": (world.get_node("Sun") as Light3D).visible = false
+		"no_shadow": (world.get_node("Sun") as Light3D).shadow_enabled = false
+		"no_ui": ($UI as CanvasLayer).visible = false
+		"ui_on": ($UI as CanvasLayer).visible = true
+		"no_msaa": get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+		"sun_top": (world.get_node("Sun") as Node3D).rotation = Vector3(-PI / 2.0, 0.0, 0.0)
+		"shadow_state": print("TENTH_DIAG shadow=", (world.get_node("Sun") as Light3D).shadow_enabled, " proj=", world.cam.projection)
+		"no_floor":
+			var f := world.track_view.get_node_or_null("floor") as Node3D
+			if f:
+				f.visible = false
+		"no_ambient": env.ambient_light_energy = 0.0
+		"no_lane", "no_grain", "no_grid":
+			var fl := world.track_view.get_node_or_null("floor") as MeshInstance3D
+			if fl and fl.material_override is ShaderMaterial:
+				var sm := fl.material_override as ShaderMaterial
+				if name == "no_lane":
+					sm.set_shader_parameter("has_mask", 0.0)
+				elif name == "no_grid":
+					sm.set_shader_parameter("grid_amount", 0.0)
+				else:
+					sm.set_shader_parameter("grain_amount", 0.0)
+		"no_tonemap": env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		"no_ssao": env.ssao_enabled = false
+		"no_ssr": env.ssr_enabled = false
+		"no_glow": env.glow_enabled = false
+		"no_fog": env.fog_enabled = false
+		"no_hoses":
+			for c in world.track_view.get_children():
+				if String(c.name) != "floor":
+					(c as Node3D).visible = false
+	print("TENTH_DIAG ", name)
 
 
 func _screen_root() -> Control:

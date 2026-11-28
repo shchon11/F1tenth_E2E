@@ -215,7 +215,19 @@ def godot_env():
     return env
 
 
+def ensure_gdignore() -> None:
+    """Godot이 개발 프로젝트를 가져올 때 build/(패키징 스테이지: 지도 CSV·PNG 수천 개)와 out/(캡처)을 읽지 않게.
+    11-29: build/stage의 중심선 CSV를 번역 파일로 가져오려다 오류 줄이 났다. 두 폴더는 git 무시라 표식 파일을 여기서 만든다."""
+    for d in ("build", "out"):
+        path = os.path.join(GAME, d)
+        os.makedirs(path, exist_ok=True)
+        mark = os.path.join(path, ".gdignore")
+        if not os.path.exists(mark):
+            open(mark, "w").close()
+
+
 def cmd_import(_a=None) -> int:
+    ensure_gdignore()
     t0 = time.time()
     r = subprocess.run([GODOT, "--headless", "--import", "--path", GAME], capture_output=True, text=True, timeout=600)
     errs = [l for l in (r.stdout + r.stderr).splitlines() if "ERROR" in l or "SCRIPT ERROR" in l]
@@ -227,6 +239,7 @@ def cmd_import(_a=None) -> int:
 
 # ------------------------------------------------------------------ test
 def cmd_test(a) -> int:
+    ensure_gdignore()
     if not os.path.isdir(os.path.join(GAME, ".godot")):
         cmd_import()
     t0 = time.time()

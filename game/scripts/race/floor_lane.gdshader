@@ -11,6 +11,7 @@ uniform vec2 mask_origin = vec2(0.0);   // 시뮬 (x, y)
 uniform vec2 mask_size = vec2(1.0);     // [m]
 uniform float has_mask = 0.0;
 uniform float grid_amount = 0.0;        // 0 = 격자 없음(주행), 0.6 = 위에서 보는 화면
+uniform float grain_amount = 1.0;       // 알갱이 세기(진단·위에서 보는 화면)
 
 varying vec3 world_pos;
 
@@ -63,7 +64,7 @@ void fragment() {
 	// 위에서 보는 화면(격자 켬)에서는 무광: 바로 위 해 빛이 거칠기 얼룩을 큰 반짝임으로 비추지 않게
 	float matte = step(0.01, grid_amount);
 	c *= 0.90 + 0.16 * blotch * (1.0 - matte);
-	c *= 1.0 + (fine - 0.5) * 0.10 * grain_fade;
+	c *= 1.0 + (fine - 0.5) * 0.10 * grain_fade * grain_amount;
 	c = mix(c, line_color.rgb, grid(sim, 1.0, 0.004) * grid_amount);
 	ALBEDO = c;
 	ROUGHNESS = mix(mix(0.50, 0.32, blotch), 0.95, matte);

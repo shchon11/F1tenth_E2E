@@ -37,9 +37,13 @@ def test_steer_table_has_no_step_near_straight():
     jump_fix = np.degrees(np.abs(np.diff(w_fix)).max())
     assert jump_fix < 0.25, f"고친 조향표: 직진 부근 바퀴 각 계단 {jump_fix:.2f}°"
     assert np.degrees(np.abs(w_fix[np.abs(a) < 0.011]).max()) < 0.25          # 바라는 횡가속 0이면 바퀴도 0 근처
-    # 같은 시험이 고치기 전 표(프로필의 이득·트림이 표와 env 보정에 두 번)의 계단을 잡는다
-    a, w_old = _wheel_near_zero(M.nominal_lut(sim, device="cpu"), nominal)
-    assert np.degrees(np.abs(np.diff(w_old)).max()) > 1.0
+    # 코어(map_controller.lut_for의 servo_neutral, 11-29 PM 커밋)도 같은 수정을 갖게 됐다: 코어의 표도 계단이 없어야 한다.
+    # (고치기 전 표에서 이 시험이 1.25° 계단을 잡는 것은 코어 수정 전에 확인함: lutfix/steer_step.png)
+    a, w_core = _wheel_near_zero(M.nominal_lut(sim, device="cpu"), nominal)
+    if hasattr(M, "servo_neutral"):
+        assert np.degrees(np.abs(np.diff(w_core)).max()) < 0.25
+    else:
+        assert np.degrees(np.abs(np.diff(w_core)).max()) > 1.0
 
 
 def test_spin_event_rule():

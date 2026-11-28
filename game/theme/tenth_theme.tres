@@ -1,12 +1,6 @@
 [gd_resource type="Theme" format=3]
 
-[ext_resource type="FontFile" path="res://assets/fonts/IBMPlexSansKR-Regular.woff2" id="1_font"]
-[ext_resource type="FontFile" path="res://assets/fonts/SairaCondensed-SemiBold.woff2" id="2_font"]
-[ext_resource type="FontFile" path="res://assets/fonts/IBMPlexSansKR-SemiBold.woff2" id="3_font"]
-[ext_resource type="FontFile" path="res://assets/fonts/IBMPlexSansKR-Bold.woff2" id="4_font"]
-[ext_resource type="FontFile" path="res://assets/fonts/SairaSemiCondensed-SemiBold.woff2" id="5_font"]
-[ext_resource type="FontFile" path="res://assets/fonts/IBMPlexMono-Medium.woff2" id="6_font"]
-[ext_resource type="FontFile" path="res://assets/fonts/IBMPlexSansKR-Medium.woff2" id="7_font"]
+[ext_resource type="FontFile" path="res://assets/fonts/PretendardVariable.ttf" id="1_font"]
 
 [sub_resource type="FontVariation" id="fv_ui_400"]
 base_font = ExtResource("1_font")
@@ -73,22 +67,22 @@ content_margin_right = 8
 content_margin_bottom = 2
 
 [sub_resource type="FontVariation" id="fv_display_600"]
-base_font = ExtResource("2_font")
-fallbacks = Array[Font]([ExtResource("3_font")])
+base_font = ExtResource("1_font")
+fallbacks = Array[Font]([ExtResource("1_font")])
 
 [sub_resource type="FontVariation" id="fv_ui_700"]
-base_font = ExtResource("4_font")
+base_font = ExtResource("1_font")
 
 [sub_resource type="FontVariation" id="fv_ui_600"]
-base_font = ExtResource("3_font")
+base_font = ExtResource("1_font")
 
 [sub_resource type="FontVariation" id="fv_label_600"]
-base_font = ExtResource("5_font")
-fallbacks = Array[Font]([ExtResource("3_font")])
+base_font = ExtResource("1_font")
+fallbacks = Array[Font]([ExtResource("1_font")])
 
 [sub_resource type="FontVariation" id="fv_data_500"]
-base_font = ExtResource("6_font")
-fallbacks = Array[Font]([ExtResource("7_font")])
+base_font = ExtResource("1_font")
+fallbacks = Array[Font]([ExtResource("1_font")])
 
 [resource]
 default_font = SubResource("fv_ui_400")

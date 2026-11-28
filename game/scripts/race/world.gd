@@ -228,3 +228,10 @@ func set_layer(name: String, on: bool) -> void:
 			plan_view.visible = on
 			if not on:
 				plan_view.set_plan(null)
+
+
+## BEV(직교): LiDAR 점 크기를 확대 배율에 맞춘다(지름 약 3 cm, 3~8 px). 궤적·접촉 고리는 세계 크기라 저절로 맞는다
+func _process(_dt: float) -> void:
+	if cam.mode == "bev" and lidar_view.material_override:
+		var px_per_m := 1200.0 / maxf(cam.bev_span, 1.0)
+		lidar_view.material_override.point_size = clampf(0.03 * px_per_m, 3.0, 8.0)

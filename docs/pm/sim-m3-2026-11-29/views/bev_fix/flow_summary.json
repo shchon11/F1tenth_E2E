@@ -1,0 +1,161 @@
+{
+ "captures": [
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/views/bev_fix/01_bev_a.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/views/bev_fix/02_bev_b.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/views/bev_fix/03_bev_c.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/views/bev_fix/04_bev_d.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/views/bev_fix/05_bev_e.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/views/bev_fix/06_bev_f.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/views/bev_fix/07_bev_car.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m3-2026-11-29/views/bev_fix/08_laps_top.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 83.0,
+ "app_cpu_pct": 20.3,
+ "server_peak_rss_mb": 2644,
+ "app_peak_rss_mb": 825,
+ "rt_running": [
+  0.916,
+  0.711,
+  0.692,
+  0.668,
+  0.604,
+  0.696,
+  0.653,
+  0.668
+ ],
+ "session": {
+  "id": "20261129-045043-scan31b-u475",
+  "build_s": 6.04,
+  "facts": {
+   "track": "real:korea26_scan+duct",
+   "resolution_m": 0.0125,
+   "walls": "smooth",
+   "device": "cuda",
+   "cuda_graphs": true,
+   "build_s": 5.8,
+   "mode": "plan",
+   "kind": "plan",
+   "ego": "policy",
+   "policy_idle": false,
+   "exec": "real",
+   "steer_table": "neutral",
+   "plan_limits": "trained",
+   "info": "planner(재설계 v2): pick_scan31b_u475/state_latest.pt · update 475 · LiDAR 3장 + IMU 원시값 + 직전 명령·plan, 속도는 스스로 짐작 -> 점 10개 x 0.1 s(차 한계 안) -> MAP(11-15 튜닝, 실차와 같음), 10 Hz",
+   "log": [],
+   "car_check": {
+    "checked": 41,
+    "same": 41,
+    "differs": []
+   },
+   "obs_delay": {
+    "car_ms": {
+     "inference": [
+      3.0,
+      17.0
+     ],
+     "scan_rx": [
+      0.0,
+      11.6
+     ]
+    },
+    "installed": {
+     "kind": "plan",
+     "decisions": 0,
+     "released": 0,
+     "delay_ms_mean": 0.0,
+     "delay_ms_min": 0.0,
+     "delay_ms_max": 0.0,
+     "steps_mean": 0.0
+    }
+   }
+  },
+  "physics_check": {
+   "profile": "params.py 기본값",
+   "checked": 0,
+   "same": 0,
+   "differs": [],
+   "not_in_P": [],
+   "values": {
+    "mu": 1.0,
+    "B_f": 2.8158750534057617,
+    "B_r": 5.452748775482178,
+    "h": 0.0,
+    "cmd_delay": 0.032999999821186066,
+    "servo_tau": 0.02981800027191639
+   }
+  }
+ },
+ "result": {
+  "id": "20261129-045043-scan31b-u475",
+  "score": {
+   "best_clean_streak": 1,
+   "best_lap": 7.696145325595266
+  },
+  "n_laps": 3,
+  "contacts": 1,
+  "files": {
+   "json": "/data/tenth/results/20261129-045043-scan31b-u475.json",
+   "steps": "/data/tenth/results/20261129-045043-scan31b-u475.steps.npz",
+   "replay": "/data/tenth/replays/20261129-045043-scan31b-u475.tenthrec"
+  },
+  "measured": {
+   "rt_mean": 0.756,
+   "step_ms_median": 26.4,
+   "step_ms_mean": 33.1,
+   "device": "cuda",
+   "speed_setting": 1.0
+  }
+ },
+ "verify": {
+  "server": {
+   "best_clean_streak": 1,
+   "best_lap": 7.696145325595266,
+   "n_laps": 3,
+   "contacts": 1,
+   "lap_times": [
+    7.956695486621245,
+    7.696145325595266,
+    7.711178452453648
+   ],
+   "contacts_per_lap": [
+    0,
+    1,
+    0
+   ]
+  },
+  "independent": {
+   "n_laps": 3,
+   "lap_times": [
+    7.953261908011465,
+    7.697434284862572,
+    7.722585611240898
+   ],
+   "best_lap": 7.697434284862572,
+   "best_clean_streak": 1,
+   "contacts_per_lap": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "hard_per_lap": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "contacts_total": 1.0,
+   "hard_total": 0.0,
+   "first_crossing_t": 0.875
+  },
+  "lap_time_max_abs_diff_s": 0.011407158787250182,
+  "lap1_abs_diff_s": 0.003433578609780774,
+  "later_laps_max_abs_diff_s": 0.011407158787250182,
+  "same_streak": true,
+  "same_streak_common_laps": true,
+  "same_contacts_per_lap": true,
+  "same_n_laps": true,
+  "n_laps_ok": true,
+  "best_lap_diff_s": 0.0012889592673062111,
+  "agree": true
+ }
+}

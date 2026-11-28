@@ -14,9 +14,18 @@ var start_xform := Transform3D()
 var hose_vertices := 0
 
 
+var _floor_mi: MeshInstance3D            # 지금 바닥(격자·무광을 거는 곳)
+var _grid_amount := 0.0
+
+
 func build(track: Dictionary) -> void:
+	# 옛 자식은 바로 떼어 낸다(11-29): queue_free만 하면 이번 프레임 동안 이름 "floor"가 옛 노드에 남아 새 바닥이 다른 이름을
+	# 받았고, set_grid가 옛 바닥(곧 지워질)을 찾아 위에서 보는 화면(바퀴 기록·BEV)에 격자·무광이 걸리지 않았다 ->
+	# 바닥 얼룩(fbm)과 값 잡음 격자(네모)가 해 빛에 그대로 보였다
 	for c in get_children():
+		remove_child(c)
 		c.queue_free()
+	_floor_mi = null
 	var b: Array = track.get("bounds", [0, 0, 10, 10])
 	bounds = Rect2(b[0], b[1], b[2] - b[0], b[3] - b[1])
 	length_m = float(track.get("length_m", 0.0))
@@ -169,6 +178,8 @@ func _build_floor(lane: Dictionary) -> void:
 	var c := bounds.get_center()
 	floor_mi.position = Geo.to_godot(c.x, c.y, -0.002)
 	add_child(floor_mi)
+	_floor_mi = floor_mi
+	fm.set_shader_parameter("grid_amount", _grid_amount)
 
 
 func _build_gates(gates: Array) -> void:
@@ -253,6 +264,7 @@ func set_start_line(st: Dictionary) -> void:
 
 ## 바닥 격자(위에서 보는 화면에서만)
 func set_grid(amount: float) -> void:
-	var f := get_node_or_null("floor") as MeshInstance3D
+	_grid_amount = amount
+	var f := _floor_mi if is_instance_valid(_floor_mi) else get_node_or_null("floor") as MeshInstance3D
 	if f and f.material_override is ShaderMaterial:
 		(f.material_override as ShaderMaterial).set_shader_parameter("grid_amount", amount)

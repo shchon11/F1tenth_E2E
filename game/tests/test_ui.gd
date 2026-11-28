@@ -29,10 +29,9 @@ func test_theme_variations() -> void:
 		return
 	eq(th.get_font_size(&"font_size", &"ReadoutXL"), 104, "HUD 속도 글자 크기")
 	eq(th.get_type_variation_base(&"ReadoutXL"), &"Label", "형 변형의 기반")
+	# 11-29: 글꼴은 Pretendard 한 가족(A안). 옛 Saira·Plex 파일은 프로젝트에서 뺐다(빌드 가져오기 오류)
 	var f := th.get_font(&"font", &"ReadoutXL")
-	check(f != null and f.get_font_name().begins_with("Saira"), "큰 숫자 글꼴은 Saira: %s" % (f.get_font_name() if f else "없음"))
-	# 한글은 Plex KR로 떨어져야 한다(fallback)
-	check(f != null and f.fallbacks.size() > 0, "Saira에 한글 대체 글꼴이 없습니다")
+	check(f != null and _family(f).contains("Pretendard"), "큰 숫자 글꼴도 Pretendard: %s" % (_family(f) if f else "없음"))
 	var body := th.default_font
 	check(body != null and body.has_char("한".unicode_at(0)), "기본 글꼴에 한글이 없습니다")
 
@@ -51,3 +50,10 @@ func test_geo_conversion() -> void:
 	# 시뮬 yaw 90° = 시뮬 +y(왼쪽) = Godot -z
 	near(fwd.x, 0.0, 1e-6, "앞 x")
 	near(fwd.z, -1.0, 1e-6, "앞 z")
+
+
+func _family(f: Font) -> String:
+	var b: Font = f
+	while b is FontVariation and (b as FontVariation).base_font != null:
+		b = (b as FontVariation).base_font
+	return b.get_font_name() if b != null else ""
