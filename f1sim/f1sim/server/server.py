@@ -275,6 +275,8 @@ class RaceServer:
 
     def _course_path(self, course: dict) -> str:
         from .library import LIBRARY
+        if course.get("_path") and os.path.isfile(course["_path"]):
+            return course["_path"]
         path = os.path.join(os.path.dirname(LIBRARY), course["_file"]) if not os.path.isabs(course["_file"]) else course["_file"]
         if not os.path.isfile(path):
             path = os.path.join(LIBRARY, "courses", os.path.basename(course["_file"]))
@@ -282,11 +284,9 @@ class RaceServer:
 
     def _save_start(self, course: dict, st: dict) -> None:
         """출발선을 코스 파일에 고정값으로 쓴다(중심선에 투영한 점). 코스 목록·기하 캐시를 다시 읽는다."""
-        from .library import LIBRARY, dump
+        from .library import dump
         x, y = float(st["x"]), float(st["y"])
-        path = os.path.join(os.path.dirname(LIBRARY), course["_file"]) if not os.path.isabs(course["_file"]) else course["_file"]
-        if not os.path.isfile(path):
-            path = os.path.join(LIBRARY, "courses", os.path.basename(course["_file"]))
+        path = self._course_path(course)
         import yaml
         with open(path, encoding="utf-8") as f:
             doc = yaml.safe_load(f) or {}

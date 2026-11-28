@@ -5,7 +5,8 @@
 ROS 라이브러리 경로만 넣은 환경으로 띄운다(셸 스크립트 setup.bash를 읽지 않음).
 
 끝나면 bag_profile의 출력 파일(car_calibration.yaml, place_profile.yaml, bag_profile.json, map/)을 그대로 읽어 화면 줄을 만든다:
-값·오차·식별 상태(측정됨 / 하한만 / 식별 안 됨)와 근거. 숫자를 다시 계산하지 않는다(직접 실행과 같은 값).
+값·오차·식별 상태(측정됨 / 하한만 / 식별 안 됨)와 근거. 숫자를 다시 계산하지 않는다(직접 실행과 같은 값). 하나 예외:
+조향 응답 10 / 50 / 90 % 도달 시간은 bag_profile이 낸 τd·τs(따로 식별됐을 때만)로 셈(`steer_response_row`).
 
 지도 정리: 지도 등록(11-29)의 "원본 벽 유지, 광선·잔점만 제거"와 같은 규칙 — 빈칸을 0.15 m 열림으로 끊어 차로 밖 광선을 떼고,
 차가 달린 자리(bag_map의 차선 위 점)가 있는 영역만 차로로 남기고, 차로 안 0.06 m² 미만 막힘 덩어리(잔점)를 지운다. 원본 격자와
@@ -33,7 +34,7 @@ import signal
 import subprocess
 import sys
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import yaml
@@ -211,6 +212,43 @@ def _qrow(key: str, label: str, e: Optional[dict], unit: str, dec: int, scale: f
             "v": v, "err": err, "src": e.get("source"), "how": e.get("how", ""), "note": e.get("note", "")}
 
 
+#: 조향 응답(PM 11-29, 지연 예산 보고서의 정의): 명령 -> 요레이트 계단 응답이 10 / 50 / 90 %에 닿는 시간.
+#: bag_profile의 조향 응답 맞춤(순수 지연 τd + 1차 τs, 운동학 요레이트 -> IMU 요레이트)에서 t_p = τd − τs·ln(1 − p).
+#: τd와 τs가 따로 식별됐을 때만 낸다(bag_profile 'separated'). 합만 나오거나 식별 안 되면 '못 잰 것'으로.
+#: IMU 시각 늦음(보고서 약 11 ms)은 bag_profile이 따로 재지 않으므로 IMU 기준 값이다.
+STEER_LEVELS = (0.10, 0.50, 0.90)
+
+
+def _ms(v) -> str:
+    return f"{1000.0 * float(v):.0f} ms"
+
+
+def steer_response_row(sr: Optional[dict]) -> Tuple[Optional[dict], Optional[dict]]:
+    """bag_profile의 steer_response -> (화면 줄, None) 또는 (None, 못 잰 것 항목)."""
+    sr = sr or {}
+    item = "조향 응답 10 / 50 / 90 %"
+    if sr.get("status") != "separated" or sr.get("tau_d") is None or sr.get("tau_s") is None:
+        why = "; ".join(str(x) for x in (sr.get("lacking") or []))
+        if not why:
+            why = str(sr.get("how") or "조향 응답 맞춤 없음").split(". 실차 미검증")[0]
+            for pre in ("식별 안 됨: ", "분리 식별 안 됨, 합만 냄: "):
+                why = why.replace(pre, "")
+        return None, {"item": item, "why": why.strip().rstrip(".")}
+    td, ts = float(sr["tau_d"]), float(sr["tau_s"])
+    td_ci = sr.get("tau_d_ci") or [td, td]
+    ts_ci = sr.get("tau_s_ci") or [ts, ts]
+    times = []
+    for p in STEER_LEVELS:
+        k = -math.log(1.0 - p)
+        times.append((td + k * ts, float(td_ci[0]) + k * float(ts_ci[0]), float(td_ci[1]) + k * float(ts_ci[1])))
+    detail = [[f"{int(round(100 * p))} %", f"{_ms(t)} ({_ms(lo)[:-3]}–{_ms(hi)})"] for p, (t, lo, hi) in zip(STEER_LEVELS, times)]
+    detail += [["상태", STATUS["measured"]], ["출처", "추정"], ["기준", "명령 → IMU 요레이트"]]
+    t50 = times[1]
+    return {"key": "steer_response", "label": "조향 응답", "text": "50 % " + _ms(t50[0]), "status": "measured",
+            "detail": detail, "v": [t[0] for t in times], "err": [t50[1], t50[2]], "src": "estimated",
+            "how": sr.get("how", ""), "levels": list(STEER_LEVELS)}, None
+
+
 def parse(out: str, bag_name: str) -> dict:
     with open(os.path.join(out, "bag_profile.json")) as f:
         R = json.load(f)
@@ -229,13 +267,15 @@ def parse(out: str, bag_name: str) -> dict:
     rows_car = [
         _qrow("servo_window", "서보 창", C.get("steer_window"), "rad", 3,
               basis=(f"명령 {100 * float(clamp):.1f} % 잘림" if clamp is not None else "")),
-        _qrow("delay", "지연", C.get("delay_cmd_to_yaw_xcorr"), "s", 2, basis="명령·요레이트 상관"),
         _qrow("brake_max", "제동 한계", V.get("a_brake"), "m/s²", 2, basis="회생 전류 한계 구간"),
         _qrow("accel_max", "가속 한계", V.get("a_max"), "m/s²", 2, basis="전류 한계 구간"),
         _qrow("erpm_gain", "ERPM 이득", C.get("erpm_gain"), "", 0, basis="모터 명령 / 속도"),
         _qrow("trim", "트림", A.get("steer_bias"), "rad", 3, basis="곧게 갈 때"),
         _qrow("lidar_noise", "LiDAR 잡음", Ld.get("noise_std"), "mm", 1, 1000.0, basis="서 있을 때"),
     ]
+    steer_row, steer_missing = steer_response_row(R.get("steer_response"))
+    if steer_row is not None:
+        rows_car.insert(1, steer_row)
     far = None
     for b in ((PL.get("lidar_dropout_by_range") or {}).get("value") or []):
         if b.get("r") and float(b["r"][0]) >= 8.0 and float(b["r"][0]) < 10.0:
@@ -272,7 +312,11 @@ def parse(out: str, bag_name: str) -> dict:
                          "detail": [["상태", "지도 없음"]]})
     nm = R.get("not_measured") or {}
     tidy = lambda t: str(t or "").replace("->", "→").replace(" 의 ", "의 ").replace(" 와 ", "와 ").replace(" 을 ", "을 ").strip()
-    missing = {"fixable": [{"item": tidy(x.get("item")), "why": tidy(x.get("why"))} for x in nm.get("fixable", [])],
+    fixable = [{"item": tidy(x.get("item")), "why": tidy(x.get("why"))} for x in nm.get("fixable", [])
+               if not (steer_missing and x.get("test") == "steer_chirp")]      # 같은 원인(τd·τs 분리)은 조향 응답 한 줄로
+    if steer_missing:
+        fixable.insert(0, {"item": steer_missing["item"], "why": tidy(steer_missing["why"])})
+    missing = {"fixable": fixable,
                "not_from_driving": [{"item": tidy(x.get("item")), "how": tidy(x.get("how")), "why": tidy(x.get("why"))}
                                     for x in nm.get("not_from_driving", [])]}
     code = (R.get("place") or {}).get("code") or ""

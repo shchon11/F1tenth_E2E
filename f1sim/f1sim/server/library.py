@@ -130,6 +130,7 @@ def load_dir(kind: str, root: str = LIBRARY) -> List[dict]:
             doc = yaml.safe_load(f) or {}
         validate(kind, doc, os.path.relpath(fn, REPO))
         doc["_file"] = os.path.relpath(fn, REPO)
+        doc["_path"] = os.path.abspath(fn)          # 고쳐 쓸 때(출발선·방향): 자료 폴더가 저장소 밖이어도 맞는 경로
         if kind == "course" and os.path.basename(os.path.dirname(fn)) == USER_COURSES:
             doc["user"] = True
             doc["_track_rel"] = doc["track"]

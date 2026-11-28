@@ -66,11 +66,61 @@ def wait_free(min_gb: float = MIN_FREE_GB, max_wait_s: float = 600.0) -> bool:
         time.sleep(30)
 
 
-def server_env(device: str):
+# 흐름·시험의 자료 폴더(PM 11-29): 저장소의 library/ 대신 임시 복사본에 쓴다(끝나면 지움). 저장된 코스·차·배치·출발선이
+# 설치본에 실려 나가지 않게. course_maps/는 읽기만 하므로 원본을 가리키는 링크로 둔다.
+LIBRARY = os.path.join(REPO, "library")
+TMP_ROOT = os.path.join(os.environ.get("TENTH_DATA", "/data/tenth"), "tmp")
+READ_ONLY = ("course_maps",)
+
+
+def library_files():
+    out = set()
+    for d, _dirs, files in os.walk(LIBRARY):
+        for f in files:
+            out.add(os.path.relpath(os.path.join(d, f), LIBRARY))
+    return out
+
+
+class TempLibrary:
+    """`with TempLibrary("flow") as lib:` -> lib.env = {"TENTH_LIBRARY": <임시 library>}. 끝나면 지우고, 저장소 library/의
+    파일 목록이 그 사이 바뀌었으면 lib.changed에 남긴다(호출자가 실패로 알림)."""
+
+    def __init__(self, tag: str):
+        self.tag = tag
+        self.root = None
+        self.env = {}
+        self.changed = []
+
+    def __enter__(self):
+        import tempfile
+        base = TMP_ROOT if os.path.isdir(os.path.dirname(TMP_ROOT)) else None
+        if base:
+            os.makedirs(base, exist_ok=True)
+        self.root = tempfile.mkdtemp(prefix=f"{self.tag}-", dir=base)
+        lib = os.path.join(self.root, "library")
+        shutil.copytree(LIBRARY, lib, symlinks=True, ignore=shutil.ignore_patterns(*READ_ONLY))
+        for name in READ_ONLY:
+            if os.path.isdir(os.path.join(LIBRARY, name)):
+                os.symlink(os.path.join(LIBRARY, name), os.path.join(lib, name))
+        self.env = {"TENTH_LIBRARY": lib}
+        self.before = library_files()
+        log(f"자료 폴더(임시): {lib}")
+        return self
+
+    def __exit__(self, *exc):
+        self.changed = sorted(library_files() ^ self.before)
+        if self.changed:
+            log("저장소 library/의 파일이 바뀌었습니다: " + ", ".join(self.changed[:10]))
+        shutil.rmtree(self.root, ignore_errors=True)
+        return False
+
+
+def server_env(device: str, extra=None):
     env = dict(os.environ, OMP_NUM_THREADS="1", TORCHINDUCTOR_COMPILE_THREADS="1", F1SIM_RACELINE_CACHE_ONLY="1",
                PYTHONPATH=os.path.join(REPO, "f1sim"))
     # 장치 번호가 거꾸로다: CUDA 0 = 4070(다른 작업이 평가에 씀), 1 = 5060(화면 카드). M1 서버는 5060.
     env["CUDA_VISIBLE_DEVICES"] = os.environ.get("TENTH_CUDA", "1") if device.startswith("cuda") else ""
+    env.update(extra or {})
     return env
 
 
@@ -253,11 +303,12 @@ def cmd_test(a) -> int:
     log(f"GDScript 시험: 종료 코드 {r.returncode} ({time.time() - t0:.1f} s)")
     rc = r.returncode
     if not a.godot_only:
-        env = dict(server_env("cpu"), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
-        r2 = subprocess.run(scoped([PY, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                                    os.path.join(REPO, "f1sim", "f1sim", "server", "tests")]), env=env, cwd=REPO)
+        with TempLibrary("test") as lib:
+            env = dict(server_env("cpu", lib.env), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+            r2 = subprocess.run(scoped([PY, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                                        os.path.join(REPO, "f1sim", "f1sim", "server", "tests")]), env=env, cwd=REPO)
         log(f"서버 파이썬 시험: 종료 코드 {r2.returncode}")
-        rc = rc or r2.returncode
+        rc = rc or r2.returncode or (1 if lib.changed else 0)
     return rc
 
 
@@ -402,9 +453,9 @@ def cmd_probe(a) -> int:
     return 0 if rows else 1
 
 
-def start_m1_server(device: str, port: int, name: str = "server_m1"):
+def start_m1_server(device: str, port: int, name: str = "server_m1", extra_env=None):
     argv = [PY, "-m", "f1sim.server", "--device", device, "--port", str(port)]
-    return Proc(name, argv, env=server_env(device))
+    return Proc(name, argv, env=server_env(device, extra_env))
 
 
 def cmd_run(a) -> int:
@@ -425,7 +476,14 @@ def cmd_run(a) -> int:
 
 
 def cmd_flow(a) -> int:
-    """M1 흐름 전체(준비 -> 주행 -> 결과)를 자동으로 밟고 화면마다 PNG를 남긴다. 화면을 가로채지 않는다(8×8 창)."""
+    """M1 흐름 전체(준비 -> 주행 -> 결과)를 자동으로 밟고 화면마다 PNG를 남긴다. 화면을 가로채지 않는다(8×8 창).
+    흐름이 저장하는 코스·차·배치는 임시 자료 폴더에 쓰고 끝나면 지운다(저장소 library/는 그대로)."""
+    with TempLibrary("flow") as lib:
+        rc = _flow(a, lib.env)
+    return rc or (1 if lib.changed else 0)
+
+
+def _flow(a, lib_env) -> int:
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     if not os.path.isdir(os.path.join(GAME, ".godot")):
@@ -433,7 +491,7 @@ def cmd_flow(a) -> int:
     if not wait_free():
         return 1
     log(f"가용 메모리 {free_gb():.1f} GB")
-    srv = start_m1_server(a.device, a.port)
+    srv = start_m1_server(a.device, a.port, extra_env=lib_env)
     ready = srv.wait_line("TENTH_SERVER_READY", 240)
     if not ready:
         log("서버가 준비되지 않았습니다:\n" + srv.text()[-3000:])
@@ -483,7 +541,7 @@ def cmd_flow(a) -> int:
                "result": json.loads(res_line.group(1)) if res_line else None}
     if summary["result"] and summary["result"].get("files", {}).get("json"):
         v = subprocess.run(scoped([PY, "-m", "f1sim.server.verify", summary["result"]["files"]["json"]]),
-                           capture_output=True, text=True, env=server_env("cpu"), cwd=REPO)
+                           capture_output=True, text=True, env=server_env("cpu", lib_env), cwd=REPO)
         try:
             summary["verify"] = json.loads(v.stdout)
         except Exception:

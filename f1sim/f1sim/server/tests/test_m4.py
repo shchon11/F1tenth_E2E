@@ -259,3 +259,28 @@ def test_bag_import_matches_direct_bag_profile(tmp_path, monkeypatch):
     up = BI.car_updates(job.result["car"], job.name)
     assert "steering.servo_window" in up and up["steering.servo_window"]["src"] == "measured"
     assert pub["missing"]["not_from_driving"]                # 못 잰 것(주행으로는 안 나오는 것)이 있다
+    # 조향 응답: 겉보기 '지연' 줄은 없고, τd·τs가 따로 식별 안 된 bag이면 10 / 50 / 90 %는 못 잰 것으로
+    assert "delay" not in shown and all(r_["label"] != "지연" for r_ in pub["rows_car"])
+    sr = json.load(open(os.path.join(job.out, "bag_profile.json")))["steer_response"]
+    if sr.get("status") != "separated":
+        assert "steer_response" not in shown
+        assert pub["missing"]["fixable"][0]["item"] == "조향 응답 10 / 50 / 90 %"
+
+
+def test_steer_response_levels():
+    """τd·τs가 따로 식별되면 계단 응답 10 / 50 / 90 % 도달 = τd − τs·ln(1 − p). 합만 나오면 못 잰 것."""
+    import math
+    from f1sim.server import bag_import as BI
+    sr = {"status": "separated", "tau_d": 0.050, "tau_s": 0.030, "tau_d_ci": [0.045, 0.055], "tau_s_ci": [0.025, 0.035]}
+    row, miss = BI.steer_response_row(sr)
+    assert miss is None and row["label"] == "조향 응답"
+    for p, v in zip((0.1, 0.5, 0.9), row["v"]):
+        assert abs(v - (0.050 - 0.030 * math.log(1 - p))) < 1e-9
+    assert row["text"] == "50 % 71 ms" and [d[0] for d in row["detail"][:3]] == ["10 %", "50 %", "90 %"]
+    assert row["err"][0] < row["v"][1] < row["err"][1]
+    row, miss = BI.steer_response_row({"status": "sum_only", "tau_d": 0.077, "tau_s": 0.027,
+                                       "lacking": ["입력 조향 성분이 1.95 Hz 까지만 있음 (필요 2.0 Hz)"]})
+    assert row is None and miss["item"] == "조향 응답 10 / 50 / 90 %" and "1.95 Hz" in miss["why"]
+    row, miss = BI.steer_response_row({"status": "not_identified",
+                                       "how": "식별 안 됨: 조향 변화가 있는 직진 구간 합계 6.0 s (필요 10.0 s, 자동 인식)"})
+    assert row is None and miss["why"].startswith("조향 변화가 있는 직진 구간")

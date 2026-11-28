@@ -8,26 +8,26 @@
   "/home/shchon11/F1tenth_E2E/docs/pm/sim-m4-2026-11-29/flow_c2/06_d6_result.png"
  ],
  "app_exit": 0,
- "server_cpu_pct": 13.4,
- "app_cpu_pct": 15.7,
- "server_peak_rss_mb": 2111,
+ "server_cpu_pct": 12.0,
+ "app_cpu_pct": 13.1,
+ "server_peak_rss_mb": 2077,
  "app_peak_rss_mb": 823,
  "rt_running": [
-  0.999,
-  0.999,
   1.0,
+  1.0,
+  0.999,
   1.0
  ],
  "session": {
-  "id": "20261129-065711-ftg",
-  "build_s": 10.25,
+  "id": "20261129-074956-ftg",
+  "build_s": 4.05,
   "facts": {
    "track": "u-map12x16",
    "resolution_m": 0.012500000186264515,
    "walls": "smooth",
    "device": "cuda",
    "cuda_graphs": true,
-   "build_s": 9.99,
+   "build_s": 3.82,
    "mode": "plan",
    "kind": "plan",
    "ego": "ftg",
@@ -81,7 +81,7 @@
   }
  },
  "result": {
-  "id": "20261129-065711-ftg",
+  "id": "20261129-074956-ftg",
   "score": {
    "best_clean_streak": 1,
    "best_lap": 10.516824684895859
@@ -89,14 +89,14 @@
   "n_laps": 1,
   "contacts": 0,
   "files": {
-   "json": "/data/tenth/results/20261129-065711-ftg.json",
-   "steps": "/data/tenth/results/20261129-065711-ftg.steps.npz",
-   "replay": "/data/tenth/replays/20261129-065711-ftg.tenthrec"
+   "json": "/data/tenth/results/20261129-074956-ftg.json",
+   "steps": "/data/tenth/results/20261129-074956-ftg.steps.npz",
+   "replay": "/data/tenth/replays/20261129-074956-ftg.tenthrec"
   },
   "measured": {
-   "rt_mean": 2.928,
-   "step_ms_median": 8.8,
-   "step_ms_mean": 8.5,
+   "rt_mean": 2.832,
+   "step_ms_median": 8.3,
+   "step_ms_mean": 8.8,
    "device": "cuda",
    "speed_setting": 1.0
   }
