@@ -461,7 +461,10 @@ class RaceSession(QualiSession):
                 mp.lut = RD.RowLUT(mp.lut, {1: (lut_b, nom_b)}, lambda: sim.P, env.B, env.device)
             self.row_luts[1] = "car_b"
         self.stage("drivers", "드라이버")
-        RD.install(eng, {r: self.drivers[r]["checkpoint"]["path"] for r in self.policy_rows}, trackers)
+        pr = RD.install(eng, {r: self.drivers[r]["checkpoint"]["path"] for r in self.policy_rows}, trackers)
+        # 빠른 길(`fast.py`)의 실행기 쪽(한계표·주기 수)을 행마다 실행기에도: 세션을 지을 때 넣은 것은 바뀌기 전 실행기에 들어 있다
+        from . import fast as _fast
+        _fast.install_rows(eng, pr.runners)
 
     def _gates_at(self, line_s: float, sector_s: List[float]) -> List[Gate]:
         import torch

@@ -20,6 +20,7 @@ GPU를 다른 일과 나눠 쓰면(앱의 화면, 다른 학습·평가) GPU에 
 3. 동기화: MAP 추종기의 `no_sync`(행 역할이 바뀌지 않는 세션), 계획 한계표의 끝 값(`SyncFreeLimits`), 주기 끝 읽기를 env의
    주기 끝 동기화 앞에서 미리 복사(`_install_prefetch`), 정책 실행기의 "결정할 행?"을 그 읽기의 주기 수로
    (`PlanRunner.host_counts`), 관측 지연 층의 결정 판단(`obs_delay`). 예선 한 주기의 동기화 6.5 -> 1(env 자신의 것).
+   본선은 정책 행마다 자기 실행기(`race_drivers`, 세션을 지은 뒤에 들어옴)라 그 실행기들에도 같은 것을 넣는다(`install_rows`).
 
 끄기: 환경변수 TENTH_FAST=0(같은 코드로 전후 비교; 0번 상자 자리도 원래대로).
 """
@@ -421,6 +422,30 @@ def install(engine) -> dict:
         out["runner"] = "주기 수를 서버 읽기에서"
     engine.fast_mt = mt
     return out
+
+
+def install_rows(engine, runners: Dict[int, Any]) -> None:
+    """본선의 행마다 실행기(`race_drivers.install`, 세션을 지은 뒤 `install`보다 늦게 들어옴)에도 4·5번과 같은 것: 계획 한계표의
+    동기화 없는 끝 값, "다시 시작한 행?"·"결정할 행?"을 서버가 읽어 둔 주기 수로(그 실행기의 행만). 같은 판단·같은 값."""
+    info = getattr(engine, "fast_info", None)
+    if not enabled() or not (info or {}).get("on"):
+        return
+    for r in runners.values():
+        if getattr(r, "lim", None) is not None and hasattr(r.lim, "kappa_at"):
+            r.lim = sync_free_limits(r.lim)
+            if getattr(getattr(r, "obs", None), "lim", None) is not None:
+                r.obs.lim = r.lim
+        if hasattr(r, "last_ep") and getattr(r, "lid", None) is not None:
+            lid_h = [int(i) for i in r.lid.tolist()]
+
+            def host_counts(_e=engine, _l=lid_h):
+                hc = getattr(_e, "host_counts_now", None)
+                if hc is None:
+                    return None
+                return hc[0][_l], hc[1][_l]
+            r.host_counts = host_counts
+    info["runner"] = f"행마다 실행기 {len(runners)}개: 주기 수를 서버 읽기에서"
+    info["limits"] = "동기화 없음"
 
 
 def _install_prefetch(engine) -> bool:
