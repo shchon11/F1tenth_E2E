@@ -1192,5 +1192,77 @@
         "fill": "max"
       }
     }
+  },
+  "p1_a8": {
+    "_doc": "(2026-11-30 정정) p1_a7에서 \"항상 무효인 빔 구간\"을 뺌. 그 구간은 차의 성질이 아니라 11-29 정지 측정 장소의 장면이었음: 대회 주행 bag 두 개(08-26 02:59, 08-27 11:57)에서 같은 구간의 무효 비율은 0.6~3.8 %이고 98 % 넘게 무효인 빔은 0개(확인 스크립트: scan_invalid.py, PM). 거리·입사각 잡음, 누락 0.5 %, IMU 진동, 조향·속도 응답 개정은 그대로.",
+    "extends": "p1_a6",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_la4_curr.json",
+      "nominal": false
+    },
+    "sensors": {
+      "_doc": "(2026-11-30) 실차 센서(docs/pm/realcar-2026-11-29/REPORT.md, standtest A, race_bags/imu_noise.json). lidar: 시뮬 LiDAR 자체 잡음은 0(정책 입력 스캔 모형이 실측 잡음을 넣음), 무작위 누락 0.5 %(가린 빔 빼고 실측 0.498 %). imu: 진동을 지상 주행 실측(5 Hz 고역통과, 1.28 s 창 표준편차 중앙)에 다시 맞춤(scripts/sensors_a7/imu_fit2.json; 축마다 배수; 큰 충격 모형 shock_*은 그대로 배경으로 둠 -- 그 때문에 1 m/s 아래 가속도 x·y는 실측의 2~3배로 남음; 로그 오차 rms 가속도 0.46, 자이로 0.30; 지금 값은 가속도가 실측의 3~8배). scan: 정책 입력 직전의 가린 빔(실측 58개 구간, 판마다 경계 ±2 빔, 구간 빼기 10 %, 더하기 10 %, 경계 빔 스캔마다 50 % 누락)과 거리·입사각 잡음(scan_noise_fit.json), 채우기 'max'(지금까지의 정책 입력과 같음, f1sim/scan_fill.py -- 탑재 노드도 같은 함수). 가속도 단위: 정책 입력은 m/s^2 그대로, 실차 VESC IMU는 g -> 탑재 노드에서 x 9.80665 (docs/pm/redesign-2026-11-29/ONBOARD_TODO.md) [p1_a8: 가린 빔 구간 없음 -- 정지 측정 장면의 산물이었음]",
+      "lidar": {
+        "noise_std": 0.0,
+        "noise_std_rel": 0.0,
+        "dropout_prob": 0.005
+      },
+      "imu": {
+        "vib_accel_floor": 0.0,
+        "vib_accel": 0.2919,
+        "vib_ax_x": 1.0,
+        "vib_ax_y": 1.981,
+        "vib_ax_z": 6.906,
+        "vib_gyro_floor": 0.2151,
+        "vib_gyro": 0.1391,
+        "vib_gy_x": 1.0,
+        "vib_gy_y": 1.684,
+        "vib_gy_z": 0.676
+      },
+      "scan": {
+        "sectors_deg": [],
+        "jitter_beams": 2,
+        "p_drop_sector": 0.0,
+        "p_add_sector": 0.0,
+        "add_width_beams": [
+          1,
+          20
+        ],
+        "edge_dropout": 0.0,
+        "noise": {
+          "range_edges_m": [
+            0.0,
+            0.5,
+            1.0,
+            2.0,
+            4.0,
+            8.0
+          ],
+          "range_sd_mm": [
+            3.23,
+            3.46,
+            6.9,
+            8.2,
+            13.4
+          ],
+          "incidence_edges_deg": [
+            0.0,
+            50.0,
+            65.0,
+            80.0,
+            90.01
+          ],
+          "incidence_factor": [
+            1.0,
+            1.161,
+            1.363,
+            2.003
+          ],
+          "beam_lognormal_sigma": 0.356
+        },
+        "fill": "max"
+      }
+    }
   }
 }
