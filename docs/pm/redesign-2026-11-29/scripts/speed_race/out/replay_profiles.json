@@ -1,0 +1,49 @@
+{
+ "default car": {
+  "rmse_all": 0.667743602747269,
+  "rmse_acc": 0.5635518732945978,
+  "rmse_dec": 0.779403755264346,
+  "bias_dec_sim_minus_actual": -0.3844790105570913,
+  "bias_acc": -0.25360621827765945,
+  "dec_cmd_minus_sim": -0.10984146534892116,
+  "dec_cmd_minus_actual": -0.4943204759060125,
+  "speed_mean_sim": null,
+  "unapplied": []
+ },
+ "comp_car_map08x23": {
+  "rmse_all": 0.2299184543212275,
+  "rmse_acc": 0.2590671025454334,
+  "rmse_dec": 0.19328168190609984,
+  "bias_dec_sim_minus_actual": -0.017195122655256658,
+  "bias_acc": -0.15397863690445238,
+  "dec_cmd_minus_sim": -0.47712535325075583,
+  "dec_cmd_minus_actual": -0.4943204759060125,
+  "speed_mean_sim": null,
+  "unapplied": [
+   "vehicle.m: 저울로 잴 것 (필요할 때 잴 목록)",
+   "vehicle.Iz: 데이터는 1.5배 쪽을 약간 선호하나 서보 지연과 맞바뀜",
+   "vehicle.lf: 무게중심 앞뒤 위치: 바퀴별 저울로 잴 것",
+   "vehicle.lr: not applied",
+   "vehicle.c_roll: 코스트다운 T4로 잴 것",
+   "vehicle.c_drag: not applied"
+  ]
+ },
+ "comp_car_map08x23_resp1129": {
+  "rmse_all": 0.5339834797611174,
+  "rmse_acc": 0.541885519449321,
+  "rmse_dec": 0.5476648834508401,
+  "bias_dec_sim_minus_actual": -0.27698628779231393,
+  "bias_acc": -0.23260303050661554,
+  "dec_cmd_minus_sim": -0.2173341881136986,
+  "dec_cmd_minus_actual": -0.4943204759060125,
+  "speed_mean_sim": null,
+  "unapplied": [
+   "vehicle.m: 저울로 잴 것 (필요할 때 잴 목록)",
+   "vehicle.Iz: 데이터는 1.5배 쪽을 약간 선호하나 서보 지연과 맞바뀜",
+   "vehicle.lf: 무게중심 앞뒤 위치: 바퀴별 저울로 잴 것",
+   "vehicle.lr: not applied",
+   "vehicle.c_roll: 코스트다운 T4로 잴 것",
+   "vehicle.c_drag: not applied"
+  ]
+ }
+}
