@@ -1,0 +1,21 @@
+schema: tenth.driver/1
+id: hyu-ws-5398fba
+name: HYU_WS 5398fba
+kind: baseline
+order: 4
+summary: 팀 실차 주행 스택(2026-08-27 대회 구성). 레이스라인, 상자 회피, 따라가기.
+note: 위치는 참 자세 + MCL 오차 모형.
+output: {kind: direct}
+# 드라이버 = f1sim/f1sim/drivers/hyu_ws (파이썬 이식). 스택 원본: Orin의 ~/HYU_WS(사본 /data/tenth/external/hyu_ws/src),
+# 커밋 5398fba 2026-08-27 브랜치 gen_racing_adventure. 설정·조향표·레이스라인은 library/drivers/hyu_ws/(출처 source.yaml).
+#   race_mode    head_to_head(대회 때: 섹터 속도 3단계 + 상태기계 head_to_head) | timetrials
+#   line         race_day(08-27 bag의 423점 선, IFAC 2026) | head(커밋의 CSV 428점); 다른 코스는 팀 설정으로 만든 선
+#   localization model(참 자세 + bag에서 추정한 MCL 오차) | true(참 자세 그대로)
+baseline: {kind: hyu_ws, options: {race_mode: head_to_head, line: race_day, localization: model}}
+host_checkpoint: "~/f1sim_runs/pick_scan31b_u475/state_latest.pt"
+trained_on: []
+# 센서 요구 사항: 차에 달린 Hokuyo UST-10LX 2D 스캔(1081빔, 270°, 40 Hz)을 그대로 읽음(인식·복구 동작이 빔 번호로 읽음)
+requires:
+  control_rate_hz: 40
+  lidar: {kind: 2d, adapt: none, beams: 1081, fov_deg: 270, rate_hz: 40}
+  source: "HYU_WS f1tenth_stack urg_node (UST-10LX), bag 2026-08-27 /scan: 1081 beams, -135..+135 deg, 40 Hz"

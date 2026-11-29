@@ -1,0 +1,409 @@
+hyu_state_machine:
+  ros__parameters:
+
+    # ============================================================
+    # 1. STATE MACHINE BASIC SETTINGS
+    # ============================================================
+
+    # State machine 동작 모드
+    # - head_to_head : 장애물 대응 / trailing / static avoidance / DE 사용
+    # - timetrials   : 기본적으로 GB_TRACK 유지
+    mode: "head_to_head"
+
+    # 디버깅용 강제 state 설정
+    # true이면 FSM transition 결과를 무시하고 force_state로 고정
+    force_state_enabled: false
+    force_state: "GB_TRACK"
+
+    # 정적 장애물에 대해 local spliner 경로를 사용할지 여부
+    enable_static_avoidance: true
+
+    # State machine 판단 및 local waypoint publish 주기
+    publish_rate_hz: 40.0
+
+    # 트랙이 closed loop인지 여부
+    # true이면 s가 track 끝에서 다시 0으로 wrap-around 가능
+    closed_loop: true
+
+    # Controller로 보낼 local waypoint 개수
+    n_local_waypoints: 80
+
+
+    # ============================================================
+    # 2. INPUT FRESHNESS / TIMEOUT
+    # ============================================================
+    # 각 입력이 이 시간보다 오래되면 stale로 판단
+    # stale 입력으로 잘못된 state transition을 하지 않기 위한 safety 설정
+
+    # Global path가 마지막으로 갱신된 뒤 허용되는 최대 시간
+    global_path_timeout_s: 1.0
+
+    # Ego Frenet odometry timeout
+    # ego s/d 정보가 오래되면 FSM 판단 중지
+    frenet_timeout_s: 0.2
+
+    # Perception obstacle 정보 timeout
+    obstacle_timeout_s: 0.5
+
+    # Local spliner avoidance path의 최대 유효 시간
+    avoidance_ttl_s: 0.5
+
+
+    # ============================================================
+    # 3. GLOBAL PATH BLOCKING / OBSTACLE DETECTION
+    # ============================================================
+    # 장애물이 Global racing line을 막고 있는지 판단하는 영역
+
+    # Ego 기준 앞으로 몇 m까지 장애물을 검사할지
+    gb_horizon_m: 9.0
+
+    # Global path 중심에서 좌/우 몇 m 이내의 obstacle을
+    # blocking obstacle로 볼지
+    lateral_width_gb_m: 0.40
+
+    # 장애물을 지나갔다고 판단할 때 추가로 확보할 longitudinal margin
+    # obstacle s_end를 지난 뒤 이 거리만큼 더 진행해야 clear 처리
+    obstacle_pass_margin_m: 0.30
+
+
+    # ============================================================
+    # 4. STATIC AVOIDANCE ENTRY / EXIT CONDITIONS
+    # ============================================================
+
+    # STATIC_AVOIDANCE에 진입하기 전에 차량 속도를 이 값 이하로 낮춤
+    # GB_TRACK -> TRAILING(STATIC) -> STATIC_AVOIDANCE 순서로 진입
+    static_avoidance_entry_speed_mps: 10.0
+
+    # STATIC_AVOIDANCE 종료 후 global path로 복귀했다고 판단하는
+    # lateral distance 허용 오차
+    overtake_rejoin_width_m: 0.1
+
+    # 회피 종료 판단 시 obstacle 끝보다 추가로 지나가야 하는 거리
+    overtake_completion_margin_m: 0.50
+
+    # Static avoidance 시작 시 ego와 spline 시작점 사이
+    # lateral alignment 허용 오차
+    overtake_entry_lateral_tolerance_m: 0.10
+
+    # Global -> avoidance path로 진입하기 위해 확보할 transition 길이
+    overtake_entry_transition_length_m: 1.00
+
+    # Avoidance 진입 시 obstacle과 확보해야 하는 최소 clearance
+    overtake_entry_obstacle_clearance_m: 0.30
+
+    # true : 트랙 어느 위치에서나 avoidance 허용
+    # false: 별도의 overtake sector에서만 허용하도록 의도된 파라미터
+    #
+    # NOTE:
+    # 현재 코드에서는 in_overtake_zone을 계산하지만
+    # 실제 FSM transition에는 연결되어 있지 않음.
+    # (condition_evaluator.cpp에서 계산 -> diagnostics로만 출력)
+    #
+    # false로 바꾸려면 overtake_zone_starts_m / overtake_zone_ends_m를
+    # 함께 지정해야 함. 두 배열은 노드의 typed default(빈 배열)를 쓰므로
+    # 여기서 생략함. ROS 2 Humble YAML은 명시적 빈 시퀀스([])의
+    # 원소 타입을 추론하지 못하므로 빈 값으로 적지 말 것.
+    overtake_allowed_everywhere: true
+
+
+    # ============================================================
+    # 5. AVOIDANCE PATH OBSTACLE CHECK
+    # ============================================================
+    # Spliner가 만든 회피 경로 자체가 obstacle과 충돌하는지 검사
+
+    # Avoidance path 기준 앞으로 검사할 거리
+    overtaking_horizon_m: 9.0
+
+    # Avoidance path와 obstacle 사이 lateral collision 기준
+    # 값이 작을수록 obstacle에 가까운 경로도 허용
+    lateral_width_ot_m: 0.45
+
+    # Global path 복귀 여부 등을 판단할 때 사용하는 lateral 폭
+    #
+    # deprecated alias. 아래 global_rejoin_finish_width_m 와 같은 값이며
+    # 둘 다 지정하면 global_rejoin_finish_width_m 가 이긴다.
+    rejoin_width_m: 0.4
+
+
+    # ============================================================
+    # 5-1. GLOBAL REJOIN (공통 복귀 sub-mode)
+    # ============================================================
+    # 충돌 / localization reset / 수동 재배치 등으로 global path 에서
+    # 크게 벗어났을 때, GB_TRACK · TRAILING(STATIC) · rejoin-only
+    # STATIC_AVOIDANCE 가 공통으로 쓰는 복귀 판정.
+    # 새로운 FSM state 가 아니라 "지금 global 을 정상 속도로 따라가도
+    # 되는가" 를 한 번만 답하는 sub-mode 다.
+    #
+    #   |d| < 0.4          정상 global tracking
+    #   0.4 <= |d| <= 0.6  hysteresis, 기존 상태 유지
+    #   |d| > 0.6          global rejoin 필요
+    #
+    # 우선순위:
+    #   1. 현재 pose 와 맞는 기존 SQP  (REACTIVE_RECOVERY 진입 검증 재사용)
+    #   2. obstacle 없는 rejoin-only SQP
+    #   3. global path 직접 추종, vmax = global_rejoin_fallback_speed_mps
+
+    # sub-mode ON 임계값. finish 보다 넓어야 하며,
+    # localization noise 로 0.4 근처에서 깜빡이는 것을 막는다.
+    global_rejoin_trigger_width_m: 0.6
+
+    # sub-mode OFF 임계값 = rejoin_width_m 과 같은 값(권장 이름).
+    global_rejoin_finish_width_m: 0.4
+
+    # ego heading 과 global path heading 의 dot.
+    # 0.8 = 약 +-37 deg. 이보다 나쁘면 direct fallback 을 금지한다.
+    global_rejoin_heading_dot: 0.2
+
+    # sub-mode 가 켜져 있는 동안 plain global path 에 적용하는 속도 상한.
+    # 이게 없으면 사고 직후에도 global velocity profile 이 몇 m 만에
+    # 5 m/s 를 그대로 넘겨준다 (competition2 t=125 s).
+    # SQP fused path 는 자기 profile 을 쓰므로 제한하지 않는다.
+    global_rejoin_fallback_speed_mps: 1.5
+
+
+    # ============================================================
+    # 6. SPLINE FRESHNESS / SWITCH STABILITY
+    # ============================================================
+
+    # 새로운 avoidance spline을 받자마자 바로 사용하지 않고
+    # 일정 시간 안정적으로 유지되는지 확인
+    spline_switch_hysteresis_s: 0.0
+
+    # Obstacle의 s 위치와 avoidance waypoint의 s를 매칭할 때
+    # 허용하는 최대 오차
+    ot_s_match_tolerance_m: 1.0
+
+
+    # ============================================================
+    # 7. GLOBAL + SPLINE FUSION / PATH CONTINUITY
+    # ============================================================
+    # Global trajectory와 local spliner trajectory를 합칠 때
+    # 경로가 갑자기 튀거나 끊어지는 것을 검사하는 파라미터
+
+    # 거의 같은 위치의 마지막 waypoint를 duplicate로 판단하는 거리
+    terminal_duplicate_tolerance_m: 0.01
+
+    # [DEPRECATED]
+    # 현재 path fusion 결과에는 사실상 사용되지 않고 validation만 됨
+    ot_global_match_tolerance_m: 0.5
+
+    # Avoidance waypoint끼리 longitudinal 방향으로
+    # 최대 몇 m까지 떨어져 있어도 허용할지
+    #
+    # 너무 크면 spline 중간이 비어 있는 path가 들어올 수 있음
+    max_ot_forward_gap_m: 0.5
+
+    # 최종 fused path의 연속 waypoint 사이
+    # Cartesian distance 최대 허용값
+    #
+    # 값 초과 시 path가 공간적으로 끊겨 있다고 판단
+    max_fused_segment_length_m: 0.75
+
+    # 최종 fused path에서 연속 waypoint 사이
+    # Frenet d 값이 최대 얼마나 갑자기 바뀌어도 되는지
+    max_fused_lateral_jump_m: 0.5
+
+    # [DEPRECATED]
+    # 현재 fusion 알고리즘 결과에는 사용되지 않고 validation만 됨
+    min_ot_unique_mapping_ratio: 0.8
+
+
+    # ============================================================
+    # 8. GLOBAL <-> SPLINE BLENDING
+    # ============================================================
+    #
+    # Global path와 spline path를 바로 갈아끼우지 않고
+    # smoothstep을 이용해 일정 거리 동안 섞음.
+    #
+    # 개념:
+    #
+    # Global ----[ blend ]---- Spline ----[ blend ]---- Global
+    #              0 -> 1                   1 -> 0
+    #
+    # fused = (1-w) * global + w * spline
+
+    # Global -> Spline으로 전환하는 데 사용하는 거리
+    ot_entry_blend_length_m: 0.75
+
+    # Spline -> Global로 복귀하는 데 사용하는 거리
+    ot_exit_blend_length_m: 0.75
+
+    # Entry/Exit blending 사이에 반드시 확보되어야 하는
+    # 100% pure spline 구간의 최소 길이
+    #
+    # 현재 설정의 최소 spline support 길이:
+    # 0.75 + 0.50 + 0.75 = 2.0 m
+    ot_min_unblended_span_m: 0.5
+
+    # Spline 시작/끝 지점과 Global path 사이의
+    # 최대 lateral offset 허용량
+    #
+    # NOTE:
+    # 코드 기본값은 0.15 m인데 현재 2.0 m로 크게 완화된 상태.
+    # Endpoint mismatch를 거의 허용하는 값이므로 이유 확인 권장.
+    ot_max_endpoint_lateral_offset_m: 1.0  # default was 0.15
+
+    # Avoidance path가 어떤 fusion 계약을 따르는지
+    #
+    # false (spliner):
+    #   global -> entry blend -> OT -> exit blend -> global
+    #   OT 시작점이 global line 위에 있다고 가정한다.
+    #
+    # true (SQP):
+    #   ego/SQP -> SQP -> exit blend -> global
+    #   SQP가 이미 ego의 현재 d에서 시작하도록 경로를 만들므로
+    #   entry blend / entry endpoint offset 검사를 적용하지 않고,
+    #   continuity는 controller가 실제로 쓰는 ego-forward local window로 판단한다.
+    #   Exit blend / exit 검사 / global 복귀는 두 경우 모두 동일하다.
+    #
+    # sqp_planning.launch.py의 SQP stack이 true로 override한다.
+    avoidance_entry_is_ego_anchored: false
+
+
+    # ============================================================
+    # 9. AVOIDANCE PATH SPEED PROFILE
+    # ============================================================
+    # Spliner가 만든 path의 geometry를 이용하여
+    # 최종 local waypoint 속도를 다시 제한
+
+    # 곡률 기반 최대 횡가속도
+    #
+    # v_max ~= sqrt(a_y_max / |kappa|)
+    ot_lateral_accel_limit_mps2: 9.0
+
+    # Fused avoidance path에서 허용하는 최대 longitudinal acceleration
+    ot_max_acceleration_mps2: 5.5
+
+    # 곡률이 0에 가까울 때 division instability를 막기 위한 epsilon
+    ot_curvature_epsilon_radpm: 0.01
+
+
+    # ============================================================
+    # 10. STUCK DETECTION
+    # ============================================================
+    # TRAILING 중 차량이 실제로 더 이상 진행하지 못하는지 판단
+    # Stuck이 되어야 REACTIVE_RECOVERY 진입 가능
+
+    # 이 속도 이하를 "거의 정지" 상태로 판단
+    stuck_speed_threshold_mps: 0.50
+
+    # 진행량을 계산할 과거 시간 window
+    stuck_progress_window_s: 1.0
+
+    # 위 window 동안 이 거리 이하로 움직였으면
+    # 유효한 progress가 없다고 판단
+    stuck_progress_epsilon_m: 0.50
+
+    # low speed + low progress 상태가
+    # 이 시간 동안 지속돼야 최종 stuck 판정
+    stuck_duration_s: 0.8
+
+    # Perception이 잠깐 obstacle을 놓쳐도
+    # stuck timer를 바로 초기화하지 않기 위한 grace period
+    obstacle_dropout_grace_s: 0.30
+
+
+    # ============================================================
+    # 11. REACTIVE RECOVERY
+    # ============================================================
+    # Stuck 상태를 벗어나기 위한 reactive recovery의 진입/복귀 조건.
+    # 실제 탈출 주행(Disparity Extender)은 controller의 책임이므로
+    # 여기에는 rejoin 판단에 필요한 값만 둔다.
+
+    # REACTIVE_RECOVERY 진입 후 최소 이 시간 동안은 rejoin 조건을
+    # 평가하지 않는다. 진입 순간 우연히 global line 근처라는 이유로
+    # 곧바로 GB_TRACK으로 되돌아가는 것을 방지한다.
+    recovery_minimum_duration_s: 0.5
+
+    # REACTIVE_RECOVERY -> GB_TRACK 복귀 시
+    # ego가 global line에서 허용되는 최대 lateral offset
+    recovery_rejoin_lateral_tolerance_m: 2.0
+
+    # Ego heading과 Global path heading의 방향 일치 조건
+    #
+    # dot = 1.0  : 완전히 같은 방향
+    # dot = 0.90 : 약 25.8 deg 이내
+    recovery_rejoin_minimum_heading_dot: 0.2
+
+    # Global path 복귀 과정에서 허용할 작은 역방향 s 변화
+    # localization noise 등에 의한 미세한 backtrack 허용치
+    recovery_rejoin_backtrack_tolerance_m: 0.05
+
+    # 모든 rejoin 조건이 이 frame 수만큼
+    # 연속으로 만족해야 GB_TRACK으로 복귀
+    #
+    # 12 frames / 40 Hz = 0.3 s
+    recovery_rejoin_debounce_frames: 12
+
+
+    # ============================================================
+    # 12. DEBUG / RVIZ / DIAGNOSTICS
+    # ============================================================
+
+    # RViz debug marker publish 여부
+    publish_debug_markers: false
+
+    # Local waypoint marker topic
+    local_markers_topic: "/local_waypoints/markers"
+
+    # 현재 state를 시각화하는 marker topic
+    state_marker_topic: "/state_marker"
+
+    # ROS diagnostics topic
+    diagnostics_topic: "/diagnostics"
+
+    # Diagnostics publish frequency
+    diagnostics_rate_hz: 2.0
+
+    # Marker가 표현되는 TF frame
+    marker_frame_id: "map"
+
+    # Local path line marker 두께
+    marker_line_width: 0.08
+
+    # Local waypoint를 point marker로도 publish할지
+    publish_local_points: true
+
+    # Local waypoint point marker 크기
+    local_point_scale: 0.10
+
+    # State text marker 크기
+    state_marker_scale: 0.8
+
+    # State marker 표시 위치
+    state_marker_x: 0.0
+    state_marker_y: 0.0
+    state_marker_z: 1.0
+
+
+    # ============================================================
+    # 13. ROS TOPIC INTERFACE
+    # ============================================================
+
+    # FSM이 기준으로 사용하는 Global trajectory
+    global_waypoints_topic: "/global_waypoints_scaled"
+
+    # 현재 global path epoch와 동기화된 Frenet ego odometry
+    frenet_odom_topic: "/car_state/frenet/odom_path_synchronized"
+
+    # Map frame 기준 차량 odometry
+    map_odom_topic: "/car_state/odom"
+
+    # Global path와 Frenet odometry의 timestamp/epoch가
+    # 일치해야 FSM 판단을 수행할지 여부
+    require_path_epoch_sync: true
+
+    # Perception tracker의 최종 obstacle output
+    obstacles_topic: "/perception/obstacles"
+
+    # Local spliner가 생성한 static avoidance trajectory
+    avoidance_topic: "/planner/avoidance/otwpnts"
+
+    # State machine이 controller로 보내는 최종 local trajectory
+    local_waypoints_topic: "/local_waypoints"
+
+    # 현재 FSM state
+    state_topic: "/state"
+
+    # TRAILING 상태에서 controller가 추종할 obstacle
+    trailing_target_topic: "/trailing/target"

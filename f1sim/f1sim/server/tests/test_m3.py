@@ -123,10 +123,10 @@ def test_driver_compat_from_sensor_requirements():
     assert set(lv(car).values()) == {"ok"}
     tilt = copy.deepcopy(car)
     tilt["lidar"]["mount_pitch"]["v"] = math.radians(3.0)                  # 학습 무작위 범위(±1.15°) 밖: 달릴 수 있으나 경고
-    assert lv(tilt) == {"scan31b-u475": "warn", "hs43b-u900": "warn", "ftg": "ok"}
+    assert lv(tilt) == {"scan31b-u475": "warn", "hs43b-u900": "warn", "ftg": "ok", "hyu-ws-5398fba": "ok"}
     fov = copy.deepcopy(car)
     fov["lidar"]["fov"]["v"] = math.radians(180.0)                         # 학습과 다른 시야: 고를 수 없음
-    assert lv(fov) == {"scan31b-u475": "no", "hs43b-u900": "no", "ftg": "ok"}
+    assert lv(fov) == {"scan31b-u475": "no", "hs43b-u900": "no", "ftg": "ok", "hyu-ws-5398fba": "no"}
     from f1sim.server.quali import SpecError, resolve_spec
     import f1sim.server.cars as CM
     orig = CM.get

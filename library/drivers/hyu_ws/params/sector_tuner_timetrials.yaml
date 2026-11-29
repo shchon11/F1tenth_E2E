@@ -1,0 +1,79 @@
+# ============================================================
+# TIME TRIAL STRATEGY  (new global_trajectory.csv, 342 wpnts, index 0..341)
+#
+# speed_change_laps = [4, 7, 8, 11]
+#   profile 0: SAFE_DISCOVERY - Lap 1~3   (0.80, 탐지/SQP 학습)
+#   profile 1: SAFE_OBSTACLE  - Lap 4~6   (0.80, 장애물 주행)
+#   profile 2: RAMP           - Lap 7     (tt1에서 10 lap clean 검증된 이전 ATTACK, ~7.03s)
+#   profile 3: ATTACK         - Lap 8~10  (beast v2, 3 laps만, 예상 ~6.90s)
+#   profile 4: SAFE_CRUISE    - Lap 11+   (0.90 통일, 완주 우선. 예상 ~8.32s)
+#
+# Sector boundaries는 rosbag f1tenth_all_20260823_014442 (clean lap 8~11)
+# 근거로 새 trajectory 기하에 맞춰 재설계. 기존 index 복붙 아님.
+# 예상 lap: p0/p1 9.36s | p2 7.03s (측정) | p3 6.90s | p4 8.32s (재보정 모델)
+# tt1 (f1tenth_all_20260823_035349) ATTACK laps 8-17: 6.999-7.083s,
+# |d| max 0.32, steering 포화는 S0 14%/S14 20%뿐 -> C1/C2/S1에서 상향,
+# C5->C1 chain (S13/S14/S0)과 C3 진입(S6)은 동결.
+# p4는 best lap 확보 후 완주 전용: 0.90 통일 시 a_lat 최대 6.9로,
+# tt1에서 clean하게 소화된 9.9 대비 충분한 마진.
+# =========================================
+sector_tuner_node:
+  ros__parameters:
+    n_lap_speed_profiles: 3
+    speed_change_laps: [2, 12]
+    lap_transition_length_m: 2.5
+
+    Initial:
+      global_limit: 1.50
+      n_sectors: 20
+
+      Sector0:  {start: 0,   end: 21,  scaling: 1.0, scalings: [0.865946, 0.967822, 0.998385]}
+      Sector1:  {start: 22,  end: 46,  scaling: 1.0, scalings: [0.951251, 1.063163, 1.096737]}
+      Sector2:  {start: 47,  end: 74,  scaling: 1.0, scalings: [0.888539, 0.993073, 1.024433]}
+      Sector3:  {start: 75,  end: 94,  scaling: 1.0, scalings: [0.874132, 0.976971, 1.007823]}
+      Sector4:  {start: 95,  end: 116, scaling: 1.0, scalings: [0.915833, 1.023578, 1.055901]}
+      Sector5:  {start: 117, end: 136, scaling: 1.0, scalings: [0.878563, 0.981923, 1.012931]}
+      Sector6:  {start: 137, end: 159, scaling: 1.0, scalings: [0.919474, 1.027647, 1.060099]}
+      Sector7:  {start: 160, end: 181, scaling: 1.0, scalings: [0.958123, 1.070843, 1.104659]}
+      Sector8:  {start: 182, end: 201, scaling: 1.0, scalings: [0.845453, 0.944918, 0.974757]}
+      Sector9:  {start: 202, end: 221, scaling: 1.0, scalings: [0.957389, 1.070023, 1.103813]}
+      Sector10: {start: 222, end: 241, scaling: 1.0, scalings: [0.989261, 1.105645, 1.140560]}
+      Sector11: {start: 242, end: 261, scaling: 1.0, scalings: [1.003695, 1.121777, 1.157202]}
+      Sector12: {start: 262, end: 281, scaling: 1.0, scalings: [1.001393, 1.119204, 1.154547]}
+      Sector13: {start: 282, end: 301, scaling: 1.0, scalings: [0.967206, 1.080995, 1.115131]}
+      Sector14: {start: 302, end: 321, scaling: 1.0, scalings: [0.886011, 0.990248, 1.021519]}
+      Sector15: {start: 322, end: 341, scaling: 1.0, scalings: [0.891946, 0.996881, 1.028361]}
+      Sector16: {start: 342, end: 361, scaling: 1.0, scalings: [0.992151, 1.108874, 1.143891]}
+      Sector17: {start: 362, end: 382, scaling: 1.0, scalings: [0.973638, 1.088183, 1.122547]}
+      Sector18: {start: 383, end: 403, scaling: 1.0, scalings: [0.961039, 1.074102, 1.108021]}
+      Sector19: {start: 404, end: -1, scaling: 1.0, scalings: [0.870978, 0.973446, 1.004186]}
+    # learned path는 profile_id를 Initial로 유지하므로 위 20-sector가 그대로 적용된다.
+    Switch:
+      global_limit: 1.2
+      n_sectors: 4
+      Sector0: # start/finish straight
+        start: 0
+        end: 130
+        scaling: 0.95
+      Sector1: # U-shaped section
+        start: 131
+        end: 240
+        scaling: 1.05
+      Sector2: # uphill
+        start: 241
+        end: 350
+        scaling: 0.95
+      Sector3: # final technical section
+        start: 351
+        end: -1
+        scaling: 0.9
+
+    publish_rate_hz: 10.0
+    use_transient_local_qos: true
+    publish_debug_markers: true
+    scaled_markers_topic: "/global_waypoints_scaled/markers"
+    sector_markers_topic: "/sector_markers"
+    marker_frame_id: "map"
+    debug_marker_rate_hz: 1.0
+    marker_line_width: 0.06
+    handover_projection_max_distance_m: 1.0

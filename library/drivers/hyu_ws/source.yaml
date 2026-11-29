@@ -1,0 +1,34 @@
+# Where every file in this folder comes from. HYU_WS = the team's real-car stack on the Jetson Orin (~/HYU_WS), copied
+# read-only to /data/tenth/external/hyu_ws/src; commit 5398fba59d81daaa742228a76d830eb7f55adc10 (2026-08-27 13:35 +0900,
+# branch gen_racing_adventure; github.com/simseunghwan90/HYU_WS). Files are verbatim copies unless a note says otherwise.
+# Licenses (package.xml): obstacle/perception, stack_master, global_planner MIT (ForzaETH, licenses/LICENSE_MIT, the
+# packages' LICENSE text, which carries no copyright line); hyu_state_machine, planner_pkg Apache-2.0; hyu_sqp_planner,
+# before_allright_controller MIT (package.xml). The TUM optimizer the generated lines come from (LGPL-3.0) is run from the
+# copy, not included here.
+schema: hyu_ws.source/1
+commit: 5398fba
+files:
+  params/state_machine.yaml:            {from: src/planning/hyu_state_machine/config/state_machine.yaml, sha256: 38697d79126bcec8c94692690ba5bcc1f0980f239c0f38974a07ecb6f21d1f13}
+  params/sqp_planner.yaml:              {from: src/planning/hyu_sqp_planner/config/sqp_planner.yaml, sha256: 5bb828c24b2aae444218908ad8fc615e1b58a9102f56124a932063466bf327f8}
+  params/perception_params.yaml:        {from: src/obstacle/perception/config/perception_params.yaml, sha256: f4499c81f0b1bf95bb373c4185889c6ef81b53d0b8a51b18fcfbf43b320ee440}
+  params/l1_params.yaml:                {from: src/control/before_allright_controller/config/l1_params.yaml, sha256: 907700b3721977ae65f451bebf4423fe8a7111d6592bea514901de43aebfb24e}
+  params/sector_tuner_head_to_head.yaml: {from: src/planning/planner_pkg/config/race_strategy/head_to_head/sector_tuner.yaml, sha256: 5d0930b1273dcce93d0666600d1cfaa2161270d67e44b78f38650461461fc457}
+  params/sector_tuner_timetrials.yaml:  {from: src/planning/planner_pkg/config/race_strategy/timetrials/sector_tuner.yaml, sha256: b33740cc40f1c3b2112f95fc8b4cbd86dd4678999d354d65069b89d5fc627aac}
+  params/global_planner.yaml:           {from: src/planning/planner_pkg/config/global_planner.yaml, sha256: a4c3d6b81e79af1f40434a587767087723e38d259fd8070463343c110d6d8913}
+  params/frenet_converter.yaml:         {from: src/planning/planner_pkg/config/frenet_converter.yaml, sha256: 1cb8cef84e031a5cf3ff2faa12791796cecc6eafa277ee7e330f7d4270d909da}
+  params/vesc.yaml:                     {from: src/f1tenth_system/f1tenth_stack/config/vesc.yaml, sha256: eda74170bc8562ce407eaf6e9dce2278b96fd8c682c55421b314b525d477320e, note: reference only (the simulator's actuators stand in for the VESC)}
+  tables/SRX1-0427_pacejka_lookup_table.csv: {from: src/control/before_allright_controller/config/SRX1-0427_pacejka_lookup_table.csv, sha256: 84e58252d0dcad8828805602dbe1578cd7f4841001a2c8381b57f1f518e3d5a5, note: the steering table the controller loads in mod real}
+  tables/SIM_linear_lookup_table.csv:   {from: src/control/before_allright_controller/config/SIM_linear_lookup_table.csv, sha256: c462c1eab7d3b3e433be62486506f5f7ef7401baaef72331f6c4dac1ba1783c1, note: the table of mod sim (not used by the race configuration)}
+  trajectories/allright_global_trajectory.csv: {from: src/planning/planner_pkg/trajectories/global_trajectory.csv, sha256: f7c9c0f09fd8de02507ed502e4e6876d8db92269d79f313469e5437256c93df3, note: 428 points; the line of the 08-26 evening bags; in the allright_map frame}
+  trajectories/allright_global_trajectory_20260827_423pt.csv:
+    from: "bag real_data/01_competition_0826-0827_map08x23/20260827-115713_map08x23_v9.2_161s_fastest-longest, topic /global_waypoints (the only array published, first at t 2.6 s)"
+    sha256: 7a784d53d4a739b3552654ff5d49c90e6676ab5c0e1bbda203d5d16967622286
+    note: 423 points, the race-day line (also in the 08-26 02:59 qualifying and 08-27 11:16 bags); not in any commit of the copy; allright_map frame; written by drivers/hyu_ws/common.write_wpnt_csv (float repr, the values as decoded)
+  global_planner/global_planner_params.yaml: {from: src/planning/stack_master/config/global_planner/global_planner_params.yaml, sha256: 058e3c9228b1d9fccf586290a08ed7b8f2e5d1077ee6d381827d04dce296ac6b}
+  global_planner/racecar_f110.ini:      {from: src/planning/stack_master/config/global_planner/racecar_f110.ini, sha256: b39f2ebdbe39663fa0015ba4ffc8ce638342be6ca2a7687ca4b4a2814778409e}
+  global_planner/veh_dyn_info/ggv.csv:  {from: src/planning/stack_master/config/global_planner/veh_dyn_info/ggv.csv, sha256: c4a54a5b4b700e9bae48d0a1a0af301c9b5e2551807cfbef14ec256ec9dbcdca}
+  global_planner/veh_dyn_info/ax_max_machines.csv: {from: src/planning/stack_master/config/global_planner/veh_dyn_info/ax_max_machines.csv, sha256: 8cb807c4ff09c647666bf3874844d1e6672018b80ba8f843f5819f63e65c42c0}
+  global_planner/veh_dyn_info/ax_max_dec_machines.csv: {from: src/planning/stack_master/config/global_planner/veh_dyn_info/ax_max_dec_machines.csv, sha256: d32b70bea65785ecbb59baad3888237b9f0cfc558492d6070eb9ef472f05734d}
+  licenses/LICENSE_MIT:                 {from: src/obstacle/perception/LICENSE (same text as stack_master/LICENSE, global_planner/LICENSE)}
+  mcl_error_model.yaml:                 {from: "estimated here from the race bags (see the file's notes)"}
+  trajectories/<course>_mincurv_iqp.csv: {from: "generated by f1sim/drivers/hyu_ws/global_line.py with the team's global planner settings (simulator frame)"}

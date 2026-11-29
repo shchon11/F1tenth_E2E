@@ -1,0 +1,29 @@
+# MCL error model of the HYU_WS port (the stack's own MCL is NOT ported; see f1sim/f1sim/drivers/hyu_ws/localization.py).
+# The car's pose = the simulator's true pose (rear axle = base_link) + this error, published at 50 Hz like /pf/pose/odom.
+#
+# Estimated 2026-11-29 from the two clean race bags on this machine,
+#   real_data/01_competition_0826-0827_map08x23/20260826-025918_map08x23_v9.2_118s_qualifying   (2030 scans, moving > 2 m/s)
+#   real_data/01_competition_0826-0827_map08x23/20260827-115713_map08x23_v9.2_161s_fastest-longest (1819 scans)
+# by matching every 2nd /scan (deskewed with /odom speed and yaw rate, base_link->laser 0.297 m) to the bag's /map -- the
+# map MCL localised against -- with point-to-point ICP started at the /pf/pose/odom pose at mid-scan. Error = MCL pose
+# minus matched pose, in the car frame. The matcher's own noise is inside these numbers (fit residual median 2.8 cm on a
+# 5 cm grid), so they are an UPPER bound of the MCL error. A pose time shift of +-30 ms made the along error 5-8 cm
+# worse each way, so the stamps line up.
+#   along   : median +0.030 / +0.019 m, robust sigma 0.036 / 0.046 m, autocorr 0.52 / 0.68 at 0.15 s, ~0 at 0.6-1 s
+#   lateral : median -0.016 / -0.008 m, robust sigma 0.033 / 0.042 m, autocorr 0.64 / 0.75 at 0.15 s, ~0 at 1 s
+#   yaw     : median +0.005 / +0.003 rad, robust sigma 0.0135 / 0.0127 rad, autocorr 0.36 / 0.44 at 0.15 s
+# Output steps beyond what /odom speed explains (50 Hz /pf/pose/odom): > 0.10 m 8 times in 118 s / 45 times in 160 s,
+# largest 0.15 / 0.29 m (the MCL output limiter is 0.15 m / 0.06 rad per frame, mcl_config.yaml).
+schema: hyu_ws.mcl_error/1
+source: estimated
+gauss_markov:              # each axis a first-order Gauss-Markov process (stationary sigma, correlation time tau)
+  along:   {sigma_m: 0.041, tau_s: 0.35, bias_m: 0.025}
+  lateral: {sigma_m: 0.038, tau_s: 0.45, bias_m: -0.012}
+  yaw:     {sigma_rad: 0.013, tau_s: 0.18, bias_rad: 0.004}
+jumps:                     # occasional re-localisation kicks added to the process state (then decay with tau)
+  rate_per_s: 0.17         # (8 + 45) / (118 + 160) s with > 0.10 m excess
+  sigma_m: 0.10
+  sigma_rad: 0.03
+publish_rate_hz: 50.0
+limiter: {max_step_m: 0.15, max_step_rad: 0.06}     # mcl_config.yaml output limiter per frame
+car_state_twist_ema_alpha: 0.3                       # /pf/pose/odom twist = EMA of pose differences (survey 2.1)

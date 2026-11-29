@@ -1,0 +1,15 @@
+{
+ "course": "kr26-hall",
+ "track": "real:korea26_scan+duct",
+ "safety_width_m": 0.9,
+ "team_safety_width_m": 0.9,
+ "failed_widths": [],
+ "optimizer": "TUM mincurv_iqp",
+ "waypoints": 410,
+ "length_m": 40.83920553369549,
+ "estimated_lap_s": 8.727689916105303,
+ "vx_min": 2.641823882602508,
+ "vx_max": 8.989985427379574,
+ "kappa_abs_max": 1.0022011661031227,
+ "min_bound_m": 0.10625000000000001
+}

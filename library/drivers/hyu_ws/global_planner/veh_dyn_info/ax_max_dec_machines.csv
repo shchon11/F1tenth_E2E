@@ -1,0 +1,80 @@
+# v_mps,ax_max_dec_mps2   (POSITIVE magnitude of the braking limit, DRAG EXCLUDED)
+#
+# Braking analogue of ax_max_machines.csv.  Read by decel_machine_limit.py -- see that
+# file for how the two directions get separate actuator limits.  Same convention:
+# positive magnitude, actuator only, aero drag excluded (calc_ax_poss adds it, and on
+# the braking side it ADDS to the deceleration).
+#
+# SUPERSEDES the 10.4 A / 2.72 m/s2 identification.  The VESC regen clamp is now -30 A,
+# not -10.4 A: 28 samples pinned at -29.9..-30.1 A with a clean gap at -28..-29 A.
+#
+# TWO REGIMES, both from rosbags/fast2 + rosbags/기본파라미터magicsector (2026-08-21).
+# See analysis/accel_decel_20260822/.
+#
+# BELOW 6.66 m/s -- 4.67 m/s2, the motor regen clamp, directly measured.
+#   magic bag t = 39.36-39.80 s: the operator hit stop, /commands/motor/speed went to
+#   0 erpm, the VESC pinned regen at -29.9 A and the car slowed 3.76 -> 2.05 m/s in a
+#   straight line (|ay| = 0.27 m/s2, yaw rate ~0) at a steady 4.59 m/s2.  This is the
+#   straight-line max-brake test the old file said was missing; it just happens to have
+#   been triggered by the kill switch rather than on purpose.
+#
+# ABOVE THAT -- battery regen bound, falling roughly as the reciprocal of speed.
+#   -30 A of motor regen has to come out through the pack, and the input current it
+#   costs grows with duty, i.e. with speed:  I_in = 0.887 * I_motor * duty,
+#   duty*V_in = 0.556 * v + 0.0292 * I_motor  (R2 = 0.97).  Capping I_in at 4.64 A -- the
+#   largest regen input current in either bag -- and solving for I_motor gives this
+#   curve.  The clamp binds below 6.66 m/s, the pack binds above it.
+#
+#   The curve allows -27.4 / -22.3 / -19.1 A at 7 / 8 / 9 m/s, against observed peaks
+#   of -20.3 / -20.4 / -18.1 A.  It is therefore ABOVE what the car has ever pulled at
+#   7-8 m/s and converges onto it by 9 m/s -- see the caveat below.
+#
+# THE ONE THING THIS FILE IS NOT SURE OF is whether the pack bound is real.  -30 A was
+# only ever seen at v <= 4.2 m/s.  Above 6 m/s the car never pulled more than -20 A,
+# and the regen current visibly tracks the speed error down as the error closes
+# (fast2 t = 16.1-16.5 s: error 2.45 -> 1.36 m/s, current -18.4 -> -12.7 A) rather
+# than sitting on a clamp.  The battery current also shows no pile-up at -4.6 A, just
+# a taper -- a real clamp piles up, the way the -30 A motor clamp does.  So the high
+# speed half of this curve may be describing the controller's appetite rather than the
+# hardware's ceiling, in which case it is pessimistic by up to 1.2 m/s2 above 7 m/s.
+#
+#   Pessimistic is the safe direction -- over-promising the brakes puts the car into
+#   the corner too fast -- so it stands until measured.
+#
+#   ONE TEST SETTLES IT: straight line, get to 9 m/s, command 0.  If the regen current
+#   pins at -30 A, delete the taper and use 4.67 everywhere.
+#
+# Force model: F_brake = 0.4194*|I_motor| + 3.84 N on m = 3.518 kg.  The 3.84 N is
+# rolling plus driveline resistance, folded in with the sign that applies while
+# braking (it helps).  Aero excluded, as above.
+0.00,4.67
+0.50,4.67
+1.00,4.67
+1.50,4.67
+2.00,4.67
+2.50,4.67
+3.00,4.67
+3.50,4.67
+4.00,4.67
+4.50,4.67
+5.00,4.67
+5.50,4.67
+6.00,4.67
+6.50,4.67
+7.00,4.36
+7.50,4.02
+8.00,3.75
+8.50,3.54
+9.00,3.36
+9.50,3.21
+10.00,3.08
+10.50,2.97
+11.00,2.87
+11.50,2.78
+12.00,2.70
+12.50,2.63
+13.00,2.56
+13.50,2.50
+14.00,2.45
+14.50,2.40
+15.00,2.35

@@ -1,0 +1,15 @@
+{
+ "course": "icra2022",
+ "track": "real:icra2022+duct",
+ "safety_width_m": 0.9,
+ "team_safety_width_m": 0.9,
+ "failed_widths": [],
+ "optimizer": "TUM mincurv_iqp",
+ "waypoints": 576,
+ "length_m": 57.49323836530927,
+ "estimated_lap_s": 12.837751784949221,
+ "vx_min": 2.5754419553854526,
+ "vx_max": 9.745206022553942,
+ "kappa_abs_max": 1.0545292610868926,
+ "min_bound_m": 0.00625
+}

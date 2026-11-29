@@ -272,7 +272,7 @@ class QualiSession:
             ckpt = os.path.expanduser(driver.get("host_checkpoint") or "")
             bl = driver.get("baseline") or {}
             st = bl.get("setting") or {}
-            opts = {}
+            opts = dict(bl.get("options") or {})          # 드라이버 파일에 적힌 설정(예: HYU_WS의 레이스 모드)
             if st.get("from") == "baseline_settings":
                 from ..learn import baseline_settings as BS
                 found = BS.lookup(st.get("track", ""), bl.get("kind", "ftg"), solo=bool(st.get("solo", True)))

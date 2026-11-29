@@ -1,0 +1,90 @@
+/**:
+  # general parameters shared by all vesc-related nodes
+  ros__parameters:
+    # erpm (electrical rpm) = speed_to_erpm_gain * speed (meters / second) + speed_to_erpm_offset
+    speed_to_erpm_gain: 4204.0 #원래꺼4464.0 #4514.0 #4204.0(uni.)
+    speed_to_erpm_offset: 0.0
+
+    # servo value (0 to 1) =  steering_angle_to_servo_gain * steering angle (radians) + steering_angle_to_servo_offset
+    steering_angle_to_servo_gain: 0.630 #원래꺼 0.615 #0.594 #-0.53 #0.630(uni.)
+    steering_angle_to_servo_offset: 0.3953 #원래꺼0.4043 #0.5464 #0.6054 #0.3953(uni.)
+
+    port: /dev/sensors/vesc
+    duty_cycle_min: 0.0
+    duty_cycle_max: 0.0
+    current_min: 0.0
+    current_max: 100.0
+    brake_min: -20000.0
+    brake_max: 200000.0
+    speed_min: -100000.0
+    speed_max: 100000.0
+    position_min: 0.0
+    position_max: 0.0
+    servo_min: 0.235 #0.34 #0.40
+    servo_max: 0.655 #0.773 #0.77 
+
+# No longer needed, all parameters are shared
+# ackermann_to_vesc_node:
+#   ros__parameters:
+
+vesc_to_odom_node:
+  ros__parameters:
+    odom_frame: odom
+    base_frame: base_link
+    # publish odom to base link tf
+    publish_tf: true
+    # use_imu 가 true 면 이 값은 각속도 계산에 쓰이지 않는다 (IMU 가 우선). 다만 true 로
+    # 두면 노드가 첫 servo 명령이 올 때까지 odom 자체를 발행하지 않고, 둘 다 true 일 때
+    # 경고를 띄운다. IMU 를 쓰는 동안은 false 가 맞다.
+    use_servo_cmd_to_calc_angular_velocity: false
+    # car wheelbase is about 33cm (mcl_config.yaml's wheelbase must match this value)
+    wheelbase: .328
+    # true로 바꾸면 IMU 기반 각속도/yaw로 전환 (false=조향각 기반 bicycle model)
+    # mcl_config.yaml 의 alpha1/alpha2 가 작은 값인 것은 heading 이 IMU 에서 온다는
+    # 전제 위에 있다. 여기를 false 로 되돌리면 alpha1 도 0.4 근처로 같이 키워야 한다.
+    use_imu: true
+    # euler / trapezoidal / analytical
+    integration_method: analytical
+    # IMU 각속도 저역통과 필터 계수 (use_imu=true일 때만 적용)
+    # 이 값은 odom의 twist.angular.z 에만 영향 (yaw 자체는 IMU 절대 orientation 을 쓰므로
+    # 위치/방향 적분은 이 필터를 타지 않는다). 실제 소비자는 MCL 의 스캔 deskew/외삽.
+    #
+    # deskew 는 w 를 스캔 중앙 기준 tau(<= +-9.4ms)에만 곱하므로, 필터 지연이 그대로
+    # 각도 오차가 되는 게 아니라 tau 만큼만 곱해진다. 이 bag 으로 실측한 값:
+    #   0.3 -> w 오차 p95 0.47rad/s -> deskew 각도오차 p95 0.25도 (최대 0.57도)
+    #   0.8 -> w 오차 p95 0.09rad/s -> deskew 각도오차 p95 0.05도 (최대 0.12도)  <-- 현재값
+    #   1.0 -> 필터 없음 (지연 0)
+    # 반대급부: 정지 시 자이로 노이즈(std 0.32rad/s)가 더 통과해 가짜 보정이 생긴다.
+    #   0.3 -> 약 0.07도, 0.8 -> 약 0.14도. 둘 다 위 지연 오차보다 작아 0.8 이 순이득.
+    imu_angular_velocity_alpha: 0.8
+
+    # IMU 와 VESC state 는 둘 다 50Hz 지만 위상이 맞지 않아, 이 노드가 쓰는 last_imu_ 는
+    # state 시각보다 최대 한 주기 낡을 수 있다. 그 낡은 만큼이 그대로 yaw 오차가 된다.
+    #   실측: 노후도 중앙값 0ms / p95 20ms / 최대 27ms
+    #         -> yaw 오차 p95 1.60도, 최대 4.44도 (급회전에서 최악)
+    # true 면 자이로로 state 시각까지 yaw 를 투사해 이 오차를 없앤다. state 를 감싸는
+    # IMU 를 기다리는 보간 방식이 아니다 - 실측상 33%의 state 가 최대 9.7ms 를 기다려야
+    # 해서, odom 발행이 밀리고 그 지연이 MCL 과 컨트롤러까지 전파된다.
+    #   외삽 적용 시 잔여 오차 p95 0.17도, 최대 0.31도 (등각속도 가정이 깨지는 만큼)
+    #   대신 자이로 노이즈(std 0.32rad/s)가 20ms 구간에서 약 0.37도 섞인다.
+    #   즉 '항상 뒤처지는 체계적 오차'를 '작은 랜덤 오차'로 바꾸는 거래다.
+    # false = 기존 동작 그대로 (가장 최근 IMU 를 그대로 사용).
+    imu_yaw_extrapolation: true
+
+# No longer needed, all parameters are shared
+# vesc_driver:
+#   ros__parameters:
+
+throttle_interpolator:
+  ros__parameters:
+    rpm_input_topic: commands/motor/unsmoothed_speed
+    rpm_output_topic: commands/motor/speed
+    servo_input_topic: commands/servo/unsmoothed_position
+    servo_output_topic: commands/servo/position
+
+    # servo smoother - limits acceleration and smooths anything above limit
+    max_acceleration: 2.5 # meters/second^2
+    throttle_smoother_rate: 75.0 # messages/sec
+    # servo smoother - limits rotation speed and smooths anything above limit
+    max_servo_speed: 3.2 # radians/second
+    servo_smoother_rate: 75.0 # messages/sec

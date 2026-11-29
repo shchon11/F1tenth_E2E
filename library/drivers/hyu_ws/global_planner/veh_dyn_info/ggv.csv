@@ -1,0 +1,77 @@
+# v_mps,ax_max_mps2,ay_max_mps2
+# Identified from rosbags/ -- 6.5 m/s run + 2 x 7.5 m/s runs, ~192 s of valid
+# autonomous driving.  See rosbags/analysis/RESULTS.md.
+#
+# BOTH COLUMNS ARE TYRE LIMITS.  Actuator limits live in ax_max_machines.csv (drive)
+# and ax_max_dec_machines.csv (brake), and calc_vel_profile takes the min of the tyre
+# and the actuator limit separately in each direction -- see decel_machine_limit.py.
+#
+#   Do NOT put an actuator number in this column.  Before the decel limit was wired
+#   in, tph used ax_max for two different things at once (cap on forward acceleration
+#   AND the entire deceleration limit), so this column had to hold a compromise --
+#   3.40 -- between a 3.7 m/s2 drive limit and a 2.7 m/s2 brake limit, and was wrong
+#   in both directions.  That is fixed; the compromise is gone.
+#
+# ax_max = 7.0 m/s2 -- conservative longitudinal tyre planning limit.
+#
+#   It cannot be measured on this car.  Both longitudinal directions are actuator
+#   bound far below the tyre (+38 A drive / -10.4 A regen), so the longitudinal tyre
+#   limit is never approached and therefore never observed.  Measuring it requires
+#   raising the VESC current limits first -- at which point the asymmetry that
+#   motivated all of this disappears anyway.
+#
+# ay_max = 7.0 m/s2 -- conservative lateral planning limit.
+#   Taken as the ceiling of quasi-steady cornering only: |dwz/dt| < 1 rad/s2 and
+#   |ax| < 1 m/s2, n=552, max 12.01 m/s2.  mu_lat = 1.22.
+#
+#   This is NOT a measured tyre limit and must not be raised on the strength of
+#   these bags.  Two reasons:
+#   (a) `ay` here is v*wz, which is only the centripetal term.  The full relation is
+#       a_y = v_y_dot + v*wz, and on turn-in v_y_dot opposes it, so v*wz overstates
+#       a_y precisely where the raw data peak.  Unfiltered p99 is 15.1 and the
+#       max is 18.2, but every one of those samples is a turn-in / trail-braking
+#       transient (mean ax there is -5.0 m/s2).  Differentiating the PF path instead
+#       (v^2*kappa, no gyro involved) gives a p95 of 10.3-11.2, below the v*wz p95.
+#   (b) The car was tracking a global trajectory generated from the PREVIOUS ggv, so
+#       the cornering speeds in the bags are the ones that plan asked for.  Raising
+#       the limit from data collected under the old limit is circular.
+#
+#   Identification from tracking data can lower a limit credibly -- you can see an
+#   actuator pinned -- but it can never raise one, because the car never tried.
+#   A real tyre number needs a skidpad: constant radius, speed increased until it
+#   slides.  Until then use 7.0 for planning; 12.0 is only "demonstrated", not
+#   "available".
+#
+# Both columns are held constant with speed: no aero, and no speed trend in the
+# data over 1-6.5 m/s.
+0.00,7.00,7.00
+0.50,7.00,7.00
+1.00,7.00,7.00
+1.50,7.00,7.00
+2.00,7.00,7.00
+2.50,7.00,7.00
+3.00,7.00,7.00
+3.50,7.00,7.00
+4.00,7.00,7.00
+4.50,7.00,7.00
+5.00,7.00,7.00
+5.50,7.00,7.00
+6.00,7.00,7.00
+6.50,7.00,7.00
+7.00,7.00,7.00
+7.50,7.00,7.00
+8.00,7.00,7.00
+8.50,7.00,7.00
+9.00,7.00,7.00
+9.50,7.00,7.00
+10.00,7.00,7.00
+10.50,7.00,7.00
+11.00,7.00,7.00
+11.50,7.00,7.00
+12.00,7.00,7.00
+12.50,7.00,7.00
+13.00,7.00,7.00
+13.50,7.00,7.00
+14.00,7.00,7.00
+14.50,7.00,7.00
+15.00,7.00,7.00

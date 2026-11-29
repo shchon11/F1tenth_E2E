@@ -1,0 +1,160 @@
+sqp_avoidance_node:
+  ros__parameters:
+    # ===== 기능 선택 =====
+    # 전체 SQP 회피 출력을 켭니다. false이면 fresh empty path만 발행합니다.
+    enabled: true
+
+    # 정적 장애물을 optimization에 포함합니다. 현재 기본 운용 모드입니다.
+    enable_static_avoidance: true
+
+    # 동적 장애물을 vs/vd로 짧게 외삽합니다. 정적 다중 회피에서는 false를 권장합니다.
+    enable_dynamic_avoidance: false
+
+    # true: 검증된 정적 경로의 좌표와 속도를 그대로 재발행합니다.
+    #       최신 전체 obstacle set이 active route의 안전 여유를 침해할 때만 다시 풉니다.
+    # false: fresh input마다 SQP를 다시 풀며 committed fallback도 사용하지 않습니다.
+    # read-only 파라미터이므로 변경 후 node를 재시작해야 합니다.
+    commit_static_path_until_new_obstacle: true
+
+    # ===== 실행 주기와 planning 범위 =====
+    # planning/commit 재발행 주기 [Hz]. 높이면 반응은 빨라지지만 CPU 사용량이 증가합니다.
+    planning_rate_hz: 20.0
+
+    # ego 앞에서 장애물을 수집하는 거리 [m]. 너무 작으면 늦은 회피로 곡률 제한에 걸립니다.
+    lookahead_m: 9.0
+
+    # SQP가 최적화하는 lateral offset 변수 개수. 많을수록 정밀하지만 solve가 느려집니다.
+    optimization_points: 15
+
+    # 가장 먼 장애물을 지난 뒤 global line으로 복귀하는 기본 거리 [m].
+    # spliner와 같이 아래 speed scale을 곱해 실제 복귀 거리를 정합니다.
+    return_distance_m: 4.0
+
+    # speed scale = clamp(1 + ego_vs / global_max_v, lower, upper)
+    # 기본값이면 정지 시 3.0 m, global 최대속도 이상이면 최대 6.0 m입니다.
+    speed_scale_lower: 1.0
+    speed_scale_upper: 1.5
+
+    # 한 번에 계획할 수 있는 최대 길이를 track length의 비율로 제한합니다. 범위 (0, 1].
+    max_horizon_fraction: 0.8
+
+    # 발행 waypoint 간격 [m]. 작을수록 부드럽지만 메시지가 커집니다.
+    output_resolution_m: 0.1
+
+    # PCHIP 후 안전 검증 간격 [m]. output보다 촘촘해야 sample 사이 위반을 잘 찾습니다.
+    validation_resolution_m: 0.05
+
+    # 최종 dense PCHIP에서 허용할 track/장애물 bound 위반 [m]. solver constraint에는 적용하지 않습니다.
+    post_validation_bound_tolerance_m: 0.002
+
+    # 발행 가능한 경로 전체의 최소 길이 [m]. 너무 짧으면 global 복귀 구간이 부족합니다.
+    min_support_m: 2.0
+
+    # ===== Global Rejoin (rejoin-only solve) =====
+    # 장애물이 하나도 없으면 SQP는 원래 no_relevant_obstacles로 실패합니다.
+    # 다만 ego가 global line에서 크게 벗어나 있는 경우(충돌 / localization
+    # reset / 수동 재배치)에는, SQP가 이미 푸는 문제("d[0]=ego.d 에서 출발해
+    # d=0 으로 끝나되 corridor 를 벗어나지 않기")가 곧 복귀 경로 그 자체입니다.
+    # 이 한 가지 경우만 허용하며, track boundary / curvature / finite /
+    # dense post-validation 은 전부 그대로 적용됩니다.
+    # 일반 avoidance 동작은 전혀 바뀌지 않습니다.
+
+    # rejoin-only 경로의 종방향 길이 [m]. speed scale이 곱해집니다.
+    # return_distance_m 은 "장애물을 지난 뒤" 거리라 의미가 달라 분리했습니다.
+    global_rejoin_sqp_distance_m: 3.0
+
+    # 이 값보다 |ego_d| 가 작으면 rejoin-only solve를 시도하지 않습니다.
+    # state machine 의 같은 이름 파라미터와 맞춰 두는 것을 권장합니다.
+    global_rejoin_trigger_width_m: 0.6
+
+    # rejoin-only solve 를 시도할 최대 |ego_d| [m].
+    # "성공 보장 거리"가 아니라 "시도해볼 최대 거리"이며,
+    # 실제로는 track boundary 와 curvature 가 더 엄격한 제한이 됩니다.
+    global_rejoin_sqp_max_lateral_offset_m: 2.0
+
+    # ===== 차량 footprint와 안전 여유 =====
+    # 차량 전체 폭 [m]. constraint에는 절반인 0.1435 m가 사용됩니다.
+    vehicle_width_m: 0.30
+
+    # 차량 body와 track boundary 사이에 추가로 남길 여유 [m].
+    # 차량 중심 허용 범위 = boundary - vehicle_width_m/2 - 0.05 입니다.
+    # 키우면 안전하지만 좁은 구간이 infeasible해질 수 있습니다.
+    track_safety_margin_m: 0.08
+
+    # 차량 body와 장애물 edge 사이에 추가로 남길 여유 [m].
+    # 장애물 clearance = obstacle edge + vehicle_width_m/2 + 0.15 입니다.
+    obstacle_safety_margin_m: 0.15
+
+    # committed path 유지 검사에서 허용할 tracker 흔들림 [m].
+    # solve 당시 margin 일부만 소모하며 0 <= 값 < obstacle_safety_margin_m 이어야 합니다.
+    committed_path_clearance_hysteresis_m: 0.03
+
+    # state machine이 STATIC_AVOIDANCE를 벗어난 뒤 committed path와 warm start를
+    # 버리기까지 기다리는 연속 시간 [s].
+    # FSM이 1 cycle만 잠깐 다른 state를 publish해도 planner 내부 해가 통째로
+    # 사라지던 문제를 막습니다. 이 시간 안에 STATIC_AVOIDANCE로 돌아오면 유지합니다.
+    # 0.0이면 기존처럼 이탈 즉시 삭제합니다. finite하고 0 이상이어야 합니다.
+    # 주의: 이 값은 planner가 자기 해를 얼마나 오래 기억하는지만 정합니다.
+    # SQP가 경로를 못 주면 FSM은 이 값과 무관하게 즉시 TRAILING으로 감속합니다.
+    committed_path_clear_delay_s: 0.50
+
+    # ID가 달라도 같은 정적 장애물로 연결할 최대 Frenet 중심거리 [m].
+    # 같은 ID를 먼저 연결한 뒤, 남은 장애물을 이 거리 안에서 가까운 순서로 1:1 매칭합니다.
+    # 크게 하면 ID 변경과 tracker 흔들림에 강하지만 가까운 두 장애물을 합칠 수 있습니다.
+    # finite하고 0보다 커야 하며, 크기 변화는 이 판정에 사용하지 않습니다.
+    static_obstacle_association_distance_m: 0.80
+
+    # dynamic mode에서 obstacle의 vs/vd를 외삽할 시간 [s]. static에는 적용되지 않습니다.
+    dynamic_prediction_horizon_s: 0.15
+
+    # ===== 시작 연속성과 차량 geometry =====
+    # |vs|가 이 값보다 클 때만 start slope=vd/vs를 사용합니다 [m/s].
+    min_slope_speed_mps: 0.3
+
+    # PCHIP 시작 lateral slope |dd/ds|의 상한입니다. 값이 크면 급격한 진입을 허용합니다.
+    max_start_slope: 0.5
+
+    # 최종 Cartesian 경로가 만족해야 하는 최소 회전반경 [m]. 낮추면 급한 경로가 허용됩니다.
+    min_turning_radius_m: 0.2
+
+    # 선택 경로가 다음 global corner의 inside line일 때 raw global 속도에 곱하는 비율입니다.
+    # 최종 곡률 제한과 forward pass는 state machine이 담당합니다. 범위 [0, 1].
+    inside_line_velocity_scale: 0.9
+
+    # ===== 입력 freshness =====
+    # 각 입력이 이 시간보다 오래되면 새 solve를 중단합니다 [s].
+    frenet_timeout_s: 0.2
+    obstacle_timeout_s: 0.5
+    global_timeout_s: 1.0
+
+    # ===== warm-start와 목적함수 =====
+    # 이전 solution의 최신 constraint 위반이 이 값 이하일 때만 warm-start합니다 [m].
+    warm_start_max_violation_m: 0.05
+
+    # 작은 lateral offset, 2차/3차 차분, start slope를 각각 벌점화하는 가중치입니다.
+    # 절대 단위보다 네 값의 상대 비율이 중요합니다.
+    objective_offset_weight: 7.0
+    objective_smoothness_weight: 400.0
+    objective_jerk_weight: 200.0
+    objective_start_slope_weight: 1800.0
+
+    # ===== NLopt SLSQP 종료 조건 =====
+    # 목적함수/변수 수렴 허용치입니다. 작을수록 정밀하지만 solve 시간이 길어질 수 있습니다.
+    solver_ftol_abs: 0.3
+    solver_xtol_abs: 0.002
+
+    # 한 solve의 최대 evaluation 횟수와 wall-clock 제한 [s]입니다.
+    # 제한 종료 후보도 모든 equality와 후처리 검증을 통과한 경우에만 사용합니다.
+    solver_max_evaluations: 200
+    solver_time_limit_s: 0.06
+
+    # ===== 관측과 디버그 =====
+    # true이면 SQP path marker를 발행합니다. committed path는 DELETEALL 없이 유지됩니다.
+    publish_debug_markers: true
+    marker_topic: "/planner/avoidance/otwpnts/markers"
+
+    # state machine의 STATIC_AVOIDANCE 진입/종료를 감지하는 topic입니다.
+    state_topic: "/state"
+
+    # true이면 /planner/sqp/latency에 cycle latency [s]를 추가 발행합니다.
+    measure: false

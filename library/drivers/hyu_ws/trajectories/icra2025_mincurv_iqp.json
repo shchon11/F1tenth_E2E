@@ -1,0 +1,24 @@
+{
+ "course": "icra2025",
+ "track": "real:icra2025",
+ "safety_width_m": 0.7,
+ "team_safety_width_m": 0.9,
+ "failed_widths": [
+  {
+   "safety_width_m": 0.9,
+   "error": "ValueError: constraints are inconsistent, no solution"
+  },
+  {
+   "safety_width_m": 0.8,
+   "error": "ValueError: constraints are inconsistent, no solution"
+  }
+ ],
+ "optimizer": "TUM mincurv_iqp",
+ "waypoints": 950,
+ "length_m": 94.83197543225458,
+ "estimated_lap_s": 19.37300396318696,
+ "vx_min": 2.5288981879757,
+ "vx_max": 9.77962786752101,
+ "kappa_abs_max": 1.093703692989866,
+ "min_bound_m": 0.1
+}

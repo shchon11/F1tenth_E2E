@@ -1,0 +1,77 @@
+before_allright_controller:
+  ros__parameters:
+    t_clip_min: 1.3  # Increase for more stable startup
+    t_clip_max: 4.3 #5
+    m_l1: 0.47 #0.5       # Reduce speed dependency for smoother startup
+    q_l1: 0.35 #0.35        # Increase base lookahead distance
+    speed_lookahead: 0.28 #0.25 #0.1
+    lat_err_coeff: 1.0
+    # acc_scaler_for_steer_safe: 1.2
+    # dec_scaler_for_steer_safe: 0.9 
+    # acc_scaler_for_steer_aggressive: 1.1
+    acc_scaler_for_steer: 1.2
+    dec_scaler_for_steer: 0.9 
+
+    start_scale_speed: 7.0
+    end_scale_speed: 8.0
+    downscale_factor: 0.2
+
+    # increasing this to 0.20 AT MOST can make the car faster on the laptime but cut more corners
+    speed_lookahead_for_steer: 0.0 # safe/agg 0.0/0.175
+
+    # Startup blending controls
+    # If |profile_speed - speed_now| >= diff_threshold (m/s),
+    # If |profile_speed - speed_now| >= diff_threshold (m/s),
+    # apply blending: speed = deacc_gain * (speed + speed_now)
+    diff_threshold: 4.0
+    deacc_gain: 0.3
+
+    # UNICORN-derived stable L1 additions
+    curvature_factor: 0.145
+    future_constant: 0.05
+    wheelbase: 0.328
+    lambda_weight: 0.6
+    gamma_weight: 1.0
+    imu_yaw_rate_sign: 1.0
+    imu_prediction_timeout_s: 0.1
+
+    # REACTIVE_RECOVERY Disparity Extender / FTG parameters
+    scan_timeout_s: 0.25
+    disparity_steering_consistency_tolerance_rad: 0.01
+    minimum_disparity_control_point_distance_m: 0.05
+    ftg_max_lidar_dist: 4.0
+    ftg_max_speed: 2.0
+    ftg_track_width: 2.0 # 이거 /2로 free인지 아닌지 판단
+    ftg_front_fov_deg: 85.0 # 이러면 좌 40도 우 40도를 본다
+    ftg_smooth_deg: 1.0 # 이건 보통 그대로
+    ftg_disp_thresh: 0.5
+    ftg_bubble_m: 0.2 #0.3을 처음에 했는데 너무 크다. 0.15m + 0.15m로 한듯, 차 폭이 한 0.15m 되는듯
+    ftg_gap_depth_weight: 0.5 # gap_beams * (1 + weight * mean_range / ftg_max_lidar_dist) 이게 그 거리먼 gap 추가 보상
+    ftg_steer_ema: 0.0
+    ftg_max_steer: 0.4
+    ftg_controller_wheelbase: 0.328
+    ftg_compatibility_control_distance: 1.0
+
+    # STATIC_AVOIDANCE-only lookahead correction. Enable with
+    # overtake_control_mode:=lookahead_only.
+    t_clip_min_overtake: 1.0
+    overtake_lookahead_scale: 0.7
+
+    ## Acceleration Based Velocity Controller Parameters
+    vel_accel_mode: False
+    vel_ctr_p_gain: 8
+    vel_ctr_i_gain: 0
+    vel_ctr_d_gain: 0.5
+
+
+    ## Trailing Controller Parameters
+    allow_accel_trailing: False
+    trailing_mode: True #True = Distance, False = Time
+    prioritize_dyn: True
+    trailing_gap: 1.5 # Distance in meters or gap in seconds, depending on mode
+    trailing_vel_gain: 0.25
+    trailing_p_gain: 1
+    trailing_i_gain: 0.000
+    trailing_d_gain: 0.2
+    blind_trailing_speed: 1.5
+    trailing_target_timeout_s: 0.5

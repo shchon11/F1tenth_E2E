@@ -1,0 +1,110 @@
+/detect:
+  ros__parameters:
+    measure: false
+    from_bag: false
+    map_frame: map
+    detect:
+      rate: 40.0
+      viz_rate: 10.0
+      deskew: true
+      tf_lookup_timeout: 0.05 #scan stamp TF 대기 시간(초). 초과 시 해당 scan drop
+      tf_optional_lookup_timeout: 0.005 #odom TF 대기 시간(초). 초과 시 odom 근거만 skip
+      pitch_guard: false
+      max_pitch_delta_deg: 2.0
+      max_pitch_rate_degps: 30.0
+      pitch_recovery_scans: 3
+      imu_timeout: 0.05
+      lambda: 10.0
+      sigma: 0.03
+      min_2_points_dist: 0.05
+      # PROVISIONAL은 이제 한 면만 보인 LINE_LIKE 관측을 뜻한다.
+      provisional_aspect_ratio: 0.4
+      line_like_absolute_rms_residual: 0.012
+      line_like_relative_rms_residual: 0.06
+      line_like_absolute_max_residual: 0.025
+      line_like_relative_max_residual: 0.12
+      min_obs_size: 10
+      min_points_floor: 5
+      min_size_ref_dist: 3.0
+      cluster_merge_dist: 0.1
+      max_obs_size: 0.6
+      max_viewing_distance: 9.0
+      boundaries_inflation: 0.08
+      min_inside_ratio: 0.7
+      use_point_filter: true #벽 점, track 밖 점 먼저 분류
+      use_dual_stage: true  #ABD 이후 과분류 재병합
+      point_outside_tolerance: 0.03 #경계 바깥 점 허용 오차
+      wall_match_tolerance: 0.08 #예상 벽 점과 실제 벽 점 매칭 허용 오차
+      min_protrusion_depth: 0.15 #애매한 구간,
+      keep_ambiguous_points: false  #false면 애매한 구간 점 제거, true면 유지
+      candidate_run_max_index_gap: 1 #몇 개 beam까지 연속된 것으로 볼지
+      dual_stage_merge_dist: 0.10 #ABD 후 과분류 재병합 허용 거리
+      dual_stage_max_index_gap: 3 #재결합할 두 점이 laserscan에서 몇 개 beam 떨어져 있어도 되는지
+      interpolate_boundaries: true #장애물 양 옆 점 사이 점들 보간 여부
+      # 정상 크기 검출은 그대로 통과시키고, 고정 map wall의 직선 구간에 붙은
+      # 잔차가 먼저 시간적으로 확정된 경우에만 oversize 순간/짧은 공백을 복원.
+      wall_residual_anchor_enabled: true
+      wall_residual_min_clearance: 0.12
+      wall_residual_max_clearance: 0.30
+      wall_residual_max_axis_error_deg: 20.0
+      wall_residual_max_wall_turn_deg: 12.0
+      wall_residual_turn_sample_distance: 0.60
+      wall_residual_max_aspect_ratio: 0.45
+      wall_residual_min_anchor_size: 0.10
+      wall_residual_min_hits: 3
+      wall_residual_confirmation_time: 0.05
+      wall_residual_observation_gap: 0.25
+      wall_residual_max_s_std: 0.15
+      wall_residual_max_d_std: 0.06
+      wall_residual_association_s: 0.40
+      wall_residual_association_d: 0.12
+      wall_residual_oversize_s_margin: 0.45
+      wall_residual_max_oversize_size: 2.50
+      wall_residual_hold_time: 0.45
+      wall_residual_anchor_ttl: 120.0
+      # Beam-level DEBUG output is limited to the three serial obstacle regions.
+      debug_roi_s_centers: [1.867, 10.068, 20.149]
+      debug_roi_s_half_width: 0.8
+
+/tracking:
+  ros__parameters:
+    measure: false
+    map_frame: map
+    tracking:
+      rate: 40.0
+      viz_rate: 10.0
+      tf_optional_lookup_timeout: 0.005 #optional TF 대기 시간(초). scan당 1회만 조회
+      reprojection_max_position_error: 0.10 #frenet 재투영 왕복 오차 허용치(m)
+      reprojection_max_length_change_ratio: 0.20 #초과 시 track 전체 clear fallback
+      max_dist: 0.6
+      ttl_static_sec: 0.3
+      ttl_unclassified_sec: 0.5
+      ttl_dynamic_candidate_sec: 0.5
+      ttl_confirmed_opponent_sec: 4.0
+      min_nb_meas: 5
+      min_hits: 8 #20
+      anchor_confirmation_time: 0.5
+      classification_window: 3.0
+      static_confirmation_std_threshold: 0.25
+      anchor_release_distance_threshold: 0.30
+      dynamic_speed_threshold: 1.0
+      dynamic_speed_min_count: 8
+      early_motion_min_valid_speed_samples: 6
+      early_motion_median_forward_speed_threshold: 2.2
+      early_motion_forward_speed_threshold: 1.5
+      early_motion_min_forward_speed_samples: 6
+      early_motion_min_clean_forward_displacement: 0.40
+      early_motion_min_s_std: 0.14
+      track_merge_dist: 0.5
+      ttl_hidden_sec: 30.0
+      dist_infront: 8.0
+      publish_static: true
+      sigma_meas: 0.06
+      sigma_accel: 1.5
+      init_vel_std: 2.0
+      static_vel_std: 0.05
+      visibility_margin: 0.4
+      max_viewing_distance: 9.0
+      provisional_aspect_ratio: 0.4
+      line_pair_upgrade_window: 5
+      line_pair_upgrade_min_count: 3

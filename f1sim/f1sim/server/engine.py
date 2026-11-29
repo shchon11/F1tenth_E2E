@@ -212,12 +212,27 @@ class Engine:
                 return orig_ei(env_self, lag=lag, turn=turn, learner=learner, resp=resp, resp_nominal=resp_nominal,
                                resp_seed=resp_seed)
             _G.F1VecEnv.enable_ideal = _enable_ideal
+        # 다른 팀 스택 드라이버(`f1sim.drivers`): 실행기가 부르는 `learn.common.build_ego_driver`를 세션을 만드는 동안만 감싸
+        # 그 종류(hyu_ws)를 만든다. 학습 코드(learn/)는 고치지 않는다
+        from ..learn import common as _LC
+        orig_bed = _LC.build_ego_driver
+        track_name = track
+
+        def _build_ego_driver(env_, kind, weights="", options=None, rls=None, limits=None, estimated=True,
+                              stack_params=None):
+            if kind == "hyu_ws":
+                from ..drivers.hyu_ws.driver import build_ego as _hyu
+                return _hyu(env_, {"kind": kind, "options": dict(options or {})}, track_name)
+            return orig_bed(env_, kind, weights, options, rls=rls, limits=limits, estimated=estimated,
+                            stack_params=stack_params)
+        _LC.build_ego_driver = _build_ego_driver
         t0 = time.perf_counter()
         try:
             self.worker._build_hold(True)        # 이 프로세스에 다른 세션이 없음 -> CUDA 그래프 캡처 허용
             self.session = self.worker.build_session(cfg, 1)
         finally:
             self.worker._build_hold(False)
+            _LC.build_ego_driver = orig_bed
             _watch.viewer_config = orig
             _SPol.contract = orig_contract
             _M.nominal_lut = orig_lut
