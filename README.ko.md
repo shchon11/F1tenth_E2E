@@ -44,7 +44,7 @@ TENTH는 [RoboRacer](https://roboracer.ai)(옛 F1TENTH) 자율주행 레이싱 �
 - **실제 대회 코스 13개.** ICRA 2022부터 IFAC 2026까지. 고치고, 새로 만들고, 내 차의 주행 기록에서 가져옵니다.
 - **실제 부품이 있는 차고.** 2D LiDAR 25종, IMU 18종, 3D LiDAR 17종. 3D 포인트 클라우드를 바로 봅니다.
 - **계획을 실행하는 세 가지 방식.** 이상적인 차부터 실제 제어기와 차량 동역학까지.
-- **눈으로 보는 훈련.** 훈련 중인 모든 차, 곡선, 시험 점수. 이 PC든 원격 서버든.
+- **눈으로 보는 훈련.** 훈련 중인 모든 차, 진행 상황, 시험 점수. 이 PC든 원격 서버든.
 - **End-to-end 드라이버.** LiDAR를 넣으면 1초 궤적과 속도 프로파일이 나옵니다.
 
 <br>
@@ -78,13 +78,16 @@ TENTH는 [RoboRacer](https://roboracer.ai)(옛 F1TENTH) 자율주행 레이싱 �
 - **예선.** 차 한 대가 달립니다. 상자를 놓았다가 중간에 치웁니다. 점수는 연속 무충돌 바퀴 수, 그다음 최고 랩입니다.
 - **1대1.** 두 차가 코스 반대편에서 출발합니다. 각자 자기 출발선에서 랩을 잽니다. 목표 바퀴 수나 제한 시간까지 달립니다.
 
-세션이 끝나면 결과 화면과 바퀴 기록이 나옵니다. 리플레이로도 저장됩니다.
+세션을 불러오는 동안 준비 단계가 표시되고, 3·2·1을 센 뒤 출발합니다. 끝나면 결과 화면과 바퀴 기록이 나오고 리플레이로 저장됩니다.
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/media/readme/drive_quali.jpg" alt="코스에 상자가 놓인 예선"><br><sub>예선. 옅은 선이 드라이버의 현재 계획입니다.</sub></td>
-    <td width="33%"><img src="docs/media/readme/drive_setup_1v1.jpg" alt="레이스 준비 화면"><br><sub>준비: 코스, 드라이버, 차, 실행 방식, 상대, 상자.</sub></td>
-    <td width="33%"><img src="docs/media/readme/drive_result_1v1.jpg" alt="1대1 결과"><br><sub>5바퀴 본선의 결과.</sub></td>
+    <td width="50%"><img src="docs/media/readme/drive_setup_1v1.jpg" alt="레이스 준비 화면"><br><sub>준비: 코스, 드라이버, 차, 실행 방식, 방식, 상대, 상자.</sub></td>
+    <td width="50%"><img src="docs/media/readme/drive_prep.jpg" alt="세션 준비 중"><br><sub>준비 중. 세션을 불러오는 동안 지금 단계를 보여 줍니다.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/readme/drive_count.jpg" alt="3·2·1 출발"><br><sub>3·2·1 다음 출발. 상자가 놓인 예선입니다.</sub></td>
+    <td width="50%"><img src="docs/media/readme/drive_result_1v1.jpg" alt="1대1 결과"><br><sub>5바퀴 본선의 결과.</sub></td>
   </tr>
 </table>
 
@@ -100,9 +103,12 @@ TENTH는 [RoboRacer](https://roboracer.ai)(옛 F1TENTH) 자율주행 레이싱 �
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/media/readme/course_edit.jpg" alt="코스 편집"><br><sub><b>편집.</b> 호스를 끌어 옮기고, 끊고, 잇고, 바로 시험 주행합니다.</sub></td>
-    <td width="33%"><img src="docs/media/readme/course_generate.jpg" alt="코스 생성"><br><sub><b>생성.</b> 크기, 길이, 폭, 헤어핀 수를 넣으면 새 코스가 나옵니다.</sub></td>
-    <td width="33%"><img src="docs/media/readme/course_import.jpg" alt="주행 기록에서 가져오기"><br><sub><b>가져오기.</b> 실차 주행 기록이 코스가 됩니다. 차의 측정된 한계도 함께 읽습니다.</sub></td>
+    <td width="50%"><img src="docs/media/readme/courses_list.jpg" alt="코스 목록"><br><sub><b>고르기.</b> 코스를 고르고 달리기를 누릅니다.</sub></td>
+    <td width="50%"><img src="docs/media/readme/course_edit.jpg" alt="코스 편집"><br><sub><b>편집.</b> 호스, 상자, 출발선, 방향을 고치고 바로 시험 주행합니다.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/readme/course_generate.jpg" alt="코스 생성"><br><sub><b>생성.</b> 크기, 길이, 폭, 헤어핀 수를 넣으면 새 코스가 나옵니다.</sub></td>
+    <td width="50%"><img src="docs/media/readme/course_import.jpg" alt="주행 기록에서 가져오기"><br><sub><b>가져오기.</b> 실차 주행 기록이 코스가 됩니다. 차의 측정된 한계도 함께 읽습니다.</sub></td>
   </tr>
 </table>
 
@@ -133,7 +139,7 @@ TENTH는 [RoboRacer](https://roboracer.ai)(옛 F1TENTH) 자율주행 레이싱 �
 ### 실행 방식
 
 <p align="center">
-  <img src="docs/media/readme/exec_modes.jpg" width="72%" alt="준비 화면에서 실행 방식 고르기">
+  <img src="docs/media/readme/exec_modes.jpg" width="72%" alt="준비 화면. 넷째 줄이 실행 방식입니다">
 </p>
 
 드라이버는 계획을 냅니다. 그 계획이 어떻게 움직임이 되는지는 고를 수 있습니다.
@@ -155,18 +161,18 @@ TENTH는 [RoboRacer](https://roboracer.ai)(옛 F1TENTH) 자율주행 레이싱 �
 훈련 화면은 돌고 있는 훈련과 끝난 훈련을 읽습니다. 이 PC의 것도, 원격 서버의 것도 읽습니다.
 
 - **실시간 화면.** 훈련 중인 모든 차를 위에서 보거나 한 대를 따라가며 봅니다.
-- **곡선.** 속도, 분당 바퀴, 분당 접촉.
-- **시험 점수.** 체크포인트마다 대회 방식으로 채점한 점수.
+- **진행 상황.** 훈련마다 분당 바퀴, 속도, 최고 랩, 남은 시간.
+- **시험 점수.** 체크포인트마다 대회 규칙으로 채점한 점수를 기준 드라이버와 나란히 봅니다.
+- **비교.** 여러 훈련을 같은 점수로 비교합니다.
 - **체크포인트를 드라이버로.** 체크포인트를 등록하면 달리기에서 바로 달립니다.
 
-앱에서 새 훈련을 시작하는 기능은 예정입니다. 지금은 명령줄에서 시작합니다.
+훈련이 있는 곳(이 PC의 폴더나 원격 서버)은 `~/.config/tenth/training.yaml`에 적습니다. 형식은 `library/training.example.yaml`에 있습니다.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/media/readme/train_fleet.jpg" alt="같은 훈련을 위에서 본 화면"><br><sub>같은 훈련을 위에서 본 화면. 두 화면 모두 원격 서버에서 돌고 있는 훈련입니다.</sub></td>
-    <td width="50%"><img src="docs/media/readme/train_curves.jpg" alt="훈련 곡선"><br><sub>속도, 분당 바퀴, 분당 접촉.</sub></td>
-  </tr>
-</table>
+새 훈련은 앱이 명령을 만들어 줍니다. 앱에서 바로 시작하는 기능은 예정입니다.
+
+<p align="center">
+  <img src="docs/media/readme/train_scores.jpg" width="72%" alt="체크포인트별 시험 점수를 기준 드라이버와 비교한 그래프. 아래는 그 훈련의 차들을 실시간으로 본 화면">
+</p>
 
 <br>
 
@@ -230,8 +236,6 @@ HYU_WS는 실제 차에서 대회를 뛴 스택입니다. 그림 위쪽은 IFAC 
 **앱 설치.** 이 저장소를 받은 폴더에서 실행합니다.
 
 ```bash
-git submodule update --init external/f1tenth-racing-stack-ICRA22 external/korea_teams/KORA_K3
-
 ./setup.sh                           # 가상 환경, PyTorch, 시뮬레이터 패키지
 packaging/tenth/build.sh             # 커밋된 HEAD로 game/build/dist/TENTH/ 를 만듦
 
@@ -257,13 +261,11 @@ cp -r game/build/dist/TENTH ~/Applications/
 .venv/bin/python game/tools/tenth.py run
 ```
 
-**새로 받은 저장소에 더 필요한 것**
+**새로 받은 저장소에서**
 
-- **정책 체크포인트.** 모든 드라이버가 체크포인트 파일을 읽는데, 이 파일은 저장소에 없습니다. 지금은 Follow-the-Gap과 HYU_WS도 마찬가지입니다. 이 파일이 없으면 서버는 뜨지만 세션을 달릴 수 없습니다.
-- **IFAC 2026** 코스는 지도를 한 번 등록해야 합니다.
-  `mkdir -p ~/.f1sim/maps && cp -r library/course_maps/ifac2026_scan ~/.f1sim/maps/korea26_scan`
-- **ICRA 2022와 ICCAS 2025** 코스는 위의 서브모듈 두 개에서 지도를 읽습니다. 나머지 10개 코스는 더 필요한 것이 없습니다.
-- **IFAC 2026의 저장된 상자 배치**는 별도 자료입니다. 무작위 상자는 그 자료 없이 됩니다.
+- **Follow-the-Gap은 바로 달립니다.** 코스 13개의 지도는 모두 저장소에 들어 있습니다.
+- **학습된 드라이버는 체크포인트 파일이 있어야 합니다.** 이 파일은 저장소에 없습니다. 없으면 준비 화면에 체크포인트가 없다고 표시됩니다.
+- **상자.** 코스의 저장된 상자 배치가 이 PC에 없으면 무작위로 놓고, 준비 화면에 그렇게 알립니다.
 
 <br>
 

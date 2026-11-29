@@ -44,7 +44,7 @@ The same simulation core runs **1536 cars at once** on a GPU, which is how the d
 - **13 real competition courses**, from ICRA 2022 to IFAC 2026. Edit them, generate new ones, or import one from a recording of your own car.
 - **A garage with real parts.** 25 2D LiDARs, 18 IMUs and 17 3D LiDARs to fit, with a live 3D point cloud.
 - **Three ways to execute a plan**, from an ideal car to a real controller under full vehicle dynamics.
-- **Training you can watch.** Every car of a running job, its curves and its exam scores, on this PC or a remote server.
+- **Training you can watch.** Every car of a running job, its progress and its exam scores, on this PC or a remote server.
 - **An end-to-end driver.** LiDAR in, a one-second trajectory and speed profile out.
 
 <br>
@@ -80,13 +80,16 @@ Two session formats, both taken from how the events are actually run.
 - **Qualifying.** One car on the course. Boxes are placed, then removed part-way through. The score is the longest run of clean laps, then the best lap.
 - **Head-to-head.** Two cars start on opposite sides of the course. Each is timed from its own line, to a target lap count or a time limit.
 
-Every session ends in a result screen with a lap table, and is saved as a replay.
+A session shows its preparation stages while it loads, then starts on a 3-2-1 count. It ends in a result screen with a lap table and is saved as a replay.
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/media/readme/drive_quali.jpg" alt="Qualifying with a box on the course"><br><sub>Qualifying. The pale line is the driver's current plan.</sub></td>
-    <td width="33%"><img src="docs/media/readme/drive_setup_1v1.jpg" alt="Race setup"><br><sub>Setup: course, driver, car, execution, opponent, boxes.</sub></td>
-    <td width="33%"><img src="docs/media/readme/drive_result_1v1.jpg" alt="Head-to-head result"><br><sub>Result of a five-lap final.</sub></td>
+    <td width="50%"><img src="docs/media/readme/drive_setup_1v1.jpg" alt="Race setup"><br><sub>Setup: course, driver, car, execution, format, opponent, boxes.</sub></td>
+    <td width="50%"><img src="docs/media/readme/drive_prep.jpg" alt="Preparing a session"><br><sub>Preparing. The stage in progress is shown while the session loads.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/readme/drive_count.jpg" alt="The 3-2-1 start"><br><sub>3-2-1, then go. Here, qualifying with boxes on the course.</sub></td>
+    <td width="50%"><img src="docs/media/readme/drive_result_1v1.jpg" alt="Head-to-head result"><br><sub>Result of a five-lap final.</sub></td>
   </tr>
 </table>
 
@@ -102,9 +105,12 @@ All 13 courses come from maps of real events.
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/media/readme/course_edit.jpg" alt="Course editor"><br><sub><b>Edit.</b> Drag the hoses, cut and join them, then test-drive.</sub></td>
-    <td width="33%"><img src="docs/media/readme/course_generate.jpg" alt="Course generator"><br><sub><b>Generate.</b> Size, length, width and hairpins in; a new course out.</sub></td>
-    <td width="33%"><img src="docs/media/readme/course_import.jpg" alt="Import from a recording"><br><sub><b>Import.</b> A recording from a real car becomes a course, with the car's measured limits.</sub></td>
+    <td width="50%"><img src="docs/media/readme/courses_list.jpg" alt="Course list"><br><sub><b>Browse.</b> Pick a course and press Drive.</sub></td>
+    <td width="50%"><img src="docs/media/readme/course_edit.jpg" alt="Course editor"><br><sub><b>Edit.</b> Hoses, boxes, start line and direction, then a test drive.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/readme/course_generate.jpg" alt="Course generator"><br><sub><b>Generate.</b> Size, length, width and hairpins in; a new course out.</sub></td>
+    <td width="50%"><img src="docs/media/readme/course_import.jpg" alt="Import from a recording"><br><sub><b>Import.</b> A recording from a real car becomes a course, with the car's measured limits.</sub></td>
   </tr>
 </table>
 
@@ -135,7 +141,7 @@ What you fit is what the driver sees, including field of view, range, rate and n
 ### Execution modes
 
 <p align="center">
-  <img src="docs/media/readme/exec_modes.jpg" width="72%" alt="Choosing the execution mode in the setup screen">
+  <img src="docs/media/readme/exec_modes.jpg" width="72%" alt="The setup screen; execution is the fourth row">
 </p>
 
 A driver outputs a plan. How that plan becomes motion is your choice.
@@ -157,18 +163,18 @@ A driver outputs a plan. How that plan becomes motion is your choice.
 The Training screen reads running and finished jobs, on this PC or on a remote server.
 
 - **Live view** of every car in the job, from above or following one car.
-- **Curves** for speed, laps and contacts per minute.
-- **Exam scores** for each checkpoint, in the competition format.
+- **Progress** of each job: laps per minute, speed, best lap and time remaining.
+- **Exam scores** for each checkpoint under the event's rules, next to a reference driver.
+- **Compare** jobs on the same scores.
 - **Checkpoint to driver.** Register a checkpoint and race it in Drive.
 
-Starting a new job from the app is planned. Jobs are started from the command line for now.
+Where your jobs live, a local folder or a remote server, is set in `~/.config/tenth/training.yaml`. The format is in `library/training.example.yaml`.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/media/readme/train_fleet.jpg" alt="The same training job seen from above"><br><sub>The same job from above. Both views are of a job running on a remote server.</sub></td>
-    <td width="50%"><img src="docs/media/readme/train_curves.jpg" alt="Training curves"><br><sub>Speed, laps per minute, contacts per minute.</sub></td>
-  </tr>
-</table>
+For a new job the app builds the command. Starting it from the app is planned.
+
+<p align="center">
+  <img src="docs/media/readme/train_scores.jpg" width="72%" alt="Exam scores of a job's checkpoints against a reference driver, above a live view of its cars">
+</p>
 
 <br>
 
@@ -232,8 +238,6 @@ A small recurrent memory lets it remember what it has just driven past.
 **Install the app**, from a checkout of this repository:
 
 ```bash
-git submodule update --init external/f1tenth-racing-stack-ICRA22 external/korea_teams/KORA_K3
-
 ./setup.sh                           # virtualenv, PyTorch and the simulator package
 packaging/tenth/build.sh             # builds game/build/dist/TENTH/ from the committed HEAD
 
@@ -259,13 +263,11 @@ Settings live in `~/.config/tenth/config.yaml`.
 .venv/bin/python game/tools/tenth.py run
 ```
 
-**What a fresh checkout still needs**
+**On a fresh checkout**
 
-- **A policy checkpoint.** Every driver loads a checkpoint file that is not stored in this repository. For now this includes Follow-the-Gap and HYU_WS. Without it the server starts, but no session can be driven.
-- **IFAC 2026** needs its map registered once:
-  `mkdir -p ~/.f1sim/maps && cp -r library/course_maps/ifac2026_scan ~/.f1sim/maps/korea26_scan`
-- **ICRA 2022 and ICCAS 2025** read their maps from the two submodules above. The other ten courses need nothing extra.
-- **Saved box layouts** for IFAC 2026 are separate data. Random boxes work without them.
+- **Follow-the-Gap drives right away.** All 13 course maps are in the repository.
+- **Learned drivers need their checkpoint files**, which are not stored here. Without one, the setup screen says the checkpoint is missing.
+- **Boxes.** Where a course has no saved box layouts on this PC, boxes are placed at random and the setup screen says so.
 
 <br>
 

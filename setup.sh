@@ -115,9 +115,9 @@ if torch.cuda.is_available():
 else:
     print()
 import f1sim
-from f1sim import tracks
+from f1sim import maps
 print(f"     f1sim from {f1sim.__file__}")
-print(f"     {len(list(tracks.REAL))} measured maps in the catalogue")
+print(f"     {len(maps.REAL)} measured maps in the catalogue")
 try:
     from PyQt5 import QtWidgets          # noqa: F401
     print("     PyQt5 present: the console will run")
