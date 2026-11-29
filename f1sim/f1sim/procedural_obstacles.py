@@ -1549,6 +1549,24 @@ class ProceduralObstacles:
             sd = torch.where(torch.gather(slot_mask, 1, idx), sd, torch.full_like(sd, float("inf")))
         return sd.min(1).values
 
+    def slot_clearance(self, xy: torch.Tensor, eid: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """(n, C) metres from each point of `xy` (n, 2) to each layout slot's prop -- `clearance`'s measure per slot, not
+        culled, `inf` where a slot holds no live prop. (2026-11-29, plan_rl recipe net.critic_plus) the closest a car came to
+        *that* box, for the critic's box-encounter history"""
+        from .prop_math import _slot_is_live, _to_world
+        n_pts = xy.shape[0]
+        if eid is None:
+            eid = torch.arange(n_pts, device=xy.device) % self.p_poses.shape[0]
+        poses, pn, pd, zlo, zhi = self.slots(eid)
+        C = pn.shape[1]
+        flat = lambda a: a.reshape(n_pts * C, *a.shape[2:])
+        nw, dw = _to_world(flat(pn), flat(pd), flat(poses))
+        valid = flat(pn).pow(2).sum(-1) > 0.5
+        live = _slot_is_live(flat(pn), flat(zlo), flat(zhi))
+        sd = (nw * xy.repeat_interleave(C, 0)[:, None, :]).sum(-1) - dw
+        sd = torch.where(valid, sd, torch.full_like(sd, -float("inf"))).max(1).values
+        return torch.where(live, sd, torch.full_like(sd, float("inf"))).view(n_pts, C)
+
     def stats(self) -> Dict[str, float]:
         draws, pieces, dropped, missed = (float(x) for x in self._stat.tolist())
         return {"draws": draws, "pieces_per_layout": pieces / max(draws, 1.0),

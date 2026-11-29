@@ -8,7 +8,9 @@
   - critic 전용 입력(`critic_cols`): 트랙을 따라 앞의 상자 K개(critic의 기존 상자 칸 `track_boxes`와 같은 순서)마다 지난 결과(안 닿음 /
     스침 / 세게, 원-핫; 모두 0 = 만난 적 없음)와 지난 뒤 시간(/ time_scale, 1에서 자름). actor에는 절대 주지 않음.
   - 측정(`stats`): "직전 만남에서 닿은 상자를 다시 만나는" 사건 수(만남 시작 중 직전 결과가 스침·세게인 것)와, 그런 상자가 트랙 따라
-    `approach_m` 앞 안에 있는 결정의 몫(다시 만남에 다가가는 결정)."""
+    `approach_m` 앞 안에 있는 결정의 몫(다시 만남에 다가가는 결정).
+  - (2026-11-29 구조 심사, 레시피 net.critic_plus) `step`에 차-상자 참 여유를 주면 만남마다 가장 좁은 여유와 이 판의 만난 횟수도 남김
+    (`critic_cols_plus`: 같은 K개 상자, 같은 순서). 안 주면 나머지는 그대로."""
 from __future__ import annotations
 
 from typing import Dict
@@ -27,6 +29,11 @@ class BoxHistory:
         self.t_since = torch.full((self.Bl, self.C), 1e6, device=self.dev)               # [s] since it ended
         self.in_enc = torch.zeros(self.Bl, self.C, dtype=torch.bool, device=self.dev)
         self.cur = torch.zeros(self.Bl, self.C, dtype=torch.long, device=self.dev)       # the encounter in progress
+        # (2026-11-29, architecture review; recipe net.critic_plus) when `step` is given the clearances: the smallest clearance
+        # [m] of the last finished encounter, of the one in progress, and the encounters finished with each box this episode
+        self.last_clr = torch.full((self.Bl, self.C), float("inf"), device=self.dev)
+        self.cur_clr = torch.full((self.Bl, self.C), float("inf"), device=self.dev)
+        self.n_met = torch.zeros(self.Bl, self.C, device=self.dev)
         self.reset_counts()
 
     def reset_counts(self) -> None:
@@ -40,13 +47,31 @@ class BoxHistory:
         self.cur = torch.where(m, torch.zeros_like(self.cur), self.cur)
         self.in_enc = self.in_enc & ~m
         self.t_since = torch.where(m, torch.full_like(self.t_since, 1e6), self.t_since)
+        self._forget_clr(m)
+
+    def _forget_clr(self, m: torch.Tensor) -> None:
+        """the clearance history of the (row, box) pairs in the mask `m` (broadcast to (Bl, C)) forgotten"""
+        self.last_clr = torch.where(m, torch.full_like(self.last_clr, float("inf")), self.last_clr)
+        self.cur_clr = torch.where(m, torch.full_like(self.cur_clr, float("inf")), self.cur_clr)
+        self.n_met = torch.where(m, torch.zeros_like(self.n_met), self.n_met)
 
     @torch.no_grad()
     def step(self, ds: torch.Tensor, live: torch.Tensor, pos: torch.Tensor, car_xy: torch.Tensor, prop_on: torch.Tensor,
-             prop_hard: torch.Tensor, restarted: torch.Tensor, count: torch.Tensor) -> None:
+             prop_hard: torch.Tensor, restarted: torch.Tensor, count: torch.Tensor, clr: torch.Tensor = None) -> None:
         """one decision, after it was driven: `ds` (Bl, C) along-track distance ahead, `live` (Bl, C), `pos` (Bl, C, 2) box
         centres, `car_xy` (Bl, 2), `prop_on` / `prop_hard` (Bl,) a box contact began in this decision / a hard one, `restarted`
-        (Bl,) the row began a new episode in it, `count` (Bl,) rows whose events are counted (the ordinary races)"""
+        (Bl,) the row began a new episode in it, `count` (Bl,) rows whose events are counted (the ordinary races). `clr` (Bl, C)
+        (recipe net.critic_plus): the car's true clearance to each box now [m] -- each encounter's smallest is kept
+        (`critic_cols_plus`); None = not kept (everything else the same)"""
+        if clr is not None:
+            # the encounter's smallest clearance over its decisions (those with the car within `near_m` of the box's centre)
+            d_ = (pos - car_xy[:, None, :]).norm(dim=-1)
+            near_ = live & (d_ < self.near)
+            self.cur_clr = torch.where(near_ & ~self.in_enc, clr,
+                                       torch.where(near_, torch.minimum(self.cur_clr, clr), self.cur_clr))
+            end_ = self.in_enc & ~near_
+            self.last_clr = torch.where(end_, self.cur_clr, self.last_clr)
+            self.n_met = self.n_met + end_.float()
         d = (pos - car_xy[:, None, :]).norm(dim=-1)
         near = live & (d < self.near)
         # the box a contact of this decision belongs to: the nearest live one within reach
@@ -80,6 +105,8 @@ class BoxHistory:
         gone = ~live
         self.last = torch.where(gone, torch.zeros_like(self.last), self.last)
         self.in_enc = self.in_enc & live
+        if clr is not None:
+            self._forget_clr(gone)
         self.reset_rows(restarted)
 
     def critic_cols(self, ds: torch.Tensor, live: torch.Tensor, R: float, K: int) -> torch.Tensor:
@@ -92,6 +119,24 @@ class BoxHistory:
         order = torch.where(lv, ds, torch.full_like(ds, 1e6)).argsort(1)
         blk = blk.gather(1, order[..., None].expand(-1, -1, 4))
         out = torch.zeros(self.Bl, K, 4, device=self.dev)
+        n = min(K, self.C)
+        out[:, :n] = blk[:, :n]
+        return out.reshape(self.Bl, -1)
+
+    #: `critic_cols_plus`: an encounter's smallest clearance is clipped to [CLR_LO, CLR_HI] m; a box never met reads CLR_HI
+    #: (the architecture review's critic test: -0.5 .. 1.0, unmet 1.0); the count is min(n, N_MAX) / N_MAX
+    CLR_LO, CLR_HI, N_MAX = -0.5, 1.0, 5.0
+
+    def critic_cols_plus(self, ds: torch.Tensor, live: torch.Tensor, R: float, K: int) -> torch.Tensor:
+        """(Bl, K*2) (recipe net.critic_plus; `step` given the clearances): for the same K boxes in the same order as
+        `critic_cols` -- the smallest clearance of the last encounter with it [m] and how many encounters with it this episode.
+        Zeros where no box. The critic's only, never an actor input"""
+        lv = live & (ds > -1.0) & (ds <= R)
+        clr = torch.where(self.n_met > 0, self.last_clr.clamp(self.CLR_LO, self.CLR_HI), torch.full_like(self.last_clr, self.CLR_HI))
+        blk = torch.stack([clr, self.n_met.clamp(max=self.N_MAX) / self.N_MAX], 2) * lv[..., None].float()
+        order = torch.where(lv, ds, torch.full_like(ds, 1e6)).argsort(1)
+        blk = blk.gather(1, order[..., None].expand(-1, -1, 2))
+        out = torch.zeros(self.Bl, K, 2, device=self.dev)
         n = min(K, self.C)
         out[:, :n] = blk[:, :n]
         return out.reshape(self.Bl, -1)

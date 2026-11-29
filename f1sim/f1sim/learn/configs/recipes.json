@@ -252,5 +252,28 @@
       "after_hit_s": 9.0,
       "empty_m": 10.0
     }
+  },
+  "p1_base2": {
+    "_doc": "(2026-11-29 구조 심사 docs/pm/arch-review-2026-11-29/REPORT.md) p1_base_est + critic만 바꿈(탑재 비용 0): 머리를 잔차 1024x4 + LayerNorm으로, 특권 입력 추가(지금 따르는 계획 10점과 차의 벽·상자까지 참 여유, 앞 상자 3개의 지난 만남 최소 여유·만난 횟수). 근거: 실차 방식 기록에서 세게 닿기 0.3-1.5 s 전 잃은 return 중 값에 든 몫이 지금 크기 3 %, 크게 14 %, 특권 추가 17-18 %. 계획은 그 결정이 아니라 직전 결정의 것(값이 행동에 기대면 PPO의 기준선이 아님).",
+    "extends": "p1_base_est",
+    "net": {
+      "critic_head": "res",
+      "critic_head_width": 1024,
+      "critic_head_blocks": 4,
+      "critic_plus": true
+    }
+  },
+  "p1_base2_enc": {
+    "_doc": "(2026-11-29 구조 심사) p1_base2 + actor·critic 스캔 인코더를 가벼운 잔차 1D 합성곱으로(첫 단계 보폭 1, 32-64-64-128-128, 단계마다 잔차 블록 1개, GroupNorm; 1.1 M, 194 MFLOP). 근거: 기록된 스캔의 지도학습 읽어내기에서 앞 2-8 m 상자 옆 끝 오차 지금 인코더 9-14 cm -> 5-9 cm(지금 통과 여유 중앙 11-13 cm와 같은 크기). 처음부터 학습(기존 체크포인트 --init 불가). enc_chunk: 인코더를 이만큼씩 나눠 계산(기울기 계산 때는 활성값을 다시 계산; RTX 4070 SUPER에서 128개씩이 가장 빠르고 0.5 GB).",
+    "extends": "p1_base2",
+    "net": {
+      "actor_scan_encoder": "res",
+      "critic_scan_encoder": "res",
+      "critic_head": "res",
+      "critic_head_width": 1024,
+      "critic_head_blocks": 4,
+      "critic_plus": true,
+      "enc_chunk": 128
+    }
   }
 }

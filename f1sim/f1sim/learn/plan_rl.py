@@ -59,6 +59,7 @@ from .plan_policy import Actor, Critic, PlanObs, plan_world, tanh_logp, PT_IDX, 
     roll_shift_c, commit_masks, tanh_logp_m
 from .plan_policy import PlanObs3, FORMAT3, STATE_DIM3, plan3_models, PRED_N, PRED_SCALE, PRED_OUT, PRED_W_POSE, PRED_W_HEAD, \
     pred_zigzag, PC_N, PC_SCALE
+from .plan_policy import scan_encoder_of, set_enc_chunk
 from .. import plan_steps3 as P3
 from ..gym_env import PRIV_V2_PROP_KEYS, PRIV_V2_PROP_SLOTS
 from .plan_reward import CONTACT_S, CONTACT_S_PER_MPS, PlanReward, SEEN_S, T_REF, ww_totals
@@ -114,6 +115,31 @@ def box_along(env, goal, lid: torch.Tensor):
     L = goal.lap[tid].float()[:, None]
     ds = torch.remainder(r_car[:, None] - r_box + 0.5 * L, L) - 0.5 * L     # ahead along the track, in (-L/2, L/2]
     return ds, (po.p_sid[lid] >= 0) & torch.isfinite(ds), pos
+
+
+#: (2026-11-29, architecture review; recipe net.critic_plus) the critic's true clearances [m] are clipped to this range (the
+#: review's critic test: -1 .. 3)
+CP_LO, CP_HI = -1.0, 3.0
+CP_DIM = 2 * (PS.N_STEP + 1)                     # the plan's 10 points and the car, to the walls and to the boxes
+
+
+def critic_plus_cols(env, lid: torch.Tensor, plan_xy: torch.Tensor, car_r: float) -> torch.Tensor:
+    """(B_l, CP_DIM) the critic's true clearances (recipe net.critic_plus; never an actor input): to the walls at the plan in
+    force's 10 points (`plan_xy` (B_l, 10, 2), world -- the plan drawn at the decision before: this decision's own plan would
+    make the value depend on the action it scores) and at the car, then the same to the nearest box -- the distance field /
+    the box's faces minus `car_r`, clipped to CP_LO..CP_HI (no box: CP_HI)"""
+    st = env.sim.state[lid].float()
+    pts = torch.cat([plan_xy.float(), st[:, None, :2]], 1)                           # (B_l, 11, 2)
+    Bl, n = pts.shape[:2]
+    flat = pts.reshape(-1, 2)
+    w = env.sim.track.sample_edt(flat, env.sim.tid[lid].repeat_interleave(n)).float().view(Bl, n) - car_r
+    po = env.procedural
+    if po is not None and po.C > 0:
+        b = po.clearance(flat, env.sim.eid[lid].repeat_interleave(n)).float().view(Bl, n) - car_r
+        b = torch.nan_to_num(b, posinf=CP_HI)
+    else:
+        b = torch.full_like(w, CP_HI)
+    return torch.cat([w, b], 1).clamp(CP_LO, CP_HI)
 
 
 def boxes_in_view(env, lid: torch.Tensor, pos: torch.Tensor, live: torch.Tensor, mount_x: float, rmax: float,
@@ -816,7 +842,8 @@ def widen_critic_state(c_sd: dict, s0: int, n: int) -> dict:
     for k_, fill in (("norm.mean", 0.0), ("norm.var", 1.0)):
         v_ = c_sd[k_]
         out[k_] = torch.cat([v_[:s0], torch.full((n,), fill, dtype=v_.dtype, device=v_.device), v_[s0:]])
-    out["mlp.0.weight"] = zero_cols(c_sd["mlp.0.weight"], ENC_OUT + int(s0), n)
+    w0 = "mlp.0.weight" if "mlp.0.weight" in c_sd else "head.inp.weight"      # (2026-11-29) the residual head's first layer
+    out[w0] = zero_cols(c_sd[w0], ENC_OUT + int(s0), n)
     return out
 
 
@@ -840,6 +867,9 @@ def init_actor(actor, sd0: dict) -> str:
     parent's state wherever the state is read (`widen_state`), its statistics mean 0 / variance 1 -- the fork's outputs do
     not depend on those inputs until their weights move"""
     sd = dict(sd0)
+    if scan_encoder_of(sd0) != getattr(actor, "scan_enc", "conv"):
+        raise ValueError(f"--init: the checkpoint's scan encoder is {scan_encoder_of(sd0)}, the actor's "
+                         f"{getattr(actor, 'scan_enc', 'conv')}; train from scratch")
     if "pc_geom" in sd0 and not getattr(actor, "pred_clear", False):
         raise ValueError("--init: the checkpoint's trunk reads the plan clearances: add --pred-clear")
     if getattr(actor, "pred_clear", False):
@@ -886,7 +916,15 @@ RECIPES = os.path.join(os.path.dirname(__file__), "configs", "recipes.json")
 #: what a recipe's sections set, and the old behaviour without one (every run before 2026-11-29)
 RECIPE_DEFAULTS = dict(exec="ideal", exec_config="", exec_nominal=False, prev_plan_in="off", plan_start="estimate",
                        std_param="max", mean_bound=0.0, session=None, reenc=None, box_hist=None, recipe_dict=None,
-                       lap_reward=None, monitor=None, contact_lg=None)
+                       lap_reward=None, monitor=None, contact_lg=None,
+                       # (2026-11-29, architecture review; recipe section "net") the networks' structure options
+                       actor_enc="conv", critic_enc="conv", critic_head="mlp", critic_head_width=1024, critic_head_blocks=4,
+                       critic_plus=False, enc_chunk=0)
+#: recipe "net" keys -> (args field, type)
+RECIPE_NET = {"actor_scan_encoder": ("actor_enc", str), "critic_scan_encoder": ("critic_enc", str),
+              "critic_head": ("critic_head", str), "critic_head_width": ("critic_head_width", int),
+              "critic_head_blocks": ("critic_head_blocks", int), "critic_plus": ("critic_plus", bool),
+              "enc_chunk": ("enc_chunk", int)}
 
 
 def apply_recipe(args, ap=None) -> str:
@@ -917,9 +955,20 @@ def apply_recipe(args, ap=None) -> str:
             seen.add(base)
             rec = {**allr[base], **{k: v for k, v in rec.items() if k != "_doc"}, "_doc": rec.get("_doc", "")}
     args.recipe_dict = rec
-    known = {"_doc", "exec", "actor", "session", "reencounter", "box_history", "reward", "monitor", "contact_lagrange"}
+    known = {"_doc", "exec", "actor", "session", "reencounter", "box_history", "reward", "monitor", "contact_lagrange", "net"}
     if set(rec) - known:
         return f"--recipe {name}: unknown sections {sorted(set(rec) - known)}"
+    net = rec.get("net") or {}
+    if set(net) - set(RECIPE_NET) - {"_doc"}:
+        return f"--recipe {name}: net has unknown keys {sorted(set(net) - set(RECIPE_NET) - {'_doc'})}"
+    for k, (field, typ) in RECIPE_NET.items():
+        if k in net:
+            setattr(args, field, typ(net[k]))
+    from .plan_policy import SCAN_ENCODERS, CRITIC_HEADS
+    if args.actor_enc not in SCAN_ENCODERS or args.critic_enc not in SCAN_ENCODERS or args.critic_head not in CRITIC_HEADS:
+        return f"--recipe {name}: net scan encoders one of {SCAN_ENCODERS}, critic_head one of {CRITIC_HEADS}"
+    if args.enc_chunk < 0 or args.critic_head_width < 1 or args.critic_head_blocks < 1:
+        return f"--recipe {name}: net enc_chunk >= 0, critic_head_width / blocks >= 1"
     sets = {}                                                   # existing flags the recipe sets
     ex = rec.get("exec")
     if ex:
@@ -974,6 +1023,20 @@ def p1_resolve(args) -> str:
             setattr(args, k, v)
     resp = getattr(args, "exec", "ideal") == "response"
     new = args.prev_plan_in == "on" or args.plan_start == "command" or args.std_param != "max" or args.mean_bound > 0
+    # (2026-11-29, architecture review) the networks' structure options (recipe "net")
+    if args.actor_enc != "conv" and args.format != "v2":
+        return "--recipe net.actor_scan_encoder: --format v2 only (Actor2)"
+    if args.critic_plus and not (args.box_hist is not None and args.box_hist.get("critic_input") and args.box_range > 0):
+        return ("--recipe net.critic_plus: with box_history.critic_input and --box-range (its box encounters follow the critic's "
+                "boxes along the track)")
+    if args.critic_head != "mlp" and getattr(args, "term_split", ""):
+        return "--recipe net.critic_head res: not with --term-split (it copies the 256 x 2 head)"
+    if args.init and args.format == "v2":
+        from .plan_policy import scan_encoder_of
+        ck0 = torch.load(args.init, map_location="cpu", weights_only=False)
+        if scan_encoder_of(ck0["actor"]) != args.actor_enc:
+            return (f"--init: the checkpoint's scan encoder is {scan_encoder_of(ck0['actor'])}, this run's "
+                    f"{args.actor_enc}; train from scratch")
     if args.session is not None or args.reenc is not None or args.box_hist is not None:
         if args.format != "v2" or args.session_groups or args.level_replay > 0:
             return "--recipe session / re-encounter / box history: --format v2, without --session-groups / --level-replay"
@@ -2218,6 +2281,19 @@ def main(argv=None):
                 return torch.cat([_priv_bh(), bh.critic_cols(_ds, _lv, args.box_range, PRIV_V2_PROP_SLOTS)], 1)
             print(f"[plan_rl] critic 전용 입력(--recipe): 앞 상자 {PRIV_V2_PROP_SLOTS}개의 지난 만남 결과(안 닿음/스침/세게)와 지난 뒤 시간",
                   flush=True)
+    cp_r = 0.5 * car_dims[1]                                       # (recipe net.critic_plus) the car's half width [m]
+    if args.critic_plus:
+        # (2026-11-29, architecture review) the critic only: true clearances of the plan in force and of the car, and per box
+        # ahead (the order of its box columns) its last encounter's smallest clearance and the encounters this episode
+        _priv_cp = priv_h
+
+        def priv_h():
+            _ds, _lv, _ = box_along(env, pr.goal, lid)
+            return torch.cat([_priv_cp(), critic_plus_cols(env, lid, obs.plan_xy, cp_r),
+                              bh.critic_cols_plus(_ds, _lv, args.box_range, PRIV_V2_PROP_SLOTS)], 1)
+        print(f"[plan_rl] critic 전용 입력 추가(--recipe net): 지금 따르는 계획(직전 결정의 것) 10점과 차의 벽·상자까지 참 여유 "
+              f"{CP_DIM}칸(차 반폭 {cp_r:.3f} m 뺌, {CP_LO:g}..{CP_HI:g} m로 자름), 앞 상자 {PRIV_V2_PROP_SLOTS}개의 지난 만남 최소 여유·만난 "
+              f"횟수 {2 * PRIV_V2_PROP_SLOTS}칸", flush=True)
     if args.lap_reward is not None:                                # (recipe) the lap bonus per reference length
         drv.lap_ref = float(args.lap_reward["ref_m"])
         _Ls = pr.goal.lap.float()
@@ -2419,7 +2495,8 @@ def main(argv=None):
                     pace_floor=args.pace_floor, line_shifts=args.line_shifts, pred_opp=args.pred_opp,
                     pred_smooth=pred_smooth, pred_kin=pred_kin, pred_clear=pc_on,
                     pc_geom=(car_dims[0], car_dims[1], args.plan_car_margin) if pc_on else None,
-                    intent=args.intent, intent_trunk=bool(args.intent) and args.intent_trunk) if v2
+                    intent=args.intent, intent_trunk=bool(args.intent) and args.intent_trunk,
+                    **({"scan_enc": args.actor_enc} if args.actor_enc != "conv" else {})) if v2
              else Actor(obs.beams, std0=args.std0)).to(dev)
     if intent_on:
         # the intents' start in metres (a checkpoint with intents, --init, keeps its own: `init_actor` loads them over this)
@@ -2527,7 +2604,19 @@ def main(argv=None):
     line_on = pace_on and getattr(actor, "pace_kind", "cap") == "line"
     if line_on and not tailc:
         raise SystemExit("--line-shifts needs --tail-consistency (the loss rolls the plan from the decision's speed and steering)")
-    critic = Critic(obs.beams, priv_dim, state_dim=int(obs.state().shape[1])).to(dev)
+    critic = Critic(obs.beams, priv_dim, state_dim=int(obs.state().shape[1]),
+                    **({"enc": args.critic_enc} if args.critic_enc != "conv" else {}),
+                    **({"head": args.critic_head, "head_width": args.critic_head_width, "head_blocks": args.critic_head_blocks}
+                       if args.critic_head != "mlp" else {})).to(dev)
+    if args.actor_enc != "conv" or args.critic_enc != "conv" or args.critic_head != "mlp":
+        # (2026-11-29, recipe "net") the residual scan encoders run their batches in chunks (the gradient pass checkpointed)
+        n_gc = set_enc_chunk(actor, args.enc_chunk) + set_enc_chunk(critic, args.enc_chunk)
+        _np = lambda m_: sum(p_.numel() for p_ in m_.parameters()) / 1e6
+        print(f"[plan_rl] 망 구조(--recipe net): actor 스캔 인코더 {args.actor_enc}, critic 스캔 인코더 {args.critic_enc}, critic 머리 "
+              + (f"잔차 {args.critic_head_width}x{args.critic_head_blocks} + LayerNorm" if args.critic_head == "res" else "256x2 tanh")
+              + f"; 매개변수 actor {_np(actor):.2f} M (인코더 {_np(actor.enc):.2f} M), critic {_np(critic):.2f} M"
+              + (f"; 인코더는 {args.enc_chunk}개씩 나눠 계산(기울기 계산 때는 활성값 다시 계산, {n_gc}개 인코더)" if n_gc and args.enc_chunk
+                 else ""), flush=True)
     if args.init:
         # 11-09: every v3 run from scratch learned to stand still (the lagging car crashed while learning to drive); v3's
         # commands take v2's step sizes, so a v2 policy's outputs mean the same commands -- start from one, RL on from there
@@ -2552,7 +2641,11 @@ def main(argv=None):
             print("[plan_rl] 상대 차 예측 머리를 매끈한 길(지금 자세 + 속도·곡률)로 바꿈: encoder와 '있음' 갈래는 그대로, 위치 출력은 새로, "
                   "plan이 읽는 예측 점 20칸은 0에서 시작", flush=True)
         enc = {k_[4:]: v_ for k_, v_ in ck0["critic"].items() if k_.startswith("enc.")}
-        critic.enc.load_state_dict(enc)
+        if scan_encoder_of(ck0["critic"]) == args.critic_enc:
+            critic.enc.load_state_dict(enc)
+        else:                                               # (recipe net) another kind of encoder: the critic's starts fresh
+            print(f"[plan_rl] critic 스캔 인코더는 새로 시작 (checkpoint {scan_encoder_of(ck0['critic'])}, 이번 {args.critic_enc})",
+                  flush=True)
         if args.init_critic:
             c_sd = ck0["critic"]
             if cc_fork:
@@ -3256,8 +3349,11 @@ def main(argv=None):
                     # each box's encounters: their results (the critic's history input) and the re-encounter counts
                     _dc = (env.sim.contact_counts[lid] - bh_c0).clamp_min(0)
                     _ds, _lv, _pos = box_along(env, pr.goal, lid)
+                    # (recipe net.critic_plus) the car's true clearance to each box, for each encounter's smallest
+                    _bcl = ((env.procedural.slot_clearance(env.sim.state[lid, :2].float(), env.sim.eid[lid]) - cp_r)
+                            if args.critic_plus else None)
                     bh.step(_ds, _lv, _pos, env.sim.state[lid, :2].float(), _dc[:, 1] > 0, _dc[:, 4] > 0, out["restarted"],
-                            torch.ones(Bl, dtype=torch.bool, device=dev))
+                            torch.ones(Bl, dtype=torch.bool, device=dev), clr=_bcl)
                     if mon is not None:                            # (recipe) is the car slowing down for the boxes
                         _st = env.sim.state[lid].float()
                         _c, _s = torch.cos(_st[:, 2])[:, None], torch.sin(_st[:, 2])[:, None]
@@ -4594,6 +4690,8 @@ def main(argv=None):
                "line3_ready": (int((env.procedural.l3_nw > 0).sum()) if (online_on and env.procedural.l3_nw is not None) else None),
                "dist_world": args.dist_world, "decisions_all": n_all if dist is not None else None,
                "actor_checksum": float(torch.cat([p_.detach().reshape(-1) for p_ in actor.parameters()]).double().abs().sum()),
+               # (2026-11-29) the critic's too: --dist-world keeps every process's weights equal (the residual head / encoders)
+               "critic_checksum": float(torch.cat([p_.detach().reshape(-1) for p_ in critic.parameters()]).double().abs().sum()),
                "laps_per_min": float(stats["lap"][ordm].sum()) / mins, "speed": float(speed_sum[ordm].mean()) / T,
                "stopped": float(stop_sum[ordm].mean()) / T, "contacts_wall_per_min": float(dc[0]) / mins,
                "stall_s_per_min": float((pr.stall_time - st0)[ordm].sum()) / mins,
