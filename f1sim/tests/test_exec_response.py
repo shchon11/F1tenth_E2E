@@ -472,6 +472,25 @@ def test_recipe_p1_a10_changes_only_its_three_things():
     assert (a10.session, a10.box_hist, a10.lap_reward, a10.mean_bound) == (a9.session, a9.box_hist, a9.lap_reward, a9.mean_bound)
 
 
+def test_first_step_speed_noise_reaches_the_led_command_whole():
+    """(11-30) the plan's speed outputs are per-step changes from the step before (`plan_steps.step_targets`), so the first
+    step's (the PPO action's) speed shifts the whole profile: the command the follower reads `lookahead` ahead moves by the
+    first step's own change, at 0.141 s and 0.24 s alike and on every control step of the decision (off the tyres' cap)"""
+    from f1sim import plan_steps as PS
+    from f1sim.exec_response import _read_ahead
+    lim = PS.Limits(0.4189, 3.2, 5.0, 5.0, 0.3302, 0.17145, torch.linspace(0.0, 12.0, 241), torch.full((241,), 50.0))
+    g = torch.Generator().manual_seed(0)
+    x = (0.6 * torch.randn(64, PS.ACT_DIM, generator=g)).requires_grad_(True)
+    v0 = 1.0 + 4.0 * torch.rand(64, generator=g)
+    p = PS.roll(torch.tanh(x), v0, torch.zeros(64), lim)
+    dv1, = torch.autograd.grad(p["v"][:, PS.SUB].sum(), x, retain_graph=True)
+    for T in (0.141, 0.24):
+        for j in range(PS.SUB):
+            r = _read_ahead(p["cmd_v"], torch.full((64,), j + T / 0.025))
+            gr, = torch.autograd.grad(r.sum(), x, retain_graph=True)
+            assert torch.allclose(gr[:, PS.N_STEP], dv1[:, PS.N_STEP], atol=1e-5)
+
+
 def test_lap_scale_is_exactly_one_on_the_reference_lap():
     lap = torch.tensor([41.817818], dtype=torch.float32)                 # IFAC 2026 scan map, walls-only lap
     sc = lap.float() / 41.817818

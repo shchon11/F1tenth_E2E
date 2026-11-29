@@ -3013,7 +3013,7 @@ def main(argv=None):
         n_near = 0; n_near_gap = 0; n_fault = 0.0; opp_pres = 0.0   # near misses (of them: bodies < 10 cm), contacts charged to us,
                                                                     # races with the other car
         DMP = {k: [] for k in ("mean", "d_samp", "d_mean", "hard", "contact", "lap", "shaping", "pose", "std", "v_start", "v_samp",
-                                 "v_mean", "cmd_v", "resp_vf", "wall_d", "touch", "restarted", "plan_v")}   # --dump-rollout
+                                 "v_mean", "cmd_v", "resp_vf", "wall_d", "touch", "restarted", "plan_v", "mean_full", "d_start")}   # --dump-rollout
         n_removed = 0
         n_restarted = 0
         HE, CCV = [], []                                       # (11-26) the decisions a hard contact ended / each decision's c
@@ -3304,6 +3304,9 @@ def main(argv=None):
                     DMP["v_start"].append(vh_.clone())
                     DMP["v_samp"].append(PS.step_targets(torch.tanh(u), vh_, obs.cmd_d, lim)[1][:, 0].clone())
                     DMP["v_mean"].append(PS.step_targets(torch.tanh(mean), vh_, obs.cmd_d, lim)[1][:, 0].clone())
+                    # (11-30) the whole mean action and the steering start: the plan can be rebuilt offline (`PS.roll`) to see how
+                    # the first step's speed noise reaches the speed command the follower reads (speed lookahead)
+                    DMP["mean_full"].append(mean.clone()); DMP["d_start"].append(obs.cmd_d.float().clone())
                     DMP["cmd_v"].append(env.sim.cmd[lid, 1].float().clone())
                     _rs = getattr(env.sim, "ideal_resp", None)
                     DMP["resp_vf"].append(_rs.v_f[lid].clone() if _rs is not None else torch.full_like(vh_, float("nan")))
@@ -3976,6 +3979,8 @@ def main(argv=None):
                                 u=torch.stack(U)[:, :, rl_idx].cpu().numpy(), adv=adv.cpu().numpy(), v=V_.cpu().numpy(),
                                 v_last=v_last.cpu().numpy(), r=R_.cpu().numpy(), done=D_.cpu().numpy().astype(np.uint8),
                                 boxes=f16(torch.stack(PV)[:, :, _P0:_P0 + _w]), gamma=args.gamma, lam=args.lam,
+                                lim_scalars=np.array([lim.s_max, lim.sv_max, lim.a_acc, lim.a_brake, lim.wheelbase, lim.lr]),
+                                lim_v_grid=lim.v_grid.cpu().numpy(), lim_k_tyre=lim.k_tyre.cpu().numpy(),
                                 **{k: torch.stack(v_).cpu().numpy() for k, v_ in DMP.items()})
         if pred_on:
             # (11-24) --pred-opp's targets: where the other car really was k = 1..10 decisions after each decision, in our car's
