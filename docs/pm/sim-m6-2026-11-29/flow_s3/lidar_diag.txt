@@ -1,0 +1,3 @@
+TENTH_DIAG lidar {"angle_min":-3.13852477073669,"frame_ms_median":0.0,"frames":0,"increment":0.000191747598485705,"n":32768,"points":0,"rear_points":0} cloud {"enabled":true,"frames":16,"has_data":true,"points":18433,"visible":true}
+TENTH_DIAG lidar {"angle_min":-3.13852477073669,"frame_ms_median":0.0,"frames":0,"increment":0.000191747598485705,"n":32768,"points":0,"rear_points":0} cloud {"enabled":true,"frames":26,"has_data":true,"points":18230,"visible":true}
+TENTH_DIAG lidar {"angle_min":-3.13852477073669,"frame_ms_median":0.0,"frames":0,"increment":0.000191747598485705,"n":32768,"points":0,"rear_points":0} cloud {"enabled":true,"frames":172,"has_data":true,"points":18162,"visible":true}

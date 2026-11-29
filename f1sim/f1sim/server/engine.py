@@ -231,6 +231,9 @@ class Engine:
             raise RuntimeError("차의 응답을 붙이지 못했습니다(궤적을 내는 드라이버만 됩니다)")
         self.device = str(s["device"])
         self.fastpath = s.get("fastpath") is not None
+        # (M6-S 3단계) 3D LiDAR 차를 스캔 기준선(FTG)이 몰면: 3D 점의 수평 단면 -> 2D 부채꼴로 읽게 드라이버만 감쌈(server/scan_slice.py)
+        from . import scan_slice as _SL
+        self.scan_slice = _SL.install(env)
         # 바퀴 표시(앱): 뒤축 둘레 속도 = omega_r x r_w, 앞바퀴는 굴러가는 속도(앞 차축 속도의 바퀴 방향 성분)
         self.r_w = float(sim.P["r_w"][0]) if "r_w" in sim.P else 0.055
         self.lf = float(sim.P["lf"][0]) if "lf" in sim.P else 0.15875
@@ -315,6 +318,8 @@ class Engine:
                 "response": (self.sim.ideal_resp.describe() if self.response is not None else None),
                 "response_source": (self.response["source"] if self.response is not None else None),
                 "steer_table": "neutral" if self.lut_neutral else "car", "plan_limits": self.plan_limits,
+                "scan_adapter": ({"kind": "slice3d", "band_m": self.scan_slice.band_m, "beams": self.scan_slice.n,
+                                  "fov": self.scan_slice.fov} if getattr(self, "scan_slice", None) is not None else None),
                 "info": s.get("info_line", ""), "log": list(self.ctl.log)[-12:]}
 
     # ------------------------------------------------------------------ 진행

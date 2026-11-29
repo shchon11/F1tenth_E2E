@@ -36,4 +36,18 @@ say "연구실 PC에서 설정·앱 메뉴·바탕화면 아이콘"
 $SSH "$H" 'bash ~/Applications/TENTH/install.sh --python ~/F1tenth/.venv/bin/python --gpu 0 --device cuda \
   --data ~/F1tenth/tenth/data --external ~/F1tenth/tenth/external --server-home ~/F1tenth/tenth \
   --server-mem 10G --min-free 4 --bank-root "$HOME/F1tenth/tenth/banks"'
+
+# 훈련 화면의 원격: 공용 library/training.yaml의 ACE 경유(shchon11@10.100.0.2 -> ACE)는 이 PC 기준이다. 연구실 PC에서는
+# 첫 칸이 자기 자신(10.100.0.2 = 연구실 PC의 터널 주소)이라 바로 `ssh ACE`. 진짜 홈의 ~/.config/tenth/training.yaml이
+# 공용 설정을 덮어쓴다(서버가 HOME을 server_home으로 바꿔 돌아도 진짜 홈에서 읽음). 이미 있으면 건드리지 않는다.
+say "연구실 PC의 훈련 원격 설정(~/.config/tenth/training.yaml)"
+$SSH "$H" 'f="$HOME/.config/tenth/training.yaml"; if [ -f "$f" ]; then echo "그대로 둠: $f"; else
+  mkdir -p "$(dirname "$f")"; cat > "$f.tmp" && mv "$f.tmp" "$f" && echo "씀: $f"; fi' <<'EOF'
+schema: tenth.training.pc/1
+# 이 PC(연구실 PC)만의 훈련 화면 설정. library/training.yaml 위에 덮어쓴다: remote는 이름이 같은 항목의 준 키만 바꾸고,
+# 다른 최상위 키(local 등)는 통째로 바꾼다. packaging/tenth/install_lab.sh가 없을 때만 쓴다.
+remote:
+  - name: ACE
+    hops: ["ACE"]          # 연구실 PC에서는 ~/.ssh/config의 ACE 별칭으로 바로
+EOF
 say "끝"

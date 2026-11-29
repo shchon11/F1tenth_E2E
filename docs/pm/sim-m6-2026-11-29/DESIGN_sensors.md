@@ -157,3 +157,33 @@ M6-S 설계안 (센서 고르기: 2D LiDAR·IMU·3D LiDAR) — 코어를 읽고 
 ### 비용 (cost_table.md, 4070)
 - 1536대 한 프레임: 2D 1081 8.4 ms(시뮬 1초 335 ms) / 16x360 75 ms(747) / 16x1024 217 ms(2173) / 32x1024 433 ms(4333, 768대에서 잼)
   / Mid-360급 20k 272 ms(2715). 앱 1대: Mid-360 3.8 ms, OS1-32 32x2048 1.8 ms.
+
+---
+## 3단계 (11-29): 3D 차를 FTG가 몬다 · 직접 출력 드라이버의 궤적 · 차고 그림을 실제 빔 표로
+
+### 3D 수평 단면 -> 2D 부채꼴 (server/scan_slice.py, 코어 안 고침)
+- 빔 (방위 a, 고도 e, 거리 r; 센서 틀) -> 수평 거리 r cos e, 센서 수평면 위 높이 r sin e. |높이| <= 5 cm 인 빔만(바닥·벽 위쪽 빠짐).
+- 칸 = FTG가 튜닝된 스캐너 그대로(1081빔·270°, `map_scan`은 거리 자르기만): 칸마다 띠 안 점의 최소 수평 거리
+  (ROS `pointcloud_to_laserscan`과 같은 꼴). 점 없는 칸은 양옆 칸에서 방위로 선형 보간(비면 벽 앞에 가짜 빈 틈).
+- 엔진이 세션을 만든 뒤 `env.external_drivers[0]`(FTG)를 감싼 것으로 바꿔 끼움(`Engine.scan_slice`, facts.scan_adapter).
+- 확인(kr26 홀, 정지 자세 75곳, 같은 자리 2D 1081빔 참 스캔과 ±90°·3.5 m 안 비교): Mid-360 중앙 2.0 cm·10 cm 넘게 다른 빔
+  0.7 %, OS1-32 중앙 0.9 cm·0.3 %. 60초 주행 FTG(접촉 0): 2D UST 13.0~13.3 s, Mid-360 16.6~17.5 s, OS1-32 16.9~17.5 s,
+  2D 10 Hz RPLIDAR S3 17.1~17.9 s -> 느려진 것은 10 Hz 센서 때문(단면 아님).
+- 호환: 3D 차 + 기준선(`kind: baseline`, `requires.lidar.adapt: angles`, `baseline.kind` ftg·disparity) = 새 수준 "adapt"
+  (이유 "수평 단면 ±5 cm"). 학습된 드라이버는 그대로 "no". 앱: 설정 화면 "Follow-the-Gap · 3D 단면", 차고 칸에 이유.
+
+### 직접 출력 드라이버는 궤적을 보내지 않음 (server/quali.py)
+- `output.kind: direct`(FTG)면 상태 프레임 `plan` = None, 실행기의 궤적 겹그림(driver_viz 명령 호)도 끔. 전에는 명령을
+  1초 굴린 호가 벽을 뚫고 그려졌다(flow_s2/07).
+
+### 점 구름의 반환 없음 빔 (server/quali.py points3)
+- 반환 없음 값 65.533 m가 거리 한계 안인 기종(OS1-32 90 m 등)은 `last_valid`가 사각·빠짐 빔을 못 걸러 65.5 m 밖(바닥 아래)
+  점이 섞였다(OS1-32 프레임마다 24576점 -> 상한 20000 넘어 절반으로 솎임). 거리 배열로 그 빔을 뺀다(이제 ~18000점, 안 솎임).
+
+### 차고 3D 그림 = 그 기종의 실제 빔 표 (server/lidar_preview.py, garage_view.gd)
+- 차 메시지(`car`, `car_check`)에 `lidar_scan` = {model, fast (n, 3) f4, slow (m, 3) f4, room_r 2.5, frames}(3D만, 아니면 None):
+  둥근 방(센서 둘레 반지름 2.5 m 벽 + 바닥)을 빔 표(`beam_table_3d`, 비반복형은 프레임마다 `PathPattern.table`)로 추적한 점,
+  거리 한계·사각(blind)·몸체 가림 포함, 잡음 없음. fast = 한 프레임(<= 20000), slow = 1초(비반복형만, <= 12000).
+- 차고는 기종 이름이 지금 줄과 같을 때만 그 점을 그림(0.1 s 밝게, 1 s 옅게), 아니면 2단계 그림용 무늬.
+- 같은 방을 시뮬레이터로 1초 돌린 점과 빔마다: 반환 여부 일치 96.5 %(OS1-32)·97.7 %(Mid-360, 차이 = 바닥 스침 빠짐),
+  거리 차 중앙 5 mm·18 mm(잡음). 그림: garage_fig/04~06(tools/garage_scan_real.py -> garage_fig_real.gd, 실제 시뮬 스캔).

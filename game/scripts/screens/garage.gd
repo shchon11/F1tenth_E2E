@@ -17,6 +17,8 @@ const BRANCHES := [["chassis", "섀시"], ["tires", "타이어"], ["drive", "구
 var cars: Array = []                 # cars 메시지의 items
 var car: Dictionary = {}             # car 메시지의 car(view)
 var compat: Dictionary = {}
+## (M6-S 3단계) 3D LiDAR 차의 차고 그림용 점(서버가 그 기종의 빔 표로 둥근 방을 추적: {model, fast, slow, room_r, frames}), 2D면 {}
+var scan_preview: Dictionary = {}
 var pending: Dictionary = {}         # key -> SI 값 또는 [lo, hi] (저장 전 바꾼 값)
 var page := "list"                   # list | 갈래 id
 var _built := false
@@ -152,6 +154,7 @@ func _on_data(kind: String, m: Dictionary) -> void:
 		"car":
 			car = m.get("car", {})
 			compat = m.get("compat", {})
+			scan_preview = _scan_of(m)
 			if bool(m.get("saved", false)):
 				pending.clear()
 			_refresh_list()
@@ -162,9 +165,18 @@ func _on_data(kind: String, m: Dictionary) -> void:
 			if int(m.get("seq", -1)) == _check_seq:
 				compat = m.get("compat", {})
 				_refresh_compat_row()
+				var sp := _scan_of(m)
+				if sp.hash() != scan_preview.hash():
+					scan_preview = sp
+					_emit_scene()
 		"car_reset":
 			if String(m.get("id", "")) == String(car.get("id", "")):
 				_apply_reset(m.get("values", {}))
+
+
+static func _scan_of(m: Dictionary) -> Dictionary:
+	var v: Variant = m.get("lidar_scan")
+	return v if v is Dictionary else {}
 
 
 func current_id() -> String:
@@ -333,9 +345,15 @@ func _refresh_compat_row() -> void:
 	for d in SimLink.catalog.get("drivers", []):
 		names[String(d.id)] = String(d.name)
 	var lv: Dictionary = compat.get("levels", {})
+	var why: Dictionary = compat.get("why", {})
 	for k in lv:
-		if String(lv[k]) != "ok":
-			pairs.append([names.get(k, k), "고를 수 없음" if String(lv[k]) == "no" else "학습 범위 밖"])
+		var l := String(lv[k])
+		if l == "adapt":
+			# (M6-S 3단계) 달리되 센서를 바꿔 읽음: 서버가 준 방법(예: 수평 단면 ±5 cm = 3D 점을 2D 1081빔 270°로)
+			var rs: Array = why.get(k, [])
+			pairs.append([names.get(k, k), String(rs[-1]) if rs.size() > 0 else "3D 단면"])
+		elif l != "ok":
+			pairs.append([names.get(k, k), "고를 수 없음" if l == "no" else "학습 범위 밖"])
 	cr.set_detail(pairs)
 
 
@@ -598,6 +616,11 @@ func _emit_scene() -> void:
 	if not (ty is String):
 		ty = value_of("lidar.kind")
 	data["type"] = String(ty) if ty is String else ("3d" if tall else "2d")
+	# (M6-S 3단계) 고른 기종의 실제 빔 표 점(서버): 기종 이름이 지금 줄과 같을 때만(바꾼 직후 서버 답이 오기 전엔 그림용 무늬)
+	var mdl: Variant = value_of("lidar.model")
+	if data.type == "3d" and not scan_preview.is_empty() and mdl is String and String(scan_preview.get("model", "")) == String(mdl):
+		data["scan_fast"] = scan_preview.get("fast", PackedFloat32Array())
+		data["scan_slow"] = scan_preview.get("slow", PackedFloat32Array())
 	var win: Variant = value_of("steering.servo_window")
 	data["steer_left"] = float(win[1]) if win is Array else 0.412
 	var mode := "garage"

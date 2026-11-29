@@ -135,10 +135,16 @@ def summary(root, name, now=None):
 
 
 def runs(root):
+    """실행 폴더의 실행 요약. 없는 폴더는 빈 목록, 읽는 사이 지워진 실행 하나는 빼고 나머지를 냄."""
     out = []
+    if not root or not os.path.isdir(root):
+        return out
     for prog in glob.glob(os.path.join(root, "*", "progress.jsonl")):
         name = os.path.basename(os.path.dirname(prog))
-        out.append(summary(root, name))
+        try:
+            out.append(summary(root, name))
+        except OSError:
+            continue
     return sorted(out, key=lambda r: -r["updated_at"])
 
 

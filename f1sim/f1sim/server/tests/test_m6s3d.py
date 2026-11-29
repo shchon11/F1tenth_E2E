@@ -101,7 +101,7 @@ def test_2d_drivers_refused_on_a_3d_lidar(lib):
     d = C.get(C.save(C.default(lib), {"lidar.model": "Test Livox"}, "3D 차", as_new=True, root=lib)["id"], lib)
     r = C.check_driver(d, DRV2D)
     assert r["level"] == "no" and r["reasons"][0] == "2D 1081빔으로 학습함(지금 3D)"
-    assert C.check_driver(d, FTG) == {"level": "no", "reasons": ["2D LiDAR용(지금 3D)"]}
+    assert C.check_driver(d, FTG) == {"level": "no", "reasons": ["2D LiDAR용(지금 3D)"]}   # 기준선 표시 없음: 거절(3단계 시험 참고)
     assert C.check_driver(d, {"requires": {"lidar": {"kind": "3d", "input": "range_image"}}})["level"] == "ok"
     assert C.check_driver(C.default(lib), {"requires": {"lidar": {"kind": "3d"}}})["reasons"] == ["3D LiDAR로 학습함(지금 2D)"]
     assert C.check_driver(C.default(lib), DRV2D)["level"] == "ok"
@@ -143,12 +143,13 @@ def test_live_frame_carries_pts3(monkeypatch, tmp_path):
     monkeypatch.setattr(Q, "RESULTS", os.path.join(str(tmp_path), "results"))
     C.ensure_default()
     car = C.save(C.default(), {"lidar.model": "Test Livox"}, "3D 시험 차", as_new=True)
-    # 지금 드라이버는 모두 2D라 3D 차에서 거절됨(위 시험). 여기는 점 구름 전송만 보므로 호환 검사를 건너뜀
-    monkeypatch.setattr(C, "check_driver", lambda car, drv: {"level": "ok", "reasons": []})
+    # (3단계) FTG는 3D 차에서 수평 단면으로 달림(호환 '바꿔 읽음'): 세션이 드라이버를 단면 감싸개로 바꿔 끼우고 궤적은 보내지 않음
     q = Q.QualiSession(Library(), {"course": "kr26-hall", "driver": "ftg", "car": car["id"], "duration_s": 5.0,
                                    "boxes": {"source": "none"}}, device="cpu")
     try:
         assert q.lidar3d and q.lidar_meta()["kind"] == "3d"
+        assert q.engine.scan_slice is not None and q.engine.facts()["scan_adapter"]["beams"] == 1081
+        assert q.engine.env.external_drivers[0] is q.engine.scan_slice and not q.sends_plan
         news, ns = [], []
         for _ in range(9):
             q.step()
@@ -156,6 +157,7 @@ def test_live_frame_carries_pts3(monkeypatch, tmp_path):
             assert m["kind"] == "3d" and m["pts3"].dtype == np.float32 and m["pts3"].shape[1] == 3
             news.append(m["pts3_new"])
             ns.append(m["pts3"].shape[0])
+            assert q.plan_message(q.engine.snapshot()) is None
         assert 0 < max(ns) <= Q.QualiSession.PTS3_MAX
         assert any(news) and not all(news)                    # 10 Hz 센서: 40 Hz 프레임 중 일부만 새 프레임
         p = m["pts3"]

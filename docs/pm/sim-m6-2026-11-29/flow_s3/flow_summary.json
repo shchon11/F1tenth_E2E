@@ -1,0 +1,111 @@
+{
+ "captures": [
+  "/data/tenth/media/m6s3d/flow/01_s3_garage_picked.png",
+  "/data/tenth/media/m6s3d/flow/02_s3_garage_compat.png",
+  "/data/tenth/media/m6s3d/flow/03_s3_setup_ftg.png",
+  "/data/tenth/media/m6s3d/flow/04_s3_follow_0.png",
+  "/data/tenth/media/m6s3d/flow/05_s3_follow_1.png",
+  "/data/tenth/media/m6s3d/flow/06_s3_follow_2.png",
+  "/data/tenth/media/m6s3d/flow/07_s3_follow_3.png",
+  "/data/tenth/media/m6s3d/flow/08_s3_follow_4.png",
+  "/data/tenth/media/m6s3d/flow/09_s3_bev_0.png",
+  "/data/tenth/media/m6s3d/flow/10_s3_bev_1.png",
+  "/data/tenth/media/m6s3d/flow/11_s3_bev_2.png",
+  "/data/tenth/media/m6s3d/flow/12_s3_bev_3.png",
+  "/data/tenth/media/m6s3d/flow/13_s3_bev_4.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 49.6,
+ "app_cpu_pct": 30.3,
+ "server_peak_rss_mb": 2048,
+ "app_peak_rss_mb": 1146,
+ "rt_running": [
+  1.0,
+  1.0,
+  1.0,
+  1.0,
+  1.0,
+  1.0,
+  0.985,
+  1.0,
+  1.0,
+  1.0,
+  1.0,
+  1.0
+ ],
+ "session": {
+  "id": "20261129-205036-ftg",
+  "build_s": 7.2,
+  "facts": {
+   "track": "real:korea26_scan+duct",
+   "resolution_m": 0.0125,
+   "walls": "smooth",
+   "device": "cuda",
+   "cuda_graphs": true,
+   "build_s": 6.97,
+   "mode": "plan",
+   "kind": "plan",
+   "ego": "ftg",
+   "policy_idle": true,
+   "exec": "real",
+   "response": null,
+   "response_source": null,
+   "steer_table": "neutral",
+   "plan_limits": "car",
+   "scan_adapter": {
+    "kind": "slice3d",
+    "band_m": 0.05,
+    "beams": 1081,
+    "fov": 4.71238898038469
+   },
+   "info": "내 차: Follow-the-Gap · a_brake=5.1081613419600975,gap_margin=0.4489814980562741,max_lidar_dist=3.1382778164984515,max_speed=7.872069177228438,r_max=3.786320984608612,r_min=0.7072088638255614,radius_mode=stopping_passable,safety_radius=30,scan_gain=0.7155824352490094,scan_quantile=0.6216506678147443,t_react=0.3991316926001904,target=weighted,track_width=3.1266716823009553 · 우리 정책 꺼짐",
+   "log": [
+    "내 차: Follow-the-Gap · a_brake=5.1081613419600975,gap_margin=0.4489814980562741,max_lidar_dist=3.1382778164984515,max_speed=7.872069177228438,r_max=3.786320984608612,r_min=0.7072088638255614,radius_mode=stopping_passable,safety_radius=30,scan_gain=0.7155824352490094,scan_quantile=0.6216506678147443,t_react=0.3991316926001904,target=weighted,track_width=3.1266716823009553 — 우리 정책은 돌리지 않습니다 (고른 런은 센서·관측 구성에만 씁니다)"
+   ],
+   "car_check": {
+    "checked": 56,
+    "same": 56,
+    "differs": []
+   },
+   "obs_delay": {
+    "car_ms": {
+     "inference": [
+      3.0,
+      17.0
+     ],
+     "scan_rx": [
+      0.0,
+      11.6
+     ]
+    },
+    "installed": {
+     "kind": "command",
+     "steps": 0,
+     "delay_ms_mean": 0.0,
+     "steps_mean": 0.0
+    }
+   }
+  },
+  "physics_check": {
+   "profile": "params.py 기본값",
+   "checked": 0,
+   "same": 0,
+   "differs": [],
+   "not_in_P": [],
+   "values": {
+    "mu": 1.0,
+    "B_f": 2.8158750534057617,
+    "B_r": 5.452748775482178,
+    "h": 0.0,
+    "cmd_delay": 0.032999999821186066,
+    "servo_tau": 0.02981800027191639
+   }
+  }
+ },
+ "result": null,
+ "picked": {
+  "04_s3_live_follow.png": "06_s3_follow_2.png (1바퀴 15.1 s, 상자 옆: 상자 면의 점·뒤 그림자)",
+  "05_s3_live_bev.png": "11_s3_bev_2.png (2바퀴 14.9 s, 최고 랩 16.904)",
+  "video": "/data/tenth/media/m6s3d/m6s3d_os1_32_ftg_follow_3s.mp4 (3바퀴, 91장 2.95 s)"
+ }
+}

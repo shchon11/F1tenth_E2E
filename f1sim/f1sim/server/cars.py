@@ -844,17 +844,22 @@ def sensor_of(doc: dict) -> dict:
 
 
 def check_driver(doc: dict, driver: dict) -> dict:
-    """{level: ok | warn | no, reasons: [문장]}. no = 고를 수 없음(학습 때와 센서 규격이 다름), warn = 달릴 수 있으나 학습 범위 밖."""
+    """{level: ok | adapt | warn | no, reasons: [문장]}. no = 고를 수 없음(학습 때와 센서 규격이 다름), warn = 달릴 수 있으나
+    학습 범위 밖, adapt = 달릴 수 있고 센서를 바꿔 읽음(3D 차의 FTG: 수평 단면 -> 2D 부채꼴, server/scan_slice.py)."""
+    from . import scan_slice as SL
     req = driver.get("requires") or {}
     s = sensor_of(doc)
-    no, warn = [], []
+    no, warn, adapt = [], [], []
     lid = req.get("lidar") or {}
     if req.get("control_rate_hz") and abs(s["control_rate_hz"] - float(req["control_rate_hz"])) > 1e-6:
         no.append(f"제어 주기 {req['control_rate_hz']:g} Hz로 학습함(지금 {s['control_rate_hz']:g} Hz)")
     # (M6-S 2단계) 2D / 3D: 요구 사항에 kind가 없으면 2D(지금 드라이버는 모두 2D 스캔을 읽음)
     k_req = str(lid.get("kind") or "2d").lower()
     kind_ok = k_req == s["kind"]
-    if not kind_ok:
+    # (M6-S 3단계) 방위로 읽는 기준선(FTG)은 3D 차에서 수평 단면을 2D 부채꼴로 받아 달림. 학습된 드라이버는 그대로 거절
+    if not kind_ok and k_req == "2d" and s["kind"] == "3d" and SL.can_slice(driver):
+        adapt.append(SL.slice_reason())
+    elif not kind_ok:
         if k_req == "2d":
             no.append(f"2D {int(lid['beams'])}빔으로 학습함(지금 3D)" if lid.get("beams") else "2D LiDAR용(지금 3D)")
         else:
@@ -877,7 +882,7 @@ def check_driver(doc: dict, driver: dict) -> dict:
         if not (lo - 1e-9 <= s[k] <= hi + 1e-9):
             span = f"{lo:g}~{hi:g}" if hi - lo > 1e-3 else f"{(lo + hi) / 2:g}"
             warn.append(f"{name} {span} {unit}로 학습함(지금 {s[k]:.3g} {unit})")
-    return {"level": "no" if no else ("warn" if warn else "ok"), "reasons": no + warn}
+    return {"level": "no" if no else ("warn" if warn else ("adapt" if adapt else "ok")), "reasons": no + warn + adapt}
 
 
 def compat_table(doc: dict, drivers: List[dict]) -> Dict[str, dict]:

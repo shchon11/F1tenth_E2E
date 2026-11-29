@@ -24,18 +24,29 @@
 `<run>/live_fleet.want`를 1 s마다 고쳐 씀)을 읽어 앱에 보낸다. 이 PC는 파일을 직접, 원격은 ssh 한 줄 흐름(원격 쪽은 표준
 라이브러리만 쓰는 작은 고리: want를 고치고 bin이 바뀌면 base64 한 줄). 학습은 굴리기(결정) 뒤 갱신(멈춤)을 되풀이하므로
 결정이 몰려 오고 끊긴다: 받은 묶음을 쌓아 두고 지난 60 s의 평균 빠르기로 고르게 내보낸다(0.2~10 Hz, 늦어도 20 s치까지만).
+
+PC마다 다른 것(11-29 연구실 PC에서 ACE가 "닿지 않음"이던 원인):
+- 경유 대상의 첫 칸이 그 PC 자신일 수 있다(`shchon11@10.100.0.2`는 연구실 PC의 터널 주소). 앞쪽의 자기 자신 칸은 건너뛴다
+  (`self_hop`: 그 PC의 IP·호스트 이름과 비교).
+- PC마다 원격 설정을 덮어쓰는 파일: 진짜 홈의 `~/.config/tenth/training.yaml`(환경 변수 TENTH_TRAINING_PC로 바꿀 수 있음).
+  remote는 이름이 같은 항목의 키만 바꾸고(없는 이름은 덧붙임, `drop: true`면 뺌), 다른 최상위 키(local 등)는 통째로 바꾼다.
+- 설치본 서버는 HOME을 server_home으로 바꿔 돈다. ssh는 늘 진짜 홈(passwd)의 ~/.ssh(설정·키·known_hosts)를 쓰게
+  그 subprocess에만 HOME을 되돌린다(`ssh_env`).
 """
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
+import pwd
 import re
 import shlex
+import socket
 import subprocess
 import threading
 import time
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 import yaml
 
@@ -53,18 +64,69 @@ REMOTE_EVERY_S = 30.0
 #: 구성 목록에서 숨기는 것(시험용)
 HIDDEN_RECIPES = re.compile(r"^(bis|measure_)")
 MODS = ("+smooth", "+duct", "~rev", "~mir")
+#: 이 PC 주소·이름을 다시 읽는 간격(터널이 나중에 올라올 수 있음) [s]
+LOCAL_ADDRS_EVERY_S = 60.0
 
 
-def load_config(path: Optional[str] = None) -> dict:
-    p = path or CONFIG
+def real_home() -> str:
+    """진짜 사용자 홈(passwd 항목). 설치본 서버는 HOME을 server_home으로 바꿔 돌므로 ~ 대신 이것을 쓴다."""
+    try:
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except (KeyError, OSError):
+        return os.path.expanduser("~")
+
+
+def pc_config_path() -> str:
+    """이 PC만의 덮어쓰기 파일(진짜 홈 기준)."""
+    return os.environ.get("TENTH_TRAINING_PC") or os.path.join(real_home(), ".config", "tenth", "training.yaml")
+
+
+def _read_yaml(p: str) -> dict:
     try:
         with open(p, encoding="utf-8") as f:
             c = yaml.safe_load(f) or {}
     except OSError:
-        c = {}
-    c.setdefault("local", [])
-    c.setdefault("remote", [])
-    c.setdefault("baselines", [])
+        return {}
+    return c if isinstance(c, dict) else {}
+
+
+def merge_pc(c: dict, pc: dict) -> dict:
+    """공용 설정 c 위에 이 PC 설정 pc를 덮어씀. remote: 이름이 같은 항목은 준 키만 바꿈(`drop: true`면 뺌), 없는 이름은 덧붙임.
+    다른 최상위 키(local, worlds ...)는 통째로 바꿈. schema는 무시."""
+    out = dict(c)
+    for k, v in (pc or {}).items():
+        if k == "schema":
+            continue
+        if k != "remote":
+            out[k] = v
+            continue
+        rem = [dict(r) for r in (out.get("remote") or [])]
+        for o in v or []:
+            if not isinstance(o, dict) or not o.get("name"):
+                continue
+            i = next((j for j, r in enumerate(rem) if r.get("name") == o["name"]), None)
+            if o.get("drop"):
+                if i is not None:
+                    rem.pop(i)
+                continue
+            if i is None:
+                rem.append(dict(o))
+            else:
+                rem[i].update(o)
+        out["remote"] = rem
+    return out
+
+
+def load_config(path: Optional[str] = None, pc: Optional[str] = None) -> dict:
+    """공용 설정(library/training.yaml 또는 path) + 이 PC 덮어쓰기. 덮어쓰기는 path를 주지 않았을 때(서버가 쓰는 기본) 진짜 홈의
+    ~/.config/tenth/training.yaml, path를 준 시험에서는 pc를 준 때만."""
+    c = _read_yaml(path or CONFIG)
+    pc_path = pc if pc is not None else (pc_config_path() if path is None else "")
+    if pc_path:
+        c = merge_pc(c, _read_yaml(pc_path))
+    c["local"] = list(c.get("local") or [])
+    c["remote"] = list(c.get("remote") or [])
+    c["baselines"] = list(c.get("baselines") or [])
     return c
 
 
@@ -92,10 +154,102 @@ def courses_of(lib, tracks: List[str]) -> List[dict]:
 
 
 # ------------------------------------------------------------------ 원격(ssh 경유)
-def remote_argv(rem: dict, shell_cmd: str) -> List[str]:
-    """hops = [대상1, 대상2, ...]: ssh 대상1 "ssh 대상2 '<명령>'" (안쪽부터 한 겹씩 따옴표)."""
-    hops = list(rem.get("hops") or [])
-    if not hops:                                       # 시험용: 이 PC의 셸
+def ssh_env() -> dict:
+    """ssh subprocess의 환경: HOME만 진짜 홈으로(서버의 HOME = server_home이어도 ~/.ssh의 설정·키·known_hosts를 찾게)."""
+    env = dict(os.environ)
+    env["HOME"] = real_home()
+    return env
+
+
+def _proc_local_ips() -> set:
+    """이 PC의 IP 전부(/proc: IPv4 = fib_trie의 'host LOCAL', IPv6 = if_inet6). 외부 명령 없음."""
+    ips = set()
+    try:
+        last = ""
+        for ln in open("/proc/net/fib_trie", encoding="ascii", errors="replace"):
+            s = ln.strip()
+            if s.startswith("|--"):
+                last = s[3:].strip()
+            elif "host LOCAL" in s and last:
+                ips.add(last)
+    except OSError:
+        pass
+    try:
+        for ln in open("/proc/net/if_inet6", encoding="ascii", errors="replace"):
+            p = ln.split()
+            if p and len(p[0]) == 32:
+                ips.add(str(ipaddress.IPv6Address(int(p[0], 16))))
+    except (OSError, ValueError):
+        pass
+    return ips
+
+
+_LOCAL = {"t": 0.0, "ips": set(), "names": set()}
+
+
+def local_addrs() -> tuple:
+    """(IP 집합, 호스트 이름 집합(소문자)). 60 s마다 다시 읽음."""
+    now = time.time()
+    if now - _LOCAL["t"] > LOCAL_ADDRS_EVERY_S:
+        ips = _proc_local_ips() | {"127.0.0.1", "::1"}
+        names = {"localhost"}
+        try:
+            hn = socket.gethostname().lower()
+            names |= {hn, hn.split(".")[0]}
+        except OSError:
+            pass
+        _LOCAL.update(t=now, ips=ips, names=names)
+    return _LOCAL["ips"], _LOCAL["names"]
+
+
+def _hop_user_host(hop: str) -> tuple:
+    user, _, host = str(hop).rpartition("@")
+    host = host.strip()
+    if host.startswith("[") and "]" in host:              # [IPv6]
+        host = host[1:host.index("]")]
+    return user, host
+
+
+def self_hop(hop: str, ips: Optional[Iterable[str]] = None, names: Optional[Iterable[str]] = None,
+             user: Optional[str] = None) -> bool:
+    """경유 대상 한 칸이 이 PC 자신인가: 주소가 이 PC의 IP이거나 이름이 이 PC의 호스트 이름이고, 사용자가 없거나 지금 사용자."""
+    if ips is None or names is None:
+        li, ln = local_addrs()
+        ips = li if ips is None else ips
+        names = ln if names is None else names
+    if user is None:
+        try:
+            user = pwd.getpwuid(os.getuid()).pw_name
+        except KeyError:
+            user = ""
+    u, h = _hop_user_host(hop)
+    if not h or (u and u != user):
+        return False
+    try:
+        addr = ipaddress.ip_address(h)
+    except ValueError:                                  # 이름(ssh 별칭일 수도): 이 PC의 호스트 이름과만 비교
+        return h.lower() in {str(n).lower() for n in names}
+    mine = set()
+    for x in ips:
+        try:
+            mine.add(ipaddress.ip_address(str(x)))
+        except ValueError:
+            pass
+    return addr in mine
+
+
+def effective_hops(rem: dict, **kw) -> List[str]:
+    """설정의 hops에서 앞쪽의 자기 자신 칸을 뺀 것(연구실 PC에서 `shchon11@10.100.0.2`를 거치지 않고 바로 `ssh ACE`)."""
+    hops = [str(h) for h in (rem.get("hops") or [])]
+    while hops and self_hop(hops[0], **kw):
+        hops.pop(0)
+    return hops
+
+
+def remote_argv(rem: dict, shell_cmd: str, **kw) -> List[str]:
+    """hops = [대상1, 대상2, ...]: ssh 대상1 "ssh 대상2 '<명령>'" (안쪽부터 한 겹씩 따옴표). 앞쪽의 자기 자신 칸은 건너뜀."""
+    hops = effective_hops(rem, **kw)
+    if not hops:                                       # 시험용, 또는 대상이 이 PC 자신뿐: 이 PC의 셸
         return ["bash", "-c", shell_cmd]
     cmd = shell_cmd
     for h in reversed(hops[1:]):
@@ -112,7 +266,8 @@ def remote_python(rem: dict, args: List[str]) -> str:
 
 def run_scan_remote(rem: dict, args: List[str], timeout: float = 25.0) -> dict:
     src = open(TS.__file__, encoding="utf-8").read()
-    r = subprocess.run(remote_argv(rem, remote_python(rem, args)), input=src, capture_output=True, text=True, timeout=timeout)
+    r = subprocess.run(remote_argv(rem, remote_python(rem, args)), input=src, capture_output=True, text=True, timeout=timeout,
+                       env=ssh_env())
     if r.returncode != 0:
         err = (r.stderr or "").strip().splitlines()
         raise RuntimeError(err[-1] if err else f"ssh 종료 코드 {r.returncode}")
@@ -126,7 +281,8 @@ def fetch_remote_file(rem: dict, path: str, dest: str, timeout: float = 900.0) -
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = dest + ".part"
     with open(tmp, "wb") as f:
-        r = subprocess.run(remote_argv(rem, "cat " + shlex.quote(path)), stdout=f, stderr=subprocess.PIPE, timeout=timeout)
+        r = subprocess.run(remote_argv(rem, "cat " + shlex.quote(path)), stdout=f, stderr=subprocess.PIPE, timeout=timeout,
+                           env=ssh_env())
     if r.returncode != 0:
         try:
             os.remove(tmp)
@@ -361,7 +517,7 @@ class FleetWatch:
         argv = remote_argv(self.rem, (pre + " ; " + core) if pre else core)
         try:
             self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                         text=True, bufsize=1)
+                                         text=True, bufsize=1, env=ssh_env())
         except OSError:
             self.dead = True
             return
@@ -524,11 +680,16 @@ class Training:
 
     # -------------------------------------------------------------- 읽기
     def local_runs(self) -> List[dict]:
+        """이 PC의 실행 폴더들. 없는 폴더(연구실 PC에는 /data/p1runs가 없음)·읽을 수 없는 폴더는 조용히 건너뜀."""
         out = []
         for loc in self.cfg["local"]:
-            root = os.path.expanduser(str(loc.get("path", "")))
-            if os.path.isdir(root):
+            root = os.path.expanduser(str((loc or {}).get("path") or ""))
+            if not root or not os.path.isdir(root):
+                continue
+            try:
                 out += TS.runs(root)
+            except OSError as exc:
+                print(f"[training] 이 PC 실행 폴더를 읽지 못함 {root}: {exc}", flush=True)
         return out
 
     def _decorate(self, runs: List[dict]) -> List[dict]:
@@ -647,18 +808,18 @@ class Training:
         return True
 
     def _local_root(self, name: str) -> str:
+        """그 실행이 있는 이 PC 실행 폴더(없거나 비운 폴더는 건너뜀; 빈 경로가 작업 폴더 기준으로 읽히지 않게)."""
         for loc in self.cfg["local"]:
-            root = os.path.expanduser(str(loc.get("path", "")))
-            if os.path.isfile(os.path.join(root, name, "progress.jsonl")):
+            root = os.path.expanduser(str((loc or {}).get("path") or ""))
+            if root and name and os.path.isfile(os.path.join(root, name, "progress.jsonl")):
                 return root
         return ""
 
     def _find_local(self, name: str) -> dict:
-        for loc in self.cfg["local"]:
-            root = os.path.expanduser(str(loc.get("path", "")))
-            if os.path.isfile(os.path.join(root, name, "progress.jsonl")):
-                return self._decorate([TS.detail(root, name)])[0]
-        raise LibraryError(f"실행 {name}이 이 PC에 없습니다")
+        root = self._local_root(name)
+        if not root:
+            raise LibraryError(f"실행 {name}이 이 PC에 없습니다")
+        return self._decorate([TS.detail(root, name)])[0]
 
     def _remote(self, name: str) -> dict:
         rem = next((r for r in self.cfg["remote"] if r.get("name") == name), None)

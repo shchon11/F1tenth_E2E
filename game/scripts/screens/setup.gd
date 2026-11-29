@@ -101,8 +101,13 @@ func _on_data(kind: String, m: Dictionary) -> void:
 
 ## 고른 차로 달릴 수 있는 드라이버(서버의 센서 호환 검사: no = 학습 때와 빔·시야·주기가 달라 고를 수 없음)
 func driver_runnable(did: String) -> bool:
+	return driver_level(did) != "no"
+
+
+## 고른 차에서 드라이버의 호환 수준: ok | adapt(센서를 바꿔 읽음: 3D 차의 FTG = 수평 단면) | warn | no
+func driver_level(did: String) -> String:
 	var c := _find(catalog.get("cars", []), String(pick.car))
-	return String((c.get("compat", {}) as Dictionary).get(did, "ok")) != "no"
+	return String((c.get("compat", {}) as Dictionary).get(did, "ok"))
 
 
 func _runnable_drivers() -> Array:
@@ -288,7 +293,10 @@ func _refresh() -> void:
 		return String(_find(items, ident).get("name", "—"))
 	rows.course.set_value(name_of.call(catalog.get("courses", []), pick.course))
 	var car_ok := driver_runnable(String(pick.driver))
-	rows.driver.set_value(name_of.call(catalog.get("drivers", []), pick.driver) + ("" if car_ok else " · 센서 다름"))
+	var suffix := "" if car_ok else " · 센서 다름"
+	if driver_level(String(pick.driver)) == "adapt":
+		suffix = " · 3D 단면"                 # (M6-S 3단계) 3D 차: 수평 단면을 2D 부채꼴로 읽어 달림
+	rows.driver.set_value(name_of.call(catalog.get("drivers", []), pick.driver) + suffix)
 	(rows.driver.get_node("H/Value") as Label).add_theme_color_override("font_color", Look.WHITE if car_ok else Color(Look.WHITE, 0.3))
 	rows.car.set_value(name_of.call(catalog.get("cars", []), pick.car), catalog.get("cars", []).size() > 1)
 	var learned := _learned()

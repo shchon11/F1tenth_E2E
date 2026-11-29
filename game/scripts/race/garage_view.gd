@@ -11,6 +11,9 @@
 ##   쌓인 주사 무늬 점(앞을 보는 기종은 로제트, 360°는 회전 + 고도 흔들림).
 ## - 3D 자료(type/kind, vfov_min·max = fov_v_min·max [rad], channels, pattern)는 서버가 2단계에서 보낸다(garage.gd가 줄에서
 ##   읽어 넘김). 없으면 2D로 그린다.
+## - (M6-S 3단계) 실제 스캔(scan_fast·scan_slow: 시뮬 차 틀 x, y, z [m]가 이어진 배열, 바닥 z = 0)이 오면 위의 그림용 무늬점·
+##   바닥 채널 고리 대신 그 점을 그린다(0.1 s = 한 프레임 밝게, 1 s 옅게). 서버가 그 기종의 빔 표로 둥근 방(반지름 PAT_R, 바닥)을
+##   추적한 점이다(server/lidar_preview.py): 회전형은 바닥·벽의 채널 고리, 비반복형은 쌓이는 무늬, 최소 거리 사각·몸체 가림 포함.
 ## 좌표는 시뮬 좌표(차가 원점, x 앞)로 받아 Godot으로 바꾼다. 차는 world.gd가 원점에 세운다. 무채색만.
 extends Node3D
 
@@ -100,7 +103,10 @@ func set_fan_visible(on: bool) -> void:
 func set_lidar(p: Dictionary) -> void:
 	for k in p:
 		var v = p[k]
-		lidar[k] = v if (v is Array or v is String) else float(v)
+		lidar[k] = v if (v is Array or v is String or v is PackedFloat32Array) else float(v)
+	for k in ["scan_fast", "scan_slow"]:            # 실제 스캔은 그 기종일 때만: 안 왔으면 지난 기종의 점을 지움
+		if not p.has(k):
+			lidar.erase(k)
 	if show_fan:
 		_rebuild()
 
@@ -300,6 +306,7 @@ func _build_3d() -> void:
 	var e_hi := _f("vfov_max", 0.0)
 	var ch := int(_f("channels", 0.0))
 	var nonrep := is_nonrepetitive()
+	var real := has_real_scan()
 	if nonrep:
 		ch = 0                                            # 채널 고리 대신 무늬 점
 	var src := Vector3(_f("mount_x", 0.12555), 0.0, _f("mount_z", 0.11))
@@ -336,8 +343,8 @@ func _build_3d() -> void:
 			im.surface_add_vertex(Geo.to_godot(src.x, src.y, src.z))
 			im.surface_add_vertex(Geo.to_godot(q.x, q.y, q.z))
 			im.surface_end()
-	# 회전 기종: 바닥에 닿는 채널마다 바닥 고리(보이는 방위만)
-	if ch >= 2:
+	# 회전 기종: 바닥에 닿는 채널마다 바닥 고리(보이는 방위만). 실제 스캔이 있으면 그 점이 고리를 그린다
+	if ch >= 2 and not real:
 		var o := _origin()
 		for e in elev:
 			var drew := false
@@ -359,11 +366,43 @@ func _build_3d() -> void:
 			if drew:
 				channel_rings += 1
 	_cone.mesh = im
-	# 비반복(Livox·거울 주사): 주사 무늬 점
-	if nonrep:
+	# 실제 스캔(서버가 빔 표로 추적한 점) > 비반복(Livox·거울 주사)의 그림용 무늬 점
+	if real:
+		_pattern.mesh = _scan_mesh()
+	elif nonrep:
 		_pattern.mesh = _pattern_mesh(src, e_lo, e_hi)
 	else:
 		_pattern.mesh = null
+
+
+## 실제 스캔 점이 왔나(3단계)
+func has_real_scan() -> bool:
+	var f = lidar.get("scan_fast")
+	return (f is PackedFloat32Array or f is Array) and f.size() >= 3
+
+
+## 실제 스캔 점(시뮬 차 틀 x, y, z): 0.1 s 밝게, 1 s 옅게. 셈은 pattern_points에(시험이 읽음)
+func _scan_mesh() -> ArrayMesh:
+	var am := ArrayMesh.new()
+	var counts := []
+	for spec in [["scan_fast", _mat_pt_fast], ["scan_slow", _mat_pt_slow]]:
+		var raw = lidar.get(String(spec[0]), PackedFloat32Array())
+		var p: PackedFloat32Array = raw if raw is PackedFloat32Array else PackedFloat32Array(raw)
+		var n := p.size() / 3
+		counts.append(n)
+		if n == 0:
+			continue
+		var pts := PackedVector3Array()
+		pts.resize(n)
+		for i in n:
+			pts[i] = Geo.to_godot(p[3 * i], p[3 * i + 1], p[3 * i + 2])
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = pts
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, arrays)
+		am.surface_set_material(am.get_surface_count() - 1, spec[1])
+	pattern_points = Vector2i(int(counts[0]), int(counts[1]))
+	return am
 
 
 func _flush_line(im: ImmediateMesh, run: Array) -> void:

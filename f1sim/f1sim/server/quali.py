@@ -292,6 +292,12 @@ class QualiSession:
                              start_behind_m=behind_m, start_xy=(self.start["x"], self.start["y"]), stage=self.stage,
                              lut_neutral=r["steer_table"] == "neutral", plan_limits=r["plan_limits"])
         self.start_s = float(self.engine.start_s)              # 시뮬 중심선의 s(계시선·구간선이 이것으로 놓인다)
+        # (M6-S 3단계) 궤적을 내지 않는 드라이버(출력 = 조향·속도 직접: FTG 같은 기준선)는 '드라이버 궤적'을 보내지 않는다.
+        # 전에는 명령(조향·속도)을 운동학 자전거로 1초 굴린 호(`driver_viz.command_arc`)가 궤적 자리에 그려져 벽을 뚫고
+        # 지나갔다(flow_s2/07): 드라이버가 계획하지 않은 길. 실행기의 궤적 겹그림도 끈다(매 상태 프레임 FTG 설명을 다시 계산하지 않게).
+        self.sends_plan = str((driver.get("output") or {}).get("kind", "plan")) != "direct"
+        if not self.sends_plan:
+            self.engine.worker._overlay["plan"] = False
         self.car_check, self.delay = None, None
         if r["car"] is not None:
             self._apply_car_after_build()
@@ -639,20 +645,32 @@ class QualiSession:
             msg["t_frame"] = round(self.t - fp[2], 6)
         if getattr(self, "lidar3d", False):   # (M6-S 2단계) 3D: ranges/hit는 빔 표 순서(2D 부채꼴 아님) -> 앱은 pts3를 그림
             msg["kind"] = "3d"
-            msg.update(self.points3())
+            msg.update(self.points3(rng))
         return msg
 
     PTS3_MAX = 20000
 
-    def points3(self) -> dict:
+    def points3(self, rng: Optional[np.ndarray] = None) -> dict:
         """(M6-S 2단계) 3D LiDAR의 가장 새 프레임 점 구름. pts3 = float32 (n, 3) 세계 좌표 [m] x, y, z(바닥 0), 반환 없는 빔은 뺌,
-        n <= PTS3_MAX(넘으면 고르게 솎음). pts3_new = 지난 상태 프레임 뒤 새 센서 프레임이 들어왔는가(10 Hz 센서면 대략 4번에 한 번)."""
+        n <= PTS3_MAX(넘으면 고르게 솎음). pts3_new = 지난 상태 프레임 뒤 새 센서 프레임이 들어왔는가(10 Hz 센서면 대략 4번에 한 번).
+        rng = 이 프레임의 거리(빔 표 순서, 상태 프레임의 scan): 반환 없음 값(`dropout_value` 65.533 m)이 거리 한계 안인 기종
+        (OS1-32 90 m 등)에서는 `Lidar.last_valid`가 사각·빠짐 빔을 걸러내지 못해 65.5 m 밖(바닥 아래) 점으로 남았다 -> 그 값의
+        빔을 뺀다(3단계 흐름에서 OS1-32 프레임마다 24576점 중 절반 넘게 솎이던 원인)."""
         lid = self.engine.sim.lidar
         pts, val = lid.last_points, lid.last_valid
         if pts is None:
             arr = np.zeros((0, 3), np.float32)
         else:
-            p = pts[0][val[0]]
+            m = val[0]
+            dv = getattr(self, "_dropout_v", None)
+            if dv is None:
+                P_ = self.engine.sim.P
+                dv = self._dropout_v = float(P_["dropout_value"][0]) if "dropout_value" in P_ else float("nan")
+            if rng is not None and math.isfinite(dv) and dv < float(self.engine.sim.cfg.lidar.range_max) \
+                    and np.asarray(rng).shape[0] == int(m.shape[0]):
+                import torch
+                m = m & torch.as_tensor(np.abs(np.asarray(rng, np.float32) - np.float32(dv)) > 1e-3, device=m.device)
+            p = pts[0][m]
             n = int(p.shape[0])
             if n > self.PTS3_MAX:
                 p = p[::-(-n // self.PTS3_MAX)]
@@ -663,7 +681,7 @@ class QualiSession:
 
     def plan_message(self, snap: dict) -> Optional[np.ndarray]:
         p = snap.get("plan")
-        if p is None:
+        if p is None or not getattr(self, "sends_plan", True):
             return None
         return np.asarray(p, np.float32)
 

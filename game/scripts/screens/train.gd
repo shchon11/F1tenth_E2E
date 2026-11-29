@@ -37,6 +37,7 @@ var _scroll: ScrollContainer
 var _list: VBoxContainer
 var _btns: Array = []
 var _empty: Label
+var _empty_row: MarginContainer     # "실행 없음" 줄: 목록 흐름의 마지막(원격 묶음 이름표 아래로 쌓임, 겹치지 않음)
 var _vals := {}
 var _list_words: MarginContainer
 var _q: Label
@@ -109,10 +110,17 @@ func _build() -> void:
 	_list.custom_minimum_size = Vector2(Kit.COL_W, 0)
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scroll.add_child(_list)
+	# "실행 없음"은 목록 안의 줄로 둔다. 예전에는 목록 위 고정 자리(y 290)라 첫 원격 묶음 이름표("ACE   닿지 않음", 목록 맨 위 +22)와
+	# 같은 자리에 겹쳐 그려졌다(11-29 연구실 PC). 목록 흐름 안이면 묶음 이름표 아래로 쌓인다.
+	_empty_row = MarginContainer.new()
+	_empty_row.name = "Empty"
+	_empty_row.add_theme_constant_override("margin_left", int(Kit.TEXT_X - Kit.COL_X))
+	_empty_row.add_theme_constant_override("margin_top", 20)
+	_empty_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_empty = Kit.label("실행 없음", &"Row26", Look.DIM)
-	_empty.position = Vector2(Kit.TEXT_X, 290)
-	_empty.visible = false
-	pl.add_child(_empty)
+	_empty_row.add_child(_empty)
+	_empty_row.visible = false
+	_list.add_child(_empty_row)
 	var lc := Kit.column(pl, 270 + ROW_H * WINDOW_ROWS + 42, 0)
 	lc.name = "Words"
 	_list_words = Kit.words(["새 훈련", "뒤로"])
@@ -311,7 +319,8 @@ func _rebuild() -> void:
 	var keep := focused.duplicate()
 	for c in _list.get_children():
 		_list.remove_child(c)
-		c.queue_free()
+		if c != _empty_row:                       # "실행 없음" 줄은 다시 씀(맨 끝에 다시 붙임)
+			c.queue_free()
 	_btns.clear()
 	for s in sources:
 		var runs: Array = s.get("runs", [])
@@ -330,7 +339,8 @@ func _rebuild() -> void:
 			var b := _row(String(s.get("id", "")), r)
 			_list.add_child(b)
 			_btns.append(b)
-	_empty.visible = _btns.is_empty()
+	_empty_row.visible = _btns.is_empty()
+	_list.add_child(_empty_row)                  # 마지막 줄: 묶음 이름표들 아래
 	var target: Button = null
 	for b in _btns:
 		if String(b.get_meta("name")) == String(keep.get("name", "")) and String(b.get_meta("source")) == String(keep.get("source", "")):

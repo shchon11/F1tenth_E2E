@@ -248,4 +248,36 @@ func test_garage_scene_reads_stage2_rows() -> void:
 	near(float(got.data.vfov_max), deg_to_rad(52.0), 1e-6, "세로 시야 위 = fov_v_max")
 	eq(String(got.data.pattern), "livox", "주사 방식")
 	near(float(got.data.channels), 4.0, 1e-9, "채널(레이저) 수")
+	check(not got.data.has("scan_fast"), "서버 실제 빔 표 점이 없으면 그림용 무늬")
+	# (3단계) 서버가 그 기종의 빔 표로 둥근 방을 추적한 점(lidar_scan): 기종 이름이 같을 때만 장면으로
+	var m2: Dictionary = m.duplicate(true)
+	m2["lidar_scan"] = {"model": "Hokuyo UST-10LX", "fast": PackedFloat32Array([1.0, 0.0, 0.0, 2.5, 0.1, 0.5]),
+		"slow": PackedFloat32Array(), "room_r": 2.5, "frames": 10}
+	g._on_data("car", m2)
+	g.open_branch("sensors")
+	eq((got.data.scan_fast as PackedFloat32Array).size(), 6, "실제 점 두 개가 장면으로")
+	m2["lidar_scan"]["model"] = "다른 기종"
+	g._on_data("car", m2)
+	g.open_branch("sensors")
+	check(not got.data.has("scan_fast"), "기종이 다르면(바꾼 직후) 넘기지 않음")
 	g.queue_free()
+
+
+## (3단계) 실제 스캔 점이 오면 그림용 무늬·바닥 채널 고리 대신 그 점(0.1 s 밝게, 1 s 옅게)
+func test_garage_figure_uses_real_scan_points() -> void:
+	var g := _gv()
+	g.set_fan_visible(true)
+	var fast := PackedFloat32Array()
+	for i in 100:
+		var a := TAU * float(i) / 100.0
+		fast.append_array([2.5 * cos(a), 2.5 * sin(a), 0.3])
+	g.set_lidar({"fov": TAU, "occlusion": [], "type": "3d", "vfov_min": deg_to_rad(-15.0), "vfov_max": deg_to_rad(15.0),
+		"channels": 16.0, "pattern": "rotating", "mount_z": 0.2, "range_max": 30.0, "scan_fast": fast,
+		"scan_slow": PackedFloat32Array([0.0, 1.0, 0.0])})
+	check(g.has_real_scan(), "실제 스캔 있음")
+	eq(g.channel_rings, 0, "실제 점이 고리를 그림(그림용 바닥 고리 없음)")
+	eq(g.pattern_points, Vector2i(100, 1), "0.1 s 100점 · 1 s 1점")
+	eq((g._pattern.mesh as ArrayMesh).get_surface_count(), 2, "두 겹")
+	g.set_lidar({"pattern": "rotating", "channels": 16.0})
+	check(not g.has_real_scan() and g.channel_rings == 8, "점이 안 오면(다른 기종) 그림용 고리로 돌아감")
+	g.free()

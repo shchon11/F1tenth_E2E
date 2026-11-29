@@ -40,6 +40,63 @@ func test_list_rows_and_unreachable_group() -> void:
 	t.queue_free()
 
 
+## (11-29 연구실 PC) 실행이 하나도 없고 원격이 닿지 않을 때: "실행 없음"과 "ACE   닿지 않음"이 같은 자리에 겹쳐 그려졌다.
+## 이제 "실행 없음"은 목록 흐름의 마지막 줄 -> 묶음 이름표 아래로 쌓이고 두 사각형이 겹치지 않는다.
+func test_empty_list_does_not_overlap_unreachable_group() -> void:
+	var t := _mount()
+	t.visible = true
+	t._show("list")
+	t._on_data("train_list", {"sources": [
+		{"id": "local", "name": "이 PC", "kind": "local", "reachable": true, "runs": []},
+		{"id": "ACE", "name": "ACE", "kind": "remote", "reachable": false, "runs": []}], "pending": []})
+	eq(t._btns.size(), 0, "실행 없음")
+	var group: MarginContainer = t._list.get_node("Group_ACE")
+	var empty: MarginContainer = t._list.get_node("Empty")
+	var gl: Label = group.get_child(0)
+	check(gl.text.contains("닿지 않음"), "묶음 이름표 = ACE 닿지 않음")
+	check(_shown(t._empty, t) and _shown(gl, t), "둘 다 보임")
+	eq(t._empty.get_parent(), empty, "실행 없음 = 목록 안의 줄(고정 자리 아님)")
+	check(empty.get_index() > group.get_index(), "실행 없음 줄은 묶음 이름표 뒤(아래)")
+	# 시험은 프레임을 돌리지 않아 배치가 비어 있다 -> 세로 상자(간격 0)가 하는 그대로 쌓아 두 글자 사각형을 계산
+	var y := 0.0
+	var rects := {}
+	for c in t._list.get_children():
+		var cc := c as Control
+		if not cc.visible:
+			continue
+		var top := float(cc.get_theme_constant("margin_top")) if cc is MarginContainer else 0.0
+		var bot := float(cc.get_theme_constant("margin_bottom")) if cc is MarginContainer else 0.0
+		var h := cc.custom_minimum_size.y
+		if cc is MarginContainer:
+			h = maxf(h, top + (cc.get_child(0) as Label).get_minimum_size().y + bot)
+		if cc is MarginContainer:
+			rects[cc.name] = Rect2(0.0, y + top, 1.0, (cc.get_child(0) as Label).get_minimum_size().y)
+		y += h
+	var gr: Rect2 = rects.get(&"Group_ACE", Rect2())
+	var er: Rect2 = rects.get(&"Empty", Rect2())
+	check(gr.size.y > 0.0 and er.size.y > 0.0, "글자 높이 있음 (%s, %s)" % [gr, er])
+	check(not gr.intersects(er) and er.position.y >= gr.end.y, "겹치지 않고 아래: 닿지 않음 %s, 실행 없음 %s" % [gr, er])
+	# 실행이 들어오면 실행 없음 줄은 숨고, 다시 비면 다시 보임(같은 노드를 다시 씀)
+	t._on_data("train_list", _list_msg())
+	check(not empty.visible, "실행이 있으면 숨김")
+	eq(t._list.get_child(t._list.get_child_count() - 1), empty, "늘 마지막 줄")
+	t._on_data("train_list", {"sources": [{"id": "local", "name": "이 PC", "kind": "local", "reachable": true, "runs": []}],
+		"pending": []})
+	check(empty.visible and is_instance_valid(t._empty), "다시 비면 보임")
+	t.queue_free()
+
+
+## n에서 top까지 모든 조상의 visible(헤드리스 시험은 프레임을 돌리지 않아 is_visible_in_tree가 늘 거짓)
+func _shown(n: Node, top: Node) -> bool:
+	while n != null:
+		if n is CanvasItem and not (n as CanvasItem).visible:
+			return false
+		if n == top:
+			return true
+		n = n.get_parent()
+	return false
+
+
 func test_run_page_checkpoint_scores_and_register() -> void:
 	var t := _mount()
 	t.visible = true

@@ -161,21 +161,24 @@ class RaceServer:
             self.send(self.cars_message(), cid)
         elif op == "car_get":
             doc = CARS.get(str(m.get("id") or CARS.default()["id"]))
-            self.send(P.msg("car", car=self._car_view(doc), compat=self._compat_counts(doc)), cid)
+            self.send(P.msg("car", car=self._car_view(doc), compat=self._compat_counts(doc), lidar_scan=self._lidar_scan(doc)), cid)
         elif op == "car_check":
             base = CARS.get(str(m.get("id") or CARS.default()["id"]))
             doc, _ = CARS.apply_edits(base, dict(m.get("values") or {}), base["name"])
-            self.send(P.msg("car_check", id=base["id"], compat=self._compat_counts(doc), seq=m.get("seq")), cid)
+            self.send(P.msg("car_check", id=base["id"], compat=self._compat_counts(doc), seq=m.get("seq"),
+                             lidar_scan=self._lidar_scan(doc)), cid)
         elif op == "car_save":
             base = CARS.get(str(m.get("id") or CARS.default()["id"]))
             saved = CARS.save(base, dict(m.get("values") or {}), str(m.get("name") or base["name"]), bool(m.get("as_new")))
             print("TENTH_CAR_SAVED " + json.dumps({"id": saved["id"], "name": saved["name"], "changed": saved.get("_changed", [])},
                                                   ensure_ascii=False), flush=True)
-            self.send(P.msg("car", car=self._car_view(saved), compat=self._compat_counts(saved), saved=True), cid)
+            self.send(P.msg("car", car=self._car_view(saved), compat=self._compat_counts(saved), saved=True,
+                                 lidar_scan=self._lidar_scan(saved)), cid)
             self.send(self.cars_message(), cid)
         elif op == "car_copy":
             saved = CARS.copy_car(str(m.get("id") or ""))
-            self.send(P.msg("car", car=self._car_view(saved), compat=self._compat_counts(saved), saved=True), cid)
+            self.send(P.msg("car", car=self._car_view(saved), compat=self._compat_counts(saved), saved=True,
+                                 lidar_scan=self._lidar_scan(saved)), cid)
             self.send(self.cars_message(), cid)
         elif op == "car_delete":
             CARS.delete(str(m.get("id") or ""))
@@ -211,6 +214,15 @@ class RaceServer:
                     e.setdefault("pdf", p.get("pdf") or "")
                     e.setdefault("verdict", p.get("verdict") or "")
         return v
+
+    def _lidar_scan(self, doc: dict):
+        """(M6-S 3단계) 3D LiDAR 차면 차고 그림용 '둥근 방' 점(그 기종의 실제 빔 표, server/lidar_preview.py), 아니면 None"""
+        from . import lidar_preview as LP
+        try:
+            return LP.preview(doc)
+        except Exception as exc:                  # 그림 보조: 실패해도 차고는 그대로(그림용 무늬로 그림)
+            print(f"TENTH_WARN 차고 LiDAR 점 만들기 실패: {type(exc).__name__}: {exc}", flush=True)
+            return None
 
     def _compat_counts(self, doc: dict) -> dict:
         from . import cars as CARS

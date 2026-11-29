@@ -124,7 +124,31 @@ func test_setup_car_row_blocks_incompatible_driver() -> void:
 	s._on_step("driver", 1)
 	eq(String(s.pick.driver), "ftg", "드라이버 좌우 = 이 차로 달릴 수 있는 드라이버만")
 	eq(String(s.spec().car), "wide", "구성에 차")
+	# (M6-S 3단계) 3D 차: FTG는 '바꿔 읽음'(adapt) = 고를 수 있고, 값에 한 낱말
+	var c3: Dictionary = cars[0].duplicate(true)
+	c3.id = "c3d"
+	c3.name = "3D 차"
+	c3.compat = {"scan31b-u475": "no", "hs43b-u900": "no", "ftg": "adapt"}
+	cars.append(c3)
+	s.set_cars(cars)
+	s._on_step("car", 1)
+	eq(String(s.pick.car), "c3d", "3D 차로 바꿈")
+	eq(String(s.pick.driver), "ftg", "FTG 그대로")
+	check(not s.get_node("%Go").disabled, "바꿔 읽는 드라이버는 출발 가능")
+	check(String(s.rows.driver.value_text()).ends_with("3D 단면"), "드라이버 값에 '3D 단면'")
 	s.queue_free()
+
+
+func test_garage_compat_row_shows_the_adapt_reason() -> void:
+	var g := _garage()
+	g.compat = {"levels": {"scan31b-u475": "no", "ftg": "adapt"}, "why": {"ftg": ["수평 단면 ±5 cm"]},
+		"runnable": 1, "total": 2}
+	g.open_branch("sensors")
+	g._refresh_compat_row()
+	var det: Array = (g._rows["compat"] as ValueRow)._detail
+	check(det.any(func(p): return String(p[1]) == "수평 단면 ±5 cm"), "FTG 칸 = 서버가 준 바꿔 읽는 방법")
+	check(det.any(func(p): return String(p[1]) == "고를 수 없음"), "학습된 드라이버 = 고를 수 없음")
+	g.queue_free()
 
 
 func test_garage_fan_follows_mount_pitch() -> void:

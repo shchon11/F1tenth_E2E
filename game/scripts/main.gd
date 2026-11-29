@@ -359,7 +359,8 @@ func _on_garage_scene(mode: String, data: Dictionary) -> void:
 	world.garage_fog(mode)
 	var lid := {"mount_x": data.mount_x, "mount_z": data.mount_z, "pitch": data.pitch, "yaw": data.yaw,
 		"fov": data.fov, "range_max": data.range_max}
-	for k in ["occlusion", "type", "vfov_min", "vfov_max", "channels", "pattern"]:      # (M6-S) 360°·가림·3D 그림
+	# (M6-S) 360°·가림·3D 그림, (3단계) 그 기종의 실제 빔 표 점(scan_fast·scan_slow)
+	for k in ["occlusion", "type", "vfov_min", "vfov_max", "channels", "pattern", "scan_fast", "scan_slow"]:
 		if data.has(k):
 			lid[k] = data[k]
 	world.garage.set_lidar(lid)
