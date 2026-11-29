@@ -59,7 +59,8 @@ from .plan_policy import Actor, Critic, PlanObs, plan_world, tanh_logp, PT_IDX, 
     roll_shift_c, commit_masks, tanh_logp_m
 from .plan_policy import PlanObs3, FORMAT3, STATE_DIM3, plan3_models, PRED_N, PRED_SCALE, PRED_OUT, PRED_W_POSE, PRED_W_HEAD, \
     pred_zigzag, PC_N, PC_SCALE
-from .plan_policy import scan_encoder_of, set_enc_chunk
+from .plan_policy import scan_encoder_of, set_enc_chunk, RIMG
+from . import scan3d as S3
 from .. import plan_steps3 as P3
 from ..gym_env import PRIV_V2_PROP_KEYS, PRIV_V2_PROP_SLOTS
 from .plan_reward import CONTACT_S, CONTACT_S_PER_MPS, PlanReward, SEEN_S, T_REF, ww_totals
@@ -870,6 +871,10 @@ def init_actor(actor, sd0: dict) -> str:
     if scan_encoder_of(sd0) != getattr(actor, "scan_enc", "conv"):
         raise ValueError(f"--init: the checkpoint's scan encoder is {scan_encoder_of(sd0)}, the actor's "
                          f"{getattr(actor, 'scan_enc', 'conv')}; train from scratch")
+    if scan_encoder_of(sd0) == RIMG and not S3.same_input(S3.scan_input_of(sd0), getattr(actor, "scan_in", None)):
+        # (2026-11-29, `scan3d`) the same kind on another grid: the same shapes can mean other cells -- refused
+        raise ValueError(f"--init: the checkpoint reads another range image ({S3.scan_input_of(sd0)}) than this actor "
+                         f"({getattr(actor, 'scan_in', None)}); train from scratch")
     if "pc_geom" in sd0 and not getattr(actor, "pred_clear", False):
         raise ValueError("--init: the checkpoint's trunk reads the plan clearances: add --pred-clear")
     if getattr(actor, "pred_clear", False):
@@ -919,12 +924,27 @@ RECIPE_DEFAULTS = dict(exec="ideal", exec_config="", exec_nominal=False, prev_pl
                        lap_reward=None, monitor=None, contact_lg=None,
                        # (2026-11-29, architecture review; recipe section "net") the networks' structure options
                        actor_enc="conv", critic_enc="conv", critic_head="mlp", critic_head_width=1024, critic_head_blocks=4,
-                       critic_plus=False, enc_chunk=0)
+                       critic_plus=False, enc_chunk=0,
+                       # (2026-11-29, `scan3d`) the scan input: "beams" = the 2D scan (every run before), "range_image" = a 3D
+                       # LiDAR's range image on the grid `range_grid` (a scan3d.PRESETS name or a dict of RangeGrid's fields)
+                       # from `range_source` ("standin": the fake image from the 2D scan -- smoke tests only; "sensor": the 3D
+                       # sensor model, not there yet)
+                       scan_input="beams", range_grid=None, range_source="standin")
 #: recipe "net" keys -> (args field, type)
 RECIPE_NET = {"actor_scan_encoder": ("actor_enc", str), "critic_scan_encoder": ("critic_enc", str),
               "critic_head": ("critic_head", str), "critic_head_width": ("critic_head_width", int),
               "critic_head_blocks": ("critic_head_blocks", int), "critic_plus": ("critic_plus", bool),
-              "enc_chunk": ("enc_chunk", int)}
+              "enc_chunk": ("enc_chunk", int), "scan_input": ("scan_input", str),
+              "range_grid": ("range_grid", lambda v: v), "range_source": ("range_source", str)}
+SCAN_INPUTS = ("beams", "range_image")
+
+
+def range_scan_in(args) -> Optional[dict]:
+    """(2026-11-29, `scan3d`) the range-image input this run's policy reads (`scan3d.scan_input_spec`), None for the 2D scan"""
+    if getattr(args, "scan_input", "beams") != "range_image":
+        return None
+    return S3.scan_input_spec(S3.resolve_grid(args.range_grid if args.range_grid is not None else S3.DEFAULT_PRESET),
+                              args.range_source)
 
 
 def apply_recipe(args, ap=None) -> str:
@@ -969,6 +989,23 @@ def apply_recipe(args, ap=None) -> str:
         return f"--recipe {name}: net scan encoders one of {SCAN_ENCODERS}, critic_head one of {CRITIC_HEADS}"
     if args.enc_chunk < 0 or args.critic_head_width < 1 or args.critic_head_blocks < 1:
         return f"--recipe {name}: net enc_chunk >= 0, critic_head_width / blocks >= 1"
+    # (2026-11-29, `scan3d`) a 3D LiDAR's range image: the actor and the critic both read it through the range-image encoder
+    if args.scan_input not in SCAN_INPUTS:
+        return f"--recipe {name}: net.scan_input one of {SCAN_INPUTS}"
+    if args.scan_input == "range_image":
+        if "actor_scan_encoder" in net or "critic_scan_encoder" in net:
+            return (f"--recipe {name}: net.scan_input range_image takes the range-image encoder for the actor and the critic; "
+                    "leave actor_scan_encoder / critic_scan_encoder out")
+        try:
+            range_scan_in(args)
+        except ValueError as e:
+            return f"--recipe {name}: net.range_grid / range_source: {e}"
+        if args.enc_chunk <= 0:
+            return (f"--recipe {name}: net.scan_input range_image needs net.enc_chunk > 0 (the image's activations, ~2-4 MB a "
+                    "decision, are recomputed a chunk at a time)")
+        args.actor_enc = args.critic_enc = RIMG
+    elif args.range_grid is not None or "range_source" in net:
+        return f"--recipe {name}: net.range_grid / range_source go with net.scan_input range_image"
     sets = {}                                                   # existing flags the recipe sets
     ex = rec.get("exec")
     if ex:
@@ -1031,12 +1068,18 @@ def p1_resolve(args) -> str:
                 "boxes along the track)")
     if args.critic_head != "mlp" and getattr(args, "term_split", ""):
         return "--recipe net.critic_head res: not with --term-split (it copies the 256 x 2 head)"
+    if args.scan_input == "range_image" and args.self_opp > 0:
+        # (2026-11-29, `scan3d`) the policy-driven opponents keep observations of their own (2D scans): not wired
+        return "--recipe net.scan_input range_image: not wired for --self-opp (the copies' own inputs are 2D scans)"
     if args.init and args.format == "v2":
         from .plan_policy import scan_encoder_of
         ck0 = torch.load(args.init, map_location="cpu", weights_only=False)
         if scan_encoder_of(ck0["actor"]) != args.actor_enc:
             return (f"--init: the checkpoint's scan encoder is {scan_encoder_of(ck0['actor'])}, this run's "
                     f"{args.actor_enc}; train from scratch")
+        if args.actor_enc == RIMG and not S3.same_input(S3.scan_input_of(ck0["actor"]), range_scan_in(args)):
+            return (f"--init: the checkpoint reads another range image ({S3.scan_input_of(ck0['actor'])['grid']}) than this "
+                    f"run ({range_scan_in(args)['grid']}); train from scratch")
     if args.session is not None or args.reenc is not None or args.box_hist is not None:
         if args.format != "v2" or args.session_groups or args.level_replay > 0:
             return "--recipe session / re-encounter / box history: --format v2, without --session-groups / --level-replay"
@@ -2074,6 +2117,14 @@ def main(argv=None):
     v3 = args.format == "v3"
     v2 = args.format == "v2" or v3                     # v3 is v2 with the delay-aware plan and the servo angle
     obs = (PlanObs3 if v3 else PlanObs2 if v2 else PlanObs)(env, lim, pr.goal)
+    scan_in = range_scan_in(args)                      # (2026-11-29, `scan3d`) None = the 2D scan, as every run before
+    if scan_in is not None:
+        rgrid = S3.RangeGrid.from_dict(scan_in["grid"])
+        obs.use_scan_input(S3.RangeImageInput(env, rgrid, scan_in["source"]))
+        print(f"[plan_rl] 스캔 입력: 3D LiDAR 거리 영상 {rgrid.rows} x {rgrid.cols} 칸 x 2 (거리, 표본 있음) x {scan_in['frames']}장, 고도 "
+              f"{rgrid.el_lo:g}~{rgrid.el_hi:g}°, 방위 {rgrid.az_lo:g}~{rgrid.az_hi:g}°, 거리 / {rgrid.r_max:g} m, 출처 "
+              + ("대역(STAND-IN: 2D 스캔 + 차 높이로 만든 가짜 영상, 연기 시험 전용 -- 이 정책은 실제 3D 센서에 의미 없음)"
+                 if scan_in["source"] == "standin" else "3D 센서 모형"), flush=True)
     pp_on = args.prev_plan_in == "on"                  # (P3) the previous plan as output, a state input
     cmd_start = args.plan_start == "command"           # (P1) a plan starts from the commands in effect
     if v2:
@@ -2496,7 +2547,8 @@ def main(argv=None):
                     pred_smooth=pred_smooth, pred_kin=pred_kin, pred_clear=pc_on,
                     pc_geom=(car_dims[0], car_dims[1], args.plan_car_margin) if pc_on else None,
                     intent=args.intent, intent_trunk=bool(args.intent) and args.intent_trunk,
-                    **({"scan_enc": args.actor_enc} if args.actor_enc != "conv" else {})) if v2
+                    **({"scan_enc": args.actor_enc} if args.actor_enc != "conv" else {}),
+                    **({"scan_in": scan_in} if scan_in is not None else {})) if v2
              else Actor(obs.beams, std0=args.std0)).to(dev)
     if intent_on:
         # the intents' start in metres (a checkpoint with intents, --init, keeps its own: `init_actor` loads them over this)
@@ -2607,7 +2659,8 @@ def main(argv=None):
     critic = Critic(obs.beams, priv_dim, state_dim=int(obs.state().shape[1]),
                     **({"enc": args.critic_enc} if args.critic_enc != "conv" else {}),
                     **({"head": args.critic_head, "head_width": args.critic_head_width, "head_blocks": args.critic_head_blocks}
-                       if args.critic_head != "mlp" else {})).to(dev)
+                       if args.critic_head != "mlp" else {}),
+                    **({"scan_in": scan_in} if scan_in is not None else {})).to(dev)
     if args.actor_enc != "conv" or args.critic_enc != "conv" or args.critic_head != "mlp":
         # (2026-11-29, recipe "net") the residual scan encoders run their batches in chunks (the gradient pass checkpointed)
         n_gc = set_enc_chunk(actor, args.enc_chunk) + set_enc_chunk(critic, args.enc_chunk)
@@ -2767,9 +2820,13 @@ def main(argv=None):
     if args.self_opp_init:
         drv.opp.add(actor, int(args.update_offset))                # (11-24) copies drive from the first rollout on
         print(f"[plan_rl] 상대 차 복사본: 시작 policy(update {args.update_offset})를 처음부터 씀", flush=True)
-    json.dump({"args": vars(args), "world": vars(world), "priv_dim": priv_dim, "beams": obs.beams},
+    json.dump({"args": vars(args), "world": vars(world), "priv_dim": priv_dim, "beams": obs.beams,
+               **({"scan_input": scan_in, "requires": {"lidar": S3.requires_lidar({"scan_input": scan_in})}}
+                  if scan_in is not None else {})},
               open(os.path.join(run, "args.json"), "w"), indent=1, default=str)
-    print(f"[plan_rl] {args.name}: 환경 {env.B} (학습 차 {Bl}), 결정 0.1 s, 롤아웃 {args.horizon}결정, LiDAR {obs.beams}빔 x {3}장, "
+    _lid_txt = (f"LiDAR {obs.beams}빔 x {3}장" if scan_in is None else
+                f"거리 영상 {tuple(obs.scans.shape[1:])} ({'대역' if scan_in['source'] == 'standin' else '3D 센서'})")
+    print(f"[plan_rl] {args.name}: 환경 {env.B} (학습 차 {Bl}), 결정 0.1 s, 롤아웃 {args.horizon}결정, {_lid_txt}, "
           f"critic 추가 입력 {priv_dim}", flush=True)
     K_h = max(1, args.horizon_auto_min) if args.horizon_auto > 1 else 1   # --horizon-auto: K x --horizon decisions per update
     k_low = 0                                      # --horizon-auto-down: updates running whose noise scale asked for a smaller K
@@ -4979,6 +5036,9 @@ def main(argv=None):
             torch.save({"actor": actor.state_dict(), "critic": critic.state_dict(), "args": vars(args), "world": vars(world),
                         "priv_dim": priv_dim, "beams": obs.beams, "update": upd, "format": FORMAT3 if v3 else FORMAT2 if v2 else "plan_steps",
                         **({"roll_c": grow_c} if grow_on else {}),
+                        # (2026-11-29, `scan3d`) a range-image policy: what it reads, and what its driver needs of the LiDAR
+                        **({"scan_input": scan_in, "requires": {"lidar": S3.requires_lidar({"scan_input": scan_in})}}
+                           if scan_in is not None else {}),
                         **({"exec_response_config": resp_cfg} if resp_cfg is not None else {})},   # (P1) what it trained under
                        os.path.join(run, f"plan_u{upd}.pt"))
         if grow_on:

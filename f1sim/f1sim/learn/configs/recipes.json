@@ -809,5 +809,19 @@
       "critic_head_blocks": 4,
       "critic_plus": true
     }
+  },
+  "p1_a3_rimg_standin": {
+    "_doc": "(2026-11-29, 3D LiDAR 입력 구조의 연기 시험 전용) p1_a3_critic + 스캔 입력을 거리 영상으로(f1sim/learn/scan3d.py: 고도 16행 x 방위 360열 x (거리, 표본 있음) x 3장, 고도 -15~15도, 360도 순환; actor·critic 모두 거리 영상 인코더 -- 2D 합성곱 줄기와 잔차 블록 1개를 원래 해상도에서, 고도를 일찍 접고, 방위 방향은 잔차 1D 합성곱). range_source standin = 대역: 2D 스캔과 차 높이로 만든 가짜 영상(3D 센서 모형이 아직 없음). 이 구성으로 배운 정책은 실제 3D 센서에 의미 없음 -- 학습 흐름·비용 확인용. 처음부터만(다른 격자·2D 체크포인트 --init 불가).",
+    "extends": "p1_a3",
+    "net": {
+      "scan_input": "range_image",
+      "range_grid": "16x360",
+      "range_source": "standin",
+      "critic_head": "res",
+      "critic_head_width": 1024,
+      "critic_head_blocks": 4,
+      "critic_plus": true,
+      "enc_chunk": 128
+    }
   }
 }
