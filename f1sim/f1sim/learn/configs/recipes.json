@@ -799,5 +799,15 @@
       "after_hit_s": 9.0,
       "empty_m": 10.0
     }
+  },
+  "p1_a3_critic": {
+    "_doc": "(2026-11-29) p1_a3 + critic 확대(잔차 1024x4 + LayerNorm, 계획 경로의 참 여유 등 특권 입력). 근거: docs/pm/arch-review-2026-11-29 (세게 닿기 직전 손실을 값에 넣는 몫 3 % -> 17 %). 학습에서 처음 쓰는 구성.",
+    "extends": "p1_a3",
+    "net": {
+      "critic_head": "res",
+      "critic_head_width": 1024,
+      "critic_head_blocks": 4,
+      "critic_plus": true
+    }
   }
 }
