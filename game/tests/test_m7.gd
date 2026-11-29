@@ -51,12 +51,14 @@ func test_setup_race_rows_and_spec() -> void:
 	eq(String(sp.car_b), "traxxas-slash-4x4", "상대 차 기본 = 내 차")
 	eq(int(sp.laps), 10, "목표 바퀴 기본 = 규칙 파일 win.first_to_laps")
 	eq(String(s.rows.laps.value_text()), "10바퀴", "목표 바퀴 표기")
-	# 학습된 드라이버 둘은 같은 드라이버끼리만(서버: 한 세션에 정책 하나)
-	check(not s.opp_runnable("hs43b-u900"), "다른 학습된 드라이버는 상대로 고를 수 없음")
+	# (M7-X) 서로 다른 학습된 드라이버도 상대로 고른다(행마다 자기 실행기; 못 들어가는 짝은 서버 검사가 알림 -> test_m7x)
+	check(s.opp_runnable("hs43b-u900"), "다른 학습된 드라이버도 상대로 고름")
 	check(s.opp_runnable("ftg"), "기준선은 상대로 고름")
+	var seen := {}
 	for i in 4:
 		s._on_step("driver_b", 1)
-		check(String(s.pick.driver_b) != "hs43b-u900", "상대 순환에 다른 학습 드라이버가 나오지 않음")
+		seen[String(s.pick.driver_b)] = true
+	check(seen.has("hs43b-u900"), "상대 순환에 다른 학습 드라이버가 나옴")
 	s.apply_spec({"driver_b": "ftg", "laps": 5})
 	sp = s.spec()
 	eq(String(sp.driver_b), "ftg", "상대 = Follow-the-Gap")

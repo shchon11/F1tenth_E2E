@@ -288,6 +288,10 @@ def cmd_import(_a=None) -> int:
 
 
 # ------------------------------------------------------------------ test
+#: (11-30) `tenth.py test`의 세션 씨앗(서버 시험이 판마다 같은 결과)
+TEST_SEED = 20261130
+
+
 def cmd_test(a) -> int:
     ensure_gdignore()
     if not os.path.isdir(os.path.join(GAME, ".godot")):
@@ -304,7 +308,9 @@ def cmd_test(a) -> int:
     rc = r.returncode
     if not a.godot_only:
         with TempLibrary("test") as lib:
-            env = dict(server_env("cpu", lib.env), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+            # (11-30) 세션 씨앗을 고정(TENTH_SEED): 서버 시험의 세션이 판마다 같은 난수로 달림. 씨앗이 바뀌는지 보는 시험은 스스로 지움
+            env = dict(server_env("cpu", lib.env), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+                       TENTH_SEED=os.environ.get("TENTH_SEED", str(TEST_SEED)))
             r2 = subprocess.run(scoped([PY, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                                         os.path.join(REPO, "f1sim", "f1sim", "server", "tests")]), env=env, cwd=REPO)
         log(f"서버 파이썬 시험: 종료 코드 {r2.returncode}")
@@ -483,6 +489,43 @@ def cmd_flow(a) -> int:
     return rc or (1 if lib.changed else 0)
 
 
+def seed_cars(path: str, lib_env) -> int:
+    """(M7-X) 흐름 전에 임시 자료 폴더의 차고에 차를 더한다(차고 화면에서 '다른 이름으로 저장'과 같은 길: `cars.save`).
+    파일 = [{"base": 차 id, "name": 새 이름, "values": {화면 값 키: SI 값}}, ...]. 저장소 library/에는 쓰지 않는다."""
+    code = ("import json, sys\nfrom f1sim.server import cars as C\n"
+            "for e in json.load(open(sys.argv[1], encoding='utf-8')):\n"
+            "    d = C.save(C.get(e['base']), e['values'], e['name'], True)\n"
+            "    print('TENTH_CAR', d['id'], d['name'], ','.join(d['_changed']))\n")
+    r = subprocess.run(scoped([PY, "-c", code, os.path.abspath(path)]), capture_output=True, text=True,
+                       env=server_env("cpu", lib_env), cwd=REPO)
+    for line in (r.stdout or "").splitlines():
+        if line.startswith("TENTH_CAR"):
+            log(line)
+    if r.returncode != 0:
+        log("차를 더하지 못했습니다:\n" + (r.stdout + r.stderr)[-2000:])
+    return r.returncode
+
+
+def seed_drivers(path: str, lib_env) -> int:
+    """(M7-X) 흐름 전에 임시 자료 폴더에 학습 실행의 저장 파일을 드라이버로 등록한다(훈련 화면의 '드라이버로 등록'과 같은 길:
+    `training.register`). 파일 = [{"run": 실행 이름, "update": 번호, "root": 실행 폴더(기본 ~/f1sim_runs)}, ...]."""
+    code = ("import json, os, sys\nfrom f1sim.server import train_scan as TS, training as TR\n"
+            "from f1sim.server.library import Library\n"
+            "for e in json.load(open(sys.argv[1], encoding='utf-8')):\n"
+            "    root = os.path.expanduser(e.get('root', '~/f1sim_runs'))\n"
+            "    ck = os.path.join(root, e['run'], 'plan_u%d.pt' % int(e['update']))\n"
+            "    d = TR.register(Library(), TS.detail(root, e['run']), int(e['update']), ck, '이 PC')\n"
+            "    print('TENTH_DRIVER', d['id'], d['name'])\n")
+    r = subprocess.run(scoped([PY, "-c", code, os.path.abspath(path)]), capture_output=True, text=True,
+                       env=server_env("cpu", lib_env), cwd=REPO)
+    for line in (r.stdout or "").splitlines():
+        if line.startswith("TENTH_DRIVER"):
+            log(line)
+    if r.returncode != 0:
+        log("드라이버를 등록하지 못했습니다:\n" + (r.stdout + r.stderr)[-2000:])
+    return r.returncode
+
+
 def _flow(a, lib_env) -> int:
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -491,7 +534,16 @@ def _flow(a, lib_env) -> int:
     if not wait_free():
         return 1
     log(f"가용 메모리 {free_gb():.1f} GB")
-    srv = start_m1_server(a.device, a.port, extra_env=lib_env)
+    if getattr(a, "cars", ""):
+        if seed_cars(a.cars, lib_env) != 0:
+            return 1
+    if getattr(a, "drivers", ""):
+        if seed_drivers(a.drivers, lib_env) != 0:
+            return 1
+    # (11-30) --seed: 세션 씨앗을 정함(같은 씨앗 = 같은 결과). 구성에 넣고(--spec 흐름), 단계 파일 흐름은 앱이 구성을 만드므로
+    # 서버 환경 변수 TENTH_SEED로. 안 주면 세션마다 이름과 시각에서 새 씨앗(결과 파일에 남음)
+    srv_env = dict(lib_env, TENTH_SEED=str(a.seed)) if a.seed is not None else lib_env
+    srv = start_m1_server(a.device, a.port, extra_env=srv_env)
     ready = srv.wait_line("TENTH_SERVER_READY", 240)
     if not ready:
         log("서버가 준비되지 않았습니다:\n" + srv.text()[-3000:])
@@ -506,6 +558,8 @@ def _flow(a, lib_env) -> int:
         boxes["seed"] = int(idx or 1)
     spec = {"course": a.course, "driver": a.driver, "exec": a.exec_mode, "physics": a.physics, "rules": a.rules,
             "duration_s": a.seconds, "remove_at_s": a.remove if a.remove > 0 else None, "boxes": boxes}
+    if a.seed is not None:
+        spec["seed"] = int(a.seed)
     plan = a.plan or f"setup:3,live:{a.live1:g},live:{a.live2:g},result:4"
     if a.steps:
         # M2 자동 흐름: 단계 파일(화면 기다리기·클릭·끌기·키·글자·캡처)을 앱이 차례로 밟는다
@@ -586,7 +640,10 @@ def main(argv=None) -> int:
     f.add_argument("--plan", default="", help="캡처 계획을 직접: setup:3,live:15,result:4")
     f.add_argument("--camera", default="")
     f.add_argument("--steps", default="", help="M2 자동 흐름 단계 파일(json)")
+    f.add_argument("--cars", default="", help="(M7-X) 흐름 전에 임시 차고에 더할 차(json: [{base, name, values}])")
+    f.add_argument("--drivers", default="", help="(M7-X) 흐름 전에 임시 자료 폴더에 등록할 드라이버(json: [{run, update, root}])")
     f.add_argument("--burst", default="", help="연속 캡처: live:<시작 초>:<길이 초>:<간격 초>[:<가로 픽셀>]")
+    f.add_argument("--seed", type=int, default=None, help="(11-30) 세션 씨앗(같은 씨앗 = 같은 결과). 안 주면 세션마다 새 씨앗")
     f.add_argument("--out", default=os.path.join(OUT, "flow"))
     for name in ("shot", "bench", "probe"):
         p = sub.add_parser(name)

@@ -116,6 +116,10 @@ def load_replay(path: str) -> Dict[str, Any]:
             pm[i, :len(p_)] = p_
         frames["plan"] = pm.reshape(-1)
     tr = {kk: vv for kk, vv in track.items() if kk not in ("k", "v")}
+    # (11-30) 그 세션의 씨앗(세션 메시지의 구성에 남김): 같은 구성 + 이 씨앗으로 세션을 다시 만들면 같은 주행. 그 전 기록은 None
+    seed = ((session or {}).get("spec") or {}).get("seed")
+    if seed is None and isinstance(result, dict):
+        seed = result.get("seed")
     return {"path": path, "name": os.path.basename(path), "track": tr, "session": session or {}, "frames": frames,
             "n": int(len(rows["t"])), "boxes_track": box_track, "events": events, "result": result, "plan_w": int(W),
-            "cars": 2 if two else 1}
+            "cars": 2 if two else 1, "seed": seed}

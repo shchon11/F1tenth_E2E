@@ -10,11 +10,18 @@
     (`F1VecEnv.set_ego_driver`), 행 1은 같은 일을 슬롯 1에(`install_slot_driver`, set_ego_driver를 그대로 옮김).
     외부 드라이버는 자기 행의 스캔·오도메트리만 받는다(`F1VecEnv._external_commands`: lr.scan[rows]; HYU_WS는 자기 행의
     스캔 + MCL 대역(참 자세 + 오차 모형)). 상대 차의 참 위치는 아무 드라이버에도 가지 않는다.
-  - 학습된 드라이버 둘이 서로 다른 저장 파일이면 이번 단계에서는 거절(한 세션에 정책 하나: 다음 단계).
+  - (M7-X) 학습된 드라이버는 행마다 자기 저장 파일의 실행기가 몬다(`race_drivers`): 세션을 만든 뒤 정책 행마다 그 드라이버의
+    실행기를 그 행에만 만들어 넣는다. 그래서 학습된 드라이버 둘이 서로 다른 저장 파일이어도(scan31b u475 대 hs43b u900, 같은
+    실행의 새 저장 대 옛 저장) 각자 자기 관측(자기 행의 스캔·IMU·직전 계획·기억, 자기 센서 모형)으로 달린다. 시뮬은 한 저장
+    파일(정책 행의 첫 드라이버)로 짓기 때문에 env 쪽 계약(계획 형식·결정 주기·MAP 추종기 설정·빔 수)이 다르면 거절
+    (`race_drivers.pair_problems`, 이유를 준비 화면에).
   - 이상 실행·차의 응답(학습된 드라이버만 해당)은 정책 행에만: 외부 드라이버 행이 정책의 이상 명령으로 덮이지 않게
     `env.ideal_learner = False`, `env.ideal_extra = 정책 행`(`F1VecEnv._ideal_mask`).
-  - 차가 서로 다르면: 차 A의 값으로 시뮬을 짓고, 차 B의 값 중 시뮬이 차마다 따로 가진 값(`sim.P`의 열)은 행 1에 쓴다
-    (리셋마다 다시). 차마다 따로 둘 수 없는 값(LiDAR 빔 수·시야·종류, 차체 크기, 제어 주기 ...)이 다르면 거절.
+  - 차가 서로 다르면: 차 A의 값으로 시뮬을 짓고, 차 B의 값 중 시뮬이 차마다 따로 가진 값(`sim.P`의 열: 차체 질량·타이어·구동·
+    조향·LiDAR 장착·거리 잡음·누락·IMU 잡음 ...)은 행 1에 쓴다(리셋마다 다시). (M7-X) 차 B를 학습된 드라이버가 몰면 MAP
+    조향표도 차 B의 것(`race_drivers.RowLUT`: 차 B의 명목값으로 만든 표, 차 B의 명목 마찰 기준 그립 단계)이고, 계획 한계를 차로
+    풀 때(plan_limits car)도 차 B의 명목값·표. 차마다 따로 둘 수 없는 값(LiDAR 기종 = 빔 수·시야·거리·주기·종류, 차체 크기 =
+    벽·상자 접촉의 차체 한 모양, 제어 주기, IMU 주기)이 다르면 거절하고 이유를 준비 화면에(`race_check`).
 """
 from __future__ import annotations
 
@@ -29,17 +36,116 @@ import numpy as np
 from . import race_rules as RR
 from .library import Library, LibraryError
 from .quali import (Gate, Progress, QualiSession, RESULTS, SpecError, _json_default, gate_ok, lane_half_widths,
-                    resolve_boxes, resolve_spec)
+                    resolve_boxes, resolve_spec, session_seed)
 from .rules import QualiScorer, describe_rules
 
 FORMAT = "head_to_head"
 CAR_NAMES = ("내 차", "상대")
 #: 차마다 따로 둘 수 없는 시뮬 값(차 B가 다르면 거절): 시뮬 한 벌이 하나만 가진 것
 NOT_PER_ROW = {"n_beams", "fov", "range_max", "rate", "kind", "pattern", "channels", "fov_v_min", "fov_v_max",
-               "length", "width", "occlusion", "sensor_clock", "control_rate", "min_range"}
+               "length", "width", "occlusion", "sensor_clock", "control_rate", "min_range", "min_mode", "scan_lines",
+               "imu_rate"}
+#: 거절 이유를 묶는 무리(준비 화면의 문장): LiDAR 기종, 차체 크기, 박자
+LIDAR_MODEL = {"n_beams", "fov", "range_max", "rate", "kind", "pattern", "channels", "fov_v_min", "fov_v_max",
+               "occlusion", "sensor_clock", "min_mode", "scan_lines"}
+BODY = {"length", "width"}
 
 
 # ------------------------------------------------------------------ 구성
+def sim_param_names() -> set:
+    """시뮬이 차마다(행마다) 가진 값의 이름(`sim.P`의 열 = `ParamSet.GROUPS`의 숫자 값)."""
+    from dataclasses import fields
+    from ..params import Config
+    from ..randomization import ParamSet
+    out = set()
+    for g in ParamSet.GROUPS:
+        dc = getattr(Config(), g)
+        out |= {f.name for f in fields(dc) if isinstance(getattr(dc, f.name), (int, float))
+                and not isinstance(getattr(dc, f.name), bool)}
+    return out
+
+
+def _fmt(k: str, v) -> str:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return "없음" if v in (None, (), [], "") else str(v)
+    if k == "fov":
+        return f"{math.degrees(float(v)):.0f}°"
+    if k in ("range_max", "length", "width"):
+        return f"{float(v):g} m"
+    if k in ("rate", "imu_rate", "control_rate"):
+        return f"{float(v):g} Hz"
+    return f"{float(v):g}"
+
+
+def car_pair(cfg_a: Dict[str, dict], cfg_b: Dict[str, dict], p_names) -> tuple:
+    """(차 B가 행 1에 따로 쓸 값 {sim.P 이름: 값}, 함께 달릴 수 없는 이유 문장들). 이유가 비면 함께 달릴 수 있다."""
+    out: Dict[str, float] = {}
+    bad: Dict[str, tuple] = {}
+    keys = {(g, k) for g, kv in cfg_a.items() for k in kv} | {(g, k) for g, kv in cfg_b.items() for k in kv}
+    for g, k in sorted(keys):
+        va, vb = (cfg_a.get(g) or {}).get(k), (cfg_b.get(g) or {}).get(k)
+        if va == vb:
+            continue
+        if isinstance(va, (int, float)) and isinstance(vb, (int, float)) and not isinstance(vb, bool) \
+                and abs(float(va) - float(vb)) <= 1e-9 * max(1.0, abs(float(va))):
+            continue
+        if k in NOT_PER_ROW or k not in p_names or not isinstance(vb, (int, float)) or isinstance(vb, bool):
+            bad[f"{g}.{k}"] = (k, va, vb)
+            continue
+        out[k] = float(vb)
+    reasons = []
+    lid = [(k, a, b) for gk, (k, a, b) in bad.items() if k in LIDAR_MODEL]
+    body = [(k, a, b) for gk, (k, a, b) in bad.items() if k in BODY]
+    rest = [gk for gk, (k, a, b) in bad.items() if k not in LIDAR_MODEL and k not in BODY]
+    names = {"n_beams": "빔", "fov": "시야", "range_max": "거리", "rate": "주기", "kind": "종류", "length": "길이",
+             "width": "폭", "occlusion": "차체 가림", "sensor_clock": "센서 박자", "channels": "채널", "pattern": "주사 방식"}
+    if lid:
+        shown = [x for x in lid if x[0] in ("n_beams", "fov", "range_max", "rate", "kind")] or lid
+        reasons.append("LiDAR 기종이 다릅니다(" + ", ".join(f"{names.get(k, k)} {_fmt(k, a)} / {_fmt(k, b)}"
+                                                         for k, a, b in shown[:3]) + "): 한 시뮬에 LiDAR 한 종류")
+    if body:
+        reasons.append("차체 크기가 다릅니다(" + ", ".join(f"{names.get(k, k)} {_fmt(k, a)} / {_fmt(k, b)}" for k, a, b in body)
+                       + "): 벽·상자 접촉에 차체 한 모양")
+    for gk in rest:
+        k, a, b = bad[gk]
+        what = {"control_rate": "제어 주기", "imu_rate": "IMU 주기"}.get(k, gk)
+        reasons.append(f"{what}가 다릅니다({_fmt(k, a)} / {_fmt(k, b)}): 한 시뮬에 하나")
+    return out, reasons
+
+
+def car_row_overrides(cfg_a: Dict[str, dict], cfg_b: Dict[str, dict], p_names) -> Dict[str, float]:
+    """차 B가 차 A와 다른 값 중 행 1에 따로 쓸 것 {sim.P 이름: 값}. 시뮬이 차마다 따로 둘 수 없는 값이 다르면 SpecError."""
+    out, reasons = car_pair(cfg_a, cfg_b, p_names)
+    if reasons:
+        raise SpecError("두 차가 한 시뮬에서 달릴 수 없습니다: " + "; ".join(reasons))
+    return out
+
+
+def race_problems(r: dict, exec_mode: Optional[str] = None) -> List[dict]:
+    """본선 구성(내 드라이버·내 차·상대 드라이버·상대 차)이 한 세션에서 달릴 수 없는 이유 [{row, text}](빈 목록 = 됨).
+    row = 그 이유가 걸린 준비 화면의 줄(driver | car | driver_b | car_b)."""
+    from . import cars as CARS
+    from . import race_drivers as RD
+    out: List[dict] = []
+    for row, drv, car in (("driver", r["driver"], r["car"]), ("driver_b", r["driver_b"], r["car_b"])):
+        chk = CARS.check_driver(car, drv)
+        if chk["level"] == "no":
+            out.append({"row": row, "text": f"{drv['name']}는 {car['name']}로 달릴 수 없습니다: " + "; ".join(chk["reasons"])})
+    learned = [d for d in (r["driver"], r["driver_b"]) if d["kind"] == "learned"]
+    if r["car"]["id"] != r["car_b"]["id"]:
+        (cfg_a, rt_a), (cfg_b, rt_b) = CARS.compose(r["car"]), CARS.compose(r["car_b"])
+        _, reasons = car_pair(cfg_a, cfg_b, sim_param_names())
+        out += [{"row": "car_b", "text": t} for t in reasons]
+        # (M7-C) 차의 응답 방식(학습된 드라이버만): 속도 응답 설정은 시뮬 한 벌에 하나(`car_runtime.response_patch`)
+        if (exec_mode or r.get("exec", "real")) == "response" and learned and \
+                (rt_a or {}).get("response_speed") != (rt_b or {}).get("response_speed"):
+            out.append({"row": "car_b", "text": "'차의 응답'에서 두 차의 속도 응답이 다릅니다: 한 시뮬에 하나"})
+    if len(learned) == 2:
+        out += [{"row": "driver_b", "text": t}
+                for t in RD.pair_problems(learned[0], learned[1], exec_mode or r.get("exec", "real"))]
+    return out
+
+
 def resolve_race_spec(lib: Library, spec: dict) -> dict:
     """본선 구성: 예선 구성(코스·내 드라이버·내 차·규칙·실행·시간·상자) + 상대 드라이버(driver_b)·상대 차(car_b)·목표 바퀴(laps)."""
     from . import cars as CARS
@@ -51,14 +157,11 @@ def resolve_race_spec(lib: Library, spec: dict) -> dict:
         car_b = CARS.get(str(spec["car_b"])) if spec.get("car_b") else r["car"]
     except LibraryError as exc:
         raise SpecError(str(exc)) from exc
-    chk = CARS.check_driver(car_b, drv_b)
-    if chk["level"] == "no":
-        raise SpecError(f"{drv_b['name']}는 {car_b['name']}로 달릴 수 없습니다: " + "; ".join(chk["reasons"]))
+    r.update(driver_b=drv_b, car_b=car_b)
+    probs = race_problems(r)
+    if probs:
+        raise SpecError("; ".join(p["text"] for p in probs))
     learned = [d for d in (r["driver"], drv_b) if d["kind"] == "learned"]
-    if len(learned) == 2 and os.path.expanduser(learned[0]["checkpoint"]["path"]) != \
-            os.path.expanduser(learned[1]["checkpoint"]["path"]):
-        raise SpecError(f"학습된 드라이버 둘({learned[0]['name']}, {learned[1]['name']})은 아직 한 세션에서 달릴 수 없습니다. "
-                        "같은 드라이버끼리이거나 한쪽이 학습되지 않은 드라이버면 됩니다.")
     win = dict(r["rules"].get("win") or {})
     laps = spec.get("laps")
     laps = int(laps) if laps not in (None, "") else int(win.get("first_to_laps", 10))
@@ -70,6 +173,21 @@ def resolve_race_spec(lib: Library, spec: dict) -> dict:
         r["plan_limits"] = "trained" if learned else "car"
     r.update(driver_b=drv_b, car_b=car_b, laps=laps, tie_m=float(win.get("tie_within_m", 0.5)))
     return r
+
+
+def race_check(lib: Library, spec: dict) -> dict:
+    """(M7-X, 준비 화면) 고른 두 드라이버·두 차가 한 세션에서 달릴 수 있나: {ok, reasons: [{row, text}]}. 세션은 만들지 않는다
+    (저장 파일은 계약만 읽고 캐시). 세션을 만들 때(`resolve_race_spec`)와 같은 검사."""
+    from . import cars as CARS
+    try:
+        drv = lib.get("driver", spec.get("driver") or lib.drivers[0]["id"])
+        drv_b = lib.get("driver", spec.get("driver_b") or drv["id"])
+        car = CARS.get(str(spec["car"])) if spec.get("car") else CARS.default()
+        car_b = CARS.get(str(spec["car_b"])) if spec.get("car_b") else car
+    except Exception as exc:                                    # 없는 드라이버·차: 문장 하나
+        return {"ok": False, "reasons": [{"row": "", "text": str(exc)}]}
+    probs = race_problems({"driver": drv, "car": car, "driver_b": drv_b, "car_b": car_b}, str(spec.get("exec") or "real"))
+    return {"ok": not probs, "reasons": probs}
 
 
 def baseline_ego(driver: dict, seed: int = 0) -> dict:
@@ -212,6 +330,7 @@ class RaceSession(QualiSession):
         self.offset_frac = float((r["rules"].get("start") or {}).get("offset_lap_frac", 0.5))
         self.start = self.courses.start(course, behind_m)
         self.start_s = float(self.start["s"])
+        self.start_b = self.courses.opp_start(course, self.offset_frac, behind_m)      # 상대 출발선(지도 중심선)
         self.box_times = BX.resolve_times(lay["boxes"], r["remove_at_s"], r["duration_s"])
         self.alive = [BX.alive_at(b, 0.0) for b in self.box_times]
         try:
@@ -228,30 +347,31 @@ class RaceSession(QualiSession):
             ckpt = os.path.expanduser(self.drivers[0].get("host_checkpoint") or "")
         if not os.path.isfile(ckpt):
             raise SpecError(f"{self.drivers[self.policy_rows[0] if self.policy_rows else 0]['name']}: 저장 파일이 이 PC에 없습니다")
-        self.egos = [None if d["kind"] == "learned" else baseline_ego(d, seed=7 * i) for i, d in enumerate(self.drivers)]
+        # (11-30) 세션 이름과 씨앗은 세션을 만들기 전에(예선과 같은 원칙: `quali.session_seed`). 씨앗 하나에서 시뮬 난수,
+        # 차마다의 스캔 모형·관측 지연(씨앗 + 7 x 행), HYU_WS 위치 추정 오차(씨앗 + 7 x 행)
+        self.id = time.strftime("%Y%m%d-%H%M%S") + f"-h2h-{self.drivers[0]['id']}-{self.drivers[1]['id']}"
+        self.seed = session_seed(self.id, r.get("seed"))
+        self.egos = [None if d["kind"] == "learned" else baseline_ego(d, seed=self.seed + 7 * i) for i, d in enumerate(self.drivers)]
         self.car_cfgs, self.car_rts = [], []
         for doc in self.car_docs:
             cfg, rt = CARS.compose(doc)
             self.car_cfgs.append(cfg)
             self.car_rts.append(rt)
         self.car_cfg, self.car_rt = self.car_cfgs[0], self.car_rts[0]
-        from ..params import Config
-        from ..randomization import ParamSet
-        p_names = set()
-        for g in ParamSet.GROUPS:
-            from dataclasses import fields
-            dc = getattr(Config(), g)
-            p_names |= {f.name for f in fields(dc) if isinstance(getattr(dc, f.name), (int, float))
-                        and not isinstance(getattr(dc, f.name), bool)}
-        self.row1_params = car_row_overrides(self.car_cfgs[0], self.car_cfgs[1], p_names)
-        self.id = time.strftime("%Y%m%d-%H%M%S") + f"-h2h-{self.drivers[0]['id']}-{self.drivers[1]['id']}"
+        self.row1_params = car_row_overrides(self.car_cfgs[0], self.car_cfgs[1], sim_param_names())
+        # (11-30) 차 설정 지문(시뮬에 들어간 값 묶음): 기록 비교가 '차 설정 다름'을 알림. 내 차 = car_fingerprint, 상대 = _b
+        self.car_fingerprints = [CARS.fingerprint(c, rt) for c, rt in zip(self.car_cfgs, self.car_rts)]
+        self.car_fingerprint = self.car_fingerprints[0]
         from .engine import Engine
+        from . import car_runtime as CRT
         self.stage("engine", "세션 만들기")
-        self.engine = Engine(ckpt=ckpt, track=course["track"], device=device, exec_mode=r["exec"], ego=self.egos[0],
-                             profile=None, car_overrides=self.car_cfgs[0], boxes=lay["boxes"], initial_alive=self.alive,
-                             start_behind_m=behind_m, start_xy=(self.start["x"], self.start["y"]), stage=self.stage,
-                             lut_neutral=r["steer_table"] == "neutral", plan_limits=r["plan_limits"], cars=2,
-                             opp_line=self._pick_opp_line)
+        # (M7-C) 차의 응답 방식의 속도 값: 시뮬 한 벌에 하나 -> 차 A의 값(두 차가 다르면 race_problems가 이미 거절)
+        with CRT.response_patch(self.car_rts[0]):
+            self.engine = Engine(ckpt=ckpt, track=course["track"], device=device, exec_mode=r["exec"], ego=self.egos[0],
+                                 profile=None, car_overrides=self.car_cfgs[0], boxes=lay["boxes"],
+                                 initial_alive=self.alive, start_behind_m=behind_m, start_xy=(self.start["x"], self.start["y"]),
+                                 stage=self.stage, lut_neutral=r["steer_table"] == "neutral", plan_limits=r["plan_limits"],
+                                 cars=2, opp_line=self._pick_opp_line)
         eng = self.engine
         env = eng.env
         # 상대 행의 드라이버(학습되지 않은 드라이버면 외부 드라이버로 덮음)
@@ -274,6 +394,9 @@ class RaceSession(QualiSession):
         eng.worker._overlay["plan"] = bool(self.sends_plan[0])
         self.focus = 0
         self.car_check, self.delay = None, None
+        # (M7-X) 정책 행마다 그 드라이버의 실행기(자기 저장 파일·자기 관측), 차 B의 조향표 -- 관측 지연(아래)이 감싸기 전에
+        self.row_luts: Dict[int, str] = {}
+        self._install_policy_rows()
         self._apply_cars_after_build()
         self.stage("geometry", "코스 그리기")
         from . import course_geometry as CG
@@ -312,9 +435,33 @@ class RaceSession(QualiSession):
 
     # ------------------------------------------------------------------ 짓기 도움
     def _pick_opp_line(self, eng) -> float:
-        """상대 출발선(시뮬 s): 내 출발선에서 규칙의 offset_lap_frac(반 바퀴) 앞, 곧고 계시선을 놓을 수 있는 자리."""
-        L = float(eng.sim.track.length[0])
-        return snap_line_s(eng.sim, eng.track, eng.start_s + self.offset_frac * L, L)
+        """상대 출발선(시뮬 s): 내 출발선에서 규칙의 offset_lap_frac(반 바퀴) 앞, 곧고 계시선을 놓을 수 있는 자리.
+        (M7-X) 지도 중심선에서 고른 자리(`Courses.opp_start`, 준비 화면 미리 보기와 같은 함수)를 시뮬 중심선에 투영 -- 미리 본
+        자리가 곧 출발 자리."""
+        return eng.sim_s_at(float(self.start_b["x"]), float(self.start_b["y"]))
+
+    def _install_policy_rows(self) -> None:
+        """(M7-X) 정책이 모는 행마다 그 드라이버의 저장 파일로 실행기를 만들어 그 행에만(`race_drivers.install`). 차 B가 조향표에
+        들어가는 값(차체·타이어·구동·조향)이 다르고 차 B를 정책이 몰면: 차 B의 조향표를 만들어 MAP이 행 1에서 그 표를 읽게
+        (`RowLUT`), 실행기의 계획 한계도 차 B의 명목값·표로(plan_limits car일 때 뜻이 있음)."""
+        if not self.policy_rows:
+            return
+        from . import race_drivers as RD
+        eng = self.engine
+        env, sim = eng.env, eng.sim
+        trackers: Dict[int, Any] = {}
+        lut_keys = RD.lut_overrides(self.row1_params, sim.params.group_of)
+        if 1 in self.policy_rows and lut_keys:
+            self.stage("lut", "상대 차 조향표")
+            nom_b = RD.car_nominal(sim, lut_keys)
+            lut_b = RD.car_lut(sim, nom_b)
+            trackers[1] = RD.TrackerView(env.tracker, nom_b, lut_b)
+            mp = getattr(env.tracker, "map", None)
+            if mp is not None and hasattr(mp, "lut"):
+                mp.lut = RD.RowLUT(mp.lut, {1: (lut_b, nom_b)}, lambda: sim.P, env.B, env.device)
+            self.row_luts[1] = "car_b"
+        self.stage("drivers", "드라이버")
+        RD.install(eng, {r: self.drivers[r]["checkpoint"]["path"] for r in self.policy_rows}, trackers)
 
     def _gates_at(self, line_s: float, sector_s: List[float]) -> List[Gate]:
         import torch
@@ -386,10 +533,81 @@ class RaceSession(QualiSession):
                     else:
                         chk_b["differs"].append({"key": f"{g}.{k}", "car": float(v), "sim": got})
         self.car_check.append(chk_b)
-        seed = int(sum(ord(c) for c in self.id))
+        seed = int(self.seed)
+        self.car_runtime = self._install_car_runtime(seed)
         parts = {i: (self.car_rts[i] or {}).get("obs_delay") or {} for i in (0, 1)}
         d = RaceDelays(eng, parts, self.policy_rows, self.external_rows, seed=seed)
         self.delay = d if d.active else None
+
+    def _install_car_runtime(self, seed: int) -> List[dict]:
+        """(M7-C) 차 자료의 실행 쪽 값을 차마다 자기 행에 -- 예선 `_apply_car_after_build`의 `car_runtime.install`과 같은 것을 두 대로:
+        - 스캔 모형(LiDAR 실측 잡음, 학습과 같은 `ScanModel`): 정책 행은 그 행 실행기의 관측(`attach_scan_model`, 행마다 실행기라
+          그 행만), 외부 드라이버 행은 그 슬롯의 드라이버를 감쌈(`ScanDriverProxy` / `PlannerScanProxy`). 차마다 자기 차의 표·자기 씨앗
+          (세션 씨앗 + 7 x 행).
+        - 실차 방식의 VESC 속도 설정값 기울기(`VescRamp`): 기울기가 같은 행끼리 하나(다르면 행마다 하나씩 sim.step을 겹쳐 감쌈).
+        - 차의 응답 방식의 속도 값: 시뮬 한 벌에 하나라 세션을 만들 때 차 A의 값(`response_patch`).
+        반환: 차마다 {scan_model, vesc_ramp, response_speed, seed}(`car_runtime.install`의 반환과 같은 꼴)."""
+        import torch
+        from . import car_runtime as CRT
+        eng = self.engine
+        env, sim = eng.env, eng.sim
+        L = sim.cfg.lidar
+        n, fov, rmax = int(L.n_beams), float(L.fov), float(L.range_max)
+        three_d = getattr(sim.lidar, "elevations", None) is not None
+        act = eng.session.get("act_fn")
+        pr = getattr(act, "runner", act)
+        out: List[dict] = []
+        for r in (0, 1):
+            rt = self.car_rts[r] or {}
+            cfg, seed_r = rt.get("scan_model"), int(seed) + 7 * r
+            sm = None
+            if cfg and three_d:
+                sm = {"kind": "none", "why": "3D LiDAR: 스캔 모형은 2D 부채꼴 기준"}
+            elif cfg and r in self.policy_rows:
+                obs = getattr(pr.runner_of(r), "obs", None) if hasattr(pr, "runner_of") else None
+                if obs is None or not hasattr(obs, "reset_rows"):
+                    sm = {"kind": "none", "why": "정책 관측에 스캔 모형을 붙일 곳이 없음"}
+                else:
+                    from ..learn.plan_policy import attach_scan_model
+                    had = getattr(obs, "scan_model", None) is not None
+                    attach_scan_model(obs, {"scan": cfg}, seed=seed_r)
+                    sm = {"kind": "policy", "replaced_checkpoint_model": had}
+            elif cfg:
+                slot = int(env.slot[r]) if getattr(env, "slot", None) is not None else r
+                drv = (getattr(env, "external_drivers", None) or {}).get(slot)
+                if drv is None:
+                    sm = {"kind": "none", "why": "드라이버 없음"}
+                elif isinstance(drv, (CRT.ScanDriverProxy, CRT.PlannerScanProxy)):
+                    sm = {"kind": "none", "why": "이미 넣음"}
+                elif hasattr(drv, "command_env"):
+                    env.external_drivers[slot] = self.ext_drivers[r] = CRT.PlannerScanProxy(drv, cfg, n, fov, rmax, seed_r)
+                    sm = {"kind": "planner"}
+                elif hasattr(drv, "adapt"):
+                    env.external_drivers[slot] = self.ext_drivers[r] = CRT.ScanDriverProxy(drv, cfg, n, fov, rmax, seed_r)
+                    sm = {"kind": "scan_baseline"}
+                else:
+                    sm = {"kind": "none", "why": "스캔을 받는 곳을 모르는 드라이버"}
+            resp = getattr(eng, "response", None)
+            out.append({"scan_model": sm, "vesc_ramp": None, "seed": seed_r,
+                        "response_speed": (resp.get("car_speed") if eng.exec_mode == "response" and isinstance(resp, dict)
+                                           else None)})
+        if eng.exec_mode == "real":
+            groups: Dict[tuple, List[int]] = {}
+            for r in (0, 1):
+                ramp = (self.car_rts[r] or {}).get("vesc_ramp")
+                if ramp:
+                    groups.setdefault((float(ramp[0]), float(ramp[1])), []).append(r)
+            for (up, down), rows in groups.items():
+                vr = CRT.VescRamp(eng, up, down, rows=torch.tensor(rows, device=sim.device))
+                for r in rows:
+                    out[r]["vesc_ramp"] = vr
+        return out
+
+    def car_runtime_info(self) -> Optional[List[dict]]:
+        """(M7-C) 차마다 넣은 실행 쪽 값(스캔 모형을 붙인 곳, VESC 기울기, 씨앗)"""
+        from . import car_runtime as CRT
+        rts = getattr(self, "car_runtime", None)
+        return None if rts is None else [dict(CRT.describe(x) or {}, car=i) for i, x in enumerate(rts)]
 
     def delay_info(self) -> dict:
         rt = [{k: [round(1000 * v[0], 2), round(1000 * v[1], 2)] for k, v in ((self.car_rts[i] or {}).get("obs_delay") or {}).items()}
@@ -397,8 +615,32 @@ class RaceSession(QualiSession):
         return {"car_ms": rt, "installed": self.delay.stats() if self.delay is not None else None}
 
     # ------------------------------------------------------------------ 세션 시계
+    def reseed(self) -> None:
+        """(11-30) 세션의 난수를 세션 씨앗의 처음으로(예선 `QualiSession.reseed`와 같은 원칙, 차마다 씨앗 + 7 x 행): 시뮬 난수,
+        차마다 스캔 모형(정책 행의 관측 / 외부 드라이버 감싸개), 관측 지연."""
+        import torch
+        from . import car_runtime as CRT
+        eng = self.engine
+        eng.sim.gen.manual_seed(int(self.seed))
+        torch.manual_seed(int(self.seed))
+        act = eng.session.get("act_fn")
+        pr = getattr(act, "runner", act)
+        for r in self.policy_rows:
+            obs = getattr(pr.runner_of(r), "obs", None) if hasattr(pr, "runner_of") else None
+            sm = getattr(obs, "scan_model", None)
+            if sm is not None:
+                sm.gen.manual_seed(int(self.seed) + 7 * r + 7027)        # ScanModel이 만들 때 심는 값과 같음
+        for r, drv in self.ext_drivers.items():
+            if isinstance(drv, (CRT.ScanDriverProxy, CRT.PlannerScanProxy)):
+                drv.seed, drv.sm = int(self.seed) + 7 * r, None
+        if self.delay is not None:
+            for part in (self.delay.plan, self.delay.cmd):
+                for r, smp in (getattr(part, "samplers", None) or {}).items():
+                    smp.rng = np.random.default_rng(int(self.seed) + 7 * r)
+
     def restart(self) -> None:
         from . import boxes as BX
+        self.reseed()
         self.alive = [BX.alive_at(b, 0.0) for b in self.box_times]
         self.engine.initial_alive = list(self.alive)
         self.engine.reset()                     # 외부 드라이버의 상태(MCL·추적·상태기계)는 env 리셋이 그 행만 되돌린다
@@ -637,6 +879,14 @@ class RaceSession(QualiSession):
                                    "path": os.path.expanduser((self.drivers[1].get("checkpoint") or {}).get("path", "")
                                                               or self.drivers[1].get("host_checkpoint", ""))}
         m["detail"]["row1_params"] = self.row1_params
+        # (M7-X) 행마다 정책 실행기: 어느 저장 파일이 어느 행을 모는지(형식·기억 크기), 행마다 조향표
+        from . import race_drivers as RD
+        act = self.engine.session.get("act_fn")
+        runners = getattr(getattr(act, "runner", act), "runners", None) or {}
+        m["detail"]["policy_rows"] = [dict(RD.describe_ck(self.drivers[r]["checkpoint"]["path"]), row=r,
+                                           driver=self.drivers[r]["id"], own_runner=r in runners)
+                                      for r in self.policy_rows]
+        m["facts"]["row_luts"] = {str(k): v for k, v in self.row_luts.items()}
         return m
 
     def _start_dict(self, c: RaceCar) -> dict:
@@ -749,7 +999,9 @@ class RaceSession(QualiSession):
                "winner": self.verdict.get("winner"), "winner_text": RR.verdict_text(self.verdict, names),
                "margin_text": RR.margin_text(self.verdict, [c.d for c in self.cars]),
                "cars": cars, "car_contacts": list(self.car_contacts), "assumptions": list(RR.ASSUMPTIONS),
-               "starts": sm["starts"], "scoring": []}
+               "starts": sm["starts"], "scoring": [],
+               # (11-30) 세션 씨앗(같은 씨앗 = 같은 결과)과 차 설정 지문(내 차, 상대 차)
+               "seed": int(self.seed), "car_fingerprint": self.car_fingerprints[0], "car_fingerprint_b": self.car_fingerprints[1]}
         # 기록 목록·예선 화면이 읽는 자리(내 차 기준): 점수·바퀴·접촉
         a = cars[0]
         out.update({k: a[k] for k in ("score", "score_hard_only", "laps", "n_laps", "n_clean", "best_clean_lap", "contacts",

@@ -102,6 +102,39 @@ def start_pose(course: dict, track, behind_m: float = 1.0) -> dict:
             "behind_m": behind_m, "fixed": fixed}
 
 
+def opp_start_pose(track, start_s: float, frac: float = 0.5, behind_m: float = 1.0, max_shift: float = 5.0,
+                   step: float = 0.25) -> dict:
+    """(M7 본선) 상대 출발선: 내 출발선(지도 중심선 s = start_s)에서 frac 바퀴 앞, 곧고(앞뒤 1.5 m 방향 차이 < 15°) 계시선 양끝이
+    벽에 닿는 자리(step씩 앞뒤로 max_shift까지 찾음, 없으면 그 자리). `start_pose`와 같은 모양의 사전.
+    준비 화면의 미리 보기와 본선 세션(race.py `_pick_opp_line`: 이 자리를 시뮬 중심선에 투영)이 같은 함수를 쓴다 -- 그래서 미리 본
+    자리가 곧 출발 자리."""
+    from .quali import gate_ok, lane_half_widths
+    cl = np.asarray(track.centerline, float)
+    L = float(np.linalg.norm(np.diff(np.vstack([cl, cl[:1]]), axis=0), axis=1).sum())
+    want = float(start_s) + float(frac) * L
+    wrap = lambda a: (a + math.pi) % (2 * math.pi) - math.pi
+    got = want
+    for k in range(int(max_shift / step) + 1):
+        hit = None
+        for sv in (want + k * step, want - k * step):
+            x, y, yaw = pose_at(track, sv)
+            if abs(wrap(pose_at(track, sv + 1.5)[2] - pose_at(track, sv - 1.5)[2])) > math.radians(15):
+                continue
+            if gate_ok(track, x, y, yaw) is None:
+                continue
+            hit = sv
+            break
+        if hit is not None:
+            got = hit
+            break
+    got %= L
+    x, y, yaw = pose_at(track, got)
+    wl, wr = lane_half_widths(track, x, y, yaw)
+    sx, sy, syaw = pose_at(track, got - behind_m)
+    return {"s": got, "x": x, "y": y, "yaw": yaw, "wl": float(wl), "wr": float(wr), "spawn_x": sx, "spawn_y": sy,
+            "spawn_yaw": syaw, "behind_m": behind_m, "frac": float(frac)}
+
+
 class Courses:
     """지도·기하·검사기를 코스마다 만들고, 지도는 지금 코스 하나만 쥔다."""
 
@@ -117,6 +150,8 @@ class Courses:
         from .. import maps
         name = maps.smooth_name(course["track"])
         if self._track_key != name:
+            from . import stages as ST
+            ST.step("course")                 # (11-30) 세션 준비 중이면 "코스 지도 읽기"(일 밖이면 아무것도 안 함)
             # 앞 코스 지도를 놓는다(maps의 프로세스 캐시까지): 세션이 쓰는 지도는 세션이 다시 읽는다
             if self._track_key is not None:
                 for k in [k for k in list(maps._BASE_CACHE) if k[0] == self._track_key]:
@@ -143,6 +178,15 @@ class Courses:
 
     def start(self, course: dict, behind_m: float = 1.0) -> dict:
         return start_pose(course, self.track(course), behind_m)
+
+    def opp_start(self, course: dict, frac: float = 0.5, behind_m: float = 1.0) -> dict:
+        """(M7 본선) 상대 출발선(`opp_start_pose`): 코스·출발선·규칙 값마다 한 번 찾고 기억(미리 보기가 줄을 바꿀 때마다 부름)."""
+        key = (self._cache_path(course), round(float(frac), 6), round(float(behind_m), 6))
+        memo = self.__dict__.setdefault("_opp_memo", {})
+        if key not in memo:
+            tr = self.track(course)
+            memo[key] = opp_start_pose(tr, start_pose(course, tr, behind_m)["s"], frac, behind_m)
+        return dict(memo[key])
 
     def checker(self, course: dict, behind_m: float = 1.0):
         from .boxes import Checker

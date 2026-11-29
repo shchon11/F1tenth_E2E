@@ -33,6 +33,9 @@ var gen := 0
 var catalog: Dictionary = {}
 var session: Dictionary = {}
 var result: Dictionary = {}
+## 준비 단계(11-30, 서버 stages.py · protocol.py "준비 단계"): 일 종류(session | start | train_list | download | course_gen |
+## replay)마다 가장 최근 stage 메시지 {job, id, code, stage, row, value, state, t, ratio, last_dt, dt, ...}. 화면은 아직 쓰지 않음
+var stage_last: Dictionary = {}
 
 # 측정
 var stats := {
@@ -291,6 +294,7 @@ func _on_payload(p: PackedByteArray) -> void:
 		"preview":
 			preview_received.emit(m)
 		"stage":
+			stage_last[String(m.get("job", ""))] = m
 			stage_received.emit(m)
 		"session":
 			session = m
@@ -307,7 +311,8 @@ func _on_payload(p: PackedByteArray) -> void:
 			_push(stats.rtt_ms, (Time.get_unix_time_from_system() - float(m.get("t", 0.0))) * 1000.0)
 		"layouts", "layout", "check", "replay", "cars", "car", "car_check", "car_reset", "records", "record", "lap_compare", \
 				"hoses", "hose_check", "course_saved", "course_gen", "bag_list", "bag_status", "bag_result", "bag_diff", "bag_saved", \
-				"train_list", "train_run", "train_registered", "train_status", "train_new", "train_command", "train_fleet":
+				"train_list", "train_run", "train_registered", "train_status", "train_new", "train_command", "train_fleet", \
+				"race_check":
 			data_received.emit(String(m.get("k", "")), m)
 		"error":
 			push_warning("서버 오류: %s" % m.get("note", ""))

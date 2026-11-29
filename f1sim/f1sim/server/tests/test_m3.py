@@ -69,11 +69,15 @@ def test_default_car_is_the_profile_with_corrected_cmd_delay():
     C.validate(car, "default")
     ov, rt = C.compose(car)
     prof, _ = overrides(load_profile(C.PROFILE))
+    # (M7-C, PM 확정 11-30) 실측 값이 프로필 값을 대신하는 것: 속도 응답(대회 bag 맞춤 두 단 모형을 시뮬 구조로 옮긴 값),
+    # LiDAR 자체 잡음 0(실측 잡음 표는 스캔 모형으로) -- test_m7c.py가 값을 따로 확인함
+    measured = {("actuator", "motor_tau"): 0.1455, ("actuator", "motor_delay"): 0.0655, ("lidar", "noise_std"): 0.0,
+                ("lidar", "noise_std_rel"): 0.0}
     for g, kv in prof.items():
         if g == "rand":
             continue
         for k, v in kv.items():
-            want = 0.033 if (g, k) == ("actuator", "cmd_delay") else float(v)
+            want = 0.033 if (g, k) == ("actuator", "cmd_delay") else measured.get((g, k), float(v))
             assert abs(ov[g][k] - want) < 1e-9, (g, k, ov[g][k], want)
     assert car["steering"]["cmd_delay"]["v"] == 0.033 and "delay-budget" in car["steering"]["cmd_delay"]["ref"]
     assert ov["lidar"]["mount_x"] == pytest.approx(0.12555)
@@ -200,11 +204,12 @@ def _session(monkeypatch, tmp_path, driver, values):
 
 
 def _brake_decel(q):
-    """2.5 m/s 넘게 달린 뒤 속도 명령 0: 0.6 s 동안의 평균 감속 [m/s²]"""
+    """2.5 m/s 넘게 달린 뒤 속도 명령 0: 1.0 s 동안의 평균 감속 [m/s²]
+    (M7-C: 기본 차의 실측 속도 응답 -- 지연 0.05 + 두 단 0.097, 설정값 기울기 -- 으로 0.6 s 창은 지연·기울기가 대부분 -> 1.0 s)"""
     while q.engine.last["v"] < 2.5 and q.t < 12.0:
         q.step()
     v0, t0 = q.engine.last["v"], q.t
-    for _ in range(24):
+    for _ in range(40):
         q.engine.env.set_external_command(0, 0.0, 0.0)
         q.step()
     return (v0 - q.engine.last["v"]) / (q.t - t0)
@@ -212,14 +217,15 @@ def _brake_decel(q):
 
 def test_car_values_reach_the_simulator_and_obs_delay(monkeypatch, tmp_path):
     from f1sim.server import obs_delay as OD
-    # 차 B: LiDAR 장착 위치 0.20 m(학습 0.12555), 제동 한계 2.5, 추론 50 ms(한 값), 스캔 수신 0
-    vals = {"lidar.mount_x": 0.20, "drive.brake_max": 2.5, "compute.inference": 0.050, "compute.scan_rx": [0.0, 0.0],
+    # 차 B: LiDAR 장착 위치 0.20 m(학습 0.12555), 제동 한계 1.5(M7-C: 실측 속도 응답에서 2.5는 1 s 창 차이가 0.8 아래),
+    # 추론 50 ms(한 값), 스캔 수신 0
+    vals = {"lidar.mount_x": 0.20, "drive.brake_max": 1.5, "compute.inference": 0.050, "compute.scan_rx": [0.0, 0.0],
             "lidar.mount_pitch": math.radians(1.0)}
     qb, car_b = _session(monkeypatch, tmp_path, "scan31b-u475", vals)
     eng = qb.engine
     assert qb.car_check["checked"] > 30 and not qb.car_check["differs"], qb.car_check["differs"]
     assert float(eng.sim.P["mount_x"][0]) == pytest.approx(0.20)               # 실행기가 학습 자리로 옮긴 것을 되돌림
-    assert float(eng.sim.P["a_brake"][0]) == pytest.approx(2.5)
+    assert float(eng.sim.P["a_brake"][0]) == pytest.approx(1.5)
     assert float(eng.sim.P["cmd_delay"][0]) == pytest.approx(0.033)
     # 스캔 원점 = 차 자세 + 장착 위치(차 앞방향 0.20 m)
     qb.step()

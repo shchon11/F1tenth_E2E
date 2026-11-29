@@ -21,9 +21,14 @@
    (학습 중인 가중치 = 이 세션의 정책) -- 그래서 두 행이 모두 정책의 행(learner)이고, 정책이 아닌 드라이버가 모는 행은
    `race.py`가 외부 드라이버로 덮는다. 두 차는 서로의 LiDAR에 보이고 서로 닿는다(코어 `Simulator(race_size=2)`).
    출발 자리는 행마다: 행 0 = 코스 출발선, 행 1 = `opp_line`이 고른 선(반 바퀴 앞), 각각 그 선 1 m 뒤.
+   (M7-X) 학습된 드라이버는 race.py가 세션을 만든 뒤 행마다 자기 저장 파일의 실행기로 다시 넣는다(`race_drivers`): 그 실행기를
+   만들 때도 세션을 만들 때와 같은 계획 한계를 쓰도록 `runner_patches()`.
+6. (11-30 sim-stage) 준비 단계 알림(`stages.py`): 실행기의 단계 이름은 서버가 표(`stages.LEGACY`)로 옮기고, 실행기가 알리지 않는
+   구간(정책 실행기 만들기 = "드라이버 불러오기", 상자 놓기)은 여기서 알린다. 그래프 캡처는 gc를 얼린 채(`_frozen_gc`).
 """
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 import time
@@ -32,8 +37,10 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 
 #: 실행 조건 '차의 응답'의 설정(학습 환경과 같은 파일; 코어 `exec_response`가 읽음)
+#: (11-30 PM) la5_curr = 속도 응답을 대회 bag(08-26~27)에 맞춘 판(지연 0.05, 기울기 5.3 / 5.1, 루프 0.097 x2). 앱은 커리큘럼 없이
+#: 배율 1로 쓴다(`response_config`가 커리큘럼을 뺌; learn/ 파일은 읽기만)
 RESPONSE_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "learn", "configs",
-                               "exec_response_la.json")
+                               "exec_response_la5_curr.json")
 #: 판마다 뽑는 응답 값의 난수 씨앗(같은 세션을 다시 달리면 같은 값)
 RESPONSE_SEED = 0
 EXECS = ("real", "ideal", "response")
@@ -53,7 +60,9 @@ def response_config(ckpt: str) -> dict:
             return {"config": load_config(ec["config"]), "source": "checkpoint"}
     except Exception:
         pass
-    return {"config": load_config(RESPONSE_CONFIG), "source": RESPONSE_CONFIG}
+    cfg = load_config(RESPONSE_CONFIG)
+    cfg.pop("curriculum", None)                   # 앱: 배율 1(학습의 커리큘럼은 쓰지 않음)
+    return {"config": cfg, "source": RESPONSE_CONFIG}
 
 
 CONTACT_COLS = ("kind", "x", "y", "severity", "held_s", "held_kind", "held_x", "held_y", "held_severity",
@@ -108,6 +117,26 @@ def _neutral_lut(sim, device=None):
     mu_nom = float(nominal["mu"])
     return M.lut_for(P_row, [mu_nom * g for g in M.GRIP_LEVELS], wheel=bool(sim.wheel_model), dt=float(sim.dt),
                      s_max=float(nominal["s_max"]), device=device if device is not None else sim.state.device)
+
+
+def _frozen_gc(prepare):
+    """실행기의 `_prepare_fastpath`(CUDA 그래프 캡처)를 감싸: 한 번 다 모으고(gc.collect) 얼린 채(gc.freeze) 캡처, 끝나면 녹임.
+    그래프마다의 gc.collect()는 그대로 돌지만 얼린 뒤 생긴 객체만 훑는다. 얼린 동안 죽은 옛 객체의 고리는 녹인 뒤의 다음 모음이
+    치운다(캡처 중에는 graph_fastpath가 gc를 끄므로 캡처 안에서 치워지는 일은 원래도 없음)."""
+    import gc
+
+    def run(session, gen):
+        if getattr(session.get("device"), "type", "") != "cuda":       # CPU 세션: 캡처할 그래프가 없다
+            return prepare(session, gen)
+        from . import stages as _ST
+        _ST.step("graph")                     # 첫 모음도 캡처 단계의 시간으로(앞 단계 '드라이버 불러오기'에 섞이지 않게)
+        gc.collect()
+        gc.freeze()
+        try:
+            return prepare(session, gen)
+        finally:
+            gc.unfreeze()
+    return run
 
 
 def _trained_limits(orig_fn):
@@ -238,12 +267,28 @@ class Engine:
             return orig_bed(env_, kind, weights, options, rls=rls, limits=limits, estimated=estimated,
                             stack_params=stack_params)
         _LC.build_ego_driver = _build_ego_driver
+        # (11-30 sim-stage) 준비 단계 알림: 실행기가 정책 실행기를 만드는 순간 "드라이버 불러오기"(실행기는 이 앞뒤에 단계를
+        # 알리지 않아 시뮬 예열에 섞여 있었다). 한 번만 감싸고 곧바로 되돌린다(만들어지는 것은 원래 클래스의 객체 그대로)
+        from . import stages as _ST
+        orig_runner = _SPol.StatePolicyRunner
+
+        def _runner(*a, **kw):
+            _SPol.StatePolicyRunner = orig_runner
+            _ST.step("drivers")
+            return orig_runner(*a, **kw)
+        _SPol.StatePolicyRunner = _runner
+        # (11-30 sim-stage) 그래프 캡처 동안 gc.freeze: 캡처마다 하는 gc.collect()(graph_fastpath, 그래프 7개)가 매번 프로세스의
+        # 모든 객체(torch·모듈·세션)를 훑어 한 번에 0.15 s였다. 캡처 앞에서 한 번 다 모은 뒤 얼려 두면 캡처마다의 모음은 그 뒤에
+        # 생긴 객체만 본다(캡처 전에 죽은 고리를 치우는 일은 첫 모음이 그대로 한다). 끝나면 녹인다 -> 결과·메모리 해제 시점 같음
+        if os.environ.get("TENTH_GC_FREEZE", "1") != "0":           # 끄기(전후 비교용): TENTH_GC_FREEZE=0
+            self.worker._prepare_fastpath = _frozen_gc(self.worker._prepare_fastpath)
         t0 = time.perf_counter()
         try:
             self.worker._build_hold(True)        # 이 프로세스에 다른 세션이 없음 -> CUDA 그래프 캡처 허용
             self.session = self.worker.build_session(cfg, 1)
         finally:
             self.worker._build_hold(False)
+            _SPol.StatePolicyRunner = orig_runner
             _LC.build_ego_driver = orig_bed
             _watch.viewer_config = orig
             _SPol.contract = orig_contract
@@ -275,16 +320,7 @@ class Engine:
         e.stagger_first_episode = False
         orig_spawn = sim.sample_spawn
         if start_xy is not None:
-            # 출발선 자리(x, y)를 시뮬레이터 자신의 중심선(`sim.track.cl`)에 투영한 s. 시뮬의 s는 지도 중심선 배열의
-            # 누적 거리와 시작점이 다르다(11-29 확인: 같은 s가 3 m 넘게 다른 곳) -> 반드시 시뮬 쪽에서 잰다
-            cl = sim.track.cl[0, : int(sim.track.n_cl)].detach().cpu().numpy().astype(np.float64)
-            cs_ = sim.track.cl_s[0, : int(sim.track.n_cl)].detach().cpu().numpy().astype(np.float64)
-            p = np.asarray(start_xy, np.float64)
-            a, b = cl, np.roll(cl, -1, 0)
-            ab = b - a
-            tt = np.clip(np.einsum("ij,ij->i", p - a, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12), 0, 1)
-            j = int(np.argmin(np.linalg.norm(a + ab * tt[:, None] - p, axis=1)))
-            start_s = float(cs_[j] + tt[j] * np.linalg.norm(ab[j]))
+            start_s = self.sim_s_at(*start_xy)
         self.start_s = float(start_s) % L
         s_start = (self.start_s - self.start_behind_m) % L
         # 행마다의 출발선(시뮬 중심선 s): 행 0 = 코스 출발선, 행 1(본선) = opp_line이 고른 선(없으면 반 바퀴 앞)
@@ -311,11 +347,38 @@ class Engine:
         self.slots = None
         if self.boxes:
             from .boxes import SlotWriter
+            _ST.step("boxes_place")
             if getattr(env, "procedural", None) is None:
                 raise RuntimeError("상자 자리(학습 생성기 슬롯)를 만들지 못했습니다")
             self.slots = SlotWriter(env.procedural, self.boxes).install(self.initial_alive)
         self.boxes_on = any(self.initial_alive) if self.boxes else False
         self.reset()
+
+    def sim_s_at(self, x: float, y: float) -> float:
+        """자리(x, y)를 시뮬레이터 자신의 중심선(`sim.track.cl`)에 투영한 s. 시뮬의 s는 지도 중심선 배열의 누적 거리와 시작점이
+        다르다(11-29 확인: 같은 s가 3 m 넘게 다른 곳) -> 출발선·상대 출발선은 반드시 시뮬 쪽에서 잰다."""
+        sim = self.sim
+        cl = sim.track.cl[0, : int(sim.track.n_cl)].detach().cpu().numpy().astype(np.float64)
+        cs_ = sim.track.cl_s[0, : int(sim.track.n_cl)].detach().cpu().numpy().astype(np.float64)
+        p = np.asarray((x, y), np.float64)
+        a, b = cl, np.roll(cl, -1, 0)
+        ab = b - a
+        tt = np.clip(np.einsum("ij,ij->i", p - a, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12), 0, 1)
+        j = int(np.argmin(np.linalg.norm(a + ab * tt[:, None] - p, axis=1)))
+        return float(cs_[j] + tt[j] * np.linalg.norm(ab[j]))
+
+    @contextlib.contextmanager
+    def runner_patches(self):
+        """(M7-X) 세션을 만든 뒤 정책 실행기를 새로 만들 때(행마다 드라이버, `race_drivers`): 세션을 만들 때와 같은 계획 한계
+        (`plan_limits` trained = 학습한 차의 한계로 계획을 풂). 다른 감싸기(조향표·응답·계약)는 시뮬을 짓는 동안만의 일이라 해당 없음."""
+        from .. import plan_steps as _PS
+        orig_lim = _PS.Limits.__dict__["from_nominal"]
+        if self.plan_limits == "trained":
+            _PS.Limits.from_nominal = staticmethod(_trained_limits(orig_lim.__func__))
+        try:
+            yield
+        finally:
+            _PS.Limits.from_nominal = orig_lim
 
     # ------------------------------------------------------------------ 확인
     def applied_check(self) -> dict:

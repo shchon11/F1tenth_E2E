@@ -24,9 +24,12 @@ import traceback
 import numpy as np
 
 from . import protocol as P
+from . import stages as ST
 from . import transports, wire
 
 REPLAYS = os.path.join(os.environ.get("TENTH_DATA", "/data/tenth"), "replays")
+#: (11-30 sim-stage) 조합마다 지난번 단계 시간(앱의 준비 표시가 칸을 채우는 기준)
+STAGE_TIMES = os.path.join(os.environ.get("TENTH_DATA", "/data/tenth"), "cache", "stage_times.json")
 
 
 class Recorder:
@@ -75,20 +78,72 @@ class RaceServer:
         self.anchor = None            # (wall, sim) 배속 기준점
         self.win = (time.perf_counter(), 0.0)
         self.step_ms = []
+        # (11-30 sim-stage) 준비 단계 알림(stages.py): 일마다 단계 시작·끝·진행 비율 + 조합마다 지난번 시간
+        self.stages = ST.Hub(self._send_stage, store=STAGE_TIMES)
+        self.sessions_built = 0       # 이 프로세스에서 만든 세션 수(0 = 다음이 서버를 띄운 뒤 첫 세션: 지난번 시간의 열쇠가 다름)
+        self._first_pending = False   # 출발 뒤 첫 제어 주기를 "출발" 일로 알릴 차례
+        self.preloader = None         # 미리 준비(preload.py): main_m1이 READY 뒤에 시작
 
     # ------------------------------------------------------------------ 보내기
-    def send(self, msg: dict, cid=None, reliable: bool = True) -> None:
+    def send(self, msg: dict, cid=None, reliable: bool = True, record: bool = True) -> None:
         b = wire.packb(msg)
         if reliable:
             self.tr.send_reliable(b, cid)
         else:
             self.tr.send_state(b)
-        if self.rec is not None and cid is None:
+        if record and self.rec is not None and cid is None:
             self.rec.write(b)
 
+    def _send_stage(self, m: dict, cid) -> None:
+        """준비 단계 메시지(stages.Hub가 부름, 주 스레드). 리플레이 기록에는 넣지 않는다(세션의 일이 아님)."""
+        self.send(P.msg(P.K_STAGE, **m), cid, record=False)
+        if self.status == "building":
+            self.pump(only_ping=True)          # 세션을 만드는 동안 새로 붙은 앱에 hello·목록
+
     def stage(self, name: str, note: str) -> None:
-        self.send(P.msg(P.K_STAGE, gen=self.gen, stage=name, note=note))
-        self.pump(only_ping=True)
+        """세션 클래스·실행기가 부르는 옛 단계 알림(name, note) -> 지금 일의 단계(stages.LEGACY 표)."""
+        ST.legacy(name, note)
+
+    # ------------------------------------------------------------------ 미리 준비
+    def start_preload(self) -> None:
+        from .preload import Preloader
+        self.preloader = Preloader(self.device).start()
+
+    def preload_wait(self) -> None:
+        if self.preloader is not None:
+            self.preloader.wait()
+
+    def _session_key(self, spec: dict) -> str:
+        """지난번 시간의 열쇠: 형식·코스·드라이버(·상대)·실행 방식·상자 유무·서버를 띄운 뒤 첫 세션인지."""
+        try:
+            rules = self.lib.get("rules", spec.get("rules") or self.lib.default("rules")["id"])
+            fmt = str(rules.get("format", ""))
+            course = str(spec.get("course") or self.lib.courses[0]["id"])
+            driver = str(spec.get("driver") or self.lib.drivers[0]["id"])
+        except Exception:
+            fmt, course, driver = "", str(spec.get("course") or ""), str(spec.get("driver") or "")
+        rival = str(spec.get("driver_b") or driver) if fmt == "head_to_head" else ""
+        boxes = "nobox" if (dict(spec.get("boxes") or {}).get("source") == "none") else "box"
+        first = "first" if self.sessions_built == 0 else "again"
+        return "|".join(["session", fmt, course, driver, rival, str(spec.get("exec") or "real"), boxes, first])
+
+    def _session_values(self, spec: dict) -> dict:
+        """준비 화면 줄의 값(대상의 이름): 코스·드라이버·상대·차·상자(상자 수는 배치를 고른 뒤 다시 알림)."""
+        out = {}
+        try:
+            out["코스"] = self.lib.get("course", spec.get("course") or self.lib.courses[0]["id"])["name"]
+            d = self.lib.get("driver", spec.get("driver") or self.lib.drivers[0]["id"])
+            out["드라이버"] = d["name"]
+            rules = self.lib.get("rules", spec.get("rules") or self.lib.default("rules")["id"])
+            if rules.get("format") == "head_to_head":
+                out["상대"] = self.lib.get("driver", spec.get("driver_b") or d["id"])["name"]
+            if (dict(spec.get("boxes") or {}).get("source")) == "none":
+                out["상자"] = "없음"
+            from . import cars as CARS
+            out["차"] = (CARS.get(str(spec["car"])) if spec.get("car") else CARS.default())["name"]
+        except Exception:
+            pass
+        return out
 
     def error(self, text: str, cid=None) -> None:
         print("TENTH_ERROR " + text, flush=True)
@@ -107,6 +162,16 @@ class RaceServer:
         if m.get("have") != key:
             out.update(hoses=v["hoses"], walls_poly=v["walls_poly"], outline=v["outline"], lane=v["lane"],
                        duct_height=v["duct_height"], centerline=v["centerline"])
+        # (M7-X) 본선 규칙을 고른 준비 화면: 상대 출발선·출발 자리(세션과 같은 함수 `Courses.opp_start`, 규칙의 반 바퀴·1 m 뒤)
+        if m.get("rules"):
+            try:
+                rl = self.lib.get("rules", str(m["rules"]))
+                if rl.get("format") == "head_to_head":
+                    stt = rl.get("start") or {}
+                    out["start_b"] = self.courses.opp_start(course, float(stt.get("offset_lap_frac", 0.5)),
+                                                            float(stt.get("behind_m", 1.0)))
+            except Exception:
+                traceback.print_exc()
         b = dict(m.get("boxes") or {})
         if "list" in b:                                   # 편집 중인 상자(저장 전)
             boxes, name = [_box(x) for x in b["list"]], ""
@@ -353,16 +418,38 @@ class RaceServer:
         return QualiSession
 
     def start_session(self, spec: dict, autostart: bool) -> None:
+        """세션 준비(11-30: 단계마다 stage 메시지, stages.py). 단계: 앞 세션 정리 -> (미리 준비 마치기) -> 구성 확인 -> 세션
+        클래스가 알리는 단계들 -> 보내기. 실패하면 그 단계에서 일이 끝나고(ok false) error 한 줄."""
         from .quali import SpecError
-        if self.sess is not None:
-            self.sess.close()
-            self.sess = None
-        self.gen += 1
-        self.status = "building"
-        self.send_state(force=True)
+        job = self.stages.begin("session", gen=self.gen + 1, key=self._session_key(spec), values=self._session_values(spec))
         t0 = time.perf_counter()
         try:
-            self.sess = self.session_class(spec)(self.lib, spec, self.device, stage=self.stage, courses=self.courses)
+            with job.active():
+                if self.sess is not None:
+                    ST.step("release")
+                    self.sess.close()
+                    self.sess = None
+                self.gen += 1
+                self.status = "building"
+                self.send_state(force=True)
+                t0 = time.perf_counter()
+                if self.preloader is not None and not self.preloader.done():
+                    ST.step("preload_wait")             # 띄우자마자 시작한 미리 준비가 아직이면(같은 커널을 둘이 컴파일하지 않게)
+                    self.preloader.wait()
+                ST.step("spec")
+                self.sess = self.session_class(spec)(self.lib, spec, self.device, stage=self.stage, courses=self.courses)
+                build_s = time.perf_counter() - t0
+                ST.step("send")
+                if self.record:
+                    if self.rec is not None:
+                        self.rec.close()
+                    self.rec = Recorder(os.path.join(self.record_dir, self.sess.id + ".tenthrec"))
+                    self.rec.write(self.hello)
+                sm = self.sess.session_message()
+                sm["build_s"] = round(build_s, 2)
+                sm["timing"] = job.timing()                     # 보내기 앞까지의 단계 시간
+                self.send(P.msg(P.K_SESSION, gen=self.gen, **sm))
+                self.send(P.msg(P.K_TRACK, gen=self.gen, **self.sess.track_message()))
         except (SpecError, ValueError) as exc:
             self.status = "idle"
             self.error(str(exc))
@@ -372,21 +459,14 @@ class RaceServer:
             self.status = "idle"
             self.error(f"세션을 만들지 못했습니다: {type(exc).__name__}: {exc}")
             return
-        build_s = time.perf_counter() - t0
-        if self.record:
-            if self.rec is not None:
-                self.rec.close()
-            self.rec = Recorder(os.path.join(self.record_dir, self.sess.id + ".tenthrec"))
-            self.rec.write(self.hello)
-        sm = self.sess.session_message()
-        sm["build_s"] = round(build_s, 2)
-        self.send(P.msg(P.K_SESSION, gen=self.gen, **sm))
-        self.send(P.msg(P.K_TRACK, gen=self.gen, **self.sess.track_message()))
+        job.finish(ok=True, session=self.sess.id)
+        self.sessions_built += 1
         print("TENTH_SESSION " + json.dumps({"id": self.sess.id, "build_s": round(build_s, 2), "facts": sm["facts"],
                                               "physics_check": {k: v for k, v in sm["physics_check"].items() if k != "skipped"}},
                                              ensure_ascii=False), flush=True)
         self.status = "ready"
         self.last_result = None
+        self._first_pending = True
         if autostart:
             self.run()
         self.send_state(force=True)
@@ -451,11 +531,29 @@ class RaceServer:
                     traceback.print_exc()
                     self.error(f"미리 보기를 만들지 못했습니다: {exc}", cid)
             elif m["op"] == "replay":
+                # (11-30) 단계: 기록 파일 읽기(읽고 자세 줄로) -> 보내기
+                job = self.stages.begin("replay", cid=cid, key="replay")
                 try:
-                    self.send(self.replay_message(m), cid)
+                    with job.active():
+                        ST.step("read")
+                        msg = self.replay_message(m)
+                        ST.value("기록", str(msg.get("name") or ""))
+                        ST.step("send")
+                        self.send(msg, cid)
+                    job.finish(ok=True)
                 except Exception as exc:
                     traceback.print_exc()
                     self.error(f"다시 보기를 열지 못했습니다: {exc}", cid)
+            elif m["op"] == "race_check":
+                # (M7-X) 준비 화면: 고른 두 드라이버·두 차가 한 본선 세션에서 달릴 수 있나 + 못 달리면 이유(줄마다)
+                from .race import race_check
+                spec = {k: m.get(k) for k in ("driver", "car", "driver_b", "car_b", "exec")}
+                try:
+                    res = race_check(self.lib, spec)
+                except Exception as exc:
+                    traceback.print_exc()
+                    res = {"ok": False, "reasons": [{"row": "", "text": f"검사하지 못했습니다: {type(exc).__name__}"}]}
+                self.send(P.msg("race_check", key=m.get("key", ""), **res), cid)
             else:
                 try:
                     if not self.handle_m3(cid, m) and not self.m4.handle(cid, m) and not self.training.handle(cid, m):
@@ -485,6 +583,7 @@ class RaceServer:
                     self.sess.restart()
                     self.status = "ready"
                     self.last_result = None
+                    self._first_pending = True
                     if self.rec is None and self.record:
                         self.rec = Recorder(os.path.join(self.record_dir, self.sess.id + f"-g{self.gen}.tenthrec"))
                         self.rec.write(self.hello)
@@ -557,6 +656,7 @@ class RaceServer:
         s = self.sess
         self.m4.tick()
         self.training.tick()
+        self.stages.flush()                    # 뒤 스레드(원격 읽기·내려받기)가 쌓은 단계 알림
         if self.status != "running" or s is None:
             self.send_state()
             return
@@ -566,11 +666,24 @@ class RaceServer:
         budget_end = now + 0.030
         n = 0
         while s.t < target - 1e-9 and not s.done:
+            fj = None
+            if self._first_pending:            # (11-30) 출발(또는 처음부터) 뒤 첫 제어 주기: "출발" 일 하나
+                self._first_pending = False
+                fj = self.stages.begin("start", gen=self.gen, key="start|" + str(getattr(s, "format", "qualifier")))
+                fj.step("first_step")
             a = time.perf_counter()
-            for ev in s.step():
+            try:
+                evs = s.step()
+            except Exception as exc:
+                if fj is not None:
+                    fj.finish(ok=False, error=f"{type(exc).__name__}: {exc}")
+                raise
+            for ev in evs:
                 ev = dict(ev)
                 kind = ev.pop("type")
                 self.send(P.event(kind, gen=self.gen, **ev))
+            if fj is not None:
+                fj.finish(ok=True)
             self.step_ms.append((time.perf_counter() - a) * 1e3)
             n += 1
             if time.perf_counter() > budget_end:
@@ -624,6 +737,8 @@ def main_m1(a) -> int:
                                               "cuda_visible": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
                                               "courses": len(srv.catalog["courses"]), "drivers": len(srv.catalog["drivers"])},
                                              ensure_ascii=False), flush=True)
+    # (11-30 sim-stage) READY 뒤 뒤 스레드로 미리 준비(모듈·CUDA·물리 커널 컴파일, preload.py): 첫 세션이 그만큼 짧아진다
+    srv.start_preload()
     if a.spec:
         srv.start_session(json.loads(a.spec), a.autostart)
     t_end = time.perf_counter() + a.duration if a.duration > 0 else None

@@ -344,12 +344,23 @@ func _build_compare() -> void:
 	lr.set_value(Fmt.signed(float(cmp.lap_diff), 3) if cmp.get("lap_diff") != null else "—", false)
 	lr.set_detail([["흰 선", Fmt.lap(a.best)], ["흐린 선", Fmt.lap(b.best)]])
 	_cmp_rows.add_child(lr)
+	# (11-30) 차 설정: 두 기록의 지문(시뮬에 들어간 값 묶음)이 같음 / 다름 / 모름(지문 전의 기록). 값은 서버가 정한 글
+	var cs: Dictionary = cmp.get("car_setting", {})
+	var cr := Kit.value_row("car_setting", "차 설정")
+	cr.set_value(String(cs.get("text", "모름")), false)
+	cr.set_detail([["흰 선", _fp_text(a)], ["흐린 선", _fp_text(b)]])
+	_cmp_rows.add_child(cr)
 	_cmp_rows.add_child(Kit.gap(36))
 	var w := Kit.words(["뒤로"])
 	_cmp_rows.add_child(w)
 	Kit.word_button(w, "뒤로").pressed.connect(_on_back)
 	if first != null and is_inside_tree():
 		first.grab_focus()
+
+
+func _fp_text(side: Dictionary) -> String:
+	var fp := String(side.get("car_fp", ""))
+	return fp.substr(0, 8) if fp != "" else "—"
 
 
 # ------------------------------------------------------------------ 장면 위 선

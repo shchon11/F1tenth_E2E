@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -24,10 +25,27 @@ from .library import DATA_ROOT, Library, LibraryError
 from .rules import QualiScorer, describe_rules
 
 RESULTS = os.path.join(DATA_ROOT, "results")
+#: (11-30) 세션 씨앗을 정하는 환경 변수(캡처·시험 도구가 서버에 줌: `tenth.py flow --seed`, `tenth.py test`)
+SEED_ENV = "TENTH_SEED"
 
 
 class SpecError(ValueError):
     pass
+
+
+def session_seed(name: str, given: Any = None) -> int:
+    """(11-30) 세션 씨앗(31비트): 구성의 seed(재현할 때) > 환경 변수 TENTH_SEED > 세션 이름과 시각(ns)에서 유도(sha256).
+    한 세션의 무작위(시뮬 난수 = LiDAR 누락·IMU·오도메트리 잡음, 스캔 모형, 관측 지연, HYU_WS 위치 추정 오차)가 모두 이 값에서
+    나온다 -- 결과 파일에 남기고, 같은 씨앗이면 같은 결과. 전에는 세션 이름이 정해지기 전에 뽑아 늘 0이었다.
+    시뮬 난수 생성기는 실행기가 env를 만들 때 0으로 심으므로(`learn.common.make_env`), 세션을 만든 뒤 첫 판 전에 다시 심는다
+    (`QualiSession.reseed`, '처음부터'마다)."""
+    if given not in (None, ""):
+        return int(given) & 0x7FFFFFFF
+    env = os.environ.get(SEED_ENV, "").strip()
+    if env:
+        return int(env) & 0x7FFFFFFF
+    h = hashlib.sha256(f"{name}|{time.time_ns()}".encode("utf-8")).digest()
+    return int.from_bytes(h[:4], "little") & 0x7FFFFFFF
 
 
 class Progress:
@@ -119,11 +137,21 @@ def resolve_spec(lib: Library, spec: dict, formats: tuple = ("qualifier",)) -> d
     return {"course": course, "driver": driver, "rules": rules, "physics": physics, "car": car, "exec": exec_mode,
             "duration_s": dur, "boxes": {"source": source, "count": count, "seed": seed, "id": str(b.get("id") or "")},
             "remove_at_s": rm if (rm is not None and source != "none" and rm < dur) else None,
-            "steer_table": steer_table, "plan_limits": plan_limits}
+            "steer_table": steer_table, "plan_limits": plan_limits,
+            "seed": (int(spec["seed"]) if spec.get("seed") not in (None, "") else None)}
 
 
 def resolve_boxes(lib: Library, course: dict, choice: dict, track) -> dict:
-    """{boxes: [{x, y, yaw, w, d, h, on, off}], name, source}: 사람이 놓은 배치 또는 무작위 #번호."""
+    """{boxes: [{x, y, yaw, w, d, h, on, off}], name, source}: 사람이 놓은 배치 또는 무작위 #번호.
+    (11-30) 세션 준비 중이면 단계 "상자 배치"와 그 줄의 값(상자 수)을 알린다(`stages.py`; 미리 보기에서는 아무것도 안 함)."""
+    from . import stages as ST
+    ST.step("boxes")
+    out = _resolve_boxes(lib, course, choice, track)
+    ST.value("상자", f"{len(out['boxes'])}개" if out["boxes"] else "없음")
+    return out
+
+
+def _resolve_boxes(lib: Library, course: dict, choice: dict, track) -> dict:
     from . import boxes as BX
     src = choice.get("source", "none")
     if src == "layout":
@@ -266,6 +294,9 @@ class QualiSession:
                 {"status": "ok", "problems": []}
         except Exception as exc:          # 검사는 표기용: 세션은 그대로 만든다
             self.box_check = {"status": "unknown", "problems": [], "error": str(exc)}
+        # (11-30) 세션 이름과 씨앗은 세션을 만들기 전에(씨앗이 엔진·드라이버·감싸기 층에 들어감)
+        self.id = time.strftime("%Y%m%d-%H%M%S") + f"-{driver['id']}"
+        self.seed = session_seed(self.id, r["seed"])
         if driver["kind"] == "learned":
             ckpt = os.path.expanduser(driver["checkpoint"]["path"])
             ego = None
@@ -278,20 +309,31 @@ class QualiSession:
                 from ..learn import baseline_settings as BS
                 found = BS.lookup(st.get("track", ""), bl.get("kind", "ftg"), solo=bool(st.get("solo", True)))
                 opts = dict((found or {}).get("options") or {})
+            if bl.get("kind") == "hyu_ws":
+                opts.setdefault("seed", self.seed)           # 위치 추정 오차 모형의 씨앗(본선 `race.baseline_ego`와 같음)
             ego = {"kind": bl.get("kind", "ftg"), "options": opts, "tuned": False}
         if not os.path.isfile(ckpt):
             raise SpecError(f"{driver['name']}: 저장 파일이 이 PC에 없습니다")
         from .engine import Engine
+        from . import cars as CARS
+        from . import stages as ST
+        ST.step("car")                                         # (11-30) 단계 알림: 차 자료 -> 시뮬 설정 값
         self.car_cfg, self.car_rt = None, {"obs_delay": {}}
         if r["car"] is not None:
-            from . import cars as CARS
             self.car_cfg, self.car_rt = CARS.compose(r["car"])
+            self.car_fingerprint = CARS.fingerprint(self.car_cfg, self.car_rt)
+        else:                                                  # 물리 프로필 길(진단용): 프로필이 넣는 값의 지문
+            from ..profiles.loader import load_profile, overrides
+            self.car_fingerprint = CARS.fingerprint(overrides(load_profile(r["physics"]["profile"]))[0], {}) \
+                if r["physics"].get("profile") else CARS.fingerprint({}, {})
         self.stage("engine", "세션 만들기")
-        self.engine = Engine(ckpt=ckpt, track=course["track"], device=device, exec_mode=r["exec"], ego=ego,
-                             profile=None if r["car"] is not None else r["physics"].get("profile"),
-                             car_overrides=self.car_cfg, boxes=lay["boxes"], initial_alive=self.alive,
-                             start_behind_m=behind_m, start_xy=(self.start["x"], self.start["y"]), stage=self.stage,
-                             lut_neutral=r["steer_table"] == "neutral", plan_limits=r["plan_limits"])
+        from . import car_runtime as CRT
+        with CRT.response_patch(self.car_rt):           # (M7-C) 차의 응답 방식: 속도 응답은 차 자료 값
+            self.engine = Engine(ckpt=ckpt, track=course["track"], device=device, exec_mode=r["exec"], ego=ego,
+                                 profile=None if r["car"] is not None else r["physics"].get("profile"),
+                                 car_overrides=self.car_cfg, boxes=lay["boxes"],
+                                 initial_alive=self.alive, start_behind_m=behind_m, start_xy=(self.start["x"], self.start["y"]),
+                                 stage=self.stage, lut_neutral=r["steer_table"] == "neutral", plan_limits=r["plan_limits"])
         self.start_s = float(self.engine.start_s)              # 시뮬 중심선의 s(계시선·구간선이 이것으로 놓인다)
         # (M6-S 3단계) 궤적을 내지 않는 드라이버(출력 = 조향·속도 직접: FTG 같은 기준선)는 '드라이버 궤적'을 보내지 않는다.
         # 전에는 명령(조향·속도)을 운동학 자전거로 1초 굴린 호(`driver_viz.command_arc`)가 궤적 자리에 그려져 벽을 뚫고
@@ -299,8 +341,9 @@ class QualiSession:
         self.sends_plan = str((driver.get("output") or {}).get("kind", "plan")) != "direct"
         if not self.sends_plan:
             self.engine.worker._overlay["plan"] = False
-        self.car_check, self.delay = None, None
+        self.car_check, self.delay, self.car_runtime = None, None, None
         if r["car"] is not None:
+            ST.step("car_apply")
             self._apply_car_after_build()
         self.stage("geometry", "코스 그리기")
         from . import course_geometry as CG
@@ -319,18 +362,20 @@ class QualiSession:
         self.boxes = [{"i": b["i"], "x": float(b["x"]), "y": float(b["y"]), "yaw": float(b["yaw"]), "w": float(b["w"]),
                        "d": float(b["d"]), "h": float(b["h"]), "cx": 0.0, "cy": 0.0, "on": float(b["on"]),
                        "off": b["off_t"], "style": "cardboard_box"} for b in self.box_times]
-        self.id = time.strftime("%Y%m%d-%H%M%S") + f"-{driver['id']}"
         self.check = self.engine.applied_check()
         # (M6-S 2단계) 3D LiDAR: 시뮬이 프레임마다 점 구름(세계 좌표)을 남기게 함 -> 상태 프레임 scans[0].pts3 (DESIGN_sensors.md)
         self.lidar3d = getattr(self.engine.sim.lidar, "elevations", None) is not None
         self._pts3_sent = -1
         if self.lidar3d:
             self.engine.sim.lidar.keep_points = True
+        ST.step("restart")
         self.restart()
 
     def _apply_car_after_build(self) -> None:
         """차 값 중 세션을 만든 뒤에 덮이는 것을 되돌리고(학습된 드라이버의 실행기가 LiDAR 장착 위치를 학습 때 자리로 옮김),
-        시뮬레이터가 실제로 가진 값을 다시 읽어 확인하고, 관측 쪽 지연(추론 + 스캔 수신)을 드라이버 감싸기 층에 넣는다."""
+        시뮬레이터가 실제로 가진 값을 다시 읽어 확인하고, 관측 쪽 지연(추론 + 스캔 수신)을 드라이버 감싸기 층에 넣는다.
+        (M7-C) 스캔 모형(LiDAR 실측 잡음)과 실차 방식의 VESC 설정값 기울기도 여기서(`car_runtime.install`)."""
+        from . import car_runtime as CRT
         from . import cars as CARS
         from . import obs_delay as OD
         eng = self.engine
@@ -339,8 +384,8 @@ class QualiSession:
             eng.env.cfg.lidar.mount_x = float(mx)
             eng.sim.params.set_all("mount_x", float(mx))
         self.car_check = CARS.applied_check(eng.sim, self.car_cfg)
-        seed = int(sum(ord(c) for c in self.id)) if hasattr(self, "id") else 0
-        self.delay = OD.install(eng, (self.car_rt or {}).get("obs_delay") or {}, seed=seed)
+        self.car_runtime = CRT.install(eng, self.car_rt, seed=self.seed)
+        self.delay = OD.install(eng, (self.car_rt or {}).get("obs_delay") or {}, seed=self.seed)
 
     def _gates(self) -> List[Gate]:
         """계시선 0(출발·결승) + 구간 경계선들. 중심선 위 점에서 진행 방향에 수직, 양쪽 벽까지."""
@@ -356,8 +401,22 @@ class QualiSession:
         return out
 
     # ------------------------------------------------------------------ 세션 시계
+    def reseed(self) -> None:
+        """(11-30) 세션의 난수를 모두 세션 씨앗의 처음으로: 시뮬 난수, 스캔 모형, 관측 지연. 세션을 만든 뒤 첫 판 전과 '처음부터'마다.
+        (처음부터는 난수만 처음으로: 드라이버·지연 대기열의 상태는 이어지므로 첫 판과 비트까지 같지는 않다 -- 같은 결과는 같은
+        씨앗으로 세션을 새로 만들 때)"""
+        import torch
+        sim = self.engine.sim
+        sim.gen.manual_seed(int(self.seed))
+        torch.manual_seed(int(self.seed))
+        from . import car_runtime as CRT
+        CRT.reseed(self.engine, self.seed)
+        if self.delay is not None:
+            self.delay.s.rng = np.random.default_rng(int(self.seed))
+
     def restart(self) -> None:
         from . import boxes as BX
+        self.reseed()
         self.alive = [BX.alive_at(b, 0.0) for b in self.box_times]
         self.engine.initial_alive = list(self.alive)
         self.engine.reset()
@@ -516,7 +575,8 @@ class QualiSession:
         ticks = sorted({round(float(b["off"]), 3) for b in self.boxes if b.get("off") is not None})
         return {"id": self.id, "labels": self.labels(), "duration_s": r["duration_s"], "remove_at_s": r["remove_at_s"],
                 "remove_ticks": ticks, "box_check": self.box_check, "boxes": self.boxes, "scoring": r["rules"].get("scoring", []), "clean_lap": r["rules"].get("clean_lap", {}),
-                "facts": dict(self.engine.facts(), car_check=self.car_check, obs_delay=self.delay_info()),
+                "facts": dict(self.engine.facts(), car_check=self.car_check, obs_delay=self.delay_info(),
+                              car_runtime=self.car_runtime_info()),
                 "physics_check": self.check,
                 "detail": {"driver": {"run": (r["driver"].get("checkpoint") or {}).get("run", ""),
                                       "update": (r["driver"].get("checkpoint") or {}).get("update"),
@@ -528,7 +588,13 @@ class QualiSession:
                          "physics": r["physics"]["id"], "car": r["car"]["id"] if r["car"] is not None else None,
                          "exec": r["exec"], "duration_s": r["duration_s"],
                          "remove_at_s": r["remove_at_s"], "boxes": r["boxes"], "steer_table": r["steer_table"],
-                         "plan_limits": r["plan_limits"]}}
+                         "plan_limits": r["plan_limits"], "seed": int(self.seed)},
+                "car_fingerprint": self.car_fingerprint}
+
+    def car_runtime_info(self) -> Optional[dict]:
+        """(M7-C) 세션에 넣은 차 자료의 실행 쪽 값: 스캔 모형을 붙인 곳, VESC 설정값 기울기(실차 방식)"""
+        from . import car_runtime as CRT
+        return CRT.describe(getattr(self, "car_runtime", None))
 
     def delay_info(self) -> dict:
         """관측 쪽 지연: 차 자료의 값(ms)과 실제로 넣은 것(드라이버 감싸기 층의 기록)"""
@@ -696,7 +762,8 @@ class QualiSession:
                "removed_at": self.removed_at, "duration_s": r["duration_s"], "physics_check": self.check,
                "remove_ticks": self.session_message()["remove_ticks"], "box_check": self.box_check,
                "track_xy": self._track_xy(),
-               "facts": self.engine.facts(), "scoring": r["rules"].get("scoring", []), "measured": measured or {}}
+               "facts": self.engine.facts(), "scoring": r["rules"].get("scoring", []), "measured": measured or {},
+               "seed": int(self.seed), "car_fingerprint": self.car_fingerprint}
         out.update(res)
         # 스핀(접촉과 따로 셈): 세션 전체와 바퀴마다
         out["spins"] = len(self.spins)

@@ -213,9 +213,22 @@ func build_preview(pv: Dictionary) -> void:
 	cloud_view.clear()
 	plan_view.set_plan(null)
 	set_two_cars(false)
+	show_opp_start(pv.get("start_b", {}))
 	if cam.mode in ["show", "overview", "low"]:
 		set_camera(cam.mode)
 	_fit_to_course(cam.mode)
+
+
+## (M7-X) 본선 준비: 상대 출발선과 상대 차(반 바퀴 앞, 선 1 m 뒤 출발 자리) -- 세션이 쓰는 자리 그대로(서버 미리 보기의
+## start_b). 비면(예선) 지우고 숨긴다. 카메라 순환(상대 따라가기)은 건드리지 않는다: 세션 상태 프레임이 정한다
+func show_opp_start(sb: Dictionary) -> void:
+	track_view.set_start_line_b(sb)
+	if sb.is_empty() or in_garage:
+		opp_view.visible = false
+		return
+	opp_view.set_state({"x": float(sb.get("spawn_x", sb.x)), "y": float(sb.get("spawn_y", sb.y)),
+		"yaw": float(sb.get("spawn_yaw", sb.yaw)), "steer": 0.0})
+	opp_view.visible = true
 
 
 func apply_state(st: Dictionary) -> void:

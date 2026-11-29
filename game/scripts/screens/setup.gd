@@ -3,7 +3,10 @@
 ## 붙고, 출발을 한 번 더 눌러야 출발한다(한 번 확인). 실행 = 실차 방식 | 이상 실행(PM 11-29: 진단에 쓰는 전환이라 둔다,
 ## 고른 값은 Prefs에 남는다. 기준선 드라이버는 직접 명령이라 바꿀 수 없음). 물리 프로필(기본)은 차고가 생길 때까지 기본값.
 ## 방식(M7-A): 예선 | 본선(규칙 형식 head_to_head, 1대1). 본선이면 방식 아래에 상대 드라이버 · 상대 차 · 목표 바퀴 줄이 생기고
-## 줄 높이를 줄여 한 화면에 든다. 학습된 드라이버 둘은 같은 드라이버끼리만(서버가 한 세션에 정책 하나).
+## 줄 높이를 줄여 한 화면에 든다.
+## (M7-X) 본선의 두 드라이버·두 차는 서버에 함께 달릴 수 있는지 묻는다(race_check): 서로 다른 학습된 드라이버(행마다 자기
+## 실행기)·서로 다른 차(행마다 자기 값·조향표)는 된다. 안 되면(LiDAR 기종·차체 크기가 다름, 계획 추종 설정이 다른 저장 파일)
+## 그 줄 값 뒤에 "함께 못 달림", 이유 문장은 아래 알림 줄에, 출발은 막는다. 장면에는 상대 출발선과 상대 차(반 바퀴 앞)가 보인다.
 extends Control
 
 signal go_pressed(spec: Dictionary)
@@ -35,6 +38,10 @@ var rows := {}
 var connected := false
 var _last_preview_key := ""
 var _confirm_blocked := false
+## (M7-X) 본선 두 드라이버·두 차 검사: 마지막으로 물은 열쇠, 받은 답({key, ok, reasons: [{row, text}]}), 알림 줄을 이 검사가 썼나
+var _race_key := ""
+var race_check: Dictionary = {}
+var _race_msg := false
 
 
 func _ready() -> void:
@@ -107,6 +114,47 @@ func _on_data(kind: String, m: Dictionary) -> void:
 		layouts[String(m.get("course", ""))] = m
 		if String(m.get("course", "")) == String(pick.course):
 			_refresh()
+	elif kind == "race_check":
+		set_race_check(m)
+
+
+## (M7-X) 서버의 본선 검사 답: 지금 고른 값의 답이면 반영(늦게 온 옛 답은 버림)
+func set_race_check(m: Dictionary) -> void:
+	if String(m.get("key", "")) != _race_key:
+		return
+	race_check = m
+	_refresh()
+
+
+## 지금 고른 본선 두 드라이버·두 차의 열쇠(답을 맞춰 보는 값)
+func _race_pick_key() -> String:
+	return JSON.stringify([pick.driver, pick.car, pick.driver_b, pick.car_b, pick.exec if _learned() else "real"])
+
+
+## 지금 고른 값의 검사 답이 "못 달림"인가(답이 아직 없으면 false: 서버가 세션을 만들 때 같은 검사로 다시 막는다)
+func race_blocked() -> bool:
+	return is_race() and String(race_check.get("key", "")) == _race_key and _race_key != "" and not bool(race_check.get("ok", true))
+
+
+## 못 달리는 이유 중 그 줄에 걸린 것(줄 값 뒤 "함께 못 달림")
+func _race_row_blocked(row: String) -> bool:
+	if not race_blocked():
+		return false
+	for r in race_check.get("reasons", []):
+		if String((r as Dictionary).get("row", "")) == row:
+			return true
+	return false
+
+
+func _request_race_check() -> void:
+	var key := _race_pick_key()
+	if key == _race_key:
+		return
+	_race_key = key
+	race_check = {}
+	if connected:
+		SimLink.request("race_check", {"key": key, "driver": pick.driver, "car": pick.car, "driver_b": pick.driver_b,
+			"car_b": pick.car_b, "exec": pick.exec if _learned() else "real"})
 
 
 ## 고른 차로 달릴 수 있는 드라이버(서버의 센서 호환 검사: no = 학습 때와 빔·시야·주기가 달라 고를 수 없음)
@@ -149,14 +197,11 @@ func _is_learned(did: String) -> bool:
 	return String(_driver(did).get("kind", "learned")) == "learned"
 
 
-## 상대 드라이버로 고를 수 있나: 상대 차로 달릴 수 있고, 둘 다 학습된 드라이버면 같은 드라이버(한 세션에 정책 하나)
+## 상대 드라이버로 고를 수 있나: 상대 차로 달릴 수 있으면(M7-X: 서로 다른 학습된 드라이버도 -- 행마다 자기 실행기. 두 저장
+## 파일이 한 시뮬에 못 들어가는 경우는 서버 검사(race_check)가 이유와 함께 알린다)
 func opp_runnable(did: String) -> bool:
 	var c := _find(catalog.get("cars", []), String(pick.car_b))
-	if String((c.get("compat", {}) as Dictionary).get(did, "ok")) == "no":
-		return false
-	if _is_learned(did) and _is_learned(String(pick.driver)) and did != String(pick.driver):
-		return false
-	return true
+	return String((c.get("compat", {}) as Dictionary).get(did, "ok")) != "no"
 
 
 func _opp_drivers() -> Array:
@@ -387,11 +432,24 @@ func _refresh() -> void:
 		($Column/Gap2 as Control).custom_minimum_size.y = gaps[1]
 	if race:
 		_fix_opp()
+		_request_race_check()
 		opp_ok = String(pick.driver_b) != "" and opp_runnable(String(pick.driver_b))
-		rows.driver_b.set_value(name_of.call(catalog.get("drivers", []), pick.driver_b) + ("" if opp_ok else " · 센서 다름"),
-			_opp_drivers().size() > 1)
-		rows.car_b.set_value(name_of.call(catalog.get("cars", []), pick.car_b), catalog.get("cars", []).size() > 1)
+		var pair_no := " · 함께 못 달림"
+		rows.driver_b.set_value(name_of.call(catalog.get("drivers", []), pick.driver_b) + ("" if opp_ok else " · 센서 다름")
+			+ (pair_no if opp_ok and _race_row_blocked("driver_b") else ""), _opp_drivers().size() > 1)
+		rows.car_b.set_value(name_of.call(catalog.get("cars", []), pick.car_b) + (pair_no if _race_row_blocked("car_b") else ""),
+			catalog.get("cars", []).size() > 1)
 		rows.laps.set_value("%d바퀴" % int(pick.laps))
+	# (M7-X) 함께 못 달리는 이유: 알림 줄에(이 검사가 쓴 글만 지운다 -- 연결 끊김 같은 다른 알림은 그대로)
+	if race_blocked():
+		var texts: Array = []
+		for r in race_check.get("reasons", []):
+			texts.append(String((r as Dictionary).get("text", "")))
+		set_message("\n".join(texts))
+		_race_msg = true
+	elif _race_msg:
+		set_message("")
+		_race_msg = false
 	rows.duration.set_value("%d초" % int(pick.duration_s))
 	var list := _layout_choices()
 	if _choice_index(list) < 0:
@@ -403,24 +461,28 @@ func _refresh() -> void:
 	var rm = pick.remove_at_s
 	var rm_ok: bool = rm != null and float(rm) > 0.0 and float(rm) < float(pick.duration_s)
 	rows.remove.set_value(("%d초" % int(rm)) if rm_ok else "치우지 않음", boxes_on)
-	%Go.disabled = pick.course == "" or pick.driver == "" or not connected or not car_ok or not opp_ok
+	%Go.disabled = pick.course == "" or pick.driver == "" or not connected or not car_ok or not opp_ok or race_blocked()
 	%Go.text = "그래도 출발" if _confirm_blocked else "출발"
 	_request_preview()
 	pick_changed.emit(pick)
 
 
 func _request_preview() -> void:
-	var key := JSON.stringify([pick.course, pick.boxes])
+	var key := JSON.stringify([pick.course, pick.boxes, is_race()])
 	if key == _last_preview_key or not connected:
 		return
 	_last_preview_key = key
-	SimLink.request("preview", {"course": pick.course, "boxes": pick.boxes.duplicate(), "have": App.get_meta("geom_key", "")})
+	var req := {"course": pick.course, "boxes": pick.boxes.duplicate(), "have": App.get_meta("geom_key", "")}
+	if is_race():
+		req["rules"] = pick.rules                  # (M7-X) 본선: 미리 보기에 상대 출발선·출발 자리(start_b)
+	SimLink.request("preview", req)
 
 
 func set_connected(on: bool) -> void:
 	connected = on
 	if on:
 		_last_preview_key = ""
+		_race_key = ""                             # 다시 붙으면 본선 검사도 다시 묻는다
 		_request_layouts()
 	_refresh()
 

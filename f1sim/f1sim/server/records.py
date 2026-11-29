@@ -51,7 +51,9 @@ def summary(doc: dict, path: str, root: Optional[str] = None) -> dict:
             # (M7-A) 본선: 형식, 상대 드라이버, 승자(0 내 차 | 1 상대 | None 무승부)
             "format": str(doc.get("format", "qualifier")), "driver_b": lb.get("driver_b", ""),
             "winner": doc.get("winner") if doc.get("format") == "head_to_head" else None,
-            "laps_target": doc.get("laps_target")}
+            "laps_target": doc.get("laps_target"),
+            # (11-30) 차 설정 지문(시뮬에 들어간 값 묶음)과 세션 씨앗: 그 전 기록에는 없음(빈 글 / None)
+            "car_fp": str(doc.get("car_fingerprint") or ""), "seed": doc.get("seed")}
 
 
 def list_all(root: Optional[str] = None) -> List[dict]:
@@ -135,8 +137,19 @@ def _best(doc: dict) -> Optional[dict]:
     return min(laps, key=lambda lp: float(lp["time"]))
 
 
+#: (11-30) 랩 비교의 차 설정 줄: 두 기록의 지문이 같음 / 다름 / 한쪽이라도 없음(지문 전의 기록)
+CAR_SETTING_TEXT = {"same": "같음", "diff": "다름", "unknown": "모름"}
+
+
+def car_setting(fa: str, fb: str) -> dict:
+    """두 기록의 차 설정 지문 -> {state: same | diff | unknown, text: 값 칸 글}(이름표는 앱의 '차 설정')"""
+    state = "unknown" if not fa or not fb else ("same" if fa == fb else "diff")
+    return {"state": state, "text": CAR_SETTING_TEXT[state]}
+
+
 def compare(a: str, b: str, root: Optional[str] = None) -> dict:
-    """두 세션의 최고 랩: 코스 위 선(0.1 s 간격)과 구간 시간 차(b − a). 같은 코스일 때만."""
+    """두 세션의 최고 랩: 코스 위 선(0.1 s 간격)과 구간 시간 차(b − a). 같은 코스일 때만.
+    (11-30) 차 설정: 두 기록의 지문(`car_fingerprint`)이 다르면 '다름', 지문이 없는 옛 기록이 끼면 '모름'."""
     da, db = load(a, root), load(b, root)
     ca, cb = (da.get("spec") or {}).get("course"), (db.get("spec") or {}).get("course")
     if ca != cb:
@@ -150,10 +163,12 @@ def compare(a: str, b: str, root: Optional[str] = None) -> dict:
         pts = [[float(xs[i]), float(ys[i])] for i in range(len(xs)) if i < len(ls) and int(ls[i]) == n]
         out["sides"].append({"id": d["id"], "when": _when(str(d["id"])), "driver": (d.get("labels") or {}).get("driver", ""),
                              "car": (d.get("labels") or {}).get("car", ""), "lap": n,
+                             "car_fp": str(d.get("car_fingerprint") or ""),
                              "best": float(lp["time"]) if lp else None,
                              "sectors": [float(x) for x in (lp.get("sectors") or [])] if lp else [], "xy": pts})
     sa, sb = out["sides"]
     k = min(len(sa["sectors"]), len(sb["sectors"]))
     out["sector_diff"] = [sb["sectors"][i] - sa["sectors"][i] for i in range(k)]
     out["lap_diff"] = (sb["best"] - sa["best"]) if (sa["best"] is not None and sb["best"] is not None) else None
+    out["car_setting"] = car_setting(sa["car_fp"], sb["car_fp"])
     return out

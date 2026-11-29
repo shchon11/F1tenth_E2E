@@ -32,6 +32,15 @@ DEFAULT_ID = "traxxas-slash-4x4"
 DELAY_REPORT = "docs/pm/delay-budget-2026-11-29/REPORT.md"
 SYSID_REPORT = "docs/pm/sysid-2026-11-28/REPORT.md"
 PROFILE = "default_comp_car_pre_place"
+# (M7-C, 11-30) 실차 측정(PM 확정 값)의 출처
+REALCAR_REPORT = "docs/pm/realcar-2026-11-29/REPORT.md"
+SERVO_VIDEO = "docs/pm/realcar-2026-11-29/SERVO_VIDEO.md"
+BAG_SCAN = "docs/pm/redesign-2026-11-29/scripts/sensors_a7/out/bag_scan_stats.json"
+IMU_FIT = "docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json"
+RACE_SPEED_FIT = "docs/pm/redesign-2026-11-29/scripts/speed_race/out/race_speed_fit.json"
+#: 지상 주행 IMU 진동(`IMU_FIT`의 imu_overrides): 시뮬 설정 imu.<키>. 축마다 배수는 바닥·기울기 모두에 곱함(params.ImuParams)
+IMU_VIB = {"vib_accel_floor": 0.0, "vib_accel": 0.2919, "vib_ax_x": 1.0, "vib_ax_y": 1.981, "vib_ax_z": 6.906,
+           "vib_gyro_floor": 0.2151, "vib_gyro": 0.1391, "vib_gy_x": 1.0, "vib_gy_y": 1.684, "vib_gy_z": 0.676}
 
 BRANCHES = [("chassis", "섀시"), ("tires", "타이어"), ("drive", "구동"), ("steering", "조향"), ("sensors", "센서"),
             ("compute", "컴퓨터"), ("appearance", "외관")]
@@ -80,10 +89,18 @@ _f("drive.accel_max", "drive", "가속 한계", "m/s²", 1, 2, 0.1, 0.5, 15.0, [
 _f("drive.brake_max", "drive", "제동 한계", "m/s²", 1, 2, 0.1, 0.5, 15.0, ["vehicle.a_brake"])
 _f("drive.power_speed", "drive", "출력 한계 시작", "m/s", 1, 1, 0.5, 1.0, 15.0, ["vehicle.v_switch"])
 _f("drive.top_speed", "drive", "최고 속도", "m/s", 1, 1, 0.5, 2.0, 20.0, ["vehicle.v_max"])
+# 속도 응답(M7-C): 모형이 둘. "ramp_2lag"(실측: 대회 bag 08-26~27 맞춤, PM 확정 11-30) = 지연(명령 -> 바퀴 속도 전체) -> VESC 설정값
+# 기울기 제한 -> 1차 지연 두 단(각 τ). "p_loop"(옛 차 파일) = 지연(명령 지연 위에 더하는 몫) -> 1차 지연 한 단. 시뮬로 옮기는 법은
+# `speed_response`
+_f("drive.speed_model", "drive", "속도 응답 모형", kind="text", ro="모형 구조는 실측이 정함(값만 고침)")
 _f("drive.speed_tau", "drive", "속도 루프 응답", "s", 1, 3, 0.005, 0.01, 1.0, ["actuator.motor_tau"])
 _f("drive.speed_delay", "drive", "속도 지연", "s", 1, 3, 0.005, 0.0, 0.5, ["actuator.motor_delay"])
+_f("drive.speed_ramp_up", "drive", "가속 기울기", "m/s²", 1, 2, 0.1, 0.0, 15.0)
+_f("drive.speed_ramp_down", "drive", "감속 기울기", "m/s²", 1, 2, 0.1, 0.0, 15.0)
 _f("drive.erpm_gain", "drive", "ERPM 이득", "ERPM/(m/s)", 1, 0,
    ro="시뮬은 속도(m/s)로 명령하므로 모터 회전수 변환이 없음")
+_f("drive.esc", "drive", "모터 제어기", kind="text", ro="기록용(시뮬은 속도 응답 줄로 흉내 냄)")
+_f("drive.battery", "drive", "배터리", kind="text", ro="기록용(시뮬은 전압을 모름: 가속·제동 한계에 들어 있음)")
 
 _f("steering.servo_window", "steering", "서보 창", "rad", 1, 3, kind="window",
    ro="시뮬의 조향 한계는 좌우 대칭 하나(s_max)뿐이라 치우친 창을 넣을 수 없음")
@@ -93,6 +110,8 @@ _f("steering.servo_tau", "steering", "서보 응답", "s", 1, 3, 0.001, 0.0, 0.3
 _f("steering.rate_limit", "steering", "조향 속도 한계", "rad/s", 1, 1, 0.1, 0.5, 20.0, ["vehicle.sv_max"])
 _f("steering.trim", "steering", "트림", "rad", 1, 3, 0.001, -0.1, 0.1, ["actuator.steer_bias"])
 _f("steering.gain", "steering", "조향 이득", "", 1, 3, 0.005, 0.5, 1.5, ["actuator.steer_gain"])
+_f("steering.servo_center", "steering", "서보 직진 값", "", 1, 3,
+   ro="시뮬은 바퀴 각(rad)으로 명령함: 직진 치우침은 트림·조향 이득(주행 식별 값)이 맡음")
 _f("steering.pwm_wait", "steering", "PWM 대기", "ms", 1000, 0, kind="range",
    ro="평균(약 10 ms)이 명령 지연 0.033 s 안에 들어 있음. 따로 흔들림으로 넣으면 두 번 셈")
 
@@ -118,6 +137,9 @@ _f("lidar.mount_yaw", "sensors", "장착 방향", "°", 180 / math.pi, 1, 0.5, -
 _f("lidar.noise", "sensors", "거리 잡음", "mm", 1000, 1, 0.5, 0.0, 50.0, ["lidar.noise_std"])
 _f("lidar.noise_rel", "sensors", "거리 비례 잡음", "mm/m", 1000, 2, 0.1, 0.0, 50.0, ["lidar.noise_std_rel"])
 _f("lidar.noise_quad", "sensors", "거리² 잡음", "mm/m²", 1000, 2, 0.1, 0.0, 50.0, ["lidar.noise_std_quad"])
+# (M7-C) 실측 잡음 표: 학습 환경과 같은 정책 입력 스캔 모형(f1sim/scan_model.py)이 세션에서 넣음(server/car_runtime.py)
+_f("lidar.noise_range", "sensors", "거리별 잡음", "mm", kind="text", ro="실측 표(스캔 모형이 드라이버 입력에 넣음)")
+_f("lidar.noise_incidence", "sensors", "입사각 잡음 배수", kind="text", ro="실측 표(스캔 모형이 드라이버 입력에 넣음)")
 _f("lidar.occlusion", "sensors", "차체 가림", kind="text", ro="LiDAR 기종이 정함")
 _f("lidar.dropout", "sensors", "누락", "%", 100, 3, 0.005, 0.0, 10.0, ["lidar.dropout_prob"])
 _f("imu.model", "sensors", "IMU", kind="preset")
@@ -126,6 +148,7 @@ _f("imu.rate", "sensors", "IMU 주기", "Hz", 1, 0, 10.0, 10.0, 400.0, ["imu.imu
 _f("imu.gyro_noise", "sensors", "자이로 잡음", "°/s", 180 / math.pi, 3, 0.01, 0.0, 5.0, ["imu.gyro_noise"])
 _f("imu.accel_noise", "sensors", "가속도 잡음", "m/s²", 1, 3, 0.005, 0.0, 2.0, ["imu.accel_noise"])
 _f("imu.bandwidth", "sensors", "IMU 대역폭", "Hz", 1, 0, 5.0, 5.0, 500.0, ["imu.bandwidth"])
+_f("imu.vibration", "sensors", "주행 진동", kind="text", ro="진동 값 10개는 파일·시뮬에만(imu.vib_*)")
 _f("odom.speed_noise", "sensors", "바퀴 속도 잡음", "m/s", 1, 3, 0.005, 0.0, 0.5, ["odom.speed_noise_std"])
 
 _f("compute.model", "compute", "기종", kind="preset")
@@ -141,6 +164,8 @@ FIELDS = {f["key"]: f for f in F}
 STRUCT = {"vehicle.E_f": "model.front_curve", "vehicle.E_r": "model.rear_curve",
           "vehicle.contact_z_end": "model.contact_z_end", "vehicle.contact_z_side": "model.contact_z_side",
           "imu.accel_range": "imu.accel_range", "imu.quant_gyro": "imu.quant_gyro", "imu.quant_accel": "imu.quant_accel"}
+# (M7-C) 지상 주행 진동: 파일에 없으면(옛 차 파일) 시뮬 기본값 그대로
+STRUCT.update({f"imu.{k}": f"imu.{k}" for k in IMU_VIB})
 
 # (M6-S) 센서 부품 목록: library/parts/<lidars|imus>.parts.yaml (docs/pm/sim-m6-2026-11-29/tools/build_parts.py가 PM 센서 목록과
 # 규격서 PDF 대조 결과에서 만듦). 부품 = 이름 + values(차 문서 lidar.<키> / imu.<키>의 양 사전, 출처·상태째로)
@@ -195,6 +220,14 @@ def lidar_part_values(part: dict) -> dict:
     return vals if (vals.get("kind") or {}).get("v") == "3d" else _lidar2d_fill(vals)
 
 
+def lidar_noise_tables(vals: dict, name: str) -> dict:
+    """(M7-C) 기종을 고르면 실측 잡음 표(거리별·입사각)도 그 기종의 것: 부품에 없으면 비움(스캔 모형 없음, 부품의 잡음 값만)"""
+    v = dict(vals)
+    for k, u in (("noise_range", "mm"), ("noise_incidence", "-")):
+        v.setdefault(k, {"v": [], "u": u, "src": "spec", "ref": f"{name}: 실측 잡음 표 없음(부품의 잡음 값만)"})
+    return v
+
+
 
 
 def occlusion_text(v) -> str:
@@ -223,7 +256,10 @@ def _q(v, u, src, ref, status=None, err=None, rng=None, note=None):
 
 def default_car_doc() -> dict:
     """기본 차: 대회 차 설정 프로필(`profiles/default_comp_car_pre_place.yaml`)의 값·오차·출처를 그대로 옮기고, 명령 지연만
-    지연 예산 보고서(11-29)의 학습용 값 0.033 s로 바로잡는다. 프로필에 없는 값은 `params.py` 기본값과 그 근거."""
+    지연 예산 보고서(11-29)의 학습용 값 0.033 s로 바로잡는다. 프로필에 없는 값은 `params.py` 기본값과 그 근거.
+    (M7-C, 11-30) PM이 확정한 실차 측정 값(출처 '실측', ref = 문서 + 날짜)이 프로필 값을 대신하는 줄: LiDAR 잡음(거리별 표 +
+    입사각 배수, 시뮬 LiDAR 자체 잡음 0)·누락, IMU 주기·지상 진동, ERPM 이득·VESC·배터리, 서보 직진 값, 속도 응답(대회 bag 맞춤).
+    조향 응답(명령 지연·서보 응답·트림·이득)은 그대로."""
     from ..params import Config
     from ..profiles.loader import load_profile
     prof = load_profile(PROFILE)
@@ -249,7 +285,8 @@ def default_car_doc() -> dict:
         "schema": SCHEMA, "id": DEFAULT_ID, "name": "Traxxas Slash 4x4", "builtin": True, "order": 1,
         "based_on": PROFILE,
         "parts": {"chassis": "Traxxas Slash 4x4", "lidar": "Hokuyo UST-10LX", "compute": "Jetson AGX Orin"},
-        "note": "대회 차 설정(8월 대회 bag)의 차 값 + 대회 이전 시험 장소의 장소 값(11-28 재식별). 명령 지연은 11-29 지연 예산으로 바로잡음.",
+        "note": "대회 차 설정(8월 대회 bag)의 차 값 + 대회 이전 시험 장소의 장소 값(11-28 재식별). 명령 지연은 11-29 지연 예산으로 바로잡음. "
+                "11-30(M7-C): 실차 측정(PM 확정) -- LiDAR 잡음·누락, IMU 50 Hz·지상 진동, VESC·배터리, 서보 직진 값, 속도 응답(대회 bag 맞춤).",
         "chassis": {
             "mass": p("vehicle", "m", "kg"),
             "yaw_inertia": p("vehicle", "Iz", "kg*m^2"),
@@ -276,10 +313,28 @@ def default_car_doc() -> dict:
             "power_speed": d("vehicle", "v_switch", "m/s", "estimated", f"{par} VehicleParams.v_switch (11-09 전류 한계 구간 맞춤)",
                              err=[6.0, 7.0]),
             "top_speed": d("vehicle", "v_max", "m/s", "assumed", f"{par} VehicleParams.v_max"),
-            "speed_tau": p("actuator", "motor_tau", "s"),
-            "speed_delay": p("actuator", "motor_delay", "s"),
-            "erpm_gain": _q(float(car["erpm_gain"]["value"]), "ERPM/(m/s)", "measured", f"{pref} (car.erpm_gain: {car['erpm_gain'].get('how', '')})",
-                            status="not_applied"),
+            # (M7-C, PM 확정 11-30) 속도 응답 = 대회 bag(08-26 02:59, 08-27 11:57, 깨끗한 구간 4개) 맞춤: 지연 -> 설정값 기울기 ->
+            # 1차 지연 두 단(RMSE 0.163 m/s; 07-22 bag 하나의 맞춤 0.06 / 3.4·3.3 / 0.056은 0.327로 감속이 늦었음). 시뮬로 옮기는 법은
+            # `speed_response`. 구간 = 차의 응답 학습 설정(exec_response_la5_curr.json)의 범위
+            "speed_model": {"v": "ramp_2lag", "src": "measured",
+                            "ref": f"{RACE_SPEED_FIT} (대회 bag 08-26~27, 11-30): 지연 → 기울기 제한 → 1차 지연 2단"},
+            "speed_tau": _q(0.097, "s", "measured", f"{RACE_SPEED_FIT} (11-30): 'race fit all' 루프 지연 0.0969 ×2",
+                            status="measured", err=[0.085, 0.11],
+                            note="1차 지연 두 단 각각의 시간상수. 실차 방식 시뮬(한 단)에는 1.5배와 둘째 단의 반(지연)으로 옮김"),
+            "speed_delay": _q(0.05, "s", "measured", f"{RACE_SPEED_FIT} (11-30): 'race fit all' 순수 지연 0.049",
+                              status="measured", err=[0.045, 0.06],
+                              note="VESC 속도 명령 -> 바퀴 속도의 순수 지연 전체(조향과 같은 명령 지연 0.033 s 포함)"),
+            "speed_ramp_up": _q(5.3, "m/s^2", "measured", f"{RACE_SPEED_FIT} (11-30): 'race fit all' 가속 기울기 5.30",
+                                status="measured", err=[5.0, 5.7],
+                                note="VESC 속도 설정값의 가속 기울기(설정 22000 ERPM/s ÷ 4204 = 5.23과 일치)"),
+            "speed_ramp_down": _q(5.1, "m/s^2", "measured", f"{RACE_SPEED_FIT} (11-30): 'race fit all' 감속 기울기 5.14",
+                                  status="measured", err=[4.8, 5.4], note="VESC 속도 설정값의 감속 기울기"),
+            "erpm_gain": _q(4204.0, "ERPM/(m/s)", "measured", f"{REALCAR_REPORT} §장비 (11-29): vesc.yaml(08-22) speed_to_erpm_gain "
+                                                              "4204 (7월 bag 4514)", status="not_applied"),
+            "esc": {"v": "VESC 6 MkVI", "src": "measured",
+                    "ref": f"{REALCAR_REPORT} §장비 (11-29): 펌웨어 7.00, 속도 모드, 전류 한계 모터 +60 / −30 A"},
+            "battery": {"v": "4S (15.8 V)", "src": "measured", "ref": f"{REALCAR_REPORT} §장비 (11-29)",
+                        "note": "7월 bag 때는 3S(12.1 V)"},
         },
         "steering": {
             "servo_window": {"v": [float(x) for x in car["steer_window"]["value"]], "u": "rad", "src": "measured",
@@ -296,6 +351,9 @@ def default_car_doc() -> dict:
                             note=f"{DELAY_REPORT}: 서보 속도 제한은 bag으로 식별 안 됨"),
             "trim": p("actuator", "steer_bias", "rad"),
             "gain": p("actuator", "steer_gain", "-"),
+            "servo_center": _q(0.405, "-", "measured", f"{SERVO_VIDEO} (11-29~30, 120 fps 영상): 직진 서보 값 0.405 ± 0.006, "
+                                                       "지금 vesc.yaml(08-22)의 부호·중심이 맞음", status="not_applied", err=0.006,
+                               note="서보 명령 값(0~1). 시뮬은 바퀴 각으로 명령: 직진 치우침은 트림·조향 이득(주행 식별)이 맡음"),
             "pwm_wait": _q(None, "s", "measured", f"{DELAY_REPORT} §시각의 출처: VESC 펌웨어 서보 PWM 50 Hz, 새 값은 다음 주기부터",
                            status="not_applied", rng=[0.0, 0.020]),
         },
@@ -311,11 +369,25 @@ def default_car_doc() -> dict:
                               note="실차 기울기 잰 기록 없음. 학습 무작위 범위 ±0.02 rad(±1.15°)"),
             "mount_yaw": _q(0.0, "rad", "assumed", f"{par} LidarParams.mount_yaw", rng=[-0.015, 0.015],
                             note="학습 무작위 범위 ±0.015 rad"),
-            "noise": p("lidar", "noise_std", "m"),
-            "dropout": d("lidar", "dropout_prob", "-", "measured", f"{par} LidarParams.dropout_prob (bag 22개의 외톨이 누락 비율)"),
+            # (M7-C, PM 확정 11-30) 거리 잡음은 실측 표(거리별 x 입사각 배수)를 스캔 모형이 드라이버 입력에 넣는다 -> 시뮬 LiDAR
+            # 자체 잡음은 0(겹치지 않게; 학습 레시피 p1_a8과 같은 나눔). 가린 빔 구간 없음(정지 측정 장면의 산물이었음)
+            "noise": _q(0.0, "m", "measured", f"{BAG_SCAN} (대회 주행 bag 2개, 11-30): 거리 잡음은 '거리별 잡음' 표로 옮김",
+                        status="measured", note="시뮬 LiDAR 자체 잡음 0(스캔 모형과 겹치지 않게). 이전 4.4 mm(정지 bag)"),
+            "dropout": _q(0.0001, "-", "measured", f"{BAG_SCAN} (대회 주행 bag 2개, 11-30): 가까운 벽 위 외톨이 누락 0.001~0.002 % "
+                                                   "-> 0.01 % (PM 확정)", status="measured"),
             "range_min": _q(0.06, "m", "spec", "Hokuyo UST-10LX 규격 0.06 m (UST-10LX_mirror-bremen.pdf)",
                             note="시뮬은 이보다 가까운 값을 이 값으로 붙임(params.py range_min 0.02 대신 규격)"),
-            "noise_rel": d("lidar", "noise_std_rel", "-", "measured", f"{par} LidarParams.noise_std_rel (빔마다 MAD의 거리 기울기)"),
+            "noise_rel": _q(0.0, "-", "measured", f"{BAG_SCAN} (11-30): 거리에 따른 잡음은 '거리별 잡음' 표로 옮김",
+                            status="measured", note="이전 0.1 %/m"),
+            "noise_range": {"v": [5.0, 4.4, 4.9, 6.5, 13.5], "u": "mm", "edges_m": [0.0, 0.5, 1.0, 2.0, 4.0, 8.0],
+                            "src": "measured", "status": "measured",
+                            "ref": f"{BAG_SCAN} (대회 주행 bag 0826_025918·0827_115713, 11-30): 직선 벽 위 빔 잔차의 표준편차"
+                                   "(1.4826 MAD), 두 bag 평균",
+                            "note": "벽 거칠기가 섞인 위쪽 한계. 빔을 모은 값이라 빔마다 배수는 넣지 않음. 8 m 밖은 마지막 구간 값"},
+            "noise_incidence": {"v": [1.0, 1.4, 3.2, 4.0], "u": "-", "edges_deg": [0.0, 50.0, 65.0, 80.0, 90.0],
+                                "src": "measured", "status": "measured",
+                                "ref": f"{BAG_SCAN} (11-30): 1~4 m 직선 벽, 입사각 0~50° 대비 표준편차 비 (PM 확정 값)",
+                                "note": "bag 값: 50~65° 1.39~1.45, 65~80° 3.3~4.7, 80~90° 17~19(모서리·벽 거칠기 섞임)"},
             "noise_quad": _q(0.0, "1/m", "spec", "ToF 측정(삼각측량 아님): 거리² 잡음 없음"),
             "occlusion": {"v": [], "u": "rad", "src": "spec", "ref": "270° 시야: 뒤 90°는 보지 않음"},
         },
@@ -323,7 +395,11 @@ def default_car_doc() -> dict:
                 "mount": {"v": [float(base.imu.imu_x), float(base.imu.imu_y), float(base.imu.imu_z)], "u": "m", "src": "assumed",
                           "frame": "base_link", "ref": f"{par} ImuParams.imu_x/y/z (뒤 차축 기준, VESC 섀시 가운데 왼쪽)",
                           "status": "not_identified", "note": "실차 VESC 위치 잰 기록 없음"},
-                "rate": d("imu", "imu_rate", "Hz", "measured", f"{par} ImuParams.imu_rate (VESC 50 Hz 요청)"),
+                "rate": _q(50.0, "Hz", "measured", f"{REALCAR_REPORT} §정지 상태 65 s (11-29): 50.0 Hz(드라이버가 50 Hz 타이머로 "
+                                                   "VESC에 물음), 주기 표준편차 0.63 ms", status="measured"),
+                "vibration": {"v": "ground_fit2", "src": "measured",
+                              "ref": f"{IMU_FIT} (11-30): 지상 주행 bag의 5 Hz 고역통과 표준편차(속도 구간 5개)에 맞춤",
+                              "note": "로그 오차 rms 가속도 0.46, 자이로 0.30. 큰 충격 모형(shock_*)은 시뮬 기본값 그대로"},
                 "gyro_noise": d("imu", "gyro_noise", "rad/s", "measured", f"{par} ImuParams.gyro_noise (멈춘 구간 bag)"),
                 "accel_noise": d("imu", "accel_noise", "m/s^2", "measured", f"{par} ImuParams.accel_noise (멈춘 구간 bag)"),
                 "bandwidth": d("imu", "bandwidth", "Hz", "spec", f"{par} ImuParams.bandwidth (BMI160 ~ODR/2.5)"),
@@ -342,10 +418,15 @@ def default_car_doc() -> dict:
         "appearance": {"body": {"v": "없음", "src": "spec", "ref": "f1tenth_car.glb(열린 섀시)"}},
         "model": {},
     }
+    vib_u = {"vib_accel_floor": "m/s^2", "vib_accel": "m/s^2 per m/s", "vib_gyro_floor": "rad/s", "vib_gyro": "rad/s per m/s"}
+    for k, v in IMU_VIB.items():                    # (M7-C) 지상 주행 진동(PM 확정 11-30)
+        doc["imu"][k] = _q(float(v), vib_u.get(k, "-"), "measured", f"{IMU_FIT} imu_overrides.{k} (11-30)", status="measured")
     for cfgk, path in STRUCT.items():
         grp, k = cfgk.split(".")
-        doc["model"][path.split(".")[1]] = p(grp, k) if k in (prof.get(grp) or {}) else \
-            d(grp, k, "", "assumed", f"{par} {grp}.{k}")
+        sec, key = path.split(".")
+        # 파일 경로의 제 자리에(전에는 imu.* 줄도 model 아래에 한 벌 더 적혔음 -- 시뮬은 imu 아래 것을 읽음)
+        doc.setdefault(sec, {}).setdefault(key, p(grp, k) if k in (prof.get(grp) or {}) else
+                                           d(grp, k, "", "assumed", f"{par} {grp}.{k}"))
     # (M6-S 2단계) 3D 줄: UST-10LX는 2D(고도 0 한 줄, 가까운 값은 붙임)
     for k, q in _lidar2d_fill(doc["lidar"]).items():
         doc["lidar"].setdefault(k, q)
@@ -487,6 +568,8 @@ def apply_edits(base: dict, values: Dict[str, Any], name: str) -> Tuple[dict, Li
             sec = key.split(".")[0]
             _set(doc, key, {"v": part["name"], "src": "spec", "ref": "차고에서 고름" + (f" (규격서 {part['pdf']})" if part.get("pdf") else "")})
             vals = lidar_part_values(part) if sec == "lidar" else (part.get("values") or {})
+            if sec == "lidar":
+                vals = lidar_noise_tables(vals, part["name"])
             for k, q in vals.items():
                 _set(doc, f"{sec}.{k}", dict(q))
                 changed.append(f"{sec}.{k}")
@@ -630,7 +713,8 @@ def reset_values(doc: dict, root: Optional[str] = None) -> Dict[str, Any]:
 
 # ------------------------------------------------------------------ 시뮬로
 def compose(doc: dict) -> Tuple[Dict[str, dict], dict]:
-    """(Config 덮어쓰기 {grp: {field: 값}}, 실행 설정 {obs_delay: {inference: (lo, hi), scan_rx: (lo, hi)}}).
+    """(Config 덮어쓰기 {grp: {field: 값}}, 실행 설정 {obs_delay: {inference: (lo, hi), scan_rx: (lo, hi)}, scan_model: ScanModel
+    설정 | None, vesc_ramp: (가속, 감속) m/s² | None, response_speed: exec_response speed 값 | None}).
     한 값이면 (v, v), 범위면 그 범위(결정마다 고르게 뽑음)."""
     from ..params import Config
     base = Config()
@@ -683,19 +767,116 @@ def compose(doc: dict) -> Tuple[Dict[str, dict], dict]:
                 rt[f["runtime"]] = (float(q["range"][0]), float(q["range"][1]))
             else:
                 rt[f["runtime"]] = (0.0, 0.0)
-    return out, {"obs_delay": rt}
+    # (M7-C) 속도 응답: 실차 방식의 속도 채널(motor_tau / motor_delay)은 모형에 맞춰 옮긴 값. 설정값 기울기·스캔 모형·차의 응답
+    # 방식의 속도 값은 세션을 만든 뒤(또는 만드는 동안) 서버가 넣는다(`car_runtime.install`, `car_runtime.response_patch`)
+    sp = speed_response(doc)
+    out.setdefault("actuator", {}).update(sp["cfg"])
+    ramp = (sp["ramp_up"], sp["ramp_down"]) if sp["ramp_up"] > 0 and sp["ramp_down"] > 0 else None
+    return out, {"obs_delay": rt, "scan_model": scan_model_cfg(doc), "vesc_ramp": ramp, "response_speed": sp["response"]}
+
+
+#: (M7-C) 시뮬에 들어가는 새 줄 중 옛 차 파일에 기본 차 값을 채우면 그 차의 시뮬이 바뀌는 것: 옛 동작 그대로의 값으로 채움
+_OLD_REF = "이 줄이 생기기 전(11-30)의 차 파일: 전과 같은 시뮬"
+OLD_FILL = {
+    "drive.speed_model": {"v": "p_loop", "src": "assumed", "ref": _OLD_REF},
+    "drive.speed_ramp_up": {"v": 0.0, "u": "m/s^2", "src": "assumed", "ref": _OLD_REF, "note": "0 = 기울기 제한 없음"},
+    "drive.speed_ramp_down": {"v": 0.0, "u": "m/s^2", "src": "assumed", "ref": _OLD_REF, "note": "0 = 기울기 제한 없음"},
+    "lidar.noise_range": {"v": [], "u": "mm", "src": "assumed", "ref": _OLD_REF, "note": "스캔 모형 없음(시뮬 LiDAR 자체 잡음만)"},
+    "lidar.noise_incidence": {"v": [], "u": "-", "src": "assumed", "ref": _OLD_REF},
+    "imu.vibration": {"v": "params", "src": "assumed", "ref": _OLD_REF},
+}
 
 
 def fill_missing(doc: dict) -> dict:
-    """(M6-S) 이 판에서 생긴 줄이 없는 옛 차 파일: 그 줄을 기본 차의 값(출처째)으로 채움 -- 시뮬 값은 그대로(기본값)."""
+    """(M6-S) 이 판에서 생긴 줄이 없는 옛 차 파일: 그 줄을 기본 차의 값(출처째)으로 채움 -- 시뮬 값은 그대로(기본값).
+    (M7-C) 시뮬을 바꾸는 새 줄(OLD_FILL)은 옛 동작 그대로의 값으로."""
     dflt = None
     for key in FIELDS:
         if _get(doc, key) is None:
+            if key in OLD_FILL:
+                _set(doc, key, dict(OLD_FILL[key]))
+                continue
             dflt = dflt or default_car_doc()
             q = _get(dflt, key)
             if q is not None:
                 _set(doc, key, dict(q))
     return doc
+
+
+# ------------------------------------------------------------------ (M7-C) 속도 응답·스캔 모형
+#: 두 단 1차 지연(각 τ)을 한 단으로: 시간상수 τ + τ/2, 나머지 τ/2는 순수 지연(Skogestad SIMC 반 규칙). 대회 bag 4구간(명령 -> 바퀴
+#: 속도)에서 이 시뮬 구조(서버의 설정값 기울기 + 한 단)의 RMSE 0.171 m/s = 두 단 모형 자체 0.164와 거의 같음; 대회 프로필의 P 루프
+#: 맞춤(지연 0.177, τ 0.053, 기울기 없음) 0.209, 07-22 bag 값(0.06 / 3.4·3.3 / 0.056) 0.330(감속 0.404: 늦게 섬)
+HALF_RULE = 0.5
+
+
+def speed_response(doc: dict) -> dict:
+    """차 자료의 속도 응답 -> 실행 방식마다 시뮬 값. {model, delay, tau, ramp_up, ramp_down, cfg: {actuator 필드}, response: {..}|None}
+    - ramp_2lag(실측): delay = 명령 -> 바퀴 속도 전체, tau = 두 단 각각.
+      실차 방식(동역학): 속도 채널 추가 지연 motor_delay = delay − 명령 지연 + τ/2, motor_tau = 1.5 τ, 설정값 기울기는 서버가
+      명령에(ramp_up / ramp_down; `car_runtime.VescRamp`). 차의 응답 방식: exec_response의 speed.cmd_delay / ramp_up /
+      ramp_down / loop_tau에 그대로(같은 구조). 이상 실행: 쓰지 않음(계획대로 정확히).
+    - p_loop(옛 차 파일): speed_delay -> motor_delay, speed_tau -> motor_tau 그대로, 기울기는 0보다 크면 서버가."""
+    g = lambda k, dflt=0.0: float((_get(doc, k) or {}).get("v") if (_get(doc, k) or {}).get("v") is not None else dflt)
+    model = str((_get(doc, "drive.speed_model") or {}).get("v") or "p_loop")
+    tau, delay = g("drive.speed_tau", 0.2), g("drive.speed_delay")
+    up, dn = g("drive.speed_ramp_up"), g("drive.speed_ramp_down")
+    out = {"model": model, "delay": delay, "tau": tau, "ramp_up": up, "ramp_down": dn, "response": None}
+    if model == "ramp_2lag":
+        cmd = g("steering.cmd_delay", 0.03)
+        out["cfg"] = {"motor_tau": (1.0 + HALF_RULE) * tau, "motor_delay": max(0.0, delay - cmd + HALF_RULE * tau)}
+        out["response"] = {"cmd_delay": delay, "loop_tau": tau}
+        if up > 0 and dn > 0:
+            out["response"].update(ramp_up=up, ramp_down=dn)
+    else:
+        out["cfg"] = {"motor_tau": tau, "motor_delay": delay}
+    return out
+
+
+def scan_model_cfg(doc: dict) -> Optional[dict]:
+    """차 자료의 실측 잡음 표 -> `f1sim.scan_model.ScanModel` 설정(학습 레시피 "sensors"."scan"과 같은 꼴). 표가 없거나 3D면 None.
+    가린 구간 없음, 빔마다 배수 없음(표가 빔을 모은 값), 채우기 'max'(학습·탑재 노드와 같음)."""
+    rq, iq = _get(doc, "lidar.noise_range") or {}, _get(doc, "lidar.noise_incidence") or {}
+    if str((_get(doc, "lidar.kind") or {}).get("v") or "2d") != "2d" or not rq.get("v"):
+        return None
+    sd = [float(x) for x in rq["v"]]
+    edges = [float(x) for x in rq.get("edges_m") or []]
+    if len(edges) != len(sd) + 1:
+        raise LibraryError(f"lidar.noise_range: 구간 경계 {len(edges)}개, 값 {len(sd)}개(경계 = 값 + 1)")
+    fac = [float(x) for x in (iq.get("v") or [1.0])]
+    iedges = [float(x) for x in (iq.get("edges_deg") or [0.0, 90.0])]
+    if len(iedges) != len(fac) + 1:
+        raise LibraryError(f"lidar.noise_incidence: 구간 경계 {len(iedges)}개, 값 {len(fac)}개(경계 = 값 + 1)")
+    iedges[-1] = max(iedges[-1], 90.01)                # 90°(벽을 스치는 빔)도 마지막 구간에
+    return {"sectors_deg": [], "jitter_beams": 0, "p_drop_sector": 0.0, "p_add_sector": 0.0, "edge_dropout": 0.0,
+            "noise": {"range_edges_m": edges, "range_sd_mm": sd, "incidence_edges_deg": iedges, "incidence_factor": fac,
+                      "beam_lognormal_sigma": 0.0},
+            "fill": "max"}
+
+
+# ------------------------------------------------------------------ (11-30) 차 설정 지문
+def _canon(x: Any) -> Any:
+    """지문용 정규형: 사전은 키 순서, 튜플은 목록, 실수는 유효 숫자 9자리(같은 값이 표기만 달라 지문이 바뀌지 않게)"""
+    if isinstance(x, dict):
+        return {str(k): _canon(v) for k, v in sorted(x.items(), key=lambda kv: str(kv[0]))}
+    if isinstance(x, (list, tuple)):
+        return [_canon(v) for v in x]
+    if isinstance(x, bool) or x is None or isinstance(x, str):
+        return x
+    if isinstance(x, (int, float)):
+        return float(f"{float(x):.9g}")
+    return str(x)
+
+
+def fingerprint(overrides: Optional[Dict[str, dict]], runtime: Optional[dict] = None) -> str:
+    """차 설정 지문: 시뮬에 들어간 값 묶음(Config 덮어쓰기 + 서버가 넣는 실행 쪽 값: 관측 지연·스캔 모형)의 sha256 앞 12자리.
+    이름·출처·메모는 들어가지 않는다(값이 같으면 같은 지문). 세션 씨앗도 들어가지 않는다(결과 파일에 따로)."""
+    import hashlib
+    import json
+    rt = {k: v for k, v in (runtime or {}).items() if k in ("obs_delay", "scan_model") and v}
+    body = json.dumps(_canon({"config": overrides or {}, "runtime": rt}), sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
 
 
 def apply_config(cfg, overrides: Dict[str, dict]):
@@ -729,6 +910,10 @@ def applied_check(sim, overrides: Dict[str, dict]) -> dict:
 # ------------------------------------------------------------------ 화면용
 def _detail(f: dict, q: dict) -> List[list]:
     rows = []
+    if f["key"] in TABLES:                       # (M7-C) 구간 표 전체(값 칸에는 최소–최대만)
+        t = table_detail(q, TABLES[f["key"]][0], TABLES[f["key"]][2])
+        if t:
+            rows.append(t)
     if q.get("v") is not None and not isinstance(q.get("v"), str):
         if "lo" in q and "hi" in q:
             rows.append(["범위", f"{_num(f, q['lo'])} – {_num(f, q['hi'])}" + _u(f)])
@@ -750,7 +935,28 @@ def _detail(f: dict, q: dict) -> List[list]:
 
 TEXTS = {"lidar.kind": {"2d": "2D", "3d": "3D"},
          "lidar.pattern": {"rotating": "회전형", "livox": "비반복 (Livox)", "mirror": "거울 주사"},
-         "lidar.min_mode": {"clamp": "최소 거리로 붙임", "blind": "안 나옴 (사각)"}}
+         "lidar.min_mode": {"clamp": "최소 거리로 붙임", "blind": "안 나옴 (사각)"},
+         "drive.speed_model": {"ramp_2lag": "기울기 + 2단 지연", "p_loop": "1단 지연"},
+         "imu.vibration": {"ground_fit2": "지상 주행 실측에 맞춤", "params": "시뮬 기본값"}}
+#: (M7-C) 구간 표 줄: 키 -> (경계 키, 값 단위, 경계 단위). 값 칸에는 최소–최대만(줄 폭), 표 전체는 펼친 줄에
+TABLES = {"lidar.noise_range": ("edges_m", " mm", " m"), "lidar.noise_incidence": ("edges_deg", "배", "°")}
+
+
+def table_text(q: dict, unit: str) -> str:
+    """(M7-C) 구간 표의 값 칸: '4.4–13.5 mm'. 비었으면 '없음'"""
+    v = [float(x) for x in q.get("v") or []]
+    if not v:
+        return "없음"
+    return f"{min(v):.1f}–{max(v):.1f}{unit}"
+
+
+def table_detail(q: dict, edges_key: str, edge_unit: str) -> Optional[list]:
+    """(M7-C) 펼친 줄 한 짝: [경계 '0·0.5·1·2·4·8 m', 값 '5.0·4.4·4.9·6.5·13.5']"""
+    v = q.get("v") or []
+    if not v:
+        return None
+    es = "·".join(f"{float(x):g}" for x in q.get(edges_key) or [])
+    return [es + edge_unit, "·".join(f"{float(x):g}" for x in v)]
 
 
 def mount_text(q: dict) -> str:
@@ -765,6 +971,8 @@ def value_text(f: dict, q: dict) -> str:
     v = q.get("v")
     if f["key"] == "lidar.occlusion":
         return occlusion_text(v)
+    if f["key"] in TABLES:
+        return table_text(q, TABLES[f["key"]][1])
     if f["key"] in TEXTS:
         return TEXTS[f["key"]].get(str(v), str(v))
     if f["key"] == "imu.mount":
@@ -820,7 +1028,7 @@ def presets_view() -> Dict[str, list]:
         sec = key.split(".")[0]
         lst = []
         for p in parts(key):
-            rows = rows_of(sec, lidar_part_values(p) if sec == "lidar" else (p.get("values") or {}))
+            rows = rows_of(sec, lidar_noise_tables(lidar_part_values(p), p["name"]) if sec == "lidar" else (p.get("values") or {}))
             imu = p.get("imu") if sec == "lidar" else None
             if imu:                                  # 3D LiDAR 내장 IMU: 함께 바뀌는 IMU 줄도 보여 줌
                 iv = dict(imu.get("values") or {})

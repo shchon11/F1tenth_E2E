@@ -615,6 +615,7 @@ def generate(params: dict, seed: int, max_tries: int = 14, budget_s: float = 0.0
     """{doc, centerline, stats, params, tries}. 시도 중 가장 맞는 것(같은 시드면 같은 결과: 시도 수는 시간이 아니라 횟수로
     끊는다. budget_s > 0이면 그 시간이 지나도 끊지만 결과가 PC 속도에 따라 달라짐)."""
     from . import course_metrics as CM
+    from . import stages as ST
     p = clean_params(params)
     rng = np.random.default_rng(int(seed) * 7919 + 17)
     best = None
@@ -622,7 +623,10 @@ def generate(params: dict, seed: int, max_tries: int = 14, budget_s: float = 0.0
     t0 = time.time()
     tries = 0
     short = 0.0
+    ST.step("generate", ratio=0.0)          # (11-30) 단계 알림(코스 자동 생성 일 안에서만): 시도 수 / 최대 시도
     for _ in range(max_tries):
+        if tries:
+            ST.progress(tries / max_tries, note=f"{tries}/{max_tries}")
         tries += 1
         a = _attempt(p, np.random.default_rng(rng.integers(1 << 62)))
         if a is None:
@@ -645,6 +649,7 @@ def generate(params: dict, seed: int, max_tries: int = 14, budget_s: float = 0.0
         if sc < 0.10 or (budget_s > 0 and time.time() - t0 > budget_s and best is not None):
             break
     # 차가 돌 수 있는지(차로 안 최소 곡률 선의 반지름 >= 차의 최소 회전 반지름 × 1.15): 점수 차례로 처음 통과하는 것
+    ST.step("turn_check")
     car = HS.car_dims()
     for sc, _k, a, b, st in sorted(cands, key=lambda c: (c[0], c[1]))[:4]:
         r, _ = HS.min_radius_line(b["lane"], b["origin"], b["res"], b["centerline"], car["width"])

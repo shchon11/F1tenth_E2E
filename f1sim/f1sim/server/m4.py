@@ -10,6 +10,7 @@ bag에서 가져오기(bag_* — `bag_import.py`).
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -22,6 +23,11 @@ from .library import DATA_ROOT, LibraryError
 
 CACHE = os.path.join(DATA_ROOT, "cache", "hoses")
 EXTRACT_VERSION = "m4-4"
+
+
+@contextlib.contextmanager
+def _null():
+    yield None
 
 
 class M4:
@@ -109,11 +115,19 @@ class M4:
             srv.send(P.msg(P.K_CATALOG, **srv.catalog, device=srv.device), cid)
         elif op == "course_gen":
             from . import course_gen as CG
+            from . import stages as ST
             params = dict(m.get("params") or {})
             seed = int(m.get("seed") or 0)
-            g = CG.generate(params, seed)
-            self.hints["_new"] = g["centerline"]
-            chk = HS.check(g["doc"], hint=g["centerline"])
+            # (11-30) 단계: 무작위 트랙 찾기(시도 수 비율) -> 차가 돌 수 있는지 보기 -> 호스 검사. 실패하면 일이 ok false로 끝남
+            hub = getattr(srv, "stages", None)
+            job = hub.begin("course_gen", cid=cid, key="course_gen") if hub is not None else None
+            with (job.active() if job is not None else _null()):
+                g = CG.generate(params, seed)
+                self.hints["_new"] = g["centerline"]
+                ST.step("check")
+                chk = HS.check(g["doc"], hint=g["centerline"])
+            if job is not None:
+                job.finish(ok=True, tries=int(g["tries"]))
             srv.send(P.msg("course_gen", doc=g["doc"], check=chk, stats=g["stats"], seed=seed, params=g["params"],
                            tries=g["tries"]), cid)
         elif op.startswith("bag_"):

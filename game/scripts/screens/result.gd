@@ -84,7 +84,7 @@ func _build() -> void:
 	Kit.word_button(_words, "다시 보기").pressed.connect(func(): replay_pressed.emit())
 	Kit.word_button(_words, "나가기").pressed.connect(func(): change_pressed.emit())
 	_course_l = Kit.top_right(_score, [["코스", "course"], ["드라이버", "driver"], ["상대", "driver_b"], ["차", "car"],
-		["실행", "exec"]])
+		["상대 차", "car_b"], ["실행", "exec"]])
 	# 바퀴 기록
 	_laps = Control.new()
 	_laps.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -142,6 +142,10 @@ func bind(res: Dictionary, _track: Dictionary = {}) -> void:
 	_course_l.car.text = String(lb.get("car", "—"))
 	_course_l.driver_b.text = String(lb.get("driver_b", "—"))
 	(_course_l.driver_b.get_meta("box") as Control).visible = race
+	# (M7-X) 상대 차가 내 차와 다를 때만(같으면 "차" 하나로 충분)
+	_course_l.car_b.text = String(lb.get("car_b", "—"))
+	(_course_l.car_b.get_meta("box") as Control).visible = race and String(lb.get("car_b_id", lb.get("car_b", ""))) != \
+		String(lb.get("car_id", lb.get("car", "")))
 	Kit.word_button(_words, "다시 보기").disabled = String((res.get("files", {}) as Dictionary).get("replay", "")) == ""
 	_rows.visible = not race
 	_race_cols.visible = race

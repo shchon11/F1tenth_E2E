@@ -8,7 +8,8 @@ parts:
   chassis: Traxxas Slash 4x4
   lidar: Hokuyo UST-10LX
   compute: Jetson AGX Orin
-note: 대회 차 설정(8월 대회 bag)의 차 값 + 대회 이전 시험 장소의 장소 값(11-28 재식별). 명령 지연은 11-29 지연 예산으로 바로잡음.
+note: '대회 차 설정(8월 대회 bag)의 차 값 + 대회 이전 시험 장소의 장소 값(11-28 재식별). 명령 지연은 11-29 지연 예산으로 바로잡음. 11-30(M7-C): 실차 측정(PM 확정) -- LiDAR
+  잡음·누락, IMU 50 Hz·지상 진동, VESC·배터리, 서보 직진 값, 속도 응답(대회 bag 맞춤).'
 chassis:
   mass:
     v: 3.74
@@ -155,28 +156,62 @@ drive:
     u: m/s
     src: assumed
     ref: f1sim/f1sim/params.py VehicleParams.v_max
+  speed_model:
+    v: ramp_2lag
+    src: measured
+    ref: 'docs/pm/redesign-2026-11-29/scripts/speed_race/out/race_speed_fit.json (대회 bag 08-26~27, 11-30): 지연 → 기울기 제한 → 1차
+      지연 2단'
   speed_tau:
-    v: 0.052656
+    v: 0.097
     u: s
-    src: estimated
+    src: measured
     status: measured
-    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml ((c2) longitudinal refit on the speed error (sim P loop))
-    note: 시뮬 속도 루프 구조(P만)에 맞춘 실효값; 1차+지연 모델보다 속도 오차 1.2배
-    no_interval: true
+    lo: 0.085
+    hi: 0.11
+    ref: 'docs/pm/redesign-2026-11-29/scripts/speed_race/out/race_speed_fit.json (11-30): ''race fit all'' 루프 지연 0.0969 ×2'
+    note: 1차 지연 두 단 각각의 시간상수. 실차 방식 시뮬(한 단)에는 1.5배와 둘째 단의 반(지연)으로 옮김
   speed_delay:
-    v: 0.143776
+    v: 0.05
     u: s
-    src: estimated
+    src: measured
     status: measured
-    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (same fit)
-    note: 속도 채널 추가 지연 (cmd_delay 위에)
-    no_interval: true
+    lo: 0.045
+    hi: 0.06
+    ref: 'docs/pm/redesign-2026-11-29/scripts/speed_race/out/race_speed_fit.json (11-30): ''race fit all'' 순수 지연 0.049'
+    note: VESC 속도 명령 -> 바퀴 속도의 순수 지연 전체(조향과 같은 명령 지연 0.033 s 포함)
+  speed_ramp_up:
+    v: 5.3
+    u: m/s^2
+    src: measured
+    status: measured
+    lo: 5.0
+    hi: 5.7
+    ref: 'docs/pm/redesign-2026-11-29/scripts/speed_race/out/race_speed_fit.json (11-30): ''race fit all'' 가속 기울기 5.30'
+    note: VESC 속도 설정값의 가속 기울기(설정 22000 ERPM/s ÷ 4204 = 5.23과 일치)
+  speed_ramp_down:
+    v: 5.1
+    u: m/s^2
+    src: measured
+    status: measured
+    lo: 4.8
+    hi: 5.4
+    ref: 'docs/pm/redesign-2026-11-29/scripts/speed_race/out/race_speed_fit.json (11-30): ''race fit all'' 감속 기울기 5.14'
+    note: VESC 속도 설정값의 감속 기울기
   erpm_gain:
     v: 4204.0
     u: ERPM/(m/s)
     src: measured
     status: not_applied
-    ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (car.erpm_gain: /commands/motor/speed / speed)'
+    ref: 'docs/pm/realcar-2026-11-29/REPORT.md §장비 (11-29): vesc.yaml(08-22) speed_to_erpm_gain 4204 (7월 bag 4514)'
+  esc:
+    v: VESC 6 MkVI
+    src: measured
+    ref: 'docs/pm/realcar-2026-11-29/REPORT.md §장비 (11-29): 펌웨어 7.00, 속도 모드, 전류 한계 모터 +60 / −30 A'
+  battery:
+    v: 4S (15.8 V)
+    src: measured
+    ref: docs/pm/realcar-2026-11-29/REPORT.md §장비 (11-29)
+    note: 7월 bag 때는 3S(12.1 V)
 steering:
   servo_window:
     v:
@@ -238,6 +273,15 @@ steering:
     ref: 'f1sim/f1sim/profiles/default_comp_car_pre_place.yaml ((c2*) simulator refit, competition TRAIN bags, 1 s yaw-rate
       error; interval: (b'') profile ratio)'
     note: 명령 조향각 대비 바퀴 각 이득. 타이어 강성과 일부 맞바뀜(저속 원선회 T2로 확정)
+  servo_center:
+    v: 0.405
+    u: '-'
+    src: measured
+    status: not_applied
+    err: 0.006
+    ref: 'docs/pm/realcar-2026-11-29/SERVO_VIDEO.md (11-29~30, 120 fps 영상): 직진 서보 값 0.405 ± 0.006, 지금 vesc.yaml(08-22)의 부호·중심이
+      맞음'
+    note: '서보 명령 값(0~1). 시뮬은 바퀴 각으로 명령: 직진 치우침은 트림·조향 이득(주행 식별)이 맡음'
   pwm_wait:
     v: null
     u: s
@@ -305,25 +349,235 @@ lidar:
     ref: f1sim/f1sim/params.py LidarParams.mount_yaw
     note: 학습 무작위 범위 ±0.015 rad
   noise:
-    v: 0.004448
+    v: 0.0
     u: m
     src: measured
     status: measured
-    lo: 0.004077
-    hi: 0.004818
-    ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (1.4826 MAD per beam over genuinely still 1 s blocks, 0-4 m,
-      bag_profile per bag)
+    ref: 'docs/pm/redesign-2026-11-29/scripts/sensors_a7/out/bag_scan_stats.json (대회 주행 bag 2개, 11-30): 거리 잡음은 ''거리별 잡음''
+      표로 옮김'
+    note: 시뮬 LiDAR 자체 잡음 0(스캔 모형과 겹치지 않게). 이전 4.4 mm(정지 bag)
   dropout:
     v: 0.0001
     u: '-'
     src: measured
-    ref: f1sim/f1sim/params.py LidarParams.dropout_prob (bag 22개의 외톨이 누락 비율)
+    status: measured
+    ref: 'docs/pm/redesign-2026-11-29/scripts/sensors_a7/out/bag_scan_stats.json (대회 주행 bag 2개, 11-30): 가까운 벽 위 외톨이 누락 0.001~0.002
+      % -> 0.01 % (PM 확정)'
+  range_min:
+    v: 0.06
+    u: m
+    src: spec
+    ref: Hokuyo UST-10LX 규격 0.06 m (UST-10LX_mirror-bremen.pdf)
+    note: 시뮬은 이보다 가까운 값을 이 값으로 붙임(params.py range_min 0.02 대신 규격)
+  noise_rel:
+    v: 0.0
+    u: '-'
+    src: measured
+    status: measured
+    ref: 'docs/pm/redesign-2026-11-29/scripts/sensors_a7/out/bag_scan_stats.json (11-30): 거리에 따른 잡음은 ''거리별 잡음'' 표로 옮김'
+    note: 이전 0.1 %/m
+  noise_range:
+    v:
+    - 5.0
+    - 4.4
+    - 4.9
+    - 6.5
+    - 13.5
+    u: mm
+    edges_m:
+    - 0.0
+    - 0.5
+    - 1.0
+    - 2.0
+    - 4.0
+    - 8.0
+    src: measured
+    status: measured
+    ref: 'docs/pm/redesign-2026-11-29/scripts/sensors_a7/out/bag_scan_stats.json (대회 주행 bag 0826_025918·0827_115713, 11-30):
+      직선 벽 위 빔 잔차의 표준편차(1.4826 MAD), 두 bag 평균'
+    note: 벽 거칠기가 섞인 위쪽 한계. 빔을 모은 값이라 빔마다 배수는 넣지 않음. 8 m 밖은 마지막 구간 값
+  noise_incidence:
+    v:
+    - 1.0
+    - 1.4
+    - 3.2
+    - 4.0
+    u: '-'
+    edges_deg:
+    - 0.0
+    - 50.0
+    - 65.0
+    - 80.0
+    - 90.0
+    src: measured
+    status: measured
+    ref: 'docs/pm/redesign-2026-11-29/scripts/sensors_a7/out/bag_scan_stats.json (11-30): 1~4 m 직선 벽, 입사각 0~50° 대비 표준편차 비
+      (PM 확정 값)'
+    note: 'bag 값: 50~65° 1.39~1.45, 65~80° 3.3~4.7, 80~90° 17~19(모서리·벽 거칠기 섞임)'
+  noise_quad:
+    v: 0.0
+    u: 1/m
+    src: spec
+    ref: 'ToF 측정(삼각측량 아님): 거리² 잡음 없음'
+  occlusion:
+    v: []
+    u: rad
+    src: spec
+    ref: '270° 시야: 뒤 90°는 보지 않음'
+  kind:
+    v: 2d
+    src: spec
+    ref: '2D LiDAR: 한 줄(고도 0)'
+  fov_v_min:
+    v: 0.0
+    u: rad
+    src: spec
+    ref: '2D LiDAR: 한 줄(고도 0)'
+  fov_v_max:
+    v: 0.0
+    u: rad
+    src: spec
+    ref: '2D LiDAR: 한 줄(고도 0)'
+  pattern:
+    v: rotating
+    src: spec
+    ref: '2D LiDAR: 한 줄(고도 0)'
+  channels:
+    v: 1.0
+    u: '-'
+    src: spec
+    ref: '2D LiDAR: 한 줄(고도 0)'
+  scan_lines:
+    v: 0.0
+    u: '-'
+    src: spec
+    ref: '회전형: 쓰지 않음'
+  points_per_s:
+    v: 43240.0
+    u: 1/s
+    src: spec
+    ref: '계산: 빔 x 주기'
+  min_mode:
+    v: clamp
+    src: spec
+    ref: 'UST-10LX: 0.06 m 안쪽은 0.06으로 붙임(지금 시뮬과 같음)'
 imu:
+  model:
+    v: VESC 6 내장 (BMI160)
+    src: spec
+    ref: VESC 펌웨어 hw_60 계열 IMU_DEV_BMI160 (docs/pm/sensors-2026-11-29/SOURCES.md)
+  mount:
+    v:
+    - 0.16
+    - 0.05
+    - 0.045
+    u: m
+    src: assumed
+    frame: base_link
+    ref: f1sim/f1sim/params.py ImuParams.imu_x/y/z (뒤 차축 기준, VESC 섀시 가운데 왼쪽)
+    status: not_identified
+    note: 실차 VESC 위치 잰 기록 없음
   rate:
     v: 50.0
     u: Hz
     src: measured
-    ref: f1sim/f1sim/params.py ImuParams.imu_rate (VESC 50 Hz 요청)
+    status: measured
+    ref: 'docs/pm/realcar-2026-11-29/REPORT.md §정지 상태 65 s (11-29): 50.0 Hz(드라이버가 50 Hz 타이머로 VESC에 물음), 주기 표준편차 0.63 ms'
+  vibration:
+    v: ground_fit2
+    src: measured
+    ref: 'docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json (11-30): 지상 주행 bag의 5 Hz 고역통과 표준편차(속도 구간 5개)에 맞춤'
+    note: 로그 오차 rms 가속도 0.46, 자이로 0.30. 큰 충격 모형(shock_*)은 시뮬 기본값 그대로
+  gyro_noise:
+    v: 0.0031
+    u: rad/s
+    src: measured
+    ref: f1sim/f1sim/params.py ImuParams.gyro_noise (멈춘 구간 bag)
+  accel_noise:
+    v: 0.018
+    u: m/s^2
+    src: measured
+    ref: f1sim/f1sim/params.py ImuParams.accel_noise (멈춘 구간 bag)
+  bandwidth:
+    v: 40.0
+    u: Hz
+    src: spec
+    ref: f1sim/f1sim/params.py ImuParams.bandwidth (BMI160 ~ODR/2.5)
+  accel_range:
+    v: 156.9064
+    u: m/s^2
+    src: spec
+    ref: f1sim/f1sim/params.py ImuParams.accel_range (±16 g)
+  quant_gyro:
+    v: 0.00107
+    u: rad/s
+    src: spec
+    ref: f1sim/f1sim/params.py ImuParams.quant_gyro (±2000 °/s, 16 bit)
+  quant_accel:
+    v: 0.0048
+    u: m/s^2
+    src: spec
+    ref: f1sim/f1sim/params.py ImuParams.quant_accel (±16 g, 16 bit)
+  vib_accel_floor:
+    v: 0.0
+    u: m/s^2
+    src: measured
+    status: measured
+    ref: docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json imu_overrides.vib_accel_floor (11-30)
+  vib_accel:
+    v: 0.2919
+    u: m/s^2 per m/s
+    src: measured
+    status: measured
+    ref: docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json imu_overrides.vib_accel (11-30)
+  vib_ax_x:
+    v: 1.0
+    u: '-'
+    src: measured
+    status: measured
+    ref: docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json imu_overrides.vib_ax_x (11-30)
+  vib_ax_y:
+    v: 1.981
+    u: '-'
+    src: measured
+    status: measured
+    ref: docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json imu_overrides.vib_ax_y (11-30)
+  vib_ax_z:
+    v: 6.906
+    u: '-'
+    src: measured
+    status: measured
+    ref: docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json imu_overrides.vib_ax_z (11-30)
+  vib_gyro_floor:
+    v: 0.2151
+    u: rad/s
+    src: measured
+    status: measured
+    ref: docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json imu_overrides.vib_gyro_floor (11-30)
+  vib_gyro:
+    v: 0.1391
+    u: rad/s per m/s
+    src: measured
+    status: measured
+    ref: docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json imu_overrides.vib_gyro (11-30)
+  vib_gy_x:
+    v: 1.0
+    u: '-'
+    src: measured
+    status: measured
+    ref: docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json imu_overrides.vib_gy_x (11-30)
+  vib_gy_y:
+    v: 1.684
+    u: '-'
+    src: measured
+    status: measured
+    ref: docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json imu_overrides.vib_gy_y (11-30)
+  vib_gy_z:
+    v: 0.676
+    u: '-'
+    src: measured
+    status: measured
+    ref: docs/pm/redesign-2026-11-29/scripts/sensors_a7/imu_fit2.json imu_overrides.vib_gy_z (11-30)
 odom:
   speed_noise:
     v: 0.05

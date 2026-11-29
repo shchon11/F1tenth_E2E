@@ -37,6 +37,7 @@ PC마다 다른 것(11-29 연구실 PC에서 ACE가 "닿지 않음"이던 원인
 from __future__ import annotations
 
 import hashlib
+import contextlib
 import ipaddress
 import json
 import os
@@ -52,6 +53,7 @@ from typing import Dict, Iterable, List, Optional
 import yaml
 
 from . import protocol as P
+from . import stages as ST
 from . import train_scan as TS
 from .library import DATA_ROOT, LIBRARY, REPO, LibraryError, dump
 
@@ -694,6 +696,11 @@ def fleet_message(lib, w: FleetWatch, f: dict) -> dict:
     return out
 
 
+@contextlib.contextmanager
+def _null():
+    yield None
+
+
 # ------------------------------------------------------------------ 서버 쪽
 class Training:
     def __init__(self, srv, config: Optional[str] = None):
@@ -703,6 +710,7 @@ class Training:
         self.remote_runs: Dict[tuple, dict] = {}        # (원격, 실행) -> 자세히(마지막으로 읽은 것)
         self.jobs: List[dict] = []                      # 뒤 스레드 일: {kind, cid, thread, out, ...}
         self._last_remote = {}
+        self._list_stage: List[tuple] = []              # (11-30) (훈련 목록 읽기 일, 아직 읽는 원격 이름들)
         self.watch: Optional[FleetWatch] = None
         for rem in self.cfg["remote"]:
             c = self._cache_read(rem["name"])
@@ -791,8 +799,21 @@ class Training:
             return False
         srv = self.srv
         if op == "train_list":
-            self.refresh_remote(cid, force=bool(m.get("force")))
-            srv.send(P.msg("train_list", sources=self.sources(), pending=[j["source"] for j in self.jobs if j["kind"] == "list"]), cid)
+            # (11-30) 단계: 이 PC 실행 폴더 읽기(곧바로) -> 원격 실행 읽기(뒤 스레드, 끝나면 tick이 일을 끝냄)
+            hub = getattr(srv, "stages", None)
+            job = hub.begin("train_list", cid=cid, key="train_list|" + ",".join(r["name"] for r in self.cfg["remote"])) \
+                if hub is not None else None
+            with (job.active() if job is not None else _null()):
+                ST.step("local")
+                self.refresh_remote(cid, force=bool(m.get("force")))
+                srv.send(P.msg("train_list", sources=self.sources(), pending=[j["source"] for j in self.jobs if j["kind"] == "list"]), cid)
+            if job is not None:
+                pend = sorted({j["source"] for j in self.jobs if j["kind"] == "list"})
+                if pend:
+                    job.step("remote", note=", ".join(pend))
+                    self._list_stage.append((job, set(pend)))
+                else:
+                    job.finish(ok=True)
         elif op == "train_run":
             src, name = str(m.get("source") or "local"), str(m.get("name") or "")
             if src == "local":
@@ -825,7 +846,16 @@ class Training:
                     if not os.path.isfile(dest):
                         fetch_remote_file(rem, path, dest)
                     return {"run": run, "update": upd, "path": dest, "source": src}
-                self._start("download", cid, dl, source=src, name=name, update=upd)
+                # (11-30) 단계: 저장 파일 받기(받은 바이트, 크기를 알면 비율 -- tick이 .part 크기를 봄) -> 드라이버 등록
+                hub = getattr(srv, "stages", None)
+                sj = None
+                if hub is not None:
+                    sj = hub.begin("download", cid=cid, key=f"download|{src}", values={"파일": f"{name} u{upd}"})
+                    sj.step("fetch")
+                size = next((c.get("bytes") for c in (run.get("checkpoint_files") or []) if int(c.get("update", -1)) == upd),
+                            None)
+                self._start("download", cid, dl, source=src, name=name, update=upd, stage_job=sj, part=dest + ".part",
+                            bytes=size, shown=0.0)
                 srv.send(P.msg("train_status", state="downloading", source=src, name=name, update=upd), cid)
         elif op == "train_watch":
             src, name = str(m.get("source") or "local"), str(m.get("name") or "")
@@ -954,6 +984,7 @@ class Training:
                         self.srv.send(P.msg("train_fleet", **fleet_message(self.srv.lib, w, f)), w.cid)
                     except Exception as exc:
                         print(f"[training] 학습 차 묶음을 보내지 못함: {exc}", flush=True)
+        self._download_progress()
         done = [j for j in self.jobs if not j["thread"].is_alive()]
         if not done:
             return
@@ -962,6 +993,7 @@ class Training:
         for j in done:
             try:
                 if j["kind"] == "list":
+                    self._list_done(j["source"], j["err"])
                     st = self.remote_state.setdefault(j["source"], {"runs": [], "gpus": []})
                     if j["err"] is None:
                         st.update(reachable=True, read_at=time.time(), error="", runs=j["out"].get("runs", []),
@@ -981,11 +1013,51 @@ class Training:
                         st.update(reachable=False, error=j["err"])
                         srv.send(P.msg("train_status", state="unreachable", source=j["source"], name=j["name"]), j["cid"])
                 elif j["kind"] == "download":
+                    sj = j.get("stage_job")
                     if j["err"] is None:
                         o = j["out"]
+                        if sj is not None:
+                            sj.step("register")
                         self._registered(j["cid"], register(srv.lib, o["run"], o["update"], o["path"], o["source"]))
+                        if sj is not None:
+                            sj.finish(ok=True)
                     else:
+                        if sj is not None:
+                            sj.finish(ok=False, error=j["err"])
                         srv.send(P.msg("train_status", state="download_failed", source=j["source"], name=j["name"],
                                        update=j["update"], error=j["err"]), j["cid"])
             except Exception as exc:
+                if j.get("stage_job") is not None:
+                    j["stage_job"].finish(ok=False, error=str(exc))
                 srv.error(f"훈련 자료를 다루지 못했습니다: {exc}", j["cid"])
+
+    # -------------------------------------------------------------- (11-30) 단계 알림
+    def _list_done(self, source: str, err: Optional[str]) -> None:
+        """원격 하나를 다 읽음: 그 원격을 기다리던 '훈련 목록 읽기' 일에서 빼고, 기다릴 것이 없으면 일을 끝냄."""
+        keep = []
+        for job, srcs in self._list_stage:
+            srcs.discard(source)
+            if err is not None:
+                job.__dict__.setdefault("_unreachable", []).append(source)
+            if srcs:
+                keep.append((job, srcs))
+            else:
+                bad = job.__dict__.get("_unreachable") or []
+                job.finish(ok=True, **({"unreachable": bad} if bad else {}))
+        self._list_stage = keep
+
+    def _download_progress(self) -> None:
+        """받는 중인 파일(.part)의 크기: 0.5 s마다 진행 메시지(크기를 알면 비율, 아니면 받은 MB만)."""
+        now = time.time()
+        for j in self.jobs:
+            sj = j.get("stage_job")
+            if j["kind"] != "download" or sj is None or now - float(j.get("shown") or 0.0) < 0.5:
+                continue
+            j["shown"] = now
+            try:
+                got = os.path.getsize(j["part"])
+            except OSError:
+                continue
+            total = j.get("bytes")
+            note = f"{got / 1e6:.1f} / {total / 1e6:.1f} MB" if total else f"{got / 1e6:.1f} MB"
+            sj.progress(got / float(total) if total else None, note=note)

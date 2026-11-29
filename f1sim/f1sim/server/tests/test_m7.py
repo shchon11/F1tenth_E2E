@@ -70,9 +70,11 @@ def test_resolve_race_spec_defaults_and_refusals():
     r = resolve_race_spec(lib, {"course": "kr26-hall", "driver": "scan31b-u475", "driver_b": "ftg", "laps": 3,
                                 "rules": "kr-event-h2h", "exec": "ideal"})
     assert r["laps"] == 3 and r["exec"] == "ideal" and r["plan_limits"] == "trained"
-    with pytest.raises(SpecError):                       # 서로 다른 학습된 드라이버 둘: 이번 단계 거절
-        resolve_race_spec(lib, {"course": "kr26-hall", "driver": "scan31b-u475", "driver_b": "hs43b-u900",
-                                "rules": "kr-event-h2h"})
+    # (M7-X) 서로 다른 학습된 드라이버 둘: 행마다 자기 실행기로 달림(거절은 env 계약이 다를 때만 -> test_m7x)
+    if os.path.isfile(os.path.expanduser("~/f1sim_runs/pick_hs43b_u900/state_latest.pt")) and os.path.isfile(CK):
+        r = resolve_race_spec(lib, {"course": "kr26-hall", "driver": "scan31b-u475", "driver_b": "hs43b-u900",
+                                    "rules": "kr-event-h2h"})
+        assert r["driver_b"]["id"] == "hs43b-u900" and r["plan_limits"] == "trained"
     with pytest.raises(SpecError):                       # 본선 세션에 예선 규칙
         resolve_race_spec(lib, {"course": "kr26-hall", "driver": "ftg", "rules": "kr-event-quali"})
     with pytest.raises(SpecError):                       # 예선 세션에 본선 규칙
@@ -183,6 +185,13 @@ def test_cpu_race_ftg_vs_ftg(tmp_path, monkeypatch):
     assert math.hypot(r0["x"] - r1["x"], r0["y"] - r1["y"]) > 3.0  # 출발 자리가 겹치지 않음
     assert s.cars[0].d == pytest.approx(-1.0, abs=0.05) and s.cars[1].d == pytest.approx(-1.0, abs=0.05)
     assert 1 in s.ext_drivers and eng.session["policy_idle"]        # 둘 다 외부 드라이버: 정책은 돌지 않음
+    # (M7-C) 차의 실측 스캔 모형: 외부 드라이버는 슬롯마다 자기 감싸개(행 0 = 내 차 자리, 행 1 = 상대 슬롯)
+    from f1sim.server import car_runtime as CRT
+    for r in (0, 1):
+        if s.car_rts[r].get("scan_model"):
+            assert isinstance(eng.env.external_drivers[r], CRT.ScanDriverProxy), r
+            assert s.car_runtime[r]["scan_model"]["kind"] == "scan_baseline"
+    assert s.ext_drivers[1] is eng.env.external_drivers[1]
     seen = {"timing_start": set(), "removed": False}
     while not s.done:
         for ev in s.step():

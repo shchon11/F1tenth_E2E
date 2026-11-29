@@ -282,6 +282,21 @@ func set_start_line(st: Dictionary) -> void:
 	_build_gates([{"k": 0, "x": st.x, "y": st.y, "yaw": st.yaw, "wl": st.get("wl", 1.0), "wr": st.get("wr", 1.0)}])
 
 
+## (M7-X) 본선 준비의 상대 출발선(미리 보기): st = {x, y, yaw, wl, wr}, 비면 지운다. 세션은 track의 sectors(car 1)로 그린다
+func set_start_line_b(st: Dictionary) -> void:
+	var old := get_node_or_null("start_line_b")
+	if old:
+		remove_child(old)
+		old.queue_free()
+	if st.is_empty():
+		return
+	var keep := start_xform                     # 카메라가 읽는 내 출발선 자리는 그대로
+	_build_gates([{"k": 0, "x": st.x, "y": st.y, "yaw": st.yaw, "wl": st.get("wl", 1.0), "wr": st.get("wr", 1.0)}])
+	start_xform = keep
+	# 방금 만든 선(마지막 자식)의 이름: 내 출발선(start_line)과 섞이지 않게
+	get_child(get_child_count() - 1).name = "start_line_b"
+
+
 ## 바닥 격자(위에서 보는 화면에서만)
 func set_grid(amount: float) -> void:
 	_grid_amount = amount

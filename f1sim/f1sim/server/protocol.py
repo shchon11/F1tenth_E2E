@@ -16,7 +16,7 @@ M1 추가(레이스 화면: 준비 -> 주행 -> 결과)
   앱 -> 서버  req     : {op: catalog}                       -> catalog(코스·드라이버·규칙·물리 프로필·실행 방식)
                         {op: preview, course, boxes}       -> preview(미니맵 윤곽 + 상자 배치 미리 보기)
               session : {op: start, spec{...}, autostart}  -> stage(만드는 단계) ... session(표기·상자·규칙) + track + state
-  서버 -> 앱  stage   : {stage, note}  세션을 만드는 동안(수 초)
+  서버 -> 앱  stage   : 준비 단계 알림(아래 "준비 단계" 형식; 11-30부터 이 형식 하나)
               session : 세션 정보(사람용 이름, 상자, 치우는 시각, 채점 항목, 물리 프로필 적용 확인)
               result  : 세션이 끝나면 대회 채점 결과(바퀴 표, 접촉 목록, 저장 경로)
               error   : 문장 하나(한국어)
@@ -60,6 +60,35 @@ M7-A 추가(본선 1대1, race.py) — 규칙 형식 head_to_head면 서버가 �
   result        : format head_to_head, winner(0 | 1 | null = 무승부), winner_text, verdict, cars[2](차마다 바퀴 표·접촉),
                   car_contacts, assumptions. 점수·바퀴 자리(score, laps ...)는 내 차 것(기록 목록이 읽음)
 
+M7-X 추가(본선: 서로 다른 학습된 드라이버·서로 다른 차, 준비 화면)
+  앱 -> 서버  req {op: race_check, key, driver, car, driver_b, car_b, exec} -> race_check{key, ok, reasons: [{row, text}]}
+                (row = 이유가 걸린 준비 화면 줄: driver | car | driver_b | car_b)
+              req {op: preview, ..., rules}            -> preview에 start_b(본선 규칙이면 상대 출발선·출발 자리: 세션과 같은 자리)
+  session.detail.policy_rows : 정책 행마다 [{row, driver, format, memory, path}] (행마다 자기 저장 파일의 실행기)
+  session.facts.row_luts     : {행: "car_b"} 차 B의 조향표를 쓰는 행
+
+준비 단계(11-30, sim-stage; `stages.py`) — 시간이 걸리는 일마다 같은 메시지 하나
+  서버 -> 앱  stage : {job, id, code, stage, row?, value?, state, t, ratio?, last_dt?, dt?, note?, gen?}
+     job    일 종류: session(세션 준비) | start(출발 뒤 첫 제어 주기) | train_list(훈련 목록 읽기: 이 PC·원격) |
+            download(체크포인트 내려받기) | course_gen(코스 자동 생성) | replay(다시 보기 불러오기)
+     id     일 번호(서버가 매김, 같은 일의 메시지는 같은 id). 세션 준비는 gen도 같이
+     code   단계 열쇠(앱이 읽는 고정 낱말: course, boxes, car, sim, graph, drivers ...). code "job" = 일 전체의 시작·끝
+     stage  단계 이름(한국어, 하는 일 그대로: "코스 지도 읽기", "CUDA 그래프 캡처" ...). code job이면 일 이름("세션 준비")
+     row    그 단계가 만드는 대상(준비 화면의 줄 이름: 코스 | 상자 | 차 | 시뮬 | 드라이버 | 상대 | 기록 | 목록 | 파일 ...)
+     value  대상의 이름(코스 이름, "3개"/"없음", 차 이름, 드라이버 이름 ...). 모르면 없음
+     state  start | progress | end
+     t      일이 시작된 뒤 지난 시간 [s](서버 시계)
+     ratio  진행 비율 0..1 — 알 때만(받은 바이트, 시도 수, 그래프 캡처 부분, 파일 읽은 비율). 모르면 없음
+     last_dt (start) 같은 조합(세션: 형식·코스·드라이버·상대·실행 방식·상자 유무·서버를 띄운 뒤 첫 세션인지)에서 지난번에 잰
+            이 단계의 시간 [s]. 기록이 없으면 없음 — 앱은 지어낸 진행률을 그리지 않는다
+     dt     (end) 이 단계에 걸린 시간 [s]. code job의 end면 일 전체 시간
+     note   덧붙임(그래프 캡처의 부분 이름, 받은 MB 등)
+  code job의 start에는 expect = 지난번 같은 조합의 단계 목록 [{code, stage, row, dt}]과 expect_total [s](기록이 없으면 빈 목록),
+  end에는 ok(true | false), error(실패 사유 한 줄), timing = 이번 단계마다 걸린 시간 [{code, stage, row, dt}](일어난 차례).
+  단계는 한 일 안에서 차례로 하나씩(새 단계의 start가 앞 단계의 end 뒤에 온다). 같은 코드가 떨어져 두 번 올 수 있다(본선의
+  drivers: 실행기의 기본 실행기, 그다음 행마다 실행기). 실패하면 그 단계의 end 없이 일의 end(ok false, failed{code, stage, row, dt}).
+  세션 준비의 마지막 단계 뒤에 session·track이 온다. session.timing = 그때까지의 단계 시간.
+
 세대(gen): 리셋·새 세션마다 1 증가. 앱은 지난 gen의 state를 버린다(기존 콘솔 protocol.py와 같은 규칙).
 좌표: 시뮬 세계 좌표(x, y [m], yaw [rad], z 위). Godot 쪽에서 (x, z, -y)로 바꾼다.
 """
@@ -84,7 +113,9 @@ REQ_OPS = ("catalog", "preview", "layouts", "layout_get", "layout_save", "layout
            "hoses_get", "hoses_check", "course_save", "course_delete", "course_gen",
            "bag_list", "bag_start", "bag_status", "bag_cancel", "bag_save", "bag_diff",
            # M5: 훈련 화면(실행 읽기, 체크포인트를 드라이버로, 새 실행 명령)
-           "train_list", "train_run", "train_register", "train_new", "train_command", "train_watch", "train_unwatch")
+           "train_list", "train_run", "train_register", "train_new", "train_command", "train_watch", "train_unwatch",
+           # M7-X: 본선 두 드라이버·두 차를 함께 달릴 수 있나(준비 화면)
+           "race_check")
 SESSION_OPS = ("start",)
 STATUS = ("idle", "building", "ready", "running", "paused", "finished", "stopped")
 
