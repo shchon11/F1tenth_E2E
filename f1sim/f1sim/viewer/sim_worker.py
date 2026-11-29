@@ -2132,7 +2132,9 @@ class SimWorker:
                           r.collision[sel, None].float(), r.s[sel, None], r.wall_dist[sel, None],
                           sim.car_rear[sel], sim.car_dims[sel, 0:1], lap_t[:, None].to(r.s.dtype)], 1)
         nb = int(r.scan.shape[1])
-        dash = torch.cat([sim.state[focus, [3, 6]], env.last_cmd[focus],
+        # columns 3 and 6 as a strided view (11-30): a Python list index is a host->device copy, which waited for the GPU
+        # once per frame
+        dash = torch.cat([sim.state[focus, 3:7:3], env.last_cmd[focus],
                           env.speed_cap[focus:focus + 1], sim.ay[focus:focus + 1],
                           sim.ax[focus:focus + 1], sim.P["mu"][focus:focus + 1] * 9.81])
         # (11-17) where the scan's sweep began: the pose and roll/pitch at the start of the step (`Simulator.pose_prev` /

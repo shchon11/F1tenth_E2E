@@ -676,7 +676,14 @@ class PlanRunner:
         env, lid = self.env, self.lid
         ep = env.ep_step[lid]
         back = ep < self.last_ep                                  # an episode restarted (a reset, the console's 리셋)
-        if bool(back.any()):
+        # (11-30) `host_counts` (unset = as before): a caller that already holds this step's `ep_step` / `_dec_cnt` of the
+        # learner rows on the host (the race server copies them with its own per-step read) answers the two "any row?"
+        # questions below from them -- the same comparisons on the same numbers, without two GPU round trips a step
+        hc = self.host_counts() if getattr(self, "host_counts", None) is not None else None
+        last_h = getattr(self, "_last_ep_h", None)
+        back_any = bool((hc[0] < last_h).any()) if (hc is not None and last_h is not None) else bool(back.any())
+        self._last_ep_h = hc[0] if hc is not None else None
+        if back_any:
             self.obs.reset_rows(torch.nonzero(back)[:, 0])
             self.first |= back
             if self.roll:
@@ -686,7 +693,7 @@ class PlanRunner:
         self.last_ep = ep.clone()
         j = env._dec_cnt[lid] % PS.SUB
         due = j == 0
-        if bool(due.any()):
+        if (bool((hc[1] % PS.SUB == 0).any()) if hc is not None else bool(due.any())):
             self.obs.push_scan(due & ~self.first)                 # a fresh start already holds its scan three times
             self.first &= ~due
             st = env.sim.state[lid].clone()
@@ -749,7 +756,15 @@ class PlanRunner:
                 W_ = torch.stack([x, y, psi, p["v"]], -1).float()
                 self._ideal_W = W_.clone() if (self._ideal_W is None or self._ideal_W.shape != W_.shape) else \
                     torch.where(due[:, None, None], W_, self._ideal_W)
-            idx = PT_IDX.to(self.device)
+            # (11-30, with `host_counts`) every learner row deciding is known on the host: the copies below skip the GPU
+            # round trips of masked indexing (`lid[due]`, `k_[due]`) and of moving `PT_IDX` (the same writes, the same values)
+            all_due = hc is not None and bool((hc[1] % PS.SUB == 0).all())
+            if all_due:
+                idx = getattr(self, "_pt_idx", None)
+                if idx is None:
+                    idx = self._pt_idx = PT_IDX.to(self.device)
+            else:
+                idx = PT_IDX.to(self.device)
             self.obs.set_plan(torch.stack([x[:, idx], y[:, idx]], -1), p["pv"], due)
             if self.v2:
                 self.obs.set_plan2(p, due)
@@ -758,14 +773,23 @@ class PlanRunner:
             # MAP follows these segments; in "ideal" its command is not used, but the viewers draw the plan from them
             # (11-08: without, the console / videos showed a stale straight line as the policy's plan)
             k_, v_ = plan_segments3(p, self.lim, self.turn3) if self.v3 else plan_segments(p, self.lim)
-            rows = lid[due]
-            self.kk[rows] = k_[due]; self.vv[rows] = v_[due]
+            if all_due:
+                self.kk[lid] = k_; self.vv[lid] = v_
+            else:
+                rows = lid[due]
+                self.kk[rows] = k_[due]; self.vv[rows] = v_[due]
             env.ext_plan_kv = (self.kk, self.vv)
             if self.mode == "ideal":
-                env.sim.ideal_vcap[lid[due]] = 1e3
+                if all_due:
+                    env.sim.ideal_vcap.index_fill_(0, lid, 1e3)
+                else:
+                    env.sim.ideal_vcap[lid[due]] = 1e3
                 if getattr(env.sim, "ideal_resp", None) is not None:
                     # (P1) the car's response: this decision's plan reaches the car after the observation delay
-                    env.sim.ideal_resp.new_plan(lid[due], p["cmd_d"][due], p["cmd_v"][due])
+                    if all_due:
+                        env.sim.ideal_resp.new_plan(lid.clone(), p["cmd_d"].clone(), p["cmd_v"].clone())
+                    else:
+                        env.sim.ideal_resp.new_plan(lid[due], p["cmd_d"][due], p["cmd_v"][due])
         if self.follower is not None:
             from ..plan_follow import to_car
             st_now = env.sim.state[lid]

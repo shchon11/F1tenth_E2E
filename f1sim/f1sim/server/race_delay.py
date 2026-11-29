@@ -46,22 +46,37 @@ class RowPlanDelay(PlanDelay):
         env = self.env
         due = (env._dec_cnt % SUB) == 0
         pose = env.sim.state[:, :3].clone()
+        kv_before = env.ext_plan_kv
         out = self.runner(scan, ego)
         kv = env.ext_plan_kv
-        if kv is not None:
-            flags = due[self.rows].tolist()                     # 장치->호스트 한 번
+        # 결정한 행이 없으면(실행기가 계획 묶음을 새로 걸지 않음, `obs_delay.PlanDelay`와 같은 판단) 물을 것이 없다(11-30)
+        if kv is not None and kv is not kv_before:
+            hc = getattr(self.eng, "host_counts_now", None)     # 서버가 지난 주기 끝에 읽어 둔 결정 시계(같은 값, `fast.py`)
+            if hc is not None:
+                flags = [int(hc[1][r]) % SUB == 0 for r in self.rows]
+            else:
+                flags = due[self.rows].tolist()                 # 장치->호스트 한 번(결정한 주기만)
             due_rows = [r for r, f in zip(self.rows, flags) if f]
             for r in due_rows:
                 n = self.samplers[r].steps()
                 self.delays_steps.append(n)
                 self.delays_by_row[r].append(n)
-                self.pending.append((self.k + n, torch.tensor([r], device=env.device), kv[0].clone(), kv[1].clone(), pose))
+                self.pending.append((self.k + n, self._row_index(r), kv[0].clone(), kv[1].clone(), pose))
         if self.kk_act is None and kv is not None:
             self.kk_act, self.vv_act = kv[0].clone(), kv[1].clone()
             self._first = True
         if self.kk_act is not None:
             env.ext_plan_kv = (self.kk_act, self.vv_act)
         return out
+
+    def _row_index(self, r: int):
+        """행 r의 장치 위 번호 텐서(한 번 만들어 둠: 매번 `torch.tensor([r], device=...)`는 호스트->장치 복사)"""
+        c = getattr(self, "_row_idx", None)
+        if c is None:
+            c = self._row_idx = {}
+        if r not in c:
+            c[r] = torch.tensor([r], device=self.env.device)
+        return c[r]
 
     def before_tracker(self, tr) -> None:
         from .. import map_controller as M
@@ -78,7 +93,7 @@ class RowPlanDelay(PlanDelay):
             for _, rows, kk, vv, pose in ready:                 # 차례대로: 같은 행이 둘이면 나중 것
                 self.kk_act[rows] = kk[rows]
                 self.vv_act[rows] = vv[rows]
-                m[rows] = True
+                m.index_fill_(0, rows, True)
                 pose_c = pose.clone() if pose_c is None else pose_c
                 pose_c[rows] = pose[rows]
                 self.released += 1

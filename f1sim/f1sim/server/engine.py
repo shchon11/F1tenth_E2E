@@ -283,9 +283,11 @@ class Engine:
         if os.environ.get("TENTH_GC_FREEZE", "1") != "0":           # 끄기(전후 비교용): TENTH_GC_FREEZE=0
             self.worker._prepare_fastpath = _frozen_gc(self.worker._prepare_fastpath)
         t0 = time.perf_counter()
+        from . import fast as _fast
         try:
             self.worker._build_hold(True)        # 이 프로세스에 다른 세션이 없음 -> CUDA 그래프 캡처 허용
-            self.session = self.worker.build_session(cfg, 1)
+            with _fast.box_slots(len(self.boxes)):   # (11-30) 상자 자리 = 상자 수(물리 그래프가 빈 자리를 돌지 않게)
+                self.session = self.worker.build_session(cfg, 1)
         finally:
             self.worker._build_hold(False)
             _SPol.StatePolicyRunner = orig_runner
@@ -352,6 +354,9 @@ class Engine:
                 raise RuntimeError("상자 자리(학습 생성기 슬롯)를 만들지 못했습니다")
             self.slots = SlotWriter(env.procedural, self.boxes).install(self.initial_alive)
         self.boxes_on = any(self.initial_alive) if self.boxes else False
+        # (11-30) 빠른 길: 결과 비트 동일, 한 주기의 파이썬 시간·동기화를 줄임(`fast.py`; TENTH_FAST=0으로 끔)
+        self._fast = _fast
+        self.fast_info = _fast.install(self)
         self.reset()
 
     def sim_s_at(self, x: float, y: float) -> float:
@@ -421,7 +426,8 @@ class Engine:
                 "steer_table": "neutral" if self.lut_neutral else "car", "plan_limits": self.plan_limits,
                 "scan_adapter": ({"kind": "slice3d", "band_m": self.scan_slice.band_m, "beams": self.scan_slice.n,
                                   "fov": self.scan_slice.fov} if getattr(self, "scan_slice", None) is not None else None),
-                "info": s.get("info_line", ""), "log": list(self.ctl.log)[-12:]}
+                "info": s.get("info_line", ""), "log": list(self.ctl.log)[-12:],
+                "fast": getattr(self, "fast_info", None)}
 
     # ------------------------------------------------------------------ 진행
     def reset(self) -> None:
@@ -439,7 +445,8 @@ class Engine:
             self.last = self.read()
 
     def step(self) -> dict:
-        self.worker._step_once(self.session)
+        with self._fast.stepping():
+            self.worker._step_once(self.session)
         if self.cars > 1:
             self.last_rows = self.read_rows()
             self.last = self.last_rows[0]
@@ -447,13 +454,27 @@ class Engine:
             self.last = self.read()
         return self.last
 
-    def read_rows(self) -> List[dict]:
-        """(본선) 모든 행을 한 번의 장치->호스트 복사로: `read()`와 같은 사전을 행마다 + 차끼리 접촉(car_hit: 이번 주기
-        닿아 있음, car_sev: 닫히는 속도 [m/s] -- 코어 `StepResult.contact_impacts`의 차 열, 없으면 `car_impact`,
-        없으면 `Simulator.car_impact_roll`)."""
+    def _counts_cols(self, n: int) -> list:
+        """(11-30) 읽기 묶음 끝에 붙이는 행마다 에피소드 주기 수(`ep_step`)·결정 시계(`_dec_cnt`): 정책 실행기가 다음 주기에
+        GPU에 물을 것을 이 한 번의 복사로 미리 가져온다(`fast.install`의 host_counts). 없으면 빈 목록."""
+        env = self.env
+        if getattr(env, "ep_step", None) is None or getattr(env, "_dec_cnt", None) is None:
+            return []
+        return [env.ep_step[:n].float(), env._dec_cnt[:n].float()]
+
+    def _fetch(self, r, build):
+        """읽기 묶음 -> numpy float64. 빠른 길이 이번 주기 env 안에서 미리 복사해 둔 것(같은 결과 객체 r)이 있으면 그것(동기화
+        없음: env의 주기 끝 동기화가 복사까지 기다렸다), 아니면 지금 묶어 복사."""
+        pre = getattr(self, "_prefetched", None)
+        self._prefetched = None
+        if pre is not None and pre[0] is r:
+            pre[2].synchronize()                  # 이미 지난 사건(env가 주기 끝에서 기다렸음): GPU에 묻지 않음
+            return pre[1].numpy().astype(np.float64)
+        return build(r).cpu().numpy().astype(np.float64)
+
+    def _pack_rows(self, r):
         torch = self.torch
         env, sim = self.env, self.sim
-        r = env.last_result
         n = self.cars
         cf = sim.contact_frame()[:n]
         if getattr(r, "car_collision", None) is not None:
@@ -468,11 +489,41 @@ class Engine:
             sev = sim.car_impact_roll[:n].float()
         else:
             sev = torch.zeros(n, device=cf.device)
-        pack = torch.cat([r.state[:n, :7].float(), r.lap[:n, None].float(), r.s[:n, None].float(),
+        return torch.cat([r.state[:n, :7].float(), r.lap[:n, None].float(), r.s[:n, None].float(),
                           r.progress[:n, None].float(), cf.float(), env.last_cmd[:n, :2].float(), sim.ax[:n, None].float(),
-                          sim.ay[:n, None].float(), r.state[:n, 7:8].float(), hit[:, None], sev[:, None].to(hit.dtype)], 1)
-        V = pack.cpu().numpy().astype(np.float64)
+                          sim.ay[:n, None].float(), r.state[:n, 7:8].float(), hit[:, None], sev[:, None].to(hit.dtype)]
+                         + [c[:, None] for c in self._counts_cols(n)], 1)
+
+    def _pack_one(self, r):
+        torch = self.torch
+        env, sim = self.env, self.sim
+        cf = sim.contact_frame()[0]
+        # 맨 끝 열: 뒤축 회전 속도 omega_r [rad/s](`dynamics.IOMEGA`, 바퀴 모델이 켜져 있으면 헛돎·잠김이 그대로 들어 있다)
+        return torch.cat([r.state[0, :7].float(), r.lap[0:1].float(), r.s[0:1].float(), r.progress[0:1].float(),
+                          cf.float(), env.last_cmd[0, :2].float(), sim.ax[0:1].float(), sim.ay[0:1].float(),
+                          r.state[0, 7:8].float()] + self._counts_cols(1))
+
+    def _keep_counts(self, V: np.ndarray, width: int) -> None:
+        """읽기 묶음 끝의 주기 수·결정 시계를 정수로 들고 있는다(행 순서). 열이 없으면 None."""
+        if V.shape[-1] >= width + 2:
+            W = V.reshape(-1, V.shape[-1])
+            self.host_counts_now = (W[:, width].astype(np.int64), W[:, width + 1].astype(np.int64))
+        else:
+            self.host_counts_now = None
+
+    def read_rows(self) -> List[dict]:
+        """(본선) 모든 행을 한 번의 장치->호스트 복사로: `read()`와 같은 사전을 행마다 + 차끼리 접촉(car_hit: 이번 주기
+        닿아 있음, car_sev: 닫히는 속도 [m/s] -- 코어 `StepResult.contact_impacts`의 차 열, 없으면 `car_impact`,
+        없으면 `Simulator.car_impact_roll`)."""
+        env = self.env
+        r = env.last_result
+        n = self.cars
+        V = self._fetch(r, self._pack_rows).reshape(n, -1)
+        self._keep_counts(V, 10 + len(CONTACT_COLS) + 7)
         t = float(r.t) - self.t0 if hasattr(self, "t0") else 0.0
+        return self._rows_from(V, n, t)
+
+    def _rows_from(self, V, n, t) -> List[dict]:
         out = []
         for i in range(n):
             v = V[i]
@@ -496,15 +547,9 @@ class Engine:
 
     def read(self) -> dict:
         """한 번의 장치->호스트 복사로 채점·기록에 필요한 것(매 제어 주기)."""
-        torch = self.torch
-        env, sim = self.env, self.sim
-        r = env.last_result
-        cf = sim.contact_frame()[0]
-        # 맨 끝 열: 뒤축 회전 속도 omega_r [rad/s](`dynamics.IOMEGA`, 바퀴 모델이 켜져 있으면 헛돎·잠김이 그대로 들어 있다)
-        pack = torch.cat([r.state[0, :7].float(), r.lap[0:1].float(), r.s[0:1].float(), r.progress[0:1].float(),
-                          cf.float(), env.last_cmd[0, :2].float(), sim.ax[0:1].float(), sim.ay[0:1].float(),
-                          r.state[0, 7:8].float()])
-        v = pack.cpu().numpy().astype(np.float64)
+        r = self.env.last_result
+        v = self._fetch(r, self._pack_one)
+        self._keep_counts(v, 10 + len(CONTACT_COLS) + 5)
         st = v[:7]
         c = v[10:10 + len(CONTACT_COLS)]
         k = 10 + len(CONTACT_COLS)
@@ -532,19 +577,29 @@ class Engine:
         if self.slots is not None:
             self.slots.write(alive)
         self.boxes_on = any(alive) if self.boxes else False
+        self._snap_props = None
 
     def remove_boxes(self) -> None:
         self.set_alive([False] * len(self.boxes))
 
     def box_poses(self) -> List[list]:
-        """지금 상자 자세(밀리면 움직인다): [[i, x, y, yaw], ...] -- 살아 있는 상자만."""
+        """지금 상자 자세(밀리면 움직인다): [[i, x, y, yaw], ...] -- 살아 있는 상자만.
+        (11-30) 방금 찍은 스냅샷(같은 주기, 보는 차 0)에 생성기 슬롯의 자세가 이미 들어 있으면(`props_dyn`: 살아 있는 슬롯만
+        슬롯 순서로, 같은 float32 값) 그것을 쓴다 -- 상태 프레임마다 따로 하던 장치->호스트 복사(동기화) 하나를 덜어냄."""
         if self.slots is None:
             return []
+        c = getattr(self, "_snap_props", None)
+        if c is not None and c[0] is self.env.last_result and c[1] == 0 and c[2] is not None:
+            live = [j for j, a in enumerate(self.slots.alive) if a]
+            P_ = c[2]
+            if len(P_) == len(live):
+                return [[j, float(P_[k, 1]), float(P_[k, 2]), float(P_[k, 3])] for k, j in enumerate(live)]
         return self.slots.poses()
 
     def snapshot(self) -> dict:
         """앱에 그릴 것: LiDAR, 궤적. 실행기의 `_snapshot`(한 번 복사)을 그대로 쓴다."""
         fr = self.worker._snapshot(self.session)
+        self._snap_props = (self.env.last_result, int(self.session.get("focus", 0) or 0), fr.get("props_dyn"))
         return fr
 
     def close(self) -> None:
