@@ -69,3 +69,31 @@ GRU는 같은 수식의 행렬곱으로 바꿔 ONNX로 내보냄(FP32 대비 최
 ## HYU_WS (팀의 실제 주행 스택)
 
 소스 사본 `/data/tenth/external/hyu_ws/`(src 1,395 파일 71 MB, 커밋 5398fba 2026-08-27, 브랜치 gen_racing_adventure), 조사 전문 `survey/SURVEY.md`. ForzaETH race_stack 기반. 최종 레이스 구성(08-25~27, `scripts/race_bringup.launch.py`): MCL(beam 모델) → 레이스라인 CSV + 섹터 속도 배율 → 4-state FSM(GB_TRACK / TRAILING / STATIC_AVOIDANCE / REACTIVE_RECOVERY) → SQP 회피 계획(NLopt SLSQP) + 장애물 인식(LiDAR 군집 + Frenet KF) → `before_allright_controller`(MAP: L1 + SRX1 조향표, 속도 앞섬 0.28 s, 40 Hz). 추월 로직은 없고 따라가기만. 07-22 bag(crazy_controller, GB_TRACK만): 트랙 32.65 m, 9랩, 9.16~9.54 s.
+
+## 부하 상태 추론 시간 (Orin Nano Super, MAXN_SUPER; VESC 드라이버 + MCL + 08-27 bag 재생 부하, 평균 / p99 ms)
+
+| 구조 | CPU 1스레드 | GPU 그대로 | CUDA graph | TensorRT FP16 | TensorRT + 입출력 복사 |
+|---|---|---|---|---|---|
+| 지금 actor | 3.10 / 14.8 | 2.51 / 2.64 | 0.65 / 0.80 | 0.46 / 0.56 | 0.44 / 0.48 |
+| 잔차 1D 인코더 | 16.1 / 40.8 | 7.86 / 8.17 | 1.33 / 1.80 | 0.92 / 1.09 | 1.02 / 1.07 |
+| 3D 거리 영상 16×360 | 24.7 / 55.9 | 11.7 / 12.4 | 1.68 / 2.18 | 1.04 / 1.54 | 1.10 / 1.15 |
+
+CPU 평균 39~69 %, GPU 20~36 %, 남은 메모리 3.5 GB. GPU 경로는 무부하와 거의 같음. CPU 1스레드는 p99가 15~56 ms로 흔들려 탑재에는 TensorRT 경로를 권함. LiDAR가 자리를 옮긴 뒤 응답하지 않아(ARP 실패) 스캔은 bag 재생으로 대신함.
+
+## 명령 경로 지연 (`/drive` 40 Hz → ackermann_to_vesc → vesc_driver)
+
+`/drive` → `/commands/motor/speed`: 평균 0.73, p99 5.33, 최대 23.7 ms. → `/commands/servo/position`: 평균 0.72, p99 5.29 ms. VESC 드라이버의 직렬 송신 시각은 토픽에 없어 재지 못함. mux 한 단계는 0.7~4.8 ms.
+
+## 모터 회전 중 IMU (띄운 상태, 정지 대비 표준편차 배수)
+
+| 바퀴 속도 | 자이로 x / y / z | 가속도 x / y / z |
+|---|---|---|
+| 1 m/s | ×6.8 / ×1.8 / ×0.8 | ×2.1 / ×4.1 / ×2.4 |
+| 2 m/s | ×16.8 / ×2.7 / ×1.2 | ×3.8 / ×10.1 / ×5.4 |
+| 4 m/s | ×74 / ×14 / ×5.5 | ×40 / ×54 / ×34 |
+
+두드러진 주파수 12.7 Hz(50 Hz 폴링의 겹침이거나 마운트 공진으로 추정). 지면 진동은 빠져 있음.
+
+## 서보 계단 (영상 대조용)
+
+명령: 중심 0.53 → 시각 맞추기용 +0.02 3회 → ±0.03 계단 5회 → ±0.10 계단 5회 → 0.40~0.655 코사인 왕복 2회, 2.000 s 간격, 100 Hz 발행. 기준 시각(`/bench/phase` 첫 메시지부터): sync +2.007 / +3.022 / +4.029, small_up_0 +7.048, big_up_0 +29.140, sweep_0 +51.211, sweep_1 +59.216, end +67.227 s. 책임자가 240/120 fps로 촬영(올릴 곳 `/data/tenth/external/servo_video/`). **미해결: 서보 중심·창이 현재 설정(0.3953 / 0.235~0.655)과 7월 설정(0.6054 / 0.40~0.77) 중 어느 쪽이 실차인지 — 영상의 왕복 구간에서 직진 위치와 좌우 한계로 확인.**
