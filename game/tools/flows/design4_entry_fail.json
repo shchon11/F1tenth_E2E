@@ -1,0 +1,51 @@
+[
+ {
+  "wait_screen": "main",
+  "then": 3.0
+ },
+ {
+  "screen": "setup",
+  "then": 1.5
+ },
+ {
+  "spec": {
+   "course": "kr26-hall",
+   "driver": "p1a8-u250",
+   "rules": "kr-event-quali",
+   "exec": "real",
+   "boxes": {
+    "source": "random",
+    "seed": 1,
+    "count": 3
+   },
+   "duration_s": 60,
+   "remove_at_s": 30
+  },
+  "then": 3.0
+ },
+ {
+  "press": "출발",
+  "then": 2.5
+ },
+ {
+  "shot": "f04_fail",
+  "then": 0.0
+ },
+ {
+  "probe": "f04_fail"
+ },
+ {
+  "press": "뒤로",
+  "then": 1.0
+ },
+ {
+  "shot": "f09_back",
+  "then": 0.0
+ },
+ {
+  "probe": "f09_back"
+ },
+ {
+  "quit": true
+ }
+]

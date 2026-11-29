@@ -84,6 +84,7 @@ M7-X 추가(본선: 서로 다른 학습된 드라이버·서로 다른 차, 준
      dt     (end) 이 단계에 걸린 시간 [s]. code job의 end면 일 전체 시간
      note   덧붙임(그래프 캡처의 부분 이름, 받은 MB 등)
   code job의 start에는 expect = 지난번 같은 조합의 단계 목록 [{code, stage, row, dt}]과 expect_total [s](기록이 없으면 빈 목록),
+  values = 줄 -> 값(이 일이 시작할 때 아는 것: 세션이면 코스·드라이버·상대·차·시뮬(실행 방식)·상자 없음),
   end에는 ok(true | false), error(실패 사유 한 줄), timing = 이번 단계마다 걸린 시간 [{code, stage, row, dt}](일어난 차례).
   단계는 한 일 안에서 차례로 하나씩(새 단계의 start가 앞 단계의 end 뒤에 온다). 같은 코드가 떨어져 두 번 올 수 있다(본선의
   drivers: 실행기의 기본 실행기, 그다음 행마다 실행기). 실패하면 그 단계의 end 없이 일의 end(ok false, failed{code, stage, row, dt}).

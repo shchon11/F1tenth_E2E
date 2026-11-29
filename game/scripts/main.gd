@@ -2,6 +2,10 @@
 ## 화면 전환, 카메라, 서버 메시지 배달만 한다. 장면(3D)은 모든 화면의 배경이다(디자인 A안).
 ## 주 버튼 바로 가기(Space·게임패드 시작, SPEC §4-5): 초점이 어디 있든 그 화면의 주 버튼. 화면에 안내 없음.
 ## 자동 흐름(시험·캡처): --spec/--go-after(M1) 또는 --steps=<json>(M2: 화면 기다리기·클릭·끌기·키·글자·캡처를 차례로).
+## (4차 SPEC §1) 출발 -> 세션 준비 -> 출발 직전 -> 주행: '출발'(또는 다시 달리기·시험 주행)을 누르면 서버에 세션을 만들게 하고
+## (autostart 없이) 단계 메시지를 준비 화면에 보인다. 0.3 s 안에 끝나면 아무것도 바꾸지 않고 곧바로 주행 화면, 넘으면 단계 줄과
+## 준비 시계(나타난 뒤 적어도 0.6 s). 그만 = 이 세션을 버린다(서버는 만드는 중에 명령을 읽지 않으므로, 다 만든 세션이 오면
+## 앱이 무시한다). 실패 = 그 단계 줄에 사유 + 다시 · 뒤로. 끝나면 기둥이 사라지고 HUD + 숫자 3·2·1 뒤에 start.
 extends Node
 
 @onready var world: Node3D = $World
@@ -34,6 +38,18 @@ var _record_open := ""             # 기록에서 고른 세션: 그 결과가 �
 var _result_from := ""             # 결과 화면을 연 곳(records면 나가기·뒤로가 기록으로)
 var _replay_from := ""
 var courses_current := ""
+## 세션 준비(4차 SPEC §1): 지금 준비 중인 요청 {t0, req, shown, shown_at, job, gen, ready}. 비면 준비 중 아님
+var _prep: Dictionary = {}
+var _sess_reqs := 0                # 보낸 세션 요청 수(서버는 차례로 하나씩 일을 시작한다 -> 일의 차례 = 요청 번호)
+var _sess_jobs := 0                # 받은 세션 일 시작 수
+var _job_req := {}                 # 일 id -> 요청 번호
+var _cancelled := {}               # 그만한 요청 번호
+var _cancelled_gens := {}          # 그만한 세션의 세대(늦게 온 session·track·state를 버림)
+var _swallow: Array = []           # 그만한 일의 실패 글(뒤따르는 error 한 줄을 버림)
+var _result_at := -1.0             # '끝' 1 s 뒤 결과 화면
+var _live_blend := 0.4             # 주행 화면에 들어갈 때 카메라 옮기는 시간(준비 끝 = 0.8 s)
+const PREP_SHOW_S := 0.3
+const PREP_MIN_S := 0.6
 
 
 func _ready() -> void:
@@ -135,6 +151,11 @@ func _ready() -> void:
 	live.layer_toggled.connect(func(n, on): world.set_layer(n, on))
 	live.bev_heading_changed.connect(func(h): world.cam.set_bev_heading(h))
 	live.exit_pressed.connect(func(): SimLink.command("end"))
+	setup.prep.cancel_pressed.connect(_prep_cancel)
+	setup.prep.retry_pressed.connect(func():
+		_prep = {}
+		go(last_spec))
+	setup.prep.back_pressed.connect(_prep_back)
 	result_screen.again_pressed.connect(func(): go(last_spec))
 	result_screen.change_pressed.connect(func(): show_screen("records" if _result_from == "records" else "setup"))
 	result_screen.laps_opened.connect(func(open): if screen == "result": world.set_camera("plan" if open else "result"))
@@ -200,9 +221,12 @@ func show_screen(name: String) -> void:
 			_reload_preview()
 			menu.focus_default()
 		"setup":
-			world.set_camera("overview")
-			_reload_preview()
-			setup.focus_default()
+			if setup.prep_active():
+				setup.focus_default()              # 준비 중: 카메라는 준비 길 그대로, 초점은 그만·다시만
+			else:
+				world.set_camera("overview")
+				_reload_preview()
+				setup.focus_default()
 		"courses":
 			world.set_camera("overview")
 			# 편집·새로 만들기·bag에서 돌아오면 거기 가기 전에 고른 코스 그대로(12-01), 메뉴에서 오면 지금 달리기 코스
@@ -212,7 +236,8 @@ func show_screen(name: String) -> void:
 		"edit":
 			world.set_camera("plan")
 		"live":
-			world.set_camera(_live_camera)
+			world.set_camera(_live_camera, false, _live_blend)
+			_live_blend = 0.4
 		"result":
 			world.set_camera("plan" if result_screen.page() == "laps" else "result")
 		"replay":
@@ -276,12 +301,122 @@ func _start_line(st: Dictionary) -> Dictionary:
 
 
 func go(spec: Dictionary) -> void:
-	if spec.is_empty():
+	if spec.is_empty() or not _prep.is_empty():
 		return
 	last_spec = spec.duplicate(true)
 	live.show_banner("")
+	_result_at = -1.0
+	_sess_reqs += 1
+	var now := App.elapsed_s()
+	_prep = {"t0": now, "req": _sess_reqs, "shown": false, "shown_at": -1.0, "job": -1, "gen": -1, "ready": false}
+	if setup.prep_active() and setup.prep.visible:
+		_prep.shown = true                     # 실패 뒤 '다시': 단계 줄이 이미 보이는 채로 다시 센다
+		_prep.shown_at = now
+	setup.prep_begin(now)
+	if screen != "setup":
+		world.place_at_start()               # 다시 달리기·시험 주행: 준비 카메라가 출발선의 차로 내려오게
+	world.begin_prep_camera(20.0)            # 시간은 일 시작(지난번 준비 시간)이 오면 맞춘다
+	SimLink.start_session(spec, false)
+
+
+func prep_active() -> bool:
+	return not _prep.is_empty()
+
+
+## 단계 메시지: 세션 준비만 준비 표시로(훈련 목록·내려받기 등은 각 화면이 SimLink.stage_last로 읽는다)
+func _on_stage(st: Dictionary) -> void:
+	if String(st.get("job", "")) != "session":
+		return
+	var code := String(st.get("code", ""))
+	var state := String(st.get("state", ""))
+	var jid := int(st.get("id", -1))
+	if code == "job" and state == "start":
+		_sess_jobs += 1
+		_job_req[jid] = _sess_jobs
+		if _cancelled.has(_sess_jobs):
+			_cancelled_gens[int(st.get("gen", -1))] = true
+	var rq := int(_job_req.get(jid, -1))
+	if _cancelled.has(rq):
+		if code == "job" and state == "end" and not bool(st.get("ok", true)):
+			_swallow.append(String(st.get("error", "")))
+		return
+	if _prep.is_empty() or rq != int(_prep.req):
+		return
+	var now := App.elapsed_s()
+	setup.prep.on_stage(st, now)
+	if code == "job" and state == "start":
+		_prep.job = jid
+		_prep.gen = int(st.get("gen", -1))
+		world.cam.set_prep_T(setup.prep.model.expected_s())
+	elif code == "job" and state == "end":
+		if bool(st.get("ok", false)):
+			_prep.ready = true
+		else:
+			_prep_failed()
+
+
+func _prep_failed() -> void:
+	world.cam.prep_hold = true                # 카메라는 멈춘 자리에 선다
+	if not bool(_prep.shown):
+		_prep_show()
+	setup.focus_default()
+
+
+func _prep_show() -> void:
+	_prep.shown = true
+	_prep.shown_at = App.elapsed_s()
+	if screen != "setup":
+		show_screen("setup")
+	setup.prep_show()
+
+
+## 준비가 끝남: 기둥이 0.2 s에 사라지고 주행 화면(HUD 0.2 s) + 숫자. 카메라는 남은 길을 0.8 s에
+func _prep_done() -> void:
+	var shown := bool(_prep.shown)
+	_prep = {}
+	world.set_camera(_live_camera, false, 0.8)
+	_live_blend = 0.8
+	if shown:
+		setup.prep_leave()
+		get_tree().create_timer(PrepView.FADE_S).timeout.connect(_enter_live.bind(true))
+	else:
+		_enter_live(false)
+
+
+func _enter_live(fade: bool) -> void:
+	setup.prep_end()
 	show_screen("live")
-	SimLink.start_session(spec, true)
+	if fade:
+		live.modulate.a = 0.0
+		create_tween().tween_property(live, "modulate:a", 1.0, PrepView.FADE_S)
+	live.begin_countdown()
+
+
+## 그만(Esc·Ⓑ·'그만'): 이 요청을 버리고 0.4 s에 달리기 화면으로(카메라가 왔던 길을 되돌아감). 고른 값은 그대로
+func _prep_cancel() -> void:
+	if _prep.is_empty():
+		return
+	_cancelled[int(_prep.req)] = true
+	if int(_prep.gen) >= 0:
+		_cancelled_gens[int(_prep.gen)] = true
+	_prep = {}
+	_prep_restore()
+
+
+## 실패 뒤 '뒤로': 달리기 화면으로
+func _prep_back() -> void:
+	_prep = {}
+	_prep_restore()
+
+
+func _prep_restore() -> void:
+	setup.prep_end()
+	world.set_camera("overview", false, 0.4)
+	if screen != "setup":
+		show_screen("setup")
+	else:
+		_reload_preview()
+		setup.focus_default()
 
 
 ## (M7-A 본선) 카메라가 따라가는 차를 HUD(속도·게이지)와 서버(그 차의 스캔·궤적)에 알린다
@@ -298,6 +433,12 @@ func _on_connected(_info: Dictionary) -> void:
 
 
 func _on_disconnected(reason: String) -> void:
+	if not _prep.is_empty() and not setup.prep.failed():
+		setup.prep.fail_outside(reason, true, App.elapsed_s())     # 서버 응답 없음
+		_prep_failed()
+	_sess_reqs = 0
+	_sess_jobs = 0
+	_job_req = {}
 	setup.set_connected(false)
 	menu.set_message(reason)
 	setup.set_message(reason)
@@ -386,28 +527,31 @@ func _on_garage_scene(mode: String, data: Dictionary) -> void:
 	world.car_view.set_static_steer(float(data.steer_left) if mode == "garage_steer" else 0.0)
 
 
-func _on_stage(_st: Dictionary) -> void:
-	pass
-
-
 func _on_session(s: Dictionary) -> void:
+	if _cancelled_gens.has(int(s.get("gen", -1))):
+		return
 	live.bind_session(s)
 	_events_seen.clear()
+	if not _prep.is_empty():
+		return                                 # 준비 중: 주행 화면은 일이 끝난 뒤(_prep_done)
 	if screen != "live":
 		show_screen("live")
 
 
 func _on_track(t: Dictionary) -> void:
-	if not t.has("hoses"):
+	if not t.has("hoses") or _cancelled_gens.has(int(t.get("gen", -1))):
 		return
 	track = t
 	world.build(t)
-	world.set_camera(_live_camera, true)
+	if _prep.is_empty():
+		world.set_camera(_live_camera, true)
 	live.bind_track(t)
 	live.emit_scene_layers()
 
 
 func _on_state(st: Dictionary) -> void:
+	if not _prep.is_empty() and int(st.get("gen", -2)) == int(_prep.gen) and String(st.get("status", "")) == "ready":
+		world.apply_state(st)                  # 준비 중 새 세션의 차를 출발 자리에(카메라가 내려오는 곳)
 	if screen != "live":
 		return
 	world.apply_state(st)
@@ -429,10 +573,25 @@ func _on_event(ev: Dictionary) -> void:
 
 func _on_result(res: Dictionary) -> void:
 	result_screen.bind(res, track)
+	if screen == "live":
+		live.show_end(1.0)                     # 4차 SPEC §1.4: '끝' 1.0 s 뒤 결과
+		_result_at = App.elapsed_s() + 1.0
+		return
 	show_screen("result")
 
 
 func _on_error(text: String) -> void:
+	for i in _swallow.size():
+		var w := String(_swallow[i])
+		if w != "" and text.contains(w):
+			_swallow.remove_at(i)
+			return                             # 그만한 세션의 실패 글
+	if not _prep.is_empty():
+		if not setup.prep.failed():
+			setup.prep.fail_outside(text, false, App.elapsed_s())    # 일 밖의 오류(명령 처리 실패 등)
+			_prep_failed()
+		print("TENTH_UI_ERROR ", text)
+		return                                 # 실패는 그 단계 줄의 까닭에 이미 있다
 	if screen == "live" and String(SimLink.state.get("status", "")) in ["building", "idle", ""]:
 		show_screen("setup")
 	if screen == "setup":
@@ -528,6 +687,8 @@ func _keep_focus() -> void:
 		return
 	if screen == "train" and train.is_naming():
 		return
+	if screen == "setup" and setup.prep_active() and setup.prep.focus_target() == null:
+		return                                 # 준비 중: 초점은 아무 데도(오래 걸리면 그만, 실패하면 다시)
 	var root := _screen_root()
 	var fo := get_viewport().gui_get_focus_owner()
 	if fo != null and fo.is_visible_in_tree() and (root.is_ancestor_of(fo) or fo == root):
@@ -554,6 +715,16 @@ func _keep_focus() -> void:
 
 func _process(_dt: float) -> void:
 	_keep_focus()
+	if not _prep.is_empty():
+		var now := App.elapsed_s()
+		if not bool(_prep.shown) and now - float(_prep.t0) >= PREP_SHOW_S and not bool(_prep.ready):
+			_prep_show()
+		if bool(_prep.ready) and (not bool(_prep.shown) or now - float(_prep.shown_at) >= PREP_MIN_S):
+			_prep_done()
+	if _result_at > 0.0 and App.elapsed_s() >= _result_at:
+		_result_at = -1.0
+		if screen == "live":
+			show_screen("result")
 	if _run_at > 0.0 and App.elapsed_s() >= _run_at:
 		_run_at = -1.0
 		show_screen("setup")
@@ -600,6 +771,13 @@ func _unhandled_input(ev: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	if screen == "setup" and ev.is_action_pressed("ui_cancel"):
+		if setup.prep_active():
+			if setup.prep.failed():
+				_prep_back()
+			else:
+				_prep_cancel()
+			get_viewport().set_input_as_handled()
+			return
 		show_screen("main")
 	elif screen == "courses" and ev.is_action_pressed("ui_cancel"):
 		show_screen("main")

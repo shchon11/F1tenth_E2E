@@ -485,6 +485,10 @@ def cmd_flow(a) -> int:
     """M1 흐름 전체(준비 -> 주행 -> 결과)를 자동으로 밟고 화면마다 PNG를 남긴다. 화면을 가로채지 않는다(8×8 창).
     흐름이 저장하는 코스·차·배치는 임시 자료 폴더에 쓰고 끝나면 지운다(저장소 library/는 그대로)."""
     with TempLibrary("flow") as lib:
+        # (4차 설계 확인) --driver-files: 임시 자료 폴더의 drivers/에 넣을 드라이버 파일(예: 저장 파일이 없는 드라이버로 준비 실패 화면)
+        for f in [x for x in getattr(a, "driver_files", "").split(",") if x]:
+            shutil.copy(f, os.path.join(lib.env["TENTH_LIBRARY"], "drivers", os.path.basename(f)))
+            log(f"드라이버 파일(임시 자료 폴더): {os.path.basename(f)}")
         rc = _flow(a, lib.env)
     return rc or (1 if lib.changed else 0)
 
@@ -642,6 +646,7 @@ def main(argv=None) -> int:
     f.add_argument("--steps", default="", help="M2 자동 흐름 단계 파일(json)")
     f.add_argument("--cars", default="", help="(M7-X) 흐름 전에 임시 차고에 더할 차(json: [{base, name, values}])")
     f.add_argument("--drivers", default="", help="(M7-X) 흐름 전에 임시 자료 폴더에 등록할 드라이버(json: [{run, update, root}])")
+    f.add_argument("--driver-files", default="", help="흐름 전에 임시 자료 폴더 drivers/에 넣을 드라이버 파일(쉼표)")
     f.add_argument("--burst", default="", help="연속 캡처: live:<시작 초>:<길이 초>:<간격 초>[:<가로 픽셀>]")
     f.add_argument("--seed", type=int, default=None, help="(11-30) 세션 씨앗(같은 씨앗 = 같은 결과). 안 주면 세션마다 새 씨앗")
     f.add_argument("--out", default=os.path.join(OUT, "flow"))

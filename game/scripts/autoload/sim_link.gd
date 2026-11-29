@@ -34,7 +34,7 @@ var catalog: Dictionary = {}
 var session: Dictionary = {}
 var result: Dictionary = {}
 ## 준비 단계(11-30, 서버 stages.py · protocol.py "준비 단계"): 일 종류(session | start | train_list | download | course_gen |
-## replay)마다 가장 최근 stage 메시지 {job, id, code, stage, row, value, state, t, ratio, last_dt, dt, ...}. 화면은 아직 쓰지 않음
+## replay)마다 가장 최근 stage 메시지 {job, id, code, stage, row, value, state, t, ratio, last_dt, dt, ...}. 세션 준비는 준비 표시(PrepView)가 그린다
 var stage_last: Dictionary = {}
 
 # 측정

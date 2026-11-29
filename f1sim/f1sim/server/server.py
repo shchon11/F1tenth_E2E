@@ -130,7 +130,7 @@ class RaceServer:
         return "|".join(["session", fmt, course, driver, rival, str(spec.get("exec") or "real"), boxes, first])
 
     def _session_values(self, spec: dict) -> dict:
-        """준비 화면 줄의 값(대상의 이름): 코스·드라이버·상대·차·상자(상자 수는 배치를 고른 뒤 다시 알림)."""
+        """준비 화면 줄의 값(대상의 이름): 코스·드라이버·상대·차·상자(상자 수는 배치를 고른 뒤 다시 알림)·시뮬(실행 방식)."""
         out = {}
         try:
             out["코스"] = self.lib.get("course", spec.get("course") or self.lib.courses[0]["id"])["name"]
@@ -145,6 +145,9 @@ class RaceServer:
             out["차"] = (CARS.get(str(spec["car"])) if spec.get("car") else CARS.default())["name"]
         except Exception:
             pass
+        # (4차 설계) 시뮬 줄(시뮬레이터 만들기·그래프 캡처 등)의 값 = 그 시뮬이 도는 실행 방식의 이름
+        ex = {e["id"]: e["name"] for e in self.catalog.get("execs", [])}
+        out["시뮬"] = ex.get(str(spec.get("exec") or "real"), str(spec.get("exec") or "real"))
         return out
 
     def error(self, text: str, cid=None) -> None:

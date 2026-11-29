@@ -251,8 +251,8 @@ func apply_state(st: Dictionary) -> void:
 		boxes_view.set_poses(st.get("boxes", []), bool(st.get("boxes_on", false)), st.get("alive", []))
 
 
-func set_camera(mode: String, instant: bool = false) -> void:
-	cam.set_mode(mode, instant)
+func set_camera(mode: String, instant: bool = false, blend_s: float = 0.4) -> void:
+	cam.set_mode(mode, instant, blend_s)
 	# 위에서 보기는 정사영이라 거리 안개를 끄고, 천장(홀)을 숨기고, 바닥 격자를 보인다(재기 좋게)
 	var plan := mode in ["top", "plan", "bev"]            # 직교 투영(위에서): 안개·화면 공간 효과·그림자 끔
 	$WorldEnvironment.environment.fog_enabled = not plan
@@ -296,6 +296,27 @@ func _fit_to_course(mode: String) -> void:
 		sun.directional_shadow_max_distance = 30.0
 
 
+## (4차 SPEC §1.2) 세션 준비 카메라: 지금 자리에서 출발선의 차 뒤까지 T초 동안. 장면 효과는 낮은 시점의 것(안개·그림자 켬)
+func begin_prep_camera(T: float) -> void:
+	var env: Environment = $WorldEnvironment.environment
+	env.fog_enabled = true
+	env.ssr_enabled = true
+	env.ssao_enabled = true
+	env.glow_enabled = true
+	($Sun as DirectionalLight3D).shadow_enabled = true
+	track_view.set_grid(0.0)
+	cam.begin_prep(T)
+
+
+## 차를 지금 코스의 출발 자리에 세운다(결과 화면에서 다시 달리기: 준비 카메라가 출발선의 차로 내려오게)
+func place_at_start() -> void:
+	var st: Dictionary = track.get("start", {})
+	if st.is_empty() or not st.has("x"):
+		return
+	car_view.set_state({"x": float(st.get("spawn_x", st.x)), "y": float(st.get("spawn_y", st.y)),
+		"yaw": float(st.get("spawn_yaw", st.get("yaw", 0.0))), "steer": 0.0})
+
+
 func next_camera() -> String:
 	var m: String = cam.next_mode()
 	set_camera(m)
@@ -328,6 +349,9 @@ func set_layer(name: String, on: bool) -> void:
 
 ## BEV(직교): LiDAR 점 크기를 확대 배율에 맞춘다(지름 약 3 cm, 3~8 px). 궤적·접촉 고리는 세계 크기라 저절로 맞는다
 func _process(_dt: float) -> void:
+	if cam.mode == "prep":
+		# 내려오는 동안: 천장 아래로 들어오면 홀(벽·천장 조명)이 보인다
+		$Hall.visible = cam.global_transform.origin.y < 6.6 and not in_garage
 	if cam.mode == "bev" and lidar_view.material_override:
 		var px_per_m := 1200.0 / maxf(cam.bev_span, 1.0)
 		lidar_view.material_override.point_size = clampf(0.03 * px_per_m, 3.0, 8.0)

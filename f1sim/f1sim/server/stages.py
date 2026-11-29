@@ -11,7 +11,8 @@
   replay     다시 보기 불러오기  read(기록 파일 읽기) send(보내기)
 
 쓰는 법
-  job = hub.begin("session", key=...)     # 일 시작: {code: job, stage: "세션 준비", state: start, expect: 지난번 단계 표}
+  job = hub.begin("session", key=...)     # 일 시작: {code: job, stage: "세션 준비", state: start, expect: 지난번 단계 표,
+                                          #          values: 줄 -> 값(아직 단계가 오지 않은 줄도 처음부터 이름을 보이게)}
   with job.active():                      # 이 스레드에서 아래가 부르는 step / progress / value가 이 일로 감
       step("course")                      # 앞 단계를 끝내고 "코스 지도 읽기" 시작(지난번 시간 last_dt를 함께)
       progress(0.5)                       # 지금 단계 진행 비율(0..1)
@@ -204,7 +205,7 @@ class Job:
         self._last = {}
         for r in self.expect:
             self._last[r["code"]] = round(self._last.get(r["code"], 0.0) + float(r["dt"]), 3)
-        self._emit("job", self.title, "start", note=note, expect=self.expect,
+        self._emit("job", self.title, "start", note=note, expect=self.expect, values=dict(self.values),
                    **({"expect_total": prev.get("total_s")} if prev else {}))
 
     def t(self) -> float:

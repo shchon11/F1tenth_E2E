@@ -10,8 +10,13 @@
 ## 배치는 이 스크립트가 Kit으로 만든다(장면 파일은 뿌리 하나).
 ## 본선(M7-A, 세션 format head_to_head): 왼쪽 위가 간격(내 차 기준 경주 거리 차, + = 앞섬) + 두 차의 표
 ## (바퀴 n/M · 이번 랩 · 직전 · 최고). 속도·조향 게이지는 카메라가 따라가는 차(focus). 바퀴 기록 층은 두 차의 바퀴를 한 목록에.
+## (4차 SPEC §1.3) 출발 직전: 알림 자리(top 290)에 숫자 3 · 2 · 1이 1 s씩(132/800, 고정폭 숫자), 0에서 숫자가 사라지고 start.
+## 예선·본선 같음(본선은 한 시뮬이라 두 차가 같은 순간에 풀린다). Enter·Ⓐ·Space = 건너뛰고 바로 출발, Esc·Ⓑ = 멈춤 메뉴
+## (계속 = 숫자를 3부터 다시). 일시정지 메뉴의 '설정'에서 끌 수 있다(Prefs countdown). 다시 달리기도 같은 숫자.
+## (4차 SPEC §1.4) 세션 끝: 알림 자리에 '끝' 1.0 s(show_end) 뒤 결과 화면(main).
 extends Control
 
+signal countdown_done
 signal camera_cycle
 signal layer_toggled(name: String, on: bool)
 signal exit_pressed
@@ -34,7 +39,11 @@ const LAYER_DEFAULTS := {"minimap": false, "lidar": false, "plan": true, "gauge"
 var stage_text := ""
 var input_enabled := true      # 다시 보기에서는 끔(재생 조작은 다시 보기 화면이 받는다)
 var _notice_until := -1.0
-var _pause_mode := ""          # "" | "menu" | "layers"
+var _pause_mode := ""          # "" | "menu" | "layers" | "settings"
+var _count_left := -1.0        # 출발 숫자 남은 초(< 0 = 세지 않음)
+var _count: Label
+var _settings_screen: Control
+var _settings_rows := {}
 
 var _hud: Control
 var _streak: Label
@@ -207,6 +216,15 @@ func _build() -> void:
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice.visible = false
 	add_child(_notice)
+	# 출발 숫자(4차 SPEC §1.3): 알림 자리, 132/800 고정폭 숫자
+	_count = Kit.label("", &"Score")
+	_count.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_count.offset_left = -300
+	_count.offset_right = 300
+	_count.offset_top = 290
+	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_count.visible = false
+	add_child(_count)
 	_banner = Kit.label("", &"Notice")
 	_banner.set_anchors_preset(Control.PRESET_CENTER)
 	_banner.offset_left = -500
@@ -232,7 +250,6 @@ func _build() -> void:
 	for it in [["resume", "계속"], ["restart", "다시 달리기"], ["layers", "표시"], ["settings", "설정"], ["exit", "나가기"]]:
 		var wb := Kit.word(it[1])
 		wb.set_meta("id", it[0])
-		wb.disabled = it[0] == "settings"
 		wb.pressed.connect(func(): _menu_pick(String(it[0])))
 		mc.add_child(wb)
 		_menu_items.append(wb)
@@ -275,6 +292,25 @@ func _build() -> void:
 	var lw := Kit.words(["뒤로"])
 	lc.add_child(lw)
 	Kit.word_button(lw, "뒤로").pressed.connect(func(): _show_pause("menu"))
+	# 설정(4차 SPEC §1.3): 출발 숫자 켬 / 끔(Prefs countdown, 기본 켬)
+	_settings_screen = Control.new()
+	_settings_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_settings_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_settings_screen.visible = false
+	add_child(_settings_screen)
+	Kit.veil(_settings_screen, 0.50)
+	Kit.title(_settings_screen, "설정")
+	var sc := Kit.column(_settings_screen, Kit.CONTENT_Y, 6)
+	var cr := Kit.value_row("countdown", "출발 숫자")
+	cr.click_acts = true
+	cr.stepped.connect(func(_k, _d): set_countdown_enabled(not countdown_enabled()))
+	cr.pressed.connect(func(): set_countdown_enabled(not countdown_enabled()))
+	sc.add_child(cr)
+	_settings_rows["countdown"] = cr
+	sc.add_child(Kit.gap(30))
+	var sw := Kit.words(["뒤로"])
+	sc.add_child(sw)
+	Kit.word_button(sw, "뒤로").pressed.connect(func(): _show_pause("menu"))
 	_apply_layers()
 
 
@@ -459,7 +495,54 @@ func _rebuild_race_laps() -> void:
 		_race_lap_rows.add_child(Kit.label("" if bool(e.clean) else "접촉 %d" % int(e.contacts), &"HudName"))
 
 
+# ------------------------------------------------------------------ 출발 숫자(4차 SPEC §1.3)
+func countdown_enabled() -> bool:
+	return bool(Prefs.get_value("countdown", true))
+
+
+func set_countdown_enabled(on: bool) -> void:
+	Prefs.set_value("countdown", on)
+	_apply_layers()
+
+
+## 출발 숫자를 시작한다(꺼져 있으면 곧바로 출발)
+func begin_countdown() -> void:
+	_build()
+	if not countdown_enabled():
+		_go_now()
+		return
+	_count_left = 3.0
+	_count.text = "3"
+	_count.visible = true
+
+
+func counting() -> bool:
+	return _count_left > 0.0
+
+
+func _go_now() -> void:
+	_count_left = -1.0
+	_count.visible = false
+	SimLink.command("start")
+	countdown_done.emit()
+
+
+## 세션 끝(4차 SPEC §1.4): 알림 자리에 '끝'
+func show_end(seconds: float = 1.0) -> void:
+	_count_left = -1.0
+	_count.visible = false
+	_notice.text = "끝"
+	_notice.visible = true
+	_notice_until = App.elapsed_s() + seconds
+
+
 func _process(dt: float) -> void:
+	if _count_left > 0.0 and _pause_mode == "":
+		_count_left -= dt
+		if _count_left <= 0.0:
+			_go_now()
+		else:
+			_count.text = str(int(ceil(_count_left)))
 	if _notice_until > 0.0 and App.elapsed_s() >= _notice_until:
 		_notice_until = -1.0
 		_notice.visible = false
@@ -596,6 +679,8 @@ func _apply_layers() -> void:
 		_top_left.visible = not race and _pause_mode != "layers"
 	_gauge_l.visible = bool(layers.gauge)
 	_gauge_r.visible = bool(layers.gauge)
+	if _settings_rows.has("countdown"):
+		(_settings_rows["countdown"] as ValueRow).set_value("켬" if countdown_enabled() else "끔")
 	for k in _layer_rows:
 		if k == "bev_heading":
 			(_layer_rows[k] as ValueRow).set_value("지도" if bev_heading == "map" else "차")
@@ -614,19 +699,24 @@ func _show_pause(mode: String) -> void:
 	_dim.visible = mode == "menu"
 	_menu.visible = mode == "menu"
 	_layers_screen.visible = mode == "layers"
+	_settings_screen.visible = mode == "settings"
 	_hud.modulate.a = 0.38 if mode == "menu" else 1.0
+	if _count != null:
+		_count.visible = mode == "" and _count_left > 0.0
 	if _rate != null:
 		_rate.text = ("%.2f×" % _last_rt) if _last_rt > 0.0 else "—"
 	if mode != "":
 		_notice.visible = false
 		_notice_until = -1.0
-	_top_left.visible = mode != "layers" and not race
+	_top_left.visible = not (mode in ["layers", "settings"]) and not race
 	if _race_box != null:
-		_race_box.visible = mode != "layers" and race
+		_race_box.visible = not (mode in ["layers", "settings"]) and race
 	if mode == "menu":
 		_menu_items[0].grab_focus()
 	elif mode == "layers":
 		(_layer_rows["minimap"] as Control).grab_focus()
+	elif mode == "settings":
+		(_settings_rows["countdown"] as Control).grab_focus()
 
 
 func _menu_pick(id: String) -> void:
@@ -637,7 +727,10 @@ func _menu_pick(id: String) -> void:
 			restart()
 		"layers":
 			_show_pause("layers")
+		"settings":
+			_show_pause("settings")
 		"exit":
+			_count_left = -1.0
 			_show_pause("")
 			exit_pressed.emit()
 
@@ -648,6 +741,16 @@ func pause_mode() -> String:
 
 func toggle_pause() -> void:
 	var s := String(_state.get("status", ""))
+	if _count_left > 0.0:
+		# 출발 숫자 중: 멈춤 메뉴 <-> 숫자를 3부터 다시(서버는 아직 ready)
+		if _pause_mode == "":
+			_show_pause("menu")
+		else:
+			_show_pause("")
+			_count_left = 3.0
+			_count.text = "3"
+			_count.visible = true
+		return
 	if s == "running":
 		SimLink.command("pause")
 	elif s in ["paused", "ready"]:
@@ -660,9 +763,10 @@ func restart() -> void:
 	_minimap.has_car_b = false
 	_rebuild_laps()
 	_minimap.contacts = []
+	_count_left = -1.0
 	_show_pause("")
 	SimLink.command("reset")
-	SimLink.command("start")
+	begin_countdown()
 
 
 func end_session() -> void:
@@ -680,7 +784,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 	# 마우스 오른쪽 누름 = Esc와 같음(달리는 중 = 일시정지, 메뉴 = 계속, 표시 = 메뉴로)
 	var rclick: bool = ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and \
 		(ev as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT
-	if _pause_mode == "layers":
+	if _pause_mode in ["layers", "settings"]:
 		if ev.is_action_pressed("ui_cancel") or rclick:
 			_show_pause("menu")
 			get_viewport().set_input_as_handled()
@@ -689,6 +793,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.is_action_pressed("ui_cancel") or ev.is_action_pressed("race_toggle") or rclick:
 			toggle_pause()
 			get_viewport().set_input_as_handled()
+		return
+	if _count_left > 0.0 and (ev.is_action_pressed("ui_accept") or ev.is_action_pressed("race_toggle")
+			or ev.is_action_pressed("ui_go")):
+		_go_now()                          # Enter·Ⓐ·Space: 남은 숫자를 건너뛰고 바로 출발
+		get_viewport().set_input_as_handled()
 		return
 	if ev.is_action_pressed("race_toggle") or ev.is_action_pressed("race_end") or ev.is_action_pressed("ui_cancel") or rclick:
 		toggle_pause()

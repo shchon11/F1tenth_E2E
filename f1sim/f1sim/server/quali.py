@@ -312,11 +312,12 @@ class QualiSession:
             if bl.get("kind") == "hyu_ws":
                 opts.setdefault("seed", self.seed)           # 위치 추정 오차 모형의 씨앗(본선 `race.baseline_ego`와 같음)
             ego = {"kind": bl.get("kind", "ftg"), "options": opts, "tuned": False}
+        from . import stages as ST
         if not os.path.isfile(ckpt):
-            raise SpecError(f"{driver['name']}: 저장 파일이 이 PC에 없습니다")
+            ST.step("driver_file")           # (4차 설계) 실패를 드라이버 줄에: 준비 화면이 '드라이버 · 불러오지 못함 · 파일'
+            raise SpecError(f"{driver['name']}: 저장 파일이 이 PC에 없습니다: {ckpt}")
         from .engine import Engine
         from . import cars as CARS
-        from . import stages as ST
         ST.step("car")                                         # (11-30) 단계 알림: 차 자료 -> 시뮬 설정 값
         self.car_cfg, self.car_rt = None, {"obs_delay": {}}
         if r["car"] is not None:

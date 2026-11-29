@@ -9,6 +9,8 @@
 ## 그 줄 값 뒤에 "함께 못 달림", 이유 문장은 아래 알림 줄에, 출발은 막는다. 장면에는 상대 출발선과 상대 차(반 바퀴 앞)가 보인다.
 ## (12-01 사용성) 값 줄은 눌러 고른 뒤에만 휠·끌기로 바뀐다(ValueRow). ‹ › 화살표는 바로 눌러도 된다. 마우스를 올리기만 하면
 ## 아무것도 바뀌지 않는다.
+## (4차 SPEC §1.2) 세션 준비: '출발'을 누르면 0.3 s 뒤 값 줄이 서버가 보내는 단계 줄로(PrepView), 위 가운데에 준비 시계.
+## 주 버튼은 사라지고 낱말은 '그만' 하나. 흐름(문턱·그만·실패·출발)은 main.gd가 정한다.
 extends Control
 
 signal go_pressed(spec: Dictionary)
@@ -44,6 +46,10 @@ var _confirm_blocked := false
 var _race_key := ""
 var race_check: Dictionary = {}
 var _race_msg := false
+## 세션 준비 표시(PrepView)와 그 상태
+var prep: PrepView
+var _prep_on := false
+var _col_tween: Tween
 
 
 func _ready() -> void:
@@ -51,6 +57,16 @@ func _ready() -> void:
 	%Back.pressed.connect(func(): back_pressed.emit())
 	SimLink.data_received.connect(_on_data)
 	_build_rows()
+	_build_prep()
+
+
+func _build_prep() -> void:
+	if prep != null:
+		return
+	prep = PrepView.new()
+	prep.name = "Prep"
+	add_child(prep)
+	prep._build()
 
 
 func _build_rows() -> void:
@@ -70,7 +86,60 @@ func set_message(text: String) -> void:
 
 
 func focus_default() -> void:
+	if _prep_on:
+		var t := prep.focus_target()
+		if t != null and t.is_visible_in_tree():
+			t.grab_focus()
+		return
 	%Go.grab_focus()
+
+
+# ------------------------------------------------------------------ 세션 준비(4차 SPEC §1.2)
+func prep_active() -> bool:
+	return _prep_on
+
+
+## '출발'을 누른 순간: 고른 값은 그대로 두고 입력을 막는다(문턱 0.3 s 동안 화면은 바뀌지 않음)
+func prep_begin(now: float) -> void:
+	_build_prep()
+	_prep_on = true
+	prep.begin(now)
+	if is_inside_tree():
+		var fo := get_viewport().gui_get_focus_owner()
+		if fo != null and is_ancestor_of(fo):
+			fo.release_focus()
+
+
+## 문턱을 넘음: 값 줄이 0.2 s에 단계 줄로 바뀌고 준비 시계가 나타난다
+func prep_show() -> void:
+	_build_prep()
+	prep.appear()
+	if _col_tween != null:
+		_col_tween.kill()
+	_col_tween = create_tween()
+	_col_tween.tween_property($Column, "modulate:a", 0.0, PrepView.FADE_S)
+	_col_tween.tween_callback(func(): $Column.visible = false)
+	%Message.visible = false
+	focus_default()
+
+
+## 준비가 끝나 출발로: 기둥이 0.2 s에 사라진다(main이 그 뒤 주행 화면으로)
+func prep_leave() -> void:
+	if prep.visible:
+		create_tween().tween_property(prep, "modulate:a", 0.0, PrepView.FADE_S)
+
+
+## 그만·뒤로·출발 뒤: 보통 준비 화면으로 되돌린다
+func prep_end() -> void:
+	_prep_on = false
+	if _col_tween != null:
+		_col_tween.kill()
+		_col_tween = null
+	if prep != null:
+		prep.hide_now()
+	$Column.visible = true
+	$Column.modulate.a = 1.0
+	%Message.visible = true
 
 
 # ------------------------------------------------------------------ 목록
@@ -322,6 +391,8 @@ func _ids(items: Array, only_available: bool = false) -> Array:
 
 
 func _on_step(key: String, d: int) -> void:
+	if _prep_on:
+		return
 	match key:
 		"course":
 			pick.course = _cycle(_ids(catalog.get("courses", [])), String(pick.course), d)
@@ -542,7 +613,7 @@ func choose(course_id: String, layout_id: String = "") -> void:
 
 
 func _on_go() -> void:
-	if %Go.disabled:
+	if %Go.disabled or _prep_on:
 		return
 	if blocked() and not _confirm_blocked:
 		_confirm_blocked = true
@@ -553,4 +624,6 @@ func _on_go() -> void:
 
 
 func primary_button() -> Button:
+	if _prep_on:
+		return prep.primary_button() if prep.failed() else null
 	return %Go

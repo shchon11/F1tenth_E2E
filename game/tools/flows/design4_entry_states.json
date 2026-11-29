@@ -1,0 +1,194 @@
+[
+ {
+  "wait_screen": "main",
+  "then": 3.0
+ },
+ {
+  "screen": "setup",
+  "then": 1.5
+ },
+ {
+  "spec": {
+   "course": "kr26-hall",
+   "driver": "scan31b-u475",
+   "rules": "kr-event-quali",
+   "exec": "real",
+   "boxes": {
+    "source": "random",
+    "seed": 1,
+    "count": 3
+   },
+   "duration_s": 60,
+   "remove_at_s": 30
+  },
+  "then": 3.0
+ },
+ {
+  "shot": "e00_setup"
+ },
+ {
+  "press": "출발",
+  "then": 0.05
+ },
+ {
+  "shot": "e00b_within_threshold",
+  "then": 0.0
+ },
+ {
+  "probe": "e00b_within_threshold",
+  "then": 0.6
+ },
+ {
+  "shot": "e01_prep_early",
+  "then": 0.0
+ },
+ {
+  "probe": "e01_prep_early",
+  "then": 1.2
+ },
+ {
+  "shot": "e02_prep_mid"
+ },
+ {
+  "wait_screen": "live",
+  "then": 1.3
+ },
+ {
+  "shot": "e03_count"
+ },
+ {
+  "sleep": 2.5
+ },
+ {
+  "shot": "e03b_running"
+ },
+ {
+  "wait_status": "finished",
+  "then": 0.2
+ },
+ {
+  "shot": "e05_end"
+ },
+ {
+  "wait_screen": "result",
+  "then": 2.5
+ },
+ {
+  "shot": "e06_result"
+ },
+ {
+  "press": "다시 달리기",
+  "then": 0.05
+ },
+ {
+  "shot": "e07_again_within_threshold",
+  "then": 0.7
+ },
+ {
+  "shot": "e07b_again_prep"
+ },
+ {
+  "wait_screen": "live",
+  "then": 0.6
+ },
+ {
+  "key": "Escape",
+  "then": 0.5
+ },
+ {
+  "shot": "e08_count_pause",
+  "then": 0.0
+ },
+ {
+  "probe": "e08_count_pause"
+ },
+ {
+  "key": "Escape",
+  "then": 1.4
+ },
+ {
+  "shot": "e08b_count_resumed"
+ },
+ {
+  "key": "Escape",
+  "then": 0.5
+ },
+ {
+  "press": "설정",
+  "then": 0.6
+ },
+ {
+  "shot": "e08c_settings"
+ },
+ {
+  "key": "Escape",
+  "then": 0.4
+ },
+ {
+  "press": "나가기",
+  "then": 1.0
+ },
+ {
+  "wait_screen": "result",
+  "then": 2.0
+ },
+ {
+  "screen": "setup",
+  "then": 1.5
+ },
+ {
+  "spec": {
+   "boxes": {
+    "source": "none",
+    "count": 3
+   }
+  },
+  "then": 2.0
+ },
+ {
+  "press": "출발",
+  "then": 0.9
+ },
+ {
+  "shot": "e10_cancel_before"
+ },
+ {
+  "press": "그만",
+  "then": 0.7
+ },
+ {
+  "shot": "e10_cancel_after",
+  "then": 0.0
+ },
+ {
+  "probe": "e10_cancel_after"
+ },
+ {
+  "sleep": 6.0
+ },
+ {
+  "shot": "e10_cancel_later",
+  "then": 0.0
+ },
+ {
+  "probe": "e10_cancel_later"
+ },
+ {
+  "press": "출발",
+  "then": 0.05
+ },
+ {
+  "wait_screen": "live",
+  "then": 1.3
+ },
+ {
+  "shot": "e11_after_cancel_count",
+  "then": 0.0
+ },
+ {
+  "probe": "e11_after_cancel_count"
+ },
+ {
+  "quit": true
+ }
+]

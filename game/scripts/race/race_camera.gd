@@ -12,7 +12,12 @@ extends Camera3D
 const MODES := ["follow", "chase", "bev", "full"]   # 주행 중 순환(C): 따라가기 → 추격 → BEV → 전체
 ## (M7-A 본선) 차가 둘이면 따라가기 다음에 '상대 따라가기'(rival: 따라가기와 같은 구도로 상대 차를 따라감)
 const MODES_RACE := ["follow", "rival", "chase", "bev", "full"]
-const MENU_MODES := ["show", "overview", "low", "top", "plan", "result", "wheel", "garage", "garage_steer", "garage_sensor", "chase_old"]
+const MENU_MODES := ["show", "overview", "low", "top", "plan", "result", "wheel", "garage", "garage_steer", "garage_sensor", "chase_old",
+	"prep"]
+# prep(4차 SPEC §1.2): 세션 준비 동안 지금 자리에서 출발선의 차 뒤 자리(추격의 자리)까지 준비 시간 내내 한 번에 내려온다.
+# 걸리는 시간 = 지난번 준비 시간(없으면 20 s). 끝 20 %는 차 둘레를 초당 4°로 돌아 차 뒤에 닿는다(시간을 넘기면 계속 돈다).
+# 준비가 끝나면 주행 카메라로 0.8 s(set_mode의 blend_s), 그만이면 조감으로 0.4 s. 실패하면 그 자리에 선다(prep_hold).
+const PREP_ORBIT_DEG_S := 4.0
 # 차고(round3 10~12): garage = 차 앞 3/4(차만), garage_steer = 앞 낮게(앞바퀴), garage_sensor = 뒤 위(바닥의 LiDAR 시야)
 # wheel: 확인용(자동 흐름의 {"camera": "wheel"}). 차 옆 0.8 m, 바퀴 높이에서 차에 붙어 따라간다(지연 없음) -> 연속 캡처에서
 # 바퀴 굴림·조향·차체 기울기만 움직여 보인다.
@@ -71,6 +76,12 @@ var _look := Vector3.ZERO           # 저역 통과한 앞보기 오프셋
 var _heading := 0.0                 # 추격의 저역 통과 진행 방향(Godot rotation.y 기준)
 var _snap := true                   # 다음 프레임에 상태를 목표로 바로 맞춤
 var _blend_t := 1.0
+var _blend_dur := BLEND_S
+var prep_T := 20.0
+var prep_t0 := 0.0
+var prep_hold := false
+var _prep_from := Transform3D()
+var _prep_from_fov := 40.0
 var _from := Transform3D()
 var _from_fov := 50.0
 var _prev_target_focus := Vector3.ZERO
@@ -91,10 +102,15 @@ func set_track_rect(r: Rect2) -> void:
 	_snap = true
 
 
-func set_mode(m: String, instant: bool = false) -> void:
+func set_mode(m: String, instant: bool = false, blend_s: float = BLEND_S) -> void:
 	var nm := m if (m in MODES or m in MENU_MODES or (m == "rival" and rival_ok)) else "follow"
 	var was := mode
+	if nm == "prep":
+		if was != "prep":
+			begin_prep(prep_T)
+		return
 	mode = nm
+	_blend_dur = maxf(blend_s, 0.01)
 	if follow_main != null:
 		follow = follow_rival if (nm == "rival" and follow_rival != null) else follow_main
 	if instant or not is_inside_tree() or projection == PROJECTION_ORTHOGONAL or nm in ["top", "plan", "bev"]:
@@ -109,6 +125,34 @@ func set_mode(m: String, instant: bool = false) -> void:
 	if nm == "result" and was != nm:
 		orbit_yaw = 0.9
 	_apply_static()
+
+
+## 세션 준비 카메라를 지금 자리에서 시작한다(T = 지난번 준비 시간)
+func begin_prep(T: float) -> void:
+	_prep_from = global_transform
+	_prep_from_fov = fov
+	prep_t0 = App.elapsed_s()
+	prep_T = maxf(T, 1.0)
+	prep_hold = false
+	mode = "prep"
+	_blend_t = 1.0
+	projection = PROJECTION_PERSPECTIVE
+
+
+func set_prep_T(T: float) -> void:
+	prep_T = maxf(T, 1.0)
+
+
+## 차 둘레 자리: theta = 0이면 차 뒤(추격 카메라의 자리), +면 차 왼쪽으로 돈다
+func _prep_pose(theta: float) -> Transform3D:
+	var car := follow.global_transform if follow else Transform3D(Basis(), _car_pos())
+	var fwd := Vector3(car.basis.x.x, 0.0, car.basis.x.z).normalized()
+	if fwd.length() < 0.5:
+		fwd = Vector3(1, 0, 0)
+	var side := Vector3(-fwd.z, 0.0, fwd.x)
+	var dir := -fwd * cos(theta) + side * sin(theta)
+	var eye := car.origin + dir * CH_BACK + Vector3.UP * CH_UP
+	return Transform3D(Basis(), eye).looking_at(car.origin - dir * CH_LOOK, Vector3.UP)
 
 
 func set_bev_span(v: float) -> void:
@@ -310,6 +354,9 @@ func _car_vel() -> Vector3:
 func _process(dt: float) -> void:
 	if mode in ["top", "plan"]:
 		return
+	if mode == "prep":
+		_process_prep()
+		return
 	dt = clampf(dt, 0.0, 0.1)
 	var target: Transform3D
 	var tfov := FOLLOW_FOV
@@ -449,7 +496,7 @@ func _process(dt: float) -> void:
 			far = 80.0
 	_snap = false
 	if _blend_t < 1.0:
-		_blend_t = minf(1.0, _blend_t + dt / BLEND_S)
+		_blend_t = minf(1.0, _blend_t + dt / _blend_dur)
 		var k := smoothstep(0.0, 1.0, _blend_t)
 		var q := _from.basis.get_rotation_quaternion().slerp(target.basis.get_rotation_quaternion(), k)
 		global_transform = Transform3D(Basis(q), _from.origin.lerp(target.origin, k))
@@ -457,3 +504,38 @@ func _process(dt: float) -> void:
 	else:
 		global_transform = target
 		fov = tfov
+
+
+func _process_prep() -> void:
+	if prep_hold:
+		return
+	var e := App.elapsed_s() - prep_t0
+	var rate := deg_to_rad(PREP_ORBIT_DEG_S)
+	var t_down := 0.8 * prep_T
+	if e < t_down:
+		# 눈 자리와 보는 점을 함께 옮긴다(보는 점: 처음 구도가 바닥에서 보던 점 -> 차 앞). 회전만 보간하면 내려오는 동안
+		# 코스가 화면 구석으로 쏠렸다(11-30 캡처)
+		var k := smoothstep(0.0, 1.0, e / t_down)
+		var goal_th := -0.2 * prep_T * rate
+		var goal_tf := _prep_pose(goal_th)
+		var car := follow.global_transform.origin if follow else _car_pos()
+		var fwd0 := -_prep_from.basis.z
+		var look0 := _prep_from.origin + fwd0 * 10.0
+		if fwd0.y < -0.05:
+			look0 = _prep_from.origin + fwd0 * (_prep_from.origin.y / -fwd0.y)
+		var look1 := goal_tf.origin + (-goal_tf.basis.z) * (CH_BACK + CH_LOOK)
+		var eye := _prep_from.origin.lerp(goal_tf.origin, k)
+		# 낮은 자리에서 시작하면(결과 화면의 차 옆) 코스를 가로질러 호스를 뚫고 가지 않게 위로 둥글게 넘어간다
+		var lift := maxf(0.0, 0.35 * _prep_from.origin.distance_to(goal_tf.origin) - _prep_from.origin.y)
+		eye.y += sin(PI * k) * lift
+		var look := look0.lerp(look1, smoothstep(0.0, 1.0, minf(1.0, e / t_down * 1.25)))
+		if eye.distance_to(look) < 0.05:
+			look = car
+		global_transform = Transform3D(Basis(), eye).looking_at(look, Vector3.UP)
+		fov = lerpf(_prep_from_fov, CH_FOV, k)
+		near = lerpf(0.1, 0.03, k)
+	else:
+		global_transform = _prep_pose((e - prep_T) * rate)
+		fov = CH_FOV
+		near = 0.03
+	far = maxf(200.0, maxf(track_rect.size.x, track_rect.size.y) * 5.0)

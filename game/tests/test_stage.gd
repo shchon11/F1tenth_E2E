@@ -1,6 +1,6 @@
 extends TestCase
 ## 준비 단계 알림(11-30, 서버 stages.py): SimLink가 새 stage 메시지(job·id·code·stage·row·value·state·t·ratio·last_dt ...)를
-## 오류 없이 받아 그대로 넘기고(stage_received), 일 종류마다 마지막 메시지를 들고 있는지. 화면은 아직 이것을 그리지 않는다.
+## 오류 없이 받아 그대로 넘기고(stage_received), 일 종류마다 마지막 메시지를 들고 있는지. 화면(준비 표시)은 test_prep.gd.
 
 
 func _payload(m: Dictionary) -> PackedByteArray:

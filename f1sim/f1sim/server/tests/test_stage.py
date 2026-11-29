@@ -44,6 +44,7 @@ def test_job_order_and_fields(tmp_path):
         ("boxes", "progress"), ("boxes", "end"), ("job", "end")]
     assert all(m["job"] == "session" and m["id"] == job.id and m["gen"] == 3 for m in ms)
     assert ms[0]["stage"] == "세션 준비" and ms[0]["expect"] == []
+    assert ms[0]["values"] == {"코스": "IFAC 2026"}          # 일 시작에 아는 줄 값(아직 오지 않은 줄도 이름을 보이게)
     c = ms[1]
     assert c["stage"] == "코스 지도 읽기" and c["row"] == "코스" and c["value"] == "IFAC 2026" and "last_dt" not in c
     assert ms[4]["value"] == "3개" and ms[5]["ratio"] == 0.5 and ms[5]["note"] == "반"
@@ -262,6 +263,8 @@ def test_server_session_job(srv):
     codes = [m["code"] for m in ms if m["state"] == "start"]
     assert codes == ["job", "spec", "course", "boxes", "import", "sim", "graph", "geometry", "send"]
     assert ms[0]["gen"] == srv.gen and ms[0]["stage"] == "세션 준비"
+    v0 = ms[0]["values"]                                        # 준비 화면 줄 값: 코스·드라이버·차·시뮬(실행 방식)
+    assert v0["코스"] == srv.lib.courses[0]["name"] and v0["시뮬"] == "실차 방식" and v0.get("드라이버")
     assert ms[-1]["code"] == "job" and ms[-1]["state"] == "end" and ms[-1]["ok"] is True
     assert any(m.get("value") == "없음" for m in ms if m.get("row") == "상자")
     assert any(m.get("value") == srv.lib.courses[0]["name"] for m in ms if m.get("row") == "코스")

@@ -346,7 +346,10 @@ class RaceSession(QualiSession):
         else:
             ckpt = os.path.expanduser(self.drivers[0].get("host_checkpoint") or "")
         if not os.path.isfile(ckpt):
-            raise SpecError(f"{self.drivers[self.policy_rows[0] if self.policy_rows else 0]['name']}: 저장 파일이 이 PC에 없습니다")
+            from . import stages as ST
+            ST.step("driver_file")           # (4차 설계) 실패를 드라이버 줄에(준비 화면)
+            raise SpecError(f"{self.drivers[self.policy_rows[0] if self.policy_rows else 0]['name']}: "
+                            f"저장 파일이 이 PC에 없습니다: {ckpt}")
         # (11-30) 세션 이름과 씨앗은 세션을 만들기 전에(예선과 같은 원칙: `quali.session_seed`). 씨앗 하나에서 시뮬 난수,
         # 차마다의 스캔 모형·관측 지연(씨앗 + 7 x 행), HYU_WS 위치 추정 오차(씨앗 + 7 x 행)
         self.id = time.strftime("%Y%m%d-%H%M%S") + f"-h2h-{self.drivers[0]['id']}-{self.drivers[1]['id']}"
