@@ -66,7 +66,14 @@ F1SIM_EXAM_ALL_BOXES=1 (11-25, line3): 모든 세션에 은행 배치를 차례�
 배운 checkpoint는 F1SIM_EXAM_WORLD로 그 세계를 줌)의 상자 하나를 세션 i마다 b = i % 3 (0 = L, 1 = R, 2 = 없음) 자리에 깔고 치우지 않음
 -> 세션 192개(환경 384) = b마다 64개. 고정 시드. 결정마다 plan·기억(_mem.npz)·plan 입력(_plan.npz)을 늘 남기고, 기록에 tm_b(세션마다 b),
 tm_L / tm_R(자리), tm_p를 더함. 분석은 tmaze_measure.py.
-plan_rl --contact-cond로 배운 checkpoint: 상태 마지막 입력 log(c), c = F1SIM_CONTACT_COND(없으면 LO·HI의 기하평균); 기록의 cond에 세션마다 c."""
+plan_rl --contact-cond로 배운 checkpoint: 상태 마지막 입력 log(c), c = F1SIM_CONTACT_COND(없으면 LO·HI의 기하평균); 기록의 cond에 세션마다 c.
+상자 개수 "rules_ifac2026" (11-30, IFAC 2026 공식 예선 규칙 그대로; 규칙·해석·심판은 rules_ifac2026.py): 줄 시험(line3)의 세계·은행에서
+세션마다 Q1(상자 없음, 최대 240 s, 무효 아닌 연속 3바퀴면 끝) -> 완충 바퀴(상자 2개를 차가 지나간 자리부터 깖) -> Q2(상자 2개, 최대
+240 s, 어떤 세기로든 상자에 닿으면 바퀴 수가 0으로) -> 완충 바퀴(지나간 자리부터 치움) -> Q3(상자 없음, 60 s, 가장 빠른 랩). Q1·Q2에
+실패하면 그 세션은 끝. 모든 차가 출발선 0.6 m 뒤에 서서 출발. Q2의 상자 2개 = 줄 시험 은행(exam3) 배치의 상자 3개 중 2개로, 규칙의
+크기(0.5 m 미만)·간격(발자국 사이 1 m 이상)·통로(0.5 m 이상)를 지키는 조합만, 세션마다 다른 조합(고정 시드로 섞음). 모든 세션이
+끝나면 멈춤 -> 초 인자는 상한(규칙 전부 = 600 권장), 치우는 시각 인자는 안 씀. 기록에 rules_* (단계, 상자 자리, 검사 결과)를 더함;
+채점은 docs/pm/rules-exam-2026-11-30/rules_score.py (같은 심판을 기록에 다시 돌리고 단계 변화가 같은지 확인)."""
 import os, sys, json, argparse, hashlib, time
 os.environ["F1SIM_NO_STAGGER"] = "1"      # whole episodes: no staggered first-episode restarts (11-10)
 os.environ.pop("F1SIM_WORLD_TRACKS", None)
@@ -214,13 +221,17 @@ BANK = exam_bank(WORLD)
 # layout on the line three good checkpoints drive on the empty track, the layouts together covering the lap evenly), and every box
 # race its own layout, in order -- drawn at random, 56 races from 56 layouts would repeat some and miss others
 LINE3 = count == "line3"
-if LINE3:
+# (11-30) the official qualifier as it is run (rules_ifac2026.py): the line exam's world and bank, its own stages and boxes
+RULES = count == "rules_ifac2026"
+if LINE3 or RULES:
     # (11-23) a world names its own line exam ("exam3" = exam2's design on the bag-scan map with real-size boxes; its
     # "exam_bank" is that bank itself, so the exam1 -> exam2 rename below does nothing there)
     EXAM = str(json.load(open(WORLD)).get("exam_name") or "exam2")
     BANK = BANK.replace("prop_banks_exam1", "prop_banks_exam2")
     assert os.path.isdir(BANK), BANK
-if LINE3 and json.load(open(WORLD)).get("solo_world"):
+    if RULES:
+        EXAM = EXAM + "+rules_ifac2026"
+if (LINE3 or RULES) and json.load(open(WORLD)).get("solo_world"):
     # (11-24) a race world's line exam (exam3) is its solo world's, exactly (the seat empty, the same grid and draws as the
     # qualifier's exam3): the race world names it
     WORLD = os.path.join(os.path.dirname(WORLD), str(json.load(open(WORLD))["solo_world"]))
@@ -259,13 +270,13 @@ if getattr(a, "stage", "race") != "race":
 a.envs, a.seed, a.device = n_env, SEED, dev.type
 a.episode_s = secs + 5.0                                   # one episode per car: no respawn inside the session
 a.warps, a.track_scales = 0, None                          # the real map only
-a.prop_bank, a.prop_count = ("" if TMAZE else BANK), ("fixed" if (LINE3 or RACE4 or TMAZE) else count)
+a.prop_bank, a.prop_count = ("" if TMAZE else BANK), ("fixed" if (LINE3 or RACE4 or TMAZE or RULES) else count)
 if OPP_SLOT:
     a.opp_slot = OPP_SLOT                                   # merged over the training world's slot (`state_rl.build_env`)
 if mode == "map":
     a.plan_format, a.repeat = "tw", 4
 torch.manual_seed(SEED)
-_extra = dict({"spawn_speed_max": 0.0} if REST else {}, **({"procedural_raceline_corridor": "on"} if CORRIDOR else {}))
+_extra = dict({"spawn_speed_max": 0.0} if (REST or RULES) else {}, **({"procedural_raceline_corridor": "on"} if CORRIDOR else {}))
 env = SR.build_env(a, dev, extra=_extra or None)
 lim = PS.Limits.from_nominal(env.tracker.nominal, env.tracker.map.lut, M.GRIP_LEVELS.index(1.0), dev)
 if mode == "ideal":
@@ -289,6 +300,21 @@ if RACE4:
     h4 = 0.5 * float(env.sim.track.length.min())
     env.spawn_gap_race = torch.where(c_start == 0, torch.full((G4,), h4, device=dev), torch.full((G4,), 5.0, device=dev))
     print(f"[exam4] 경주 {G4}개 = 조건 16가지 x {G4 // 16}: 출발(반 바퀴 {h4:.1f} m / 5 m 뒤) x 상대 페이스 {C_PACES} x 상자(줄 위 3개 / 없음)", flush=True)
+if RULES:
+    # every car starts standing RULES_BACK m behind the start line, on the lap's line through it, facing along the lap (the
+    # qualifier starts at the line; the 120 s exam's spawns all over the lap put some cars nose-on in a corner)
+    RULES_BACK = 0.6
+    _sim_reset = env.sim.reset
+
+    def _reset_at_line(ids, poses, speed, *a_, **k_):
+        m_ = env.learner[ids]
+        if bool(m_.any()):
+            tid_ = env.sim.tid[ids][m_]
+            xy_, yaw_ = env.sim.track.pose_at_s((env.sim.track.length[tid_] - RULES_BACK).float(), tid_)
+            poses[m_] = torch.cat([xy_, yaw_[:, None]], 1).to(poses.dtype)       # in place: the caller reads them on
+            speed[m_] = 0.0
+        return _sim_reset(ids, poses, speed, *a_, **k_)
+    env.sim.reset = _reset_at_line
 env.reset(seed=SEED)
 lid = env.learner_ids; Bl = int(lid.numel())
 follower = None
@@ -435,6 +461,81 @@ if TMAZE:
     _nk = (po.p_sid[rl_t] >= 0).sum(1)
     print(f"[tmaze] 세션 {G_t}개: L {int((tm_b == 0).sum())} / R {int((tm_b == 1).sum())} / 없음 {int((tm_b == 2).sum())}, 상자 수 "
           f"{[int(_nk[tm_b == k_].max()) for k_ in range(3)]}, L {TM['L']} R {TM['R']}, 치우지 않음", flush=True)
+if RULES:
+    # Q1 runs on an empty track: every slot of every row dead. Each race's Q2 pair: two of a line-exam layout's three boxes,
+    # only the pairs inside the rule's size / gap / passage (`rules_ifac2026.check_layout`), shuffled with the seed, race i
+    # the i-th (all different while there are as many pairs as races)
+    import rules_ifac2026 as RU
+    G_r = env.B // env.M
+    rl_r = torch.arange(G_r, device=dev) * env.M
+    assert torch.equal(rl_r, lid), "rules_ifac2026: the learner is expected in the first seat of every race"
+    rows_r = torch.cat([rl_r[:, None], env.sim.other_idx[rl_r]], 1) if env.M > 1 else rl_r[:, None]
+    po.p_sid[:] = -1; po.p_zhi[:] = po.p_zlo - 1.0; po.p_mass[:] = 0.0; po.p_vel[:] = 0.0
+    t_r = int(env.sim.tid[lid[0]])
+    assert bool((env.sim.tid[lid] == t_r).all()), "rules_ifac2026: one map"
+    _fpc = {}
+
+    def _fp(sid_):
+        if sid_ not in _fpc:
+            sh = po.shapes[sid_]
+            _fpc[sid_] = np.asarray(_props.build(sh.style, seed=0, **dict(sh.dims)).envelope.footprint, np.float64)
+        return _fpc[sid_]
+
+    def _free(pts_):
+        p_ = torch.as_tensor(pts_, dtype=torch.float32, device=dev)
+        return (env.sim.track.sample_edt(p_, torch.full((p_.shape[0],), t_r, device=dev)) > 0.0).cpu().numpy()
+    _bs, _bp = po.b_sid[t_r].cpu().numpy(), po.b_pose[t_r].cpu().numpy().astype(np.float64)
+    cands, n_fail = [], {"size": 0, "gap": 0, "passage": 0}
+    for k_ in range(int(po.b_n[t_r])):
+        js = [j_ for j_ in range(_bs.shape[1]) if _bs[k_, j_] >= 0]
+        for i1 in range(len(js)):
+            for i2 in range(i1 + 1, len(js)):
+                pair = (js[i1], js[i2])
+                polys = [RU.footprint_world(_fp(int(_bs[k_, j_])), _bp[k_, j_]) for j_ in pair]
+                ctr = torch.as_tensor(np.stack([P_.mean(0) for P_ in polys]), dtype=torch.float32, device=dev)
+                tg_, kn_ = pr.goal.downhill(ctr, torch.full((2,), t_r, device=dev))
+                assert bool(kn_.all()), f"rules_ifac2026: no along-track direction at layout {k_} boxes {pair}"
+                chk = RU.check_layout(polys, tg_.cpu().numpy().astype(np.float64), _free)
+                if chk["ok"]:
+                    cands.append((k_, pair, chk))
+                else:
+                    n_fail["size"] += int(max(chk["sides"]) >= RU.BOX_MAX_SIDE)
+                    n_fail["gap"] += int(chk["gap"] < RU.BOX_GAP_MIN)
+                    n_fail["passage"] += int(chk["passage"] < RU.PASSAGE_MIN)
+    assert cands, "rules_ifac2026: no pair of the bank's boxes meets the rule"
+    _perm = np.random.default_rng(SEED).permutation(len(cands))
+    pick = [cands[_perm[i % len(cands)]] for i in range(G_r)]
+    q2_sid = torch.tensor([[int(_bs[k_, j_]) for j_ in pr_] for k_, pr_, _ in pick], dtype=torch.long, device=dev)      # (G, 2)
+    q2_pose = torch.tensor(np.stack([[_bp[k_, j_] for j_ in pr_] for k_, pr_, _ in pick]), dtype=torch.float32, device=dev)
+    q2_xy = np.stack([[RU.footprint_world(_fp(int(_bs[k_, j_])), _bp[k_, j_]).mean(0) for j_ in pr_] for k_, pr_, _ in pick])
+    _rb = pr.goal.remaining(torch.as_tensor(q2_xy.reshape(-1, 2), dtype=torch.float32, device=dev),
+                            torch.full((2 * G_r,), t_r, device=dev)).float().cpu().numpy().astype(np.float64).reshape(G_r, 2)
+    assert np.isfinite(_rb).all(), "rules_ifac2026: a box centre off the walls-only field"
+    L_r = float(pr.goal.lap[t_r])
+    rules_box_s = L_r - _rb                                 # [m] along the lap from the start line
+    rules_box_xy = q2_xy
+    rules_check = [dict(layout=int(k_), pair=list(pr_), **{q_: v_ for q_, v_ in c_.items()}) for k_, pr_, c_ in pick]
+    print(f"[rules] {RU.RULES}: Q2 상자 조합 {len(cands)}개가 규칙 안 (크기 {n_fail['size']} · 간격 {n_fail['gap']} · 통로 "
+          f"{n_fail['passage']}개 조합 탈락), 세션 {G_r}개에 {len(set(i_ for i_ in _perm[:G_r]))}가지; 통로 최소 "
+          f"{min(c_['passage'] for _, _, c_ in pick):.2f} m, 간격 최소 {min(c_['gap'] for _, _, c_ in pick):.2f} m, 변 최대 "
+          f"{max(max(c_['sides']) for _, _, c_ in pick):.2f} m", flush=True)
+
+    def rules_put(races_, c_):
+        """put Q2 box c_ of these races down (every car of the race), slot c_"""
+        rows_ = rows_r[races_].reshape(-1)
+        src_ = races_.repeat_interleave(rows_r.shape[1])
+        s_ = q2_sid[src_, c_]
+        po.p_sid[rows_, c_] = s_; po.p_poses[rows_, c_] = q2_pose[src_, c_]
+        po.p_n[rows_, c_] = po.sh_n[s_]; po.p_d[rows_, c_] = po.sh_d[s_]
+        po.p_zlo[rows_, c_] = po.sh_z0[s_]; po.p_zhi[rows_, c_] = po.sh_z1[s_]
+        po.p_mass[rows_, c_] = po.sh_mass[s_]; po.p_vel[rows_, c_] = 0.0
+
+    def rules_kill(races_, c_):
+        """pick box slot c_ of these races up (a dead slot, as `PropRemoval`)"""
+        rows_ = rows_r[races_].reshape(-1)
+        po.p_sid[rows_, c_] = -1; po.p_zhi[rows_, c_] = po.p_zlo[rows_, c_] - 1.0
+        po.p_mass[rows_, c_] = 0.0; po.p_vel[rows_, c_] = 0.0
+    rules_ref = None
 if NUDGE:
     assert TMAZE, "F1SIM_EXAM_NUDGE: the tmaze exam only"
     _ctr = lambda v_: np.asarray(v_, float).reshape(-1, 4)[:, :2].mean(0)
@@ -504,7 +605,7 @@ if NUDGE:
             cap_ = torch.where(win, torch.full_like(v_hat_in, nd_cap), torch.full_like(v_hat_in, float("inf")))
         p_ = PS.roll(a_, v_hat_in.detach().clamp(-PS.V_REV, PS.V_FWD), cmd_d_in, lim, cap_)
         return win, p_, torch.atanh(a_.clamp(-0.999999, 0.999999))
-remover = (SR.PropRemoval(env, 1.0, rm_t, rm_t, seed=SEED) if (po is not None and not TMAZE) else None)
+remover = (SR.PropRemoval(env, 1.0, rm_t, rm_t, seed=SEED) if (po is not None and not TMAZE and not RULES) else None)
 KNOWN = bool(VIRT) or bool(TARGET)
 if KNOWN:
     v_seen = torch.zeros(Bl, po.C, dtype=torch.bool, device=dev)    # passed at least once this session
@@ -663,6 +764,8 @@ R = {k: [] for k in ("st", "op", "on", "pl", "rs", "cnt", "ocnt", "held", "sid",
                      "rem", "orem")}
 if RACE4:
     R["cfault"] = []                                        # car contact onsets this decision that the env's rule puts on us
+if RULES:
+    R["stage"] = []                                         # (11-30) the referee's stage after each decision
 TWO = getattr(actor, "branches", 1) == 2
 if NUDGE:
     R["nudge"] = []                                         # (11-27) rows driving the nudged plan this decision
@@ -741,7 +844,13 @@ if SAVE_VALUE:
         return pv
 t0 = time.time()
 for kd in range(T):
+    if RULES and rules_ref is not None and bool((rules_ref.stage == RU.DONE).all()):
+        print(f"  [rules] 모든 세션이 끝남: {kd * PS.DT:.1f} s", flush=True)
+        break
     snap()
+    if RULES and rules_ref is None:                         # the referee starts from the first snap
+        rules_ref = RU.Referee(Bl, float(pr.goal.lap[t_r]), PS.DT, R["st"][0][:, :2].numpy(), R["rem"][0].numpy(),
+                               schedule="rules", box_s=rules_box_s, box_xy=rules_box_xy)
     st = env.sim.state[lid].clone()
     if not SLIP:
         R["vy"].append(st[:, dyn.IVY].float().cpu())
@@ -1015,6 +1124,27 @@ for kd in range(T):
     cf = env.sim.contact_frame()
     R["cnt"].append(cf[lid].float()[:, I_CNT].cpu()); R["ocnt"].append(cf[others].float()[:, I_CNT].cpu())
     R["held"].append(cf[lid].float()[:, [i_hk, i_hx, i_hy, i_hs]].cpu())
+    if RULES:
+        # the referee reads what the next snap records (the same tensors), then the buffer laps' boxes go down / come up
+        _xy = env.sim.state[lid, :2].float().cpu()
+        _rm = pr.goal.remaining(env.sim.state[lid, :2].float(), env.sim.tid[lid]).float().cpu()
+        _pl, _rv = rules_ref.step(_xy.numpy(), _rm.numpy(), R["lap"][-1].numpy(), R["cnt"][-1].numpy(),
+                                  R["held"][-1][:, 0].numpy(), R["rs"][-1].numpy())
+        for c_ in range(_pl.shape[1]):
+            if _pl[:, c_].any():
+                rules_put(torch.as_tensor(np.nonzero(_pl[:, c_])[0], device=dev), c_)
+            if _rv[:, c_].any():
+                rules_kill(torch.as_tensor(np.nonzero(_rv[:, c_])[0], device=dev), c_)
+        if bool(restarted.any()):
+            # a restarted race got a fresh draw from the env's own bank: back to the referee's boxes (a restart is a
+            # human hand anyway, the referee has failed the session's full autonomy)
+            for c_ in range(po.C):
+                rules_kill(torch.nonzero(restarted)[:, 0], c_)
+            for c_ in range(_pl.shape[1]):
+                up_ = restarted.cpu().numpy() & rules_ref.placed[:, c_] & ~rules_ref.removed[:, c_]
+                if up_.any():
+                    rules_put(torch.as_tensor(np.nonzero(up_)[0], device=dev), c_)
+        R["stage"].append(torch.from_numpy(rules_ref.stage.copy()))
     if kd in (9, 99) or (kd + 1) % 300 == 0:
         print(f"  {(kd + 1) * PS.DT:5.1f} s / {secs:g} s ({time.time() - t0:.0f} s)", flush=True)
 snap()
@@ -1035,6 +1165,22 @@ D.update(edt=trk.edt.float().cpu().numpy(), t_off=trk.t_off.cpu().numpy(), t_H=t
          lidar_mount_x=np.array(_mx), lat_margin=np.array(float(_mg) if _mg is not None else 1.0), opp_slot=np.array(OPP_SLOT), start_rest=np.array(REST), half_lap=np.array(HALF))
 if RACE4:
     D.update(R_c, ref=np.array(REF), per=np.array(PER))
+if RULES:
+    # the referee's inputs the scorer needs to replay it (rules_score.py), its stages, and the boxes it was given
+    D["rules_stage"] = D.pop("stage")
+    D.update(rules=np.array(RU.RULES), rules_box_s=rules_box_s, rules_box_xy=rules_box_xy,
+             rules_layout=np.array([k_ for k_, _, _ in pick]), rules_pair=np.array([list(p_) for _, p_, _ in pick]),
+             rules_q2_sid=q2_sid.cpu().numpy(), rules_q2_pose=q2_pose.cpu().numpy(), rules_stage_s=np.array(RU.STAGE_S),
+             rules_q3_s=np.array(RU.Q3_S), rules_start_back=np.array(RULES_BACK),
+             rules_check=np.array(json.dumps(rules_check)), rules_candidates=np.array(len(cands)),
+             rules_placed=rules_ref.placed, rules_removed=rules_ref.removed)
+    for sid_ in sorted({int(s_) for s_ in q2_sid.reshape(-1).tolist()}):   # every Q2 shape, placed or not
+        sh = po.shapes[sid_]
+        D[f"fp_{sid_}"] = np.asarray(_props.build(sh.style, seed=0, **dict(sh.dims)).envelope.footprint, np.float32)
+    _S = rules_ref.sessions()
+    print(f"[rules] 완전 자율 {sum(s_['auto_ok'] for s_ in _S)}/{Bl}, Q1 통과 {sum(s_['q1_pass'] for s_ in _S)}, Q2 통과 "
+          f"{sum(s_['q2_pass'] for s_ in _S)}, Q3 랩 있음 {sum(s_['stages_passed'] == 3 for s_ in _S)}, 미완 "
+          f"{sum(s_['unfinished'] for s_ in _S)}", flush=True)
 if TMAZE:
     D.update(tm_b=tm_b.cpu().numpy(), tm_L=np.array(TM["L"], np.float32), tm_R=np.array(TM["R"], np.float32), tm_p=np.array(TM["p"]))
 if NUDGE:
