@@ -16,6 +16,11 @@
 
 벽은 매끄러운 판이다: 실행기가 지도 이름에 `+smooth`를 붙인다(`maps.smooth_name`, 11-17). 이 모듈은 그 사실을
 세션 정보(`facts.walls`)로 확인해 적는다.
+
+5. 두 대(M7-A 본선, `cars=2`): 실행기의 한 경주에 차 두 대(`cars_per_race=2`). 두 번째 자리는 상대 슬롯 표의 `self`
+   (학습 중인 가중치 = 이 세션의 정책) -- 그래서 두 행이 모두 정책의 행(learner)이고, 정책이 아닌 드라이버가 모는 행은
+   `race.py`가 외부 드라이버로 덮는다. 두 차는 서로의 LiDAR에 보이고 서로 닿는다(코어 `Simulator(race_size=2)`).
+   출발 자리는 행마다: 행 0 = 코스 출발선, 행 1 = `opp_line`이 고른 선(반 바퀴 앞), 각각 그 선 1 m 뒤.
 """
 from __future__ import annotations
 
@@ -122,7 +127,8 @@ class Engine:
                  profile: Optional[str] = None, boxes: Optional[List[dict]] = None, start_behind_m: float = 1.0,
                  start_s: float = 0.0, stage: Optional[Callable[[str, str], None]] = None,
                  initial_alive: Optional[List[bool]] = None, start_xy: Optional[tuple] = None,
-                 car_overrides: Optional[Dict[str, dict]] = None, lut_neutral: bool = True, plan_limits: str = "car"):
+                 car_overrides: Optional[Dict[str, dict]] = None, lut_neutral: bool = True, plan_limits: str = "car",
+                 cars: int = 1, opp_line: Optional[Callable[["Engine"], float]] = None):
         import torch
         from ..learn import watch as _watch
         from ..viewer import sim_worker as W
@@ -131,6 +137,9 @@ class Engine:
         if exec_mode not in EXECS:
             raise ValueError(f"실행 방식 {exec_mode!r}")
         self.exec_mode = exec_mode
+        self.cars = max(1, int(cars))
+        if self.cars > 2:
+            raise ValueError("차는 두 대까지입니다")
         self.boxes = list(boxes or [])
         self.initial_alive = list(initial_alive) if initial_alive is not None else [True] * len(self.boxes)
         self.start_behind_m = float(start_behind_m)
@@ -155,7 +164,10 @@ class Engine:
             plan_follower=("ideal" if exec_mode in ("ideal", "response") else "map"), mu_mode="random",
             procedural=bool(self.boxes), prop_layout=([] if self.boxes else None), episode_s=7200.0,
             ego_kind=ego.get("kind", "policy"), ego_options=dict(ego.get("options") or {}),
-            ego_tuned=bool(ego.get("tuned", False)), max_render_cars=1)
+            ego_tuned=bool(ego.get("tuned", False)), max_render_cars=self.cars,
+            # 두 대(본선): 두 번째 자리 = `self`(이 세션의 정책 가중치). 상자 세션에서 실행기가 상대를 학습 혼합 티처로
+            # 바꾸는 길(`procedural_opponents`)은 `self`를 그대로 둔다(상자를 보는 종류)
+            cars_per_race=self.cars, opponent_slots=([{"kind": "self"}] if self.cars > 1 else None))
         self.cfg = cfg
         orig = _watch.viewer_config
         prof = self.prof
@@ -275,10 +287,21 @@ class Engine:
             start_s = float(cs_[j] + tt[j] * np.linalg.norm(ab[j]))
         self.start_s = float(start_s) % L
         s_start = (self.start_s - self.start_behind_m) % L
+        # 행마다의 출발선(시뮬 중심선 s): 행 0 = 코스 출발선, 행 1(본선) = opp_line이 고른 선(없으면 반 바퀴 앞)
+        self.line_s = [self.start_s]
+        if self.cars > 1:
+            self.line_s.append(float(opp_line(self) if opp_line is not None else self.start_s + 0.5 * L) % L)
+        self.spawn_s = torch.tensor([(ls - self.start_behind_m) % L for ls in self.line_s], device=sim.device,
+                                    dtype=sim.track.cl_s.dtype)
 
         def spawn_at_start(n, lateral_std=0.0, yaw_std=0.0, s=None, **kw):
             kw.pop("lat", None)
-            return orig_spawn(n, 0.0, 0.0, s=torch.full((n,), s_start, device=sim.device), lat=torch.zeros(n, device=sim.device), **kw)
+            eid = kw.get("eid")
+            if self.cars > 1 and eid is not None:
+                s_ = self.spawn_s[torch.as_tensor(eid, device=sim.device).long() % self.cars]
+            else:
+                s_ = torch.full((n,), s_start, device=sim.device)
+            return orig_spawn(n, 0.0, 0.0, s=s_, lat=torch.zeros(n, device=sim.device), **kw)
         sim.sample_spawn = spawn_at_start
         # 학습 env는 출발 자리 앞 spawn_runway[m]에 상자가 없어야 하고, 있으면 다른 곳에 차를 놓는다(11-29 확인: 출발선
         # 2.2 m 앞에 상자를 두니 차가 4 m 뒤쪽 다른 자리에서 출발). 대회는 정해진 출발선에서 출발하므로 앞길 검사는 0.3 m만
@@ -345,12 +368,68 @@ class Engine:
         self.boxes_on = any(self.initial_alive) if self.boxes else False
         self.t0 = float(self.env.last_result.t)
         self.prev_counts = np.zeros(6, np.float64)
-        self.last = self.read()
+        if self.cars > 1:
+            self.prev_counts_rows = np.zeros((self.cars, 6), np.float64)
+            self.last_rows = self.read_rows()
+            self.last = self.last_rows[0]
+        else:
+            self.last = self.read()
 
     def step(self) -> dict:
         self.worker._step_once(self.session)
-        self.last = self.read()
+        if self.cars > 1:
+            self.last_rows = self.read_rows()
+            self.last = self.last_rows[0]
+        else:
+            self.last = self.read()
         return self.last
+
+    def read_rows(self) -> List[dict]:
+        """(본선) 모든 행을 한 번의 장치->호스트 복사로: `read()`와 같은 사전을 행마다 + 차끼리 접촉(car_hit: 이번 주기
+        닿아 있음, car_sev: 닫히는 속도 [m/s] -- 코어 `StepResult.contact_impacts`의 차 열, 없으면 `car_impact`,
+        없으면 `Simulator.car_impact_roll`)."""
+        torch = self.torch
+        env, sim = self.env, self.sim
+        r = env.last_result
+        n = self.cars
+        cf = sim.contact_frame()[:n]
+        if getattr(r, "car_collision", None) is not None:
+            hit = r.car_collision[:n].float()
+        else:
+            hit = torch.zeros(n, device=cf.device)
+        if getattr(r, "contact_impacts", None) is not None:
+            sev = r.contact_impacts[:n, 2].float()
+        elif getattr(r, "car_impact", None) is not None:
+            sev = r.car_impact[:n].float()
+        elif getattr(sim, "car_impact_roll", None) is not None:
+            sev = sim.car_impact_roll[:n].float()
+        else:
+            sev = torch.zeros(n, device=cf.device)
+        pack = torch.cat([r.state[:n, :7].float(), r.lap[:n, None].float(), r.s[:n, None].float(),
+                          r.progress[:n, None].float(), cf.float(), env.last_cmd[:n, :2].float(), sim.ax[:n, None].float(),
+                          sim.ay[:n, None].float(), r.state[:n, 7:8].float(), hit[:, None], sev[:, None].to(hit.dtype)], 1)
+        V = pack.cpu().numpy().astype(np.float64)
+        t = float(r.t) - self.t0 if hasattr(self, "t0") else 0.0
+        out = []
+        for i in range(n):
+            v = V[i]
+            st = v[:7]
+            c = v[10:10 + len(CONTACT_COLS)]
+            k = 10 + len(CONTACT_COLS)
+            counts = c[9:15]
+            prev = self.prev_counts_rows[i] if hasattr(self, "prev_counts_rows") else counts
+            new = np.clip(counts - prev, 0, None)
+            if hasattr(self, "prev_counts_rows"):
+                self.prev_counts_rows[i] = counts
+            out.append({"t": t, "row": i,
+                        "x": st[0], "y": st[1], "yaw": st[2], "v": st[3], "vy": st[4], "wz": st[5], "steer": st[6],
+                        "lap_sim": int(round(v[7])), "s": v[8], "progress": v[9],
+                        "c_kind": int(round(c[0])), "c_x": c[1], "c_y": c[2], "c_sev": max(c[3], c[8]),
+                        "counts": counts, "new": new,
+                        "cmd_steer": v[k], "cmd_v": v[k + 1], "ax": v[k + 2], "ay": v[k + 3], "omega_r": v[k + 4],
+                        "car_hit": bool(v[k + 5] > 0.5), "car_sev": float(v[k + 6])})
+        self.prev_counts = self.prev_counts_rows[0].copy() if hasattr(self, "prev_counts_rows") else self.prev_counts
+        return out
 
     def read(self) -> dict:
         """한 번의 장치->호스트 복사로 채점·기록에 필요한 것(매 제어 주기)."""

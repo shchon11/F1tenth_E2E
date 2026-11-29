@@ -47,7 +47,11 @@ def summary(doc: dict, path: str, root: Optional[str] = None) -> dict:
             "best_lap": sc.get("best_lap"), "best_streak": int(sc.get("best_clean_streak", 0) or 0),
             "n_laps": int(doc.get("n_laps", 0) or 0), "contacts": int(doc.get("contacts_counted", 0) or 0),
             "spins": int(doc.get("spins", 0) or 0), "duration_s": doc.get("duration_s"),
-            "finished": bool(doc.get("finished", True)), "replay": replay_of(rid, root) != ""}
+            "finished": bool(doc.get("finished", True)), "replay": replay_of(rid, root) != "",
+            # (M7-A) 본선: 형식, 상대 드라이버, 승자(0 내 차 | 1 상대 | None 무승부)
+            "format": str(doc.get("format", "qualifier")), "driver_b": lb.get("driver_b", ""),
+            "winner": doc.get("winner") if doc.get("format") == "head_to_head" else None,
+            "laps_target": doc.get("laps_target")}
 
 
 def list_all(root: Optional[str] = None) -> List[dict]:

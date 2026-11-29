@@ -2,6 +2,8 @@
 ## 상자 = 사람이 붙인 배치 이름(코스 편집에서 저장) 또는 "무작위 #번호" 또는 "없음". 막힌 배치를 고르면 값에 "막힘"이
 ## 붙고, 출발을 한 번 더 눌러야 출발한다(한 번 확인). 실행 = 실차 방식 | 이상 실행(PM 11-29: 진단에 쓰는 전환이라 둔다,
 ## 고른 값은 Prefs에 남는다. 기준선 드라이버는 직접 명령이라 바꿀 수 없음). 물리 프로필(기본)은 차고가 생길 때까지 기본값.
+## 방식(M7-A): 예선 | 본선(규칙 형식 head_to_head, 1대1). 본선이면 방식 아래에 상대 드라이버 · 상대 차 · 목표 바퀴 줄이 생기고
+## 줄 높이를 줄여 한 화면에 든다. 학습된 드라이버 둘은 같은 드라이버끼리만(서버가 한 세션에 정책 하나).
 extends Control
 
 signal go_pressed(spec: Dictionary)
@@ -10,7 +12,14 @@ signal pick_changed(pick: Dictionary)
 
 const ROW := preload("res://scenes/ui/value_row.tscn")
 const ROW_KEYS := [["course", "코스"], ["driver", "드라이버"], ["car", "차"], ["exec", "실행"], ["rules", "방식"],
+	["driver_b", "상대 드라이버"], ["car_b", "상대 차"], ["laps", "목표 바퀴"],
 	["duration", "시간"], ["layout", "상자"], ["remove", "상자 치움"]]
+const RACE_KEYS := ["driver_b", "car_b", "laps"]
+const LAPS_CHOICES := [3, 5, 10, 15, 20]
+const ROW_H := 84
+const ROW_H_RACE := 60
+const GAP_H := [32, 30]          # 줄과 출발 사이, 출발과 뒤로 사이(예선)
+const GAP_H_RACE := [14, 12]
 const RANDOM_MAX := 64
 const DIAG_KEYS := ["steer_table", "plan_limits"]     # 서버 세션 구성의 추종기 설정(11-29 조향표 진단), 화면에 없음
 
@@ -19,6 +28,7 @@ var pick := {
 	"course": "", "driver": "", "car": "", "exec": "real", "physics": "", "rules": "",
 	"duration_s": 90.0, "remove_at_s": 50.0,
 	"boxes": {"source": "random", "seed": 1, "count": 3},
+	"driver_b": "", "car_b": "", "laps": 10,
 }
 var layouts := {}                 # 코스 id -> layouts 메시지
 var rows := {}
@@ -44,7 +54,7 @@ func _build_rows() -> void:
 		var r: ValueRow = ROW.instantiate()
 		%Rows.add_child(r)
 		r.setup(kv[0], kv[1])
-		r.custom_minimum_size.y = 84          # 줄 8개(M3에 "차" 줄이 돌아옴)가 출발·뒤로와 함께 1200 안에 들게
+		r.custom_minimum_size.y = ROW_H       # 줄 8개(M3에 "차" 줄이 돌아옴)가 출발·뒤로와 함께 1200 안에 들게(본선 11줄은 ROW_H_RACE)
 		r.stepped.connect(_on_step)
 		r.pressed.connect(func(): _on_step(kv[0], 1))
 		rows[kv[0]] = r
@@ -123,7 +133,53 @@ func set_cars(items: Array) -> void:
 
 
 func _rules_list() -> Array:
-	return catalog.get("rules", []).filter(func(r): return bool(r.get("available", true)) and r.get("format") == "qualifier")
+	return catalog.get("rules", []).filter(func(r): return bool(r.get("available", true)) and r.get("format") in ["qualifier", "head_to_head"])
+
+
+## 본선(1대1)을 골랐나
+func is_race() -> bool:
+	return String(_rule().get("format", "")) == "head_to_head"
+
+
+func _driver(did: String) -> Dictionary:
+	return _find(catalog.get("drivers", []), did)
+
+
+func _is_learned(did: String) -> bool:
+	return String(_driver(did).get("kind", "learned")) == "learned"
+
+
+## 상대 드라이버로 고를 수 있나: 상대 차로 달릴 수 있고, 둘 다 학습된 드라이버면 같은 드라이버(한 세션에 정책 하나)
+func opp_runnable(did: String) -> bool:
+	var c := _find(catalog.get("cars", []), String(pick.car_b))
+	if String((c.get("compat", {}) as Dictionary).get(did, "ok")) == "no":
+		return false
+	if _is_learned(did) and _is_learned(String(pick.driver)) and did != String(pick.driver):
+		return false
+	return true
+
+
+func _opp_drivers() -> Array:
+	return _ids(catalog.get("drivers", []), true).filter(func(i): return opp_runnable(String(i)))
+
+
+## 본선의 상대를 맞춘다: 비었거나 못 고르는 값이면 내 드라이버(같은 드라이버끼리는 늘 됨)·내 차
+func _fix_opp() -> void:
+	var cars: Array = catalog.get("cars", [])
+	if String(pick.car_b) == "" or _find(cars, String(pick.car_b)).is_empty():
+		pick.car_b = String(pick.car)
+	if String(pick.driver_b) == "" or _driver(String(pick.driver_b)).is_empty() or not opp_runnable(String(pick.driver_b)):
+		var ds := _opp_drivers()
+		pick.driver_b = String(pick.driver) if opp_runnable(String(pick.driver)) else (String(ds[0]) if not ds.is_empty() else "")
+
+
+func _laps_choices() -> Array:
+	var out: Array = LAPS_CHOICES.duplicate()
+	var dflt := int((_rule().get("win", {}) as Dictionary).get("first_to_laps", 10)) if _rule().get("win") is Dictionary else 10
+	if not out.has(dflt):
+		out.append(dflt)
+		out.sort()
+	return out
 
 
 func _default_id(items: Array) -> String:
@@ -146,6 +202,8 @@ func _apply_rule_defaults(r: Dictionary) -> void:
 	pick.duration_s = float(r.duration_s.get("v", 90))
 	pick.boxes.count = maxi(1, int(r.boxes.get("count", 3)))
 	pick.remove_at_s = float(r.boxes.get("remove_at_s", 0))
+	if r.get("win") is Dictionary:
+		pick.laps = int((r.win as Dictionary).get("first_to_laps", pick.laps))
 
 
 # ------------------------------------------------------------------ 줄 값
@@ -158,6 +216,8 @@ func _rule() -> Dictionary:
 
 
 func _learned() -> bool:
+	if is_race() and _is_learned(String(pick.driver_b)):
+		return true                      # 본선: 둘 중 하나라도 학습된 드라이버면 실행 방식이 뜻을 가짐(그 차에만)
 	return String(_find(catalog.get("drivers", []), String(pick.driver)).get("kind", "learned")) == "learned"
 
 
@@ -226,6 +286,15 @@ func _on_step(key: String, d: int) -> void:
 			_request_layouts()
 		"driver":
 			pick.driver = _cycle(_runnable_drivers(), String(pick.driver), d)
+			if is_race():
+				_fix_opp()
+		"driver_b":
+			pick.driver_b = _cycle(_opp_drivers(), String(pick.driver_b), d)
+		"car_b":
+			pick.car_b = _cycle(_ids(catalog.get("cars", [])), String(pick.car_b), d)
+			_fix_opp()
+		"laps":
+			pick.laps = int(_cycle(_laps_choices(), int(pick.laps), d))
 		"car":
 			pick.car = _cycle(_ids(catalog.get("cars", [])), String(pick.car), d)
 			Prefs.set_value("car", pick.car)
@@ -236,6 +305,8 @@ func _on_step(key: String, d: int) -> void:
 		"rules":
 			pick.rules = _cycle(_ids(_rules_list()), String(pick.rules), d)
 			_apply_rule_defaults(_rule())
+			if is_race():
+				_fix_opp()
 		"duration":
 			var durs: Array = _rule().get("duration_s", {}).get("choices", [pick.duration_s])
 			pick.duration_s = float(_cycle(durs.map(func(v): return int(v)), int(pick.duration_s), d))
@@ -257,6 +328,8 @@ func _on_step(key: String, d: int) -> void:
 
 
 func _rule_name(r: Dictionary) -> String:
+	if String(r.get("format", "")) == "head_to_head":
+		return "본선"
 	var short := String(r.get("short", r.get("name", "—")))
 	var same := _rules_list().filter(func(x): return String(x.get("short", "")) == short).size()
 	return short if same <= 1 else String(r.get("name", short))
@@ -302,6 +375,23 @@ func _refresh() -> void:
 	var learned := _learned()
 	rows.exec.set_value(name_of.call(catalog.get("execs", []), pick.exec if learned else "real"), learned)
 	rows.rules.set_value(_rule_name(_rule()), _rules_list().size() > 1)
+	var race := is_race()
+	var opp_ok := true
+	for k in RACE_KEYS:
+		(rows[k] as Control).visible = race
+	for k in rows:
+		(rows[k] as Control).custom_minimum_size.y = ROW_H_RACE if race else ROW_H
+	var gaps: Array = GAP_H_RACE if race else GAP_H
+	if has_node("Column/Gap"):
+		($Column/Gap as Control).custom_minimum_size.y = gaps[0]
+		($Column/Gap2 as Control).custom_minimum_size.y = gaps[1]
+	if race:
+		_fix_opp()
+		opp_ok = String(pick.driver_b) != "" and opp_runnable(String(pick.driver_b))
+		rows.driver_b.set_value(name_of.call(catalog.get("drivers", []), pick.driver_b) + ("" if opp_ok else " · 센서 다름"),
+			_opp_drivers().size() > 1)
+		rows.car_b.set_value(name_of.call(catalog.get("cars", []), pick.car_b), catalog.get("cars", []).size() > 1)
+		rows.laps.set_value("%d바퀴" % int(pick.laps))
 	rows.duration.set_value("%d초" % int(pick.duration_s))
 	var list := _layout_choices()
 	if _choice_index(list) < 0:
@@ -313,7 +403,7 @@ func _refresh() -> void:
 	var rm = pick.remove_at_s
 	var rm_ok: bool = rm != null and float(rm) > 0.0 and float(rm) < float(pick.duration_s)
 	rows.remove.set_value(("%d초" % int(rm)) if rm_ok else "치우지 않음", boxes_on)
-	%Go.disabled = pick.course == "" or pick.driver == "" or not connected or not car_ok
+	%Go.disabled = pick.course == "" or pick.driver == "" or not connected or not car_ok or not opp_ok
 	%Go.text = "그래도 출발" if _confirm_blocked else "출발"
 	_request_preview()
 	pick_changed.emit(pick)
@@ -342,6 +432,10 @@ func spec() -> Dictionary:
 	var out := {"course": pick.course, "driver": pick.driver, "exec": pick.exec if learned else "real",
 		"car": pick.car, "rules": pick.rules, "duration_s": pick.duration_s,
 		"remove_at_s": pick.remove_at_s if String(b.get("source", "none")) != "none" else null, "boxes": b}
+	if is_race():
+		out["driver_b"] = pick.driver_b
+		out["car_b"] = pick.car_b
+		out["laps"] = int(pick.laps)
 	for k in DIAG_KEYS:                 # 진단용(화면에 없음): 자동 흐름이 넣은 추종기 설정만 넘긴다
 		if pick.has(k):
 			out[k] = pick[k]
@@ -351,11 +445,13 @@ func spec() -> Dictionary:
 ## 자동 흐름(시험·캡처)용: 바깥에서 고른 값을 넣는다. 화면 줄과 같은 길로 반영된다.
 func apply_spec(d: Dictionary) -> void:
 	var course_before := String(pick.course)
-	for k in ["course", "driver", "car", "exec", "physics", "rules"]:
+	for k in ["course", "driver", "car", "exec", "physics", "rules", "driver_b", "car_b"]:
 		if d.has(k):
 			pick[k] = String(d[k])
 			if k == "rules":
 				_apply_rule_defaults(_rule())
+	if d.has("laps"):
+		pick.laps = int(d.laps)
 	for k in DIAG_KEYS:
 		if d.has(k):
 			pick[k] = String(d[k])

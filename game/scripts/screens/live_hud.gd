@@ -6,6 +6,8 @@
 ##   미니맵(오른쪽 위) · LiDAR(장면) · 드라이버 궤적(장면) · 조향·가감속(속도 양옆) · 바퀴 기록(점수 아래, 지금 연속 포함)
 ## 상자가 치워지면 가운데에 "상자 치움" 2 s. 일시정지: 전체 막 + HUD 38 % + 낱말 목록(계속·다시 달리기·표시·설정·나가기).
 ## 배치는 이 스크립트가 Kit으로 만든다(장면 파일은 뿌리 하나).
+## 본선(M7-A, 세션 format head_to_head): 왼쪽 위가 간격(내 차 기준 경주 거리 차, + = 앞섬) + 두 차의 표
+## (바퀴 n/M · 이번 랩 · 직전 · 최고). 속도·조향 게이지는 카메라가 따라가는 차(focus). 바퀴 기록 층은 두 차의 바퀴를 한 목록에.
 extends Control
 
 signal camera_cycle
@@ -57,6 +59,15 @@ var _last_rt := 0.0
 var _layers_screen: Control
 var _layer_rows := {}
 var _top_left: Control
+var _race_box: VBoxContainer          # (M7-A 본선) 왼쪽 위: 간격 + 두 차 표
+var _race_gap: Label
+var _race_cells := []                 # [[바퀴, 이번 랩, 직전, 최고] 내 차, [...] 상대]
+var _race_names := []
+var _race_laps_box: VBoxContainer
+var _race_lap_rows: GridContainer
+var race := false                     # 이 세션이 본선인가
+var focus := 0                        # 속도·게이지가 읽는 차(카메라가 따라가는 차)
+const RACE_NAMES := ["내 차", "상대"]
 var minimap: Minimap:
 	get:
 		return _minimap
@@ -128,6 +139,7 @@ func _build() -> void:
 	_lap_rows.add_theme_constant_override("v_separation", 2)
 	_lap_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_laps_box.add_child(_lap_rows)
+	_build_race()
 	# 가운데 위: 남은 시간 + 세션 줄
 	var top := VBoxContainer.new()
 	top.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -263,6 +275,54 @@ func _build() -> void:
 	_apply_layers()
 
 
+## 본선 덩어리(왼쪽 위): 간격(크게) + 두 차 표(이름표 위 값). 장면 글자 문법은 예선 덩어리와 같다(HudName · Hud · HudSmall)
+func _build_race() -> void:
+	_race_box = VBoxContainer.new()
+	_race_box.position = Vector2(96, 54)
+	_race_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_race_box.add_theme_constant_override("separation", 0)
+	_race_box.visible = false
+	_hud.add_child(_race_box)
+	var g := Kit.stat("간격", &"Hud")
+	_race_box.add_child(g[0])
+	_race_gap = g[1]
+	_race_box.add_child(Kit.gap(14))
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 34)
+	grid.add_theme_constant_override("v_separation", 0)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_race_box.add_child(grid)
+	for h in ["", "바퀴", "이번 랩", "직전", "최고"]:
+		grid.add_child(Kit.label(h, &"HudName"))
+	_race_cells = []
+	_race_names = []
+	for i in 2:
+		var nm := Kit.label(RACE_NAMES[i], &"HudName")
+		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		nm.size_flags_vertical = Control.SIZE_FILL
+		grid.add_child(nm)
+		_race_names.append(nm)
+		var row := []
+		for k in 4:
+			var v := Kit.label("—", &"HudSmall")
+			v.custom_minimum_size.x = 96.0 if k == 0 else 110.0
+			grid.add_child(v)
+			row.append(v)
+		_race_cells.append(row)
+	# 바퀴 기록 층(본선): 두 차의 바퀴를 한 목록에(최근 8개)
+	_race_laps_box = VBoxContainer.new()
+	_race_laps_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_race_box.add_child(Kit.gap(22))
+	_race_box.add_child(_race_laps_box)
+	_race_lap_rows = GridContainer.new()
+	_race_lap_rows.columns = 4
+	_race_lap_rows.add_theme_constant_override("h_separation", 34)
+	_race_lap_rows.add_theme_constant_override("v_separation", 2)
+	_race_lap_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_race_laps_box.add_child(_race_lap_rows)
+
+
 func _gauge(name: String, side: int) -> Control:
 	var g := Control.new()
 	g.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -284,9 +344,13 @@ func _gauge(name: String, side: int) -> Control:
 func bind_session(s: Dictionary) -> void:
 	_build()
 	session = s
+	race = String(s.get("format", "")) == "head_to_head"
+	focus = 0
+	_minimap.has_car_b = false
 	_laps.clear()
 	_minimap.contacts = []
 	_rebuild_laps()
+	_apply_layers()
 	show_banner("")
 	_show_pause("")
 
@@ -318,6 +382,10 @@ func on_state(st: Dictionary) -> void:
 		var c: Dictionary = cars[0]
 		_minimap.car = Vector3(float(c.x), float(c.y), float(c.yaw))
 		_minimap.has_car = true
+	if cars.size() > 1:
+		var cb: Dictionary = cars[1]
+		_minimap.car_b = Vector3(float(cb.x), float(cb.y), float(cb.yaw))
+		_minimap.has_car_b = true
 	_minimap.boxes_on = bool(st.get("boxes_on", false))
 	var alive: Array = st.get("alive", [])
 	if not alive.is_empty():
@@ -347,9 +415,17 @@ func on_event(ev: Dictionary) -> void:
 			_notice.text = "상자 치움"
 			_notice.visible = true
 			_notice_until = App.elapsed_s() + 2.0
+		"race_end":
+			var w = ev.get("winner")
+			_notice.text = "무승부" if w == null else "승자  " + RACE_NAMES[int(w)]
+			_notice.visible = true
+			_notice_until = App.elapsed_s() + 3.0
 
 
 func _rebuild_laps() -> void:
+	if race:
+		_rebuild_race_laps()
+		return
 	for c in _lap_rows.get_children():
 		c.queue_free()
 	var best := INF
@@ -361,6 +437,23 @@ func _rebuild_laps() -> void:
 		_lap_rows.add_child(Kit.label(str(int(e.lap)), &"HudSmall", Look.DIM))
 		_lap_rows.add_child(Kit.label(Fmt.lap(e.time), &"HudSmall", col))
 		_lap_rows.add_child(Kit.label("" if bool(e.clean) else "접촉 %d" % int(e.contacts), &"HudName"))
+
+
+## 본선 바퀴 기록 층: 차 · 바퀴 · 시간 · 접촉(최근 8개, 그 차의 최고만 흰색)
+func _rebuild_race_laps() -> void:
+	for c in _race_lap_rows.get_children():
+		c.queue_free()
+	var best := [INF, INF]
+	for e in _laps:
+		var i := clampi(int(e.get("car", 0)), 0, 1)
+		best[i] = minf(best[i], float(e.time))
+	for e in _laps.slice(-8):
+		var i := clampi(int(e.get("car", 0)), 0, 1)
+		var bestrow := absf(float(e.time) - float(best[i])) < 1e-6
+		_race_lap_rows.add_child(Kit.label(RACE_NAMES[i], &"HudName"))
+		_race_lap_rows.add_child(Kit.label(str(int(e.lap)), &"HudSmall", Look.DIM))
+		_race_lap_rows.add_child(Kit.label(Fmt.lap(e.time), &"HudSmall", Look.WHITE if bestrow else Look.DIM))
+		_race_lap_rows.add_child(Kit.label("" if bool(e.clean) else "접촉 %d" % int(e.contacts), &"HudName"))
 
 
 func _process(dt: float) -> void:
@@ -378,7 +471,9 @@ func _process(dt: float) -> void:
 	var cars: Array = st.get("cars", [])
 	if cars.is_empty():
 		return
-	var c: Dictionary = cars[0]
+	if race:
+		_race_values(st, cars)
+	var c: Dictionary = cars[mini(focus, cars.size() - 1)]
 	_streak.text = str(int(c.get("best_streak", 0)))
 	_now_streak.text = str(int(c.get("clean_streak", 0)))
 	_best.text = Fmt.lap(c.get("best_lap"))
@@ -390,6 +485,22 @@ func _process(dt: float) -> void:
 		_gauge_l.queue_redraw()
 		_gauge_r.queue_redraw()
 	_minimap.queue_redraw()
+
+
+## 본선 표 숫자(초당 10번): 간격 = 서버의 race.gap_m(내 차 경주 거리 − 상대), 바퀴 = 채운 바퀴 / 목표
+func _race_values(st: Dictionary, cars: Array) -> void:
+	var rc: Dictionary = st.get("race", {})
+	var g = rc.get("gap_m", (cars[0] as Dictionary).get("gap_m")) if not rc.is_empty() else (cars[0] as Dictionary).get("gap_m")
+	_race_gap.text = "—" if g == null else (Fmt.signed(float(g), 1) + " m")
+	var target := int(rc.get("laps_target", (cars[0] as Dictionary).get("of", session.get("laps_target", 0))))
+	for i in mini(2, cars.size()):
+		var c: Dictionary = cars[i]
+		var row: Array = _race_cells[i]
+		(row[0] as Label).text = "%d/%d" % [int(c.get("lap", 0)), target] if target > 0 else str(int(c.get("lap", 0)))
+		(row[1] as Label).text = ("%.2f" % float(c.get("lap_t"))) if c.get("lap_t") != null else "—"
+		(row[2] as Label).text = Fmt.lap(c.get("last_lap"))
+		(row[3] as Label).text = Fmt.lap(c.get("best_lap"))
+		(_race_names[i] as Label).add_theme_color_override("font_color", Look.WHITE if i == focus else Look.HUD_LABEL)
 
 
 func _clock(t: Variant) -> String:
@@ -423,7 +534,7 @@ func _draw_gauge(g: Control) -> void:
 	var cars: Array = _state.get("cars", [])
 	if cars.is_empty():
 		return
-	var c: Dictionary = cars[0]
+	var c: Dictionary = cars[mini(focus, cars.size() - 1)]
 	var w := g.size.x
 	var y := g.size.y - 8
 	g.draw_line(Vector2(0, y), Vector2(w, y), Color(Look.WHITE, 0.3), 4.0)
@@ -476,6 +587,10 @@ func set_bev_heading(h: String) -> void:
 func _apply_layers() -> void:
 	_minimap.visible = bool(layers.minimap)
 	_laps_box.visible = bool(layers.laps)
+	if _race_box != null:
+		_race_box.visible = race and _pause_mode != "layers"
+		_race_laps_box.visible = bool(layers.laps)
+		_top_left.visible = not race and _pause_mode != "layers"
 	_gauge_l.visible = bool(layers.gauge)
 	_gauge_r.visible = bool(layers.gauge)
 	for k in _layer_rows:
@@ -502,7 +617,9 @@ func _show_pause(mode: String) -> void:
 	if mode != "":
 		_notice.visible = false
 		_notice_until = -1.0
-	_top_left.visible = mode != "layers"
+	_top_left.visible = mode != "layers" and not race
+	if _race_box != null:
+		_race_box.visible = mode != "layers" and race
 	if mode == "menu":
 		_menu_items[0].grab_focus()
 	elif mode == "layers":
@@ -537,6 +654,7 @@ func toggle_pause() -> void:
 
 func restart() -> void:
 	_laps.clear()
+	_minimap.has_car_b = false
 	_rebuild_laps()
 	_minimap.contacts = []
 	_show_pause("")

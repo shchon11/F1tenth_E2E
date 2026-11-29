@@ -10,6 +10,8 @@ var boxes: Array = []            # [{x, y, yaw, w, d}] 또는 자세 목록
 var boxes_on := true
 var car := Vector3.ZERO          # x, y, yaw
 var has_car := false
+var car_b := Vector3.ZERO        # (M7-A 본선) 상대 차: 흐린 점(접촉 자리의 빈 원과 다르게)
+var has_car_b := false
 var contacts: Array = []         # [{x, y, hard}]
 var _rot := false
 var _scale := 1.0
@@ -76,6 +78,8 @@ func _draw() -> void:
 		var f := to_screen(car.x + cos(yaw), car.y + sin(yaw)) - p
 		f = f.normalized() * 11.0
 		draw_circle(p, 7.0, Look.WHITE)
+	if has_car_b:
+		draw_circle(to_screen(car_b.x, car_b.y), 6.0, Look.DIM)
 
 
 func _notification(what: int) -> void:

@@ -65,8 +65,9 @@ class Progress:
         return float((self.s[self.idx] + t[j] * np.linalg.norm(ab[j])) % self.L)
 
 
-def resolve_spec(lib: Library, spec: dict) -> dict:
-    """앱이 보낸 구성을 자료와 맞춰 완성한다(없는 값은 기본값). 틀리면 한국어 문장으로 SpecError."""
+def resolve_spec(lib: Library, spec: dict, formats: tuple = ("qualifier",)) -> dict:
+    """앱이 보낸 구성을 자료와 맞춰 완성한다(없는 값은 기본값). 틀리면 한국어 문장으로 SpecError.
+    formats: 이 세션이 달릴 수 있는 규칙 형식(예선 세션 = qualifier, 본선 세션(race.py) = head_to_head)."""
     try:
         course = lib.get("course", spec.get("course") or lib.courses[0]["id"])
         driver = lib.get("driver", spec.get("driver") or lib.drivers[0]["id"])
@@ -83,8 +84,8 @@ def resolve_spec(lib: Library, spec: dict) -> dict:
         chk = CARS.check_driver(car, driver)
         if chk["level"] == "no":
             raise SpecError(f"{driver['name']}는 {car['name']}로 달릴 수 없습니다: " + "; ".join(chk["reasons"]))
-    if rules.get("format") != "qualifier":
-        raise SpecError(f"'{rules['name']}'는 {rules.get('available_from', '다음 단계')}에서 달릴 수 있습니다. 지금은 예선 형식만 됩니다.")
+    if rules.get("format") not in formats:
+        raise SpecError(f"'{rules['name']}'는 이 세션 형식으로 달릴 수 없습니다(형식 {rules.get('format')!r})")
     exec_mode = spec.get("exec", "real")
     if exec_mode not in ("real", "ideal", "response"):
         raise SpecError(f"실행 방식 {exec_mode!r}를 모릅니다(real, ideal, response)")

@@ -1,0 +1,21 @@
+{
+ "captures": [
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_b/rerun/01_c00_fold_focused.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_b/rerun/02_c01_trials_open.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_b/rerun/03_c02_trials_open_down3.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_b/rerun/04_c03_trials_folded.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_b/rerun/05_c04_list_top.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_b/rerun/06_c05_p1b4_course1.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_b/rerun/07_c06_p1b4_course2.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_b/rerun/08_c07_p1b4_course3.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_b/rerun/09_c08_p1b4_course3_follow.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 4.5,
+ "app_cpu_pct": 13.8,
+ "server_peak_rss_mb": 902,
+ "app_peak_rss_mb": 845,
+ "rt_running": [],
+ "session": null,
+ "result": null
+}

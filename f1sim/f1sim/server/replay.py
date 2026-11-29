@@ -1,6 +1,7 @@
 """다시 보기(M2): 리플레이 기록(`.tenthrec` = 서버가 보낸 메시지를 u32 길이 + MessagePack 틀 그대로 이어 쓴 것)을 읽어
 화면이 재생할 자세 줄로 만든다. LiDAR 거리 배열은 빼고(크기의 대부분) 차 자세·속도·조향·계시와 상자 자세만 남긴다.
-앱은 이 줄을 받아 시뮬 없이 재생·멈춤·앞뒤 이동·카메라 전환을 한다(설계서 §2.4)."""
+앱은 이 줄을 받아 시뮬 없이 재생·멈춤·앞뒤 이동·카메라 전환을 한다(설계서 §2.4).
+본선(M7-A): 세션의 format이 head_to_head면 상대 차 줄을 `<이름>_b`로 함께 남기고 `cars` = 2."""
 from __future__ import annotations
 
 import os
@@ -28,11 +29,19 @@ def read_messages(path: str):
         i += 4 + ln
 
 
+#: (M7-A 본선) 두 번째 차(상대)의 줄: 같은 이름에 `_b`. 경주 줄: 간격(+ = 내 차 앞섬), 경주 거리, 목표 바퀴
+FIELDS_B = FIELDS + ("d", "gap_m", "last_lap")
+RACE_FIELDS = ("gap_m",)
+
+
 def load_replay(path: str) -> Dict[str, Any]:
     track = None
     session = None
     result = None
     rows: Dict[str, List[float]] = {k: [] for k in ("t",) + FIELDS}
+    rows_b: Dict[str, List[float]] = {k: [] for k in FIELDS_B}
+    rows_a2: Dict[str, List[float]] = {k: [] for k in ("d", "gap_m", "last_lap")}
+    two = False
     t_left: List[float] = []
     plans: List[np.ndarray] = []        # 드라이버 궤적(상태 프레임의 plan, k x 3: x, y, 속도). 없으면 빈 배열
     box_track: List[list] = []          # [t, [[i, x, y, yaw], ...]] 바뀔 때만
@@ -47,6 +56,9 @@ def load_replay(path: str) -> Dict[str, Any]:
             session = m
             gen = m.get("gen")
             rows = {kk: [] for kk in rows}
+            rows_b = {kk: [] for kk in rows_b}
+            rows_a2 = {kk: [] for kk in rows_a2}
+            two = m.get("format") == "head_to_head"
             t_left, box_track, events, last_boxes = [], [], [], None
             plans = []
         elif k == "state":
@@ -63,6 +75,14 @@ def load_replay(path: str) -> Dict[str, Any]:
             for f in FIELDS:
                 v = c.get(f)
                 rows[f].append(float(v) if isinstance(v, (int, float, bool)) and v is not None else float("nan"))
+            if two:
+                cb = cars[1] if len(cars) > 1 else {}
+                for f in FIELDS_B:
+                    v = cb.get(f)
+                    rows_b[f].append(float(v) if isinstance(v, (int, float, bool)) and v is not None else float("nan"))
+                for f in rows_a2:
+                    v = c.get(f)
+                    rows_a2[f].append(float(v) if isinstance(v, (int, float, bool)) and v is not None else float("nan"))
             t_left.append(float(m.get("t_left") or 0.0))
             pl = m.get("plan")
             if isinstance(pl, dict) and "$nd" in pl:
@@ -82,6 +102,12 @@ def load_replay(path: str) -> Dict[str, Any]:
         raise ValueError("기록에 코스 또는 주행 상태가 없습니다")
     frames = {kk: np.asarray(vv, np.float32) for kk, vv in rows.items()}
     frames["t_left"] = np.asarray(t_left, np.float32)
+    if two:
+        # 본선: 상대 차 줄(이름 + `_b`)과 내 차의 경주 줄(경주 거리·간격·직전 랩)
+        for kk, vv in rows_b.items():
+            frames[kk + "_b"] = np.asarray(vv, np.float32)
+        for kk, vv in rows_a2.items():
+            frames[kk] = np.asarray(vv, np.float32)
     # 궤적: 프레임마다 길이가 같지 않을 수 있어 가장 긴 것에 맞춰 NaN으로 채운 n x W 를 한 줄로(앱이 W씩 잘라 읽음)
     W = max((len(p_) for p_ in plans), default=0)
     if W > 0:
@@ -91,4 +117,5 @@ def load_replay(path: str) -> Dict[str, Any]:
         frames["plan"] = pm.reshape(-1)
     tr = {kk: vv for kk, vv in track.items() if kk not in ("k", "v")}
     return {"path": path, "name": os.path.basename(path), "track": tr, "session": session or {}, "frames": frames,
-            "n": int(len(rows["t"])), "boxes_track": box_track, "events": events, "result": result, "plan_w": int(W)}
+            "n": int(len(rows["t"])), "boxes_track": box_track, "events": events, "result": result, "plan_w": int(W),
+            "cars": 2 if two else 1}

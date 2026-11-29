@@ -12,6 +12,7 @@
 새 실행: 이번 단계에서는 명령만 만들어 보인다(띄우지 않음 -- 학습을 띄우는 권한과 진행 중인 실행 보호).
 
 앱 -> 서버  req {op: train_list}                         -> train_list {sources: [{id, name, kind, reachable, read_at, runs}]}
+                                                          runs: 도는 것 먼저 -> 최근 것부터, 시험 실행은 trial: true(앱이 접음)
             req {op: train_run, source, name}            -> train_run {source, run, baselines}
             req {op: train_register, source, name, update} -> train_registered {driver, name} + catalog (원격은 내려받은 뒤)
             req {op: train_new}                          -> train_new {courses, recipes, inits, wheres}
@@ -63,6 +64,15 @@ SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "ServerAliveI
 REMOTE_EVERY_S = 30.0
 #: 구성 목록에서 숨기는 것(시험용)
 HIDDEN_RECIPES = re.compile(r"^(bis|measure_)")
+#: 시험 실행(M7-B): 목록에서 "시험 실행 N개" 한 줄로 접는다(누르면 펼침). bis*, t5_/t6_/t7_*, 이름에 _keep
+TRIAL_RUNS = re.compile(r"^(bis|t5_|t6_|t7_)|_keep")
+#: 학습 구성·세계 틀 파일(f1sim/learn/configs). 저장소 기준(REPO/f1sim/f1sim/...)이 아니라 이 패키지 기준으로 찾는다:
+#: 설치본은 패키지를 <설치본>/server/f1sim/에 두고 REPO가 <설치본>이 되므로, 저장소 기준 경로는 설치본에 없다
+#: (11-30: 설치본 "새 훈련"의 구성 목록이 비어 있던 원인)
+CONFIGS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "learn", "configs")
+#: 원격 보기 고리: 보는 쪽에서 이만큼 아무 줄도 오지 않으면 고리가 스스로 끝남 [s] (앱 쪽은 2 s마다 줄을 보냄)
+FLEET_IDLE_S = 15.0
+FLEET_KEEPALIVE_S = 2.0
 MODS = ("+smooth", "+duct", "~rev", "~mir")
 #: 이 PC 주소·이름을 다시 읽는 간격(터널이 나중에 올라올 수 있음) [s]
 LOCAL_ADDRS_EVERY_S = 60.0
@@ -131,6 +141,9 @@ def load_config(path: Optional[str] = None, pc: Optional[str] = None) -> dict:
 
 
 def track_base(t: str) -> str:
+    """지도 이름의 바탕(변형 표시 +smooth·+duct·~rev·~mir와 앞의 "real:"을 뗌). 학습 쪽 Track.name은 "real:"을 떼고 적기도
+    한다(11-30 ACE p1b4의 live_fleet.json bases: 'real:icra2022+duct', 'iv2026', 'icra2025' ...): 떼지 않으면 8개 지도 가운데
+    하나만 코스에 맞아 나머지 7개 지도의 차가 보기에서 빠지고 위아래로 지도를 바꿀 수 없었다."""
     t = str(t)
     changed = True
     while changed:
@@ -139,7 +152,7 @@ def track_base(t: str) -> str:
             if m in t:
                 t = t.replace(m, "")
                 changed = True
-    return t
+    return t[len("real:"):] if t.startswith("real:") else t
 
 
 def courses_of(lib, tracks: List[str]) -> List[dict]:
@@ -358,7 +371,7 @@ def register(lib, run: dict, update: int, ck_path: str, source_name: str, root: 
 
 # ------------------------------------------------------------------ 새 실행 명령
 def recipes() -> List[dict]:
-    p = os.path.join(REPO, "f1sim", "f1sim", "learn", "configs", "recipes.json")
+    p = os.path.join(CONFIGS, "recipes.json")
     try:
         d = json.load(open(p, encoding="utf-8"))
     except (OSError, ValueError):
@@ -378,7 +391,7 @@ def world_for(cfg: dict, where_kind: str, course_ids: List[str], lib) -> dict:
         if ",".join(sorted(w.get("courses", []))) == key:
             path = (w.get("remote") if where_kind == "remote" else w.get("local")) or w.get("local")
             return {"path": path, "new": None}
-    tmpl = os.path.join(REPO, "f1sim", "f1sim", "learn", "configs", str(cfg.get("world_template", "plan_world_p1b_base8.json")))
+    tmpl = os.path.join(CONFIGS, str(cfg.get("world_template", "plan_world_p1b_base8.json")))
     try:
         w = json.load(open(tmpl, encoding="utf-8"))
     except (OSError, ValueError):
@@ -459,32 +472,46 @@ def command(cfg: dict, spec: dict, lib) -> dict:
 
 
 # ------------------------------------------------------------------ 학습 차 전부 보기(M5-D)
+# 원격 고리는 보는 쪽이 끊기면 끝나야 한다(11-30 ACE에서 확인: 예전 고리는 ssh를 끊어도 남아 want를 1 초마다 고쳐 썼다 -> 학습이
+# 보는 사람 없이 계속 내보냄. 끊긴 출력의 BrokenPipeError도 `except OSError`가 삼켰다). 끝나는 길 셋: 표준 입력 끝(보는 쪽이
+# 닫음), 출력 끊김, idle 초 동안 줄이 없음(보는 쪽은 FLEET_KEEPALIVE_S마다 대표 차 번호 줄을 보냄). 끝날 때 want를 지운다.
 FLEET_REMOTE = r'''
 import base64, json, os, sys, threading, time
-d = sys.argv[1]; rep = [int(sys.argv[2])]
+d = sys.argv[1]; rep = [int(sys.argv[2])]; idle = float(sys.argv[3]) if len(sys.argv) > 3 else 15.0
+seen = [time.time()]
 def inp():
     for ln in sys.stdin:
+        seen[0] = time.time()
         try:
             rep[0] = int(ln.strip())
         except ValueError:
             pass
+    seen[0] = 0.0
 threading.Thread(target=inp, daemon=True).start()
 want, binp, head = os.path.join(d, "live_fleet.want"), os.path.join(d, "live_fleet.bin"), os.path.join(d, "live_fleet.json")
 last, hm, tw = None, None, 0.0
-while True:
-    now = time.time()
-    if now - tw > 1.0:
-        open(want, "w").write(json.dumps({"rep": rep[0]})); tw = now
+try:
+    while time.time() - seen[0] < idle:
+        now = time.time()
+        if now - tw > 1.0:
+            open(want, "w").write(json.dumps({"rep": rep[0]})); tw = now
+        try:
+            m = os.stat(head).st_mtime
+            if m != hm:
+                hm = m; print("H" + open(head).read().replace("\n", " "), flush=True)
+            m = os.stat(binp).st_mtime_ns
+            if m != last:
+                last = m; print("F" + base64.b64encode(open(binp, "rb").read()).decode(), flush=True)
+        except BrokenPipeError:
+            break
+        except OSError:
+            pass
+        time.sleep(0.05)
+finally:
     try:
-        m = os.stat(head).st_mtime
-        if m != hm:
-            hm = m; print("H" + open(head).read().replace("\n", " "), flush=True)
-        m = os.stat(binp).st_mtime_ns
-        if m != last:
-            last = m; print("F" + base64.b64encode(open(binp, "rb").read()).decode(), flush=True)
+        os.remove(want)
     except OSError:
         pass
-    time.sleep(0.05)
 '''
 
 
@@ -513,7 +540,7 @@ class FleetWatch:
     def _start_remote(self) -> None:
         pre = str(self.rem.get("prefix") or "").strip()
         core = " ".join([str(self.rem.get("python") or "python3"), "-u", "-c", shlex.quote(FLEET_REMOTE),
-                         shlex.quote(f"{self.rem['runs']}/{self.name}"), str(self.rep)])
+                         shlex.quote(f"{self.rem['runs']}/{self.name}"), str(self.rep), f"{FLEET_IDLE_S:g}"])
         argv = remote_argv(self.rem, (pre + " ; " + core) if pre else core)
         try:
             self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -543,12 +570,23 @@ class FleetWatch:
             return
         self.rep = int(rep)
         self.t_want = 0.0
+        self._send_rep()
+
+    def _send_rep(self) -> None:
+        """원격 고리에 대표 차 번호 한 줄(살려 두기 겸)."""
         if self.proc is not None and self.proc.stdin is not None:
             try:
                 self.proc.stdin.write(f"{self.rep}\n")
                 self.proc.stdin.flush()
-            except OSError:
+            except (OSError, ValueError):
                 pass
+
+    def poll_remote(self) -> None:
+        """원격: FLEET_KEEPALIVE_S마다 한 줄(고리는 FLEET_IDLE_S 동안 줄이 없으면 끝남)."""
+        now = time.time()
+        if now - self.t_want > FLEET_KEEPALIVE_S:
+            self.t_want = now
+            self._send_rep()
 
     def _got(self, buf: bytes) -> None:
         from ..learn.live_fleet import read
@@ -597,11 +635,23 @@ class FleetWatch:
         return self.frames.popleft()
 
     def close(self) -> None:
-        if self.proc is not None:
-            try:
-                self.proc.terminate()
-            except OSError:
-                pass
+        p = self.proc
+        if p is not None:
+            # 표준 입력을 닫아 원격 고리가 want를 지우고 끝나게 한 뒤(ssh가 그 끝을 건네고 스스로 끝남), 3 s 안에 안 끝나면
+            # 이 쪽 ssh를 끝냄. 서버 고리를 막지 않게 뒤 스레드에서
+            def end():
+                try:
+                    p.stdin.close()
+                except (OSError, ValueError, AttributeError):
+                    pass
+                try:
+                    p.wait(timeout=3.0)
+                except subprocess.TimeoutExpired:
+                    try:
+                        p.terminate()
+                    except OSError:
+                        pass
+            threading.Thread(target=end, daemon=True).start()
         if self.rem is None and self.dir:
             try:
                 os.remove(os.path.join(self.dir, "live_fleet.want"))
@@ -697,16 +747,18 @@ class Training:
             cs = courses_of(self.srv.lib, r.get("tracks") or [])
             r["courses"] = [c["id"] for c in cs]
             r["course_names"] = [c["name"] for c in cs]
+            r["trial"] = bool(TRIAL_RUNS.search(str(r.get("name", ""))))
         return runs
 
     def sources(self) -> List[dict]:
+        """실행 묶음(이 PC + 원격). 묶음마다 도는 실행 먼저, 그다음 최근 것부터(원격의 옛 캐시·옛 사본이 읽은 것도 같은 차례로)."""
         out = [{"id": "local", "name": "이 PC", "kind": "local", "reachable": True, "read_at": time.time(),
-                "runs": self._decorate(self.local_runs()), "gpus": TS.gpus()}]
+                "runs": self._decorate(TS.order(self.local_runs())), "gpus": TS.gpus()}]
         for rem in self.cfg["remote"]:
             st = self.remote_state.get(rem["name"], {})
             out.append({"id": rem["name"], "name": rem["name"], "kind": "remote", "reachable": st.get("reachable"),
                         "read_at": st.get("read_at"), "error": st.get("error", ""),
-                        "runs": self._decorate(list(st.get("runs") or [])), "gpus": st.get("gpus") or []})
+                        "runs": self._decorate(TS.order(list(st.get("runs") or []))), "gpus": st.get("gpus") or []})
         return out
 
     def _start(self, kind: str, cid, fn, **meta) -> None:
@@ -894,6 +946,8 @@ class Training:
             else:
                 if w.rem is None:
                     w.poll_local()
+                else:
+                    w.poll_remote()
                 f = w.next_frame()
                 if f is not None:
                     try:

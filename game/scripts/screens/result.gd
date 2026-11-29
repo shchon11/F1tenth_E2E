@@ -3,6 +3,8 @@
 ##       오른쪽 위 코스 · 드라이버.
 ## 바퀴 기록: 바퀴마다 시간(세션 최고만 흰색)과 접촉 수. 고른 줄만 펼쳐 상자 · 벽 · 세게. 장면 = 위에서 본 코스 +
 ##       고른 바퀴의 달린 선 + 접촉 자리(채운 점 = 세게, 빈 점 = 약하게·스침). 오른쪽 위 "세게만 셌을 때" 무충돌 연속.
+## 본선(M7-A, format head_to_head): 크게 승자(내 차 | 상대 | 무승부)와 바퀴(내 차 : 상대), 오른쪽 위에 상대 드라이버.
+##       바퀴 기록은 두 차의 표를 나란히(차마다 바퀴 · 시간, 최고만 흰색). 고른 줄의 차·바퀴의 선과 접촉을 장면에.
 extends Control
 
 signal again_pressed
@@ -25,6 +27,13 @@ var _sel_lap := 0
 var _laps_vals := {}
 var _overlay: Control
 var _title: Label
+var _s1: Array = []                 # [상자, 값, 이름표, 단위]
+var _s2: Array = []
+var _s3: Array = []                 # (본선) 차이
+var race := false                   # 본선 결과
+var _sel_car := 0
+var _race_cols: HBoxContainer       # 본선 바퀴 기록: 두 차의 표
+const RACE_NAMES := ["내 차", "상대"]
 
 
 var _built := false
@@ -58,6 +67,11 @@ func _build() -> void:
 	h.add_child(s2[0])
 	_streak = s1[1]
 	_best = s2[1]
+	_s1 = s1
+	_s2 = s2
+	_s3 = _big("차이", "")
+	h.add_child(_s3[0])
+	(_s3[0] as Control).visible = false
 	var col := Kit.column(_score, 545, 0)
 	_again = Kit.primary("다시 달리기")
 	_again.mouse_entered.connect(func(): _again.grab_focus())
@@ -69,7 +83,8 @@ func _build() -> void:
 	Kit.word_button(_words, "바퀴 기록").pressed.connect(func(): show_page("laps"))
 	Kit.word_button(_words, "다시 보기").pressed.connect(func(): replay_pressed.emit())
 	Kit.word_button(_words, "나가기").pressed.connect(func(): change_pressed.emit())
-	_course_l = Kit.top_right(_score, [["코스", "course"], ["드라이버", "driver"], ["차", "car"], ["실행", "exec"]])
+	_course_l = Kit.top_right(_score, [["코스", "course"], ["드라이버", "driver"], ["상대", "driver_b"], ["차", "car"],
+		["실행", "exec"]])
 	# 바퀴 기록
 	_laps = Control.new()
 	_laps.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -84,7 +99,13 @@ func _build() -> void:
 	Kit.veil(_laps, 0.42)
 	Kit.title(_laps, "바퀴 기록")
 	_rows = Kit.column(_laps, 280, 4)
-	_laps_vals = Kit.top_right(_laps, [["세게 닿은 것만", "hard"], ["접촉", "n"], ["스핀", "spins"]])
+	_race_cols = HBoxContainer.new()
+	_race_cols.position = Vector2(Kit.COL_X, 280)
+	_race_cols.add_theme_constant_override("separation", 24)
+	_race_cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_race_cols.visible = false
+	_laps.add_child(_race_cols)
+	_laps_vals = Kit.top_right(_laps, [["차", "who"], ["세게 닿은 것만", "hard"], ["접촉", "n"], ["책임", "fault"], ["스핀", "spins"]])
 
 
 func _big(name: String, unit: String) -> Array:
@@ -106,21 +127,37 @@ func _big(name: String, unit: String) -> Array:
 	um.add_child(u)
 	h.add_child(um)
 	v.add_child(h)
-	return [v, val]
+	return [v, val, v.get_child(0), u]
 
 
 func bind(res: Dictionary, _track: Dictionary = {}) -> void:
 	_build()
 	result = res
+	race = String(res.get("format", "")) == "head_to_head"
 	var sc: Dictionary = res.get("score", {})
-	_streak.text = str(int(sc.get("best_clean_streak", 0)))
-	_best.text = Fmt.lap(sc.get("best_lap"))
 	var lb: Dictionary = res.get("labels", {})
 	_course_l.course.text = String(lb.get("course", "—"))
 	_course_l.driver.text = String(lb.get("driver", "—"))
 	_course_l.exec.text = String(lb.get("exec_label", "—"))
 	_course_l.car.text = String(lb.get("car", "—"))
+	_course_l.driver_b.text = String(lb.get("driver_b", "—"))
+	(_course_l.driver_b.get_meta("box") as Control).visible = race
 	Kit.word_button(_words, "다시 보기").disabled = String((res.get("files", {}) as Dictionary).get("replay", "")) == ""
+	_rows.visible = not race
+	_race_cols.visible = race
+	for k in ["who", "fault"]:
+		(_laps_vals[k].get_meta("box") as Control).visible = race
+	(_s3[0] as Control).visible = race
+	if race:
+		_bind_race(res)
+		show_page("result")
+		return
+	(_s1[2] as Label).text = "무충돌 연속"
+	(_s1[3] as Label).text = "바퀴"
+	(_s2[2] as Label).text = "최고 랩"
+	(_s2[3] as Label).text = "초"
+	_streak.text = str(int(sc.get("best_clean_streak", 0)))
+	_best.text = Fmt.lap(sc.get("best_lap"))
 	# 바퀴 기록
 	for b in _row_btns:
 		b.queue_free()
@@ -148,6 +185,108 @@ func bind(res: Dictionary, _track: Dictionary = {}) -> void:
 		if bool(r.get("is_best", false)):
 			_sel_lap = int(r.n)
 	show_page("result")
+
+
+## 본선 결과: 크게 승자와 바퀴(내 차 : 상대), 바퀴 기록 = 두 차의 표
+func _bind_race(res: Dictionary) -> void:
+	var w = res.get("winner")
+	(_s1[2] as Label).text = "승자"
+	(_s1[3] as Label).text = ""
+	_streak.text = "무승부" if w == null else RACE_NAMES[int(w)]
+	(_s2[2] as Label).text = "바퀴"
+	(_s2[3] as Label).text = "/ %d" % int(res.get("laps_target", 0))
+	var cars: Array = res.get("cars", [])
+	var la := int((cars[0] as Dictionary).get("laps_done", 0)) if cars.size() > 0 else 0
+	var lb_ := int((cars[1] as Dictionary).get("laps_done", 0)) if cars.size() > 1 else 0
+	_best.text = "%d : %d" % [la, lb_]
+	(_s3[1] as Label).text = String(res.get("margin_text", "—"))
+	for b in _row_btns:
+		b.queue_free()
+	_row_btns.clear()
+	for c in _race_cols.get_children():
+		c.queue_free()
+	_sel_car = 0
+	_sel_lap = 0
+	for i in mini(2, cars.size()):
+		var car: Dictionary = cars[i]
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 4)
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.custom_minimum_size.x = (Kit.COL_W - 24.0) * 0.5
+		_race_cols.add_child(col)
+		var head := VBoxContainer.new()
+		head.add_theme_constant_override("separation", -2)
+		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(Kit.label(RACE_NAMES[i], &"Label22"))
+		var dn := Kit.label(String(car.get("driver", "—")), &"Value28")
+		dn.clip_text = true
+		dn.custom_minimum_size.x = col.custom_minimum_size.x
+		head.add_child(dn)
+		col.add_child(head)
+		col.add_child(Kit.gap(8))
+		var best = (car.get("score", {}) as Dictionary).get("best_lap")
+		for r in car.get("laps", []):
+			var btn := _race_lap_row(i, r, best, col.custom_minimum_size.x)
+			col.add_child(btn)
+			_row_btns.append(btn)
+			if _sel_lap == 0 and i == 0:
+				_sel_lap = int(r.n)
+		if i == 0:
+			var back := Kit.words(["뒤로"])
+			back.name = "BackWords"
+			col.add_child(Kit.gap(16))
+			col.add_child(back)
+			Kit.word_button(back, "뒤로").pressed.connect(func(): show_page("result"))
+	_race_vals()
+
+
+func _race_lap_row(ci: int, r: Dictionary, best: Variant, w: float) -> Button:
+	var n := int(r.n)
+	var b := Button.new()
+	b.theme_type_variation = &"Row"
+	b.custom_minimum_size = Vector2(w, 56)
+	b.set_meta("lap", n)
+	b.set_meta("car", ci)
+	var h := HBoxContainer.new()
+	h.set_anchors_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 24
+	h.offset_right = -20
+	h.add_theme_constant_override("separation", 16)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(h)
+	var nl := Kit.label(str(n), &"Row26")
+	nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(nl)
+	if int(r.get("contacts", 0)) > 0:
+		var cl := Kit.label("접촉 %d" % int(r.contacts), &"Row26")
+		cl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		h.add_child(cl)
+	var is_best: bool = best != null and absf(float(r.time) - float(best)) < 1e-9
+	var tl := Kit.label(Fmt.lap(r.time), &"Cell30", Look.WHITE if is_best else Look.DIM)
+	tl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(tl)
+	b.focus_entered.connect(func():
+		_sel_car = ci
+		_sel_lap = n
+		_race_vals()
+		_overlay.queue_redraw())
+	b.mouse_entered.connect(func(): b.grab_focus())
+	return b
+
+
+## 바퀴 기록 오른쪽 위(본선): 고른 줄의 차 기준
+func _race_vals() -> void:
+	var cars: Array = result.get("cars", [])
+	if _sel_car >= cars.size():
+		return
+	var car: Dictionary = cars[_sel_car]
+	var cs: Array = (car.get("contacts", []) as Array).filter(func(c): return bool(c.get("counted", true)))
+	_laps_vals.who.text = RACE_NAMES[_sel_car]
+	_laps_vals.hard.text = "%d바퀴" % int((car.get("score_hard_only", {}) as Dictionary).get("best_clean_streak", 0))
+	_laps_vals.n.text = str(cs.size())
+	_laps_vals.fault.text = str(int(car.get("at_fault", 0)))
+	_laps_vals.spins.text = str(int(car.get("spins", 0)))
 
 
 func _lap_row(r: Dictionary, best: Variant, contacts: Array) -> Button:
@@ -222,7 +361,7 @@ func show_page(page: String) -> void:
 		_again.grab_focus()
 	else:
 		for b in _row_btns:
-			if int(b.get_meta("lap")) == _sel_lap:
+			if int(b.get_meta("lap")) == _sel_lap and int(b.get_meta("car", 0)) == _sel_car:
 				b.grab_focus()
 				return
 		if _row_btns.size() > 0:
@@ -242,16 +381,20 @@ func _to_screen(x: float, y: float) -> Vector2:
 
 func _draw_lap() -> void:
 	var tx: Dictionary = result.get("track_xy", {})
-	var xs: Array = tx.get("x", [])
-	var ys: Array = tx.get("y", [])
-	var ls: Array = tx.get("lap", [])
+	var sfx := "_b" if (race and _sel_car == 1) else ""
+	var xs: Array = tx.get("x" + sfx, [])
+	var ys: Array = tx.get("y" + sfx, [])
+	var ls: Array = tx.get("lap" + sfx, [])
 	var pts := PackedVector2Array()
 	for i in xs.size():
 		if i < ls.size() and int(ls[i]) == _sel_lap:
 			pts.append(_to_screen(float(xs[i]), float(ys[i])))
 	if pts.size() >= 2:
 		_overlay.draw_polyline(pts, Look.WHITE, 2.5, true)
-	for c in result.get("contacts", []):
+	var src: Dictionary = result
+	if race and _sel_car < (result.get("cars", []) as Array).size():
+		src = result.cars[_sel_car]
+	for c in src.get("contacts", []):
 		if not bool(c.get("counted", true)) or int(c.get("lap", 0)) != _sel_lap:
 			continue
 		var p := _to_screen(float(c.x), float(c.y))
@@ -261,7 +404,7 @@ func _draw_lap() -> void:
 			_overlay.draw_circle(p, 10.0, Color(0.06, 0.07, 0.08))
 			_overlay.draw_arc(p, 10.0, 0.0, TAU, 32, Look.WHITE, 3.5, true)
 	# 스핀 자리: 3/4만 이어진 고리(주행 중 신호와 같은 모양)
-	for sp in result.get("spin_list", []):
+	for sp in src.get("spin_list", []):
 		if int(sp.get("lap", 0)) != _sel_lap:
 			continue
 		_overlay.draw_arc(_to_screen(float(sp.x), float(sp.y)), 13.0, 0.0, TAU * 0.75, 32, Look.WHITE, 3.5, true)

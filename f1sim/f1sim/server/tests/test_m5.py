@@ -85,6 +85,65 @@ def test_scan_runs_local_and_remote_same(tmp_path):
     assert st == {"p9x": "running", "p9done": "finished", "p9stop": "stopped"}
 
 
+def test_list_order_running_first_and_trial_flag(tmp_path, monkeypatch):
+    """(M7-B) 목록 차례: 도는 실행 먼저, 그다음 최근 것부터. 원격의 옛 캐시(차례가 다름)도 같은 차례로 낸다.
+    시험 실행(bis*, t5_/t6_/t7_*, 이름에 _keep)은 trial: true(앱이 한 줄로 접음)."""
+    root = str(tmp_path / "runs")
+    now = time.time()
+    for k, (name, age, planned, upd) in enumerate([("p1new_stop", 100, 1000, 10), ("p1old_run", 600, 1000, 20),
+                                                    ("p1mid_stop", 300, 1000, 30), ("t7_next_full", 50, 260, 40)]):
+        d = _fake_runs(root, name, updates=planned, upd=upd)
+        os.utime(os.path.join(d, "progress.jsonl"), (now - age, now - age))
+        open(os.path.join(root, name + ".pid"), "w").write(str(os.getpid() if name in ("p1old_run", "t7_next_full") else 999999999))
+    rs = TS.runs(root)
+    assert [r["name"] for r in rs] == ["t7_next_full", "p1old_run", "p1new_stop", "p1mid_stop"]
+    assert [r["status"] for r in rs] == ["running", "running", "stopped", "stopped"]
+    monkeypatch.setattr(TR, "CACHE", str(tmp_path / "cache"))
+    srv = _Srv()
+    t = TR.Training(srv, _cfg(tmp_path, root, [{"name": "FAR", "hops": [], "runs": "/nowhere", "python": "python3"}]))
+    cached = [{"name": "p1a4", "status": "stopped", "updated_at": now - 10}, {"name": "bis4_x", "status": "stopped",
+              "updated_at": now - 5}, {"name": "p1a7", "status": "running", "updated_at": now - 100},
+              {"name": "p1a3_keep", "status": "stopped", "updated_at": now - 1}, {"name": "t5_noramp", "status": "finished",
+              "updated_at": now - 20}, {"name": "t6_std01", "status": "stopped", "updated_at": now - 30}]
+    t.remote_state["FAR"]["runs"] = cached
+    src = {s["id"]: s for s in t.sources()}
+    far = src["FAR"]["runs"]
+    assert [r["name"] for r in far] == ["p1a7", "p1a3_keep", "bis4_x", "p1a4", "t5_noramp", "t6_std01"]
+    assert {r["name"]: r["trial"] for r in far} == {"p1a7": False, "p1a3_keep": True, "bis4_x": True, "p1a4": False,
+                                                     "t5_noramp": True, "t6_std01": True}
+    loc = src["local"]["runs"]
+    assert [r["name"] for r in loc][:2] == ["t7_next_full", "p1old_run"] and loc[0]["trial"] and not loc[1]["trial"]
+
+
+def test_recipes_and_template_found_in_install_layout(tmp_path):
+    """(M7-B, 11-30) 설치본은 패키지를 <설치본>/server/f1sim/에 두고 library.REPO = <설치본>이다. 구성 목록과 세계 틀은 그 패키지
+    안(f1sim/learn/configs)에서 찾아야 한다(예전: REPO/f1sim/f1sim/... -> 설치본에 없어 "새 훈련"의 구성 목록이 비었음)."""
+    import shutil
+    import subprocess
+    import sys
+    pkg = os.path.dirname(os.path.dirname(os.path.abspath(TR.__file__)))        # f1sim/f1sim
+    app = tmp_path / "TENTH"
+    dst = app / "server" / "f1sim"
+    (dst / "learn" / "configs").mkdir(parents=True)
+    shutil.copy(os.path.join(pkg, "__init__.py"), dst / "__init__.py")
+    shutil.copytree(os.path.join(pkg, "server"), dst / "server", ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    for fn in ("recipes.json", "plan_world_p1b_base8.json"):
+        shutil.copy(os.path.join(TR.CONFIGS, fn), dst / "learn" / "configs" / fn)
+    (app / "library").mkdir()
+    code = ("import json, sys; from f1sim.server import training as T, library as L; "
+            "w = T.world_for({}, 'local', ['iv2024'], type('Lib', (), {'courses': [{'id': 'iv2024', 'track': 'real:iv2024'}]})()); "
+            "print(json.dumps({'repo': L.REPO, 'recipes': [r['id'] for r in T.recipes()], 'tmpl_keys': len(w['new'])}))")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("TENTH_", "PYTHON"))}
+    env.update(TENTH_LIBRARY=str(app / "library"), PYTHONPATH=str(app / "server"))
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, cwd=str(tmp_path), timeout=60)
+    assert r.returncode == 0, r.stderr[-2000:]
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert os.path.normpath(got["repo"]) == str(app)                               # 설치본 꼴(REPO 아래에 f1sim/f1sim 없음)
+    assert not os.path.exists(app / "f1sim")
+    assert "p1_a3" in got["recipes"] and not any(i.startswith(("bis", "measure_")) for i in got["recipes"])
+    assert got["tmpl_keys"] > 3                                                     # 틀 본문(지도·이름만이 아님)
+
+
 def test_training_list_unreachable_keeps_last(tmp_path, monkeypatch):
     """원격이 닿지 않으면 그 사실(reachable False)과 마지막으로 읽은 값을 보낸다. 다시 닿으면 새 값."""
     root = str(tmp_path / "runs")
@@ -210,11 +269,11 @@ def test_new_structure_checkpoint_drives(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ 학습 중인 차 전부 보기(M5-D)
-def _write_fleet(d, n=6, seq=1, rep=2, base_of=None):
+def _write_fleet(d, n=6, seq=1, rep=2, base_of=None, bases=("real:korea26_scan+duct", "real:iv2024")):
     import numpy as np
     from f1sim.learn import live_fleet as LF
     os.makedirs(d, exist_ok=True)
-    json.dump({"version": 1, "bases": ["real:korea26_scan+duct", "real:iv2024"], "n": n, "car": [0.58, 0.31],
+    json.dump({"version": 1, "bases": list(bases), "n": n, "car": [0.58, 0.31],
                "shapes": [[0.3, 0.3, 0.3]], "plan_points": 10}, open(os.path.join(d, "live_fleet.json"), "w"))
     base = np.array(base_of if base_of is not None else [0, 0, 0, 1, 1, 0], np.uint8)
     flags = np.array([4, 4, 4, 4, 0, 6], np.uint8)
@@ -276,6 +335,73 @@ def test_fleet_watch_local_and_remote(tmp_path):
         time.sleep(0.05)
     assert got is not None and got["n"] == 4 and got["rep"]["i"] == 2
     t2.handle(1, {"op": "train_unwatch"})
+
+
+def test_fleet_bases_without_real_prefix_map_to_courses(tmp_path):
+    """(M7-B, 11-30 ACE p1b4) 학습 쪽 바탕 지도 이름은 "real:"이 빠지기도 한다('iv2026', 'icra2023_short' ...). 그래도 코스에
+    맞아야 그 지도의 차가 보이고 위아래로 지도를 바꿀 수 있다."""
+    lib = LIB.Library()
+    got = [[c["id"] for c in TR.courses_of(lib, [b])] for b in
+           ["real:icra2022+duct", "iv2026", "icra2025", "pnu2025", "iccas2024", "iv2024", "cdc2024", "icra2023_short",
+            "real:iv2026+smooth"]]
+    assert got == [["icra2022"], ["iv2026"], ["icra2025"], ["pnu2025"], ["iccas2024"], ["iv2024"], ["cdc2024"],
+                   ["icra2023-short"], ["iv2026"]]
+    root = str(tmp_path / "runs")
+    _fake_runs(root, "p9b")
+    f = _write_fleet(os.path.join(root, "p9b"), bases=("real:korea26_scan+duct", "iv2024"))
+    w = TR.FleetWatch(1, "local", "p9b", root, None, 2, "iv2024")
+    w.poll_local()
+    m = TR.fleet_message(lib, w, f)
+    assert [c["id"] for c in m["courses"]] == ["kr26-hall", "iv2024"] and m["course"] == "iv2024" and list(m["idx"]) == [3, 4]
+    w.close()
+
+
+def _loop_alive(d):
+    """그 실행 폴더를 보는 원격 고리(python -c ... <폴더>)가 아직 도는가."""
+    import subprocess
+    out = subprocess.run(["pgrep", "-f", "live_fleet.want.*" + os.path.basename(d)], capture_output=True, text=True).stdout
+    return bool(out.strip())
+
+
+def test_fleet_remote_loop_ends_with_viewer(tmp_path, monkeypatch):
+    """(M7-B, 11-30 ACE에서 찾음) 원격 고리는 보는 쪽이 끝나면 끝나고 want를 지운다: 그만 보기(표준 입력 끝) /
+    살려 두는 줄이 FLEET_IDLE_S 동안 없음. 예전 고리는 ssh를 끊어도 남아 want를 계속 고쳐 써 학습이 보는 사람 없이 내보냈다."""
+    root = str(tmp_path / "runs")
+    name = "p9loop" + str(os.getpid())
+    _fake_runs(root, name)
+    d = os.path.join(root, name)
+    _write_fleet(d)
+    rem = {"name": "FAR", "hops": [], "runs": root, "python": "python3"}
+    srv = _Srv()
+    t = TR.Training(srv, _cfg(tmp_path, root, [rem]))
+    t.handle(1, {"op": "train_watch", "source": "FAR", "name": name, "rep": 2})
+    for _ in range(100):
+        t.tick()
+        if os.path.exists(os.path.join(d, "live_fleet.want")) and any(m.get("k") == "train_fleet" for m in srv.sent):
+            break
+        time.sleep(0.05)
+    assert os.path.exists(os.path.join(d, "live_fleet.want")) and _loop_alive(d)
+    t.handle(1, {"op": "train_unwatch"})
+    for _ in range(80):
+        if not _loop_alive(d):
+            break
+        time.sleep(0.05)
+    assert not _loop_alive(d), "그만 보면 원격 고리도 끝남"
+    assert not os.path.exists(os.path.join(d, "live_fleet.want")), "끝날 때 want를 지움(학습이 바로 쉼)"
+    # 보는 쪽이 살려 두는 줄을 보내지 않으면(ssh가 끊겼는데 끝을 못 건넨 경우) idle 초 뒤 스스로 끝남
+    monkeypatch.setattr(TR, "FLEET_IDLE_S", 1.0)
+    w = TR.FleetWatch(1, "FAR", name, "", rem)
+    for _ in range(60):
+        if _loop_alive(d):
+            break
+        time.sleep(0.05)
+    assert _loop_alive(d)
+    for _ in range(80):
+        if not _loop_alive(d):
+            break
+        time.sleep(0.05)
+    assert not _loop_alive(d), "살려 두는 줄이 없으면 끝남"
+    w.close()
 
 
 def test_live_fleet_maps_variant_cars_onto_base():

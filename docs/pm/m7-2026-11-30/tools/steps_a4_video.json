@@ -1,0 +1,14 @@
+[
+ {"wait_screen": "main"}, {"sleep": 2},
+ {"screen": "setup", "then": 1.5},
+ {"spec": {"course": "kr26-hall", "driver": "scan31b-u475", "car": "traxxas-slash-4x4", "rules": "kr-event-h2h",
+           "driver_b": "hyu-ws-5398fba", "car_b": "traxxas-slash-4x4", "laps": 5, "duration_s": 90,
+           "boxes": {"source": "none", "count": 3}, "remove_at_s": null, "exec": "real"}, "then": 2.0},
+ {"press": "출발"},
+ {"wait_screen": "live"}, {"wait_status": "running"}, {"camera": "follow", "then": 1},
+ {"layers": {"minimap": true, "laps": false, "lidar": false}},
+ {"sleep": 13.5},
+ {"burst": [5.5, 0.04, 1280, "vid"]},
+ {"sleep": 8},
+ {"quit": true}
+]

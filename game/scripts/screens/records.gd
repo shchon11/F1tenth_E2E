@@ -213,7 +213,11 @@ func _row(it: Dictionary) -> Button:
 	w.custom_minimum_size.x = 168
 	w.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	h.add_child(w)
-	var d := Kit.label(String(it.driver), &"Row26")
+	# (M7-A) 본선 기록: 두 드라이버(내 차 대 상대)
+	var dtext := String(it.driver)
+	if String(it.get("format", "")) == "head_to_head":
+		dtext = "%s 대 %s" % [String(it.driver), String(it.get("driver_b", "—"))]
+	var d := Kit.label(dtext, &"Row26")
 	d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	d.clip_text = true

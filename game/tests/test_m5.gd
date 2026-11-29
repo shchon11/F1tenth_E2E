@@ -86,6 +86,37 @@ func test_empty_list_does_not_overlap_unreachable_group() -> void:
 	t.queue_free()
 
 
+## (M7-B) 시험 실행(서버가 trial로 표시)은 묶음 끝의 "시험 실행 N개" 한 줄로 접히고, 누르면 그 아래에 펼쳐지며 다시 누르면 접힌다.
+## 차례는 서버가 준 그대로(도는 것 먼저).
+func test_trial_runs_fold_and_expand() -> void:
+	var t := _mount()
+	t.visible = true
+	t._show("list")
+	var msg := _list_msg()
+	var ace: Array = msg.sources[1].runs
+	ace.append({"name": "t7_next_full", "status": "running", "update": 235, "updates": 260, "trial": true})
+	ace.append({"name": "p1a3_keep", "status": "stopped", "update": 160, "updates": 400, "trial": true})
+	ace.append({"name": "bis4_curr_safe", "status": "stopped", "update": 33, "updates": 40, "trial": true})
+	ace.append({"name": "p1a4", "status": "stopped", "update": 190, "updates": 1000})
+	t._on_data("train_list", msg)
+	var names: Array = t._btns.map(func(b): return String(b.text))
+	eq(names, ["p1a3cr", "p1old", "p1a3", "p1a4", "시험 실행 3개"], "시험 실행은 묶음 끝 한 줄(서버 차례 그대로)")
+	var fold: Button = t._list.get_node("Fold_ACE")
+	eq(String((fold.get_node("Upd") as Label).text), "도는 중 1", "접은 줄의 값 = 그 가운데 도는 실행 수")
+	t.toggle_fold("ACE")
+	names = t._btns.map(func(b): return String(b.text))
+	eq(names, ["p1a3cr", "p1old", "p1a3", "p1a4", "시험 실행 3개", "t7_next_full", "p1a3_keep", "bis4_curr_safe"], "누르면 그 아래에 펼침")
+	eq(t.focused, {"source": "ACE", "name": "", "fold": true}, "펼친 뒤에도 접은 줄에 머묾")
+	eq(t._vals.course.text, "—", "접은 줄은 실행 값 없음")
+	t._on_data("train_list", msg)
+	eq(t._btns.size(), 8, "새 목록이 와도 펼친 채")
+	t._on_focus("ACE", "t7_next_full")
+	eq(t._vals.status.text, "도는 중", "펼친 시험 실행도 고를 수 있음")
+	t.toggle_fold("ACE")
+	eq(t._btns.size(), 5, "다시 누르면 접힘")
+	t.queue_free()
+
+
 ## n에서 top까지 모든 조상의 visible(헤드리스 시험은 프레임을 돌리지 않아 is_visible_in_tree가 늘 거짓)
 func _shown(n: Node, top: Node) -> bool:
 	while n != null:

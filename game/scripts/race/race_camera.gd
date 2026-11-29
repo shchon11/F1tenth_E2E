@@ -10,6 +10,8 @@
 extends Camera3D
 
 const MODES := ["follow", "chase", "bev", "full"]   # 주행 중 순환(C): 따라가기 → 추격 → BEV → 전체
+## (M7-A 본선) 차가 둘이면 따라가기 다음에 '상대 따라가기'(rival: 따라가기와 같은 구도로 상대 차를 따라감)
+const MODES_RACE := ["follow", "rival", "chase", "bev", "full"]
 const MENU_MODES := ["show", "overview", "low", "top", "plan", "result", "wheel", "garage", "garage_steer", "garage_sensor", "chase_old"]
 # 차고(round3 10~12): garage = 차 앞 3/4(차만), garage_steer = 앞 낮게(앞바퀴), garage_sensor = 뒤 위(바닥의 LiDAR 시야)
 # wheel: 확인용(자동 흐름의 {"camera": "wheel"}). 차 옆 0.8 m, 바퀴 높이에서 차에 붙어 따라간다(지연 없음) -> 연속 캡처에서
@@ -53,7 +55,10 @@ const CHASE_TAU := 0.6
 const CHASE_MAX_YAW_RATE := 1.4     # [rad/s]
 
 var mode := "follow"
-var follow: Node3D                  # car_view (보간된 자세, vel_world, speed, contact_age)
+var follow: Node3D                  # car_view (보간된 자세, vel_world, speed, contact_age) -- 지금 따라가는 차
+var follow_main: Node3D             # 내 차(world가 넣음)
+var follow_rival: Node3D            # 상대 차(본선)
+var rival_ok := false               # 상대 차가 있음(본선): 순환에 rival
 var track_rect := Rect2(0, 0, 10, 10)
 var orbit_yaw := 0.9
 var orbit_pitch := 0.75
@@ -87,9 +92,11 @@ func set_track_rect(r: Rect2) -> void:
 
 
 func set_mode(m: String, instant: bool = false) -> void:
-	var nm := m if (m in MODES or m in MENU_MODES) else "follow"
+	var nm := m if (m in MODES or m in MENU_MODES or (m == "rival" and rival_ok)) else "follow"
 	var was := mode
 	mode = nm
+	if follow_main != null:
+		follow = follow_rival if (nm == "rival" and follow_rival != null) else follow_main
 	if instant or not is_inside_tree() or projection == PROJECTION_ORTHOGONAL or nm in ["top", "plan", "bev"]:
 		_blend_t = 1.0
 		_snap = true
@@ -97,7 +104,7 @@ func set_mode(m: String, instant: bool = false) -> void:
 		_from = global_transform
 		_from_fov = fov
 		_blend_t = 0.0
-	if nm in ["follow", "chase", "chase_old", "bev"] and was != nm:
+	if nm in ["follow", "rival", "chase", "chase_old", "bev"] and was != nm:
 		_snap = true
 	if nm == "result" and was != nm:
 		orbit_yaw = 0.9
@@ -117,7 +124,8 @@ func set_bev_heading(h: String) -> void:
 
 
 func next_mode() -> String:
-	set_mode(MODES[(maxi(MODES.find(mode), 0) + 1) % MODES.size()] if mode in MODES else "follow")
+	var ms: Array = MODES_RACE if rival_ok else MODES
+	set_mode(ms[(maxi(ms.find(mode), 0) + 1) % ms.size()] if mode in ms else "follow")
 	return mode
 
 
@@ -408,7 +416,7 @@ func _process(dt: float) -> void:
 			var acc := (goal - _focus) * SPRING_W * SPRING_W + (goal_v - _focus_v) * 2.0 * SPRING_W
 			_focus_v += acc * dt
 			_focus += _focus_v * dt
-		if mode == "follow":
+		if mode in ["follow", "rival"]:
 			var back := -_azimuth * cos(FOLLOW_PITCH) * FOLLOW_DIST
 			var up := Vector3.UP * sin(FOLLOW_PITCH) * FOLLOW_DIST
 			target = Transform3D(Basis(), _focus + back + up).looking_at(_focus, Vector3.UP)

@@ -16,6 +16,8 @@ var in_garage := false
 var hose_view: Node3D              # 편집 중인 호스(M4)
 var hose_editing := false
 var cloud_view: CloudView          # 3D LiDAR 점 구름(M6-S): 프레임에 pts3가 있을 때만, LiDAR 층과 함께 켜짐
+var opp_view: Node3D               # (M7-A 본선) 상대 차: 같은 모형, 밝은 회색. 상태 프레임에 차가 둘일 때만 보임
+const OPP_LIFT := 0.34
 
 
 func _ready() -> void:
@@ -33,12 +35,20 @@ func _ready() -> void:
 	add_child(garage)
 	cloud_view = CloudView.new()
 	add_child(cloud_view)
+	opp_view = Node3D.new()
+	opp_view.name = "Opp"
+	opp_view.set_script(load("res://scripts/race/car_view.gd"))
+	opp_view.set("lift", OPP_LIFT)
+	opp_view.visible = false
+	add_child(opp_view)
+	cam.follow_main = car_view
+	cam.follow_rival = opp_view
 
 
 ## 차고(round3 §5 메인 → 차고: 코스와 호스가 사라지고 차만 남음): 코스·상자·홀·궤적·LiDAR 점을 숨기고 차를 원점에 세운다.
 func enter_garage() -> void:
 	in_garage = true
-	for n in [track_view, boxes_view, plan_view, lidar_view, $Hall]:
+	for n in [track_view, boxes_view, plan_view, lidar_view, $Hall, opp_view]:
 		(n as Node3D).visible = false
 	cloud_view.clear()
 	garage.visible = true
@@ -74,6 +84,7 @@ func build(p_track: Dictionary) -> void:
 	lidar_view.configure(p_track.get("lidar", {}))
 	cam.set_track_rect(track_view.bounds)
 	boxes_view.setup(p_track.get("boxes", []))
+	set_two_cars(false)                           # 상대 차는 차가 둘인 상태 프레임이 오면 보인다
 	set_camera(cam.mode)
 	print("TENTH_TRACK %s %.1f m hoses=%d hose_vertices=%d" % [p_track.get("name", "?"), float(p_track.get("length_m", 0.0)),
 		p_track.get("hoses", []).size(), track_view.hose_vertices])
@@ -201,6 +212,7 @@ func build_preview(pv: Dictionary) -> void:
 	lidar_view.clear()
 	cloud_view.clear()
 	plan_view.set_plan(null)
+	set_two_cars(false)
 	if cam.mode in ["show", "overview", "low"]:
 		set_camera(cam.mode)
 	_fit_to_course(cam.mode)
@@ -210,6 +222,12 @@ func apply_state(st: Dictionary) -> void:
 	var cars: Array = st.get("cars", [])
 	if cars.size() > 0:
 		car_view.push(cars[0], float(st.get("t", 0.0)), String(st.get("status", "")))
+	if cars.size() > 1:
+		if not opp_view.visible:
+			set_two_cars(true)
+		opp_view.push(cars[1], float(st.get("t", 0.0)), String(st.get("status", "")))
+	elif opp_view.visible:
+		set_two_cars(false)
 	var scans: Array = st.get("scans", [])
 	if scans.size() > 0 and lidar_view.visible:
 		lidar_view.set_scan(scans[0])
@@ -235,7 +253,7 @@ func set_camera(mode: String, instant: bool = false) -> void:
 	sun.shadow_enabled = not plan
 	_fit_to_course(mode)
 	# 홀(벽·천장 조명)은 홀 안의 낮은 시점에서만: 코스 전체를 높이서 보는 구도는 천장 위에 있다
-	$Hall.visible = mode in ["follow", "chase", "show", "result"] and not in_garage
+	$Hall.visible = mode in ["follow", "rival", "chase", "show", "result"] and not in_garage
 	track_view.set_grid((0.35 if mode == "bev" else 0.6) if plan else 0.0)      # BEV: 옅은 1 m 격자(여유를 눈으로 잼)
 	if lidar_view.material_override:
 		lidar_view.material_override.point_size = 4.0 if mode == "bev" else (3.0 if mode != "top" else 2.0)
@@ -269,6 +287,19 @@ func next_camera() -> String:
 	var m: String = cam.next_mode()
 	set_camera(m)
 	return m
+
+
+## (M7-A 본선) 상대 차를 보이거나 숨기고, 카메라 순환에 '상대 따라가기'를 넣거나 뺀다
+func set_two_cars(on: bool) -> void:
+	opp_view.visible = on and not in_garage
+	cam.rival_ok = on
+	if not on and cam.mode == "rival":
+		set_camera("follow")
+
+
+## 지금 카메라가 따라가는 차(0 내 차, 1 상대): 서버에 보는 차를 알릴 때·HUD 속도
+func followed_car() -> int:
+	return 1 if cam.mode == "rival" else 0
 
 
 func set_layer(name: String, on: bool) -> void:

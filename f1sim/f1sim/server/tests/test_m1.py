@@ -32,9 +32,10 @@ def test_library_loads_and_catalog_is_human():
         assert "/" not in d["name"] and "~" not in d["name"]           # 화면 이름에 경로 없음
     a = next(d for d in cat["drivers"] if d["id"] == "scan31b-u475")
     assert a["detail"]["run"] == "scan31b" and a["detail"]["update"] == 475
-    # 1대1 규칙은 자료에만(M6)
+    # 1대1 규칙(본선): M7-A부터 달릴 수 있음(race.py)
     h2h = next(r for r in cat["rules"] if r["id"] == "kr-event-h2h")
-    assert not h2h["available"] and h2h["start"]["grid"] == "opposite"
+    assert h2h["available"] and h2h["start"]["grid"] == "opposite" and h2h["format"] == "head_to_head"
+    assert int(h2h["win"]["first_to_laps"]) >= 1
 
 
 def test_quantity_validation_rejects_bare_numbers():

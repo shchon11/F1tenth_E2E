@@ -9,7 +9,7 @@
   pong   : ping에 즉시 답(왕복 지연 측정)
 앱 -> 서버
   hello  : 앱 이름, 스키마 버전
-  cmd    : {op: start|stop|pause|resume|reset|end|speed, seq, x(배속, speed일 때: 0 = 가능한 한 빨리)}
+  cmd    : {op: start|stop|pause|resume|reset|end|speed|focus, seq, x(배속, speed일 때: 0 = 가능한 한 빨리), car(focus일 때)}
   ping   : {t: 앱 시각}
 
 M1 추가(레이스 화면: 준비 -> 주행 -> 결과)
@@ -51,6 +51,15 @@ M4 추가(호스 편집·새 코스·bag에서 가져오기) — 자세한 것�
               req {op: course_gen, params, seed}           -> course_gen(무작위 트랙의 호스 선 문서)
               req {op: bag_list|bag_start|bag_status|bag_cancel|bag_diff|bag_save, ...} -> bag_*(가져오기 작업)
 
+M7-A 추가(본선 1대1, race.py) — 규칙 형식 head_to_head면 서버가 본선 세션을 만든다
+  session.spec  : 예선 구성 + driver_b(상대 드라이버), car_b(상대 차), laps(목표 바퀴)
+  state         : cars = [내 차, 상대](차마다 바퀴·이번 랩·직전·최고·경주 거리 d·간격 gap_m), scans = [보는 차의 스캔],
+                  race = {laps_target, gap_m(+ = 내 차 앞섬), leader, laps, d, focus, car_contacts, verdict}
+  event         : lap·sector·timing_start·contact·spin에 car(0 | 1). 차끼리 접촉 = {type: contact, kind: car, car: -1,
+                  pair: true, at_fault: [책임 차], severity, gap_m}. finish{car}(목표 바퀴), race_end{winner, reason}
+  result        : format head_to_head, winner(0 | 1 | null = 무승부), winner_text, verdict, cars[2](차마다 바퀴 표·접촉),
+                  car_contacts, assumptions. 점수·바퀴 자리(score, laps ...)는 내 차 것(기록 목록이 읽음)
+
 세대(gen): 리셋·새 세션마다 1 증가. 앱은 지난 gen의 state를 버린다(기존 콘솔 protocol.py와 같은 규칙).
 좌표: 시뮬 세계 좌표(x, y [m], yaw [rad], z 위). Godot 쪽에서 (x, z, -y)로 바꾼다.
 """
@@ -64,7 +73,8 @@ from . import SCHEMA_VERSION
 K_HELLO, K_TRACK, K_STATE, K_EVENT, K_ACK, K_PONG, K_CMD, K_PING, K_ERROR = (
     "hello", "track", "state", "event", "ack", "pong", "cmd", "ping", "error")
 K_REQ, K_SESSION, K_CATALOG, K_PREVIEW, K_STAGE, K_RESULT = ("req", "session", "catalog", "preview", "stage", "result")
-OPS = ("start", "stop", "pause", "resume", "reset", "end", "speed")
+OPS = ("start", "stop", "pause", "resume", "reset", "end", "speed",
+       "focus")                 # M7-A 본선: {op: focus, car: 0 | 1} 보는 차(스캔·궤적)
 REQ_OPS = ("catalog", "preview", "layouts", "layout_get", "layout_save", "layout_copy", "layout_delete", "layout_check",
            "start_save", "replay", "course_reverse",
            # M3: 차고(차 자료)와 기록

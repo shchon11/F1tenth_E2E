@@ -340,8 +340,20 @@ class RaceServer:
             raise FileNotFoundError("다시 볼 기록이 없습니다")
         return P.msg("replay", **load_replay(path))
 
+    def session_class(self, spec: dict):
+        """규칙 형식으로 세션 종류를 고른다: 예선(quali.QualiSession) | 본선 1대1(race.RaceSession, M7-A)."""
+        from .quali import QualiSession
+        try:
+            rules = self.lib.get("rules", spec.get("rules") or self.lib.default("rules")["id"])
+        except Exception:
+            return QualiSession
+        if rules.get("format") == "head_to_head":
+            from .race import RaceSession
+            return RaceSession
+        return QualiSession
+
     def start_session(self, spec: dict, autostart: bool) -> None:
-        from .quali import QualiSession, SpecError
+        from .quali import SpecError
         if self.sess is not None:
             self.sess.close()
             self.sess = None
@@ -350,7 +362,7 @@ class RaceServer:
         self.send_state(force=True)
         t0 = time.perf_counter()
         try:
-            self.sess = QualiSession(self.lib, spec, self.device, stage=self.stage, courses=self.courses)
+            self.sess = self.session_class(spec)(self.lib, spec, self.device, stage=self.stage, courses=self.courses)
         except (SpecError, ValueError) as exc:
             self.status = "idle"
             self.error(str(exc))
@@ -414,9 +426,13 @@ class RaceServer:
             res["files"]["replay"] = self.rec.path
         self.last_result = res
         self.send(P.msg(P.K_RESULT, gen=self.gen, **res))
-        print("TENTH_RESULT " + json.dumps({"id": res["id"], "score": res["score"], "n_laps": res["n_laps"],
-                                             "contacts": res["contacts_counted"], "files": res["files"],
-                                             "measured": measured}, ensure_ascii=False), flush=True)
+        line = {"id": res["id"], "score": res["score"], "n_laps": res["n_laps"], "contacts": res["contacts_counted"],
+                "files": res["files"], "measured": measured}
+        if res.get("format") == "head_to_head":          # 본선: 승자·두 차의 바퀴·차끼리 접촉
+            line.update(format="head_to_head", winner=res.get("winner"), winner_text=res.get("winner_text"),
+                        verdict=res.get("verdict"), laps=[c["laps_done"] for c in res.get("cars", [])],
+                        car_contacts=len(res.get("car_contacts", [])))
+        print("TENTH_RESULT " + json.dumps(line, ensure_ascii=False, default=str), flush=True)
         if self.rec is not None:
             self.rec.close()
             self.rec = None
@@ -480,6 +496,12 @@ class RaceServer:
                 if self.sess is not None and self.status in ("running", "paused", "ready"):
                     self.sess.done = True
                     self.finish()
+            elif op == "focus":
+                # (M7-A 본선) 보는 차: 상태 프레임의 스캔·궤적이 그 차의 것(카메라가 상대를 따라갈 때)
+                if self.sess is not None and hasattr(self.sess, "set_focus"):
+                    self.sess.set_focus(int(m.get("car", 0) or 0))
+                else:
+                    ok = False
             self.send(P.ack(m.get("seq", 0), op, ok), cid)
             self.send_state(force=True)
 
@@ -520,8 +542,11 @@ class RaceServer:
             return
         snap = s.engine.snapshot()
         plan = s.plan_message(snap)
+        cars = s.car_states(snap) if hasattr(s, "car_states") else [s.car_state(snap)]
         fr = P.state_frame(gen=self.gen, seq=self.seq, t=s.t, rt=self.rt if self.status == "running" else 0.0,
-                           status=self.status, cars=[s.car_state(snap)], scans=[s.scan_message(snap)])
+                           status=self.status, cars=cars, scans=[s.scan_message(snap)])
+        if hasattr(s, "race_info"):                      # 본선: 목표 바퀴·간격·보는 차·판정
+            fr["race"] = s.race_info()
         fr.update(t_left=s.t_left(), duration_s=s.r["duration_s"], remove_at_s=s.r["remove_at_s"],
                   boxes_on=bool(s.engine.boxes_on), boxes=s.engine.box_poses(), alive=list(s.alive), speed=self.speed,
                   plan=plan if plan is not None else None, device=self.device)

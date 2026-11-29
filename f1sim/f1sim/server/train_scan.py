@@ -134,6 +134,11 @@ def summary(root, name, now=None):
             "checkpoints": [c["update"] for c in cks], "last_score": sc["rows"][-1] if sc["rows"] else None}
 
 
+def order(rs):
+    """목록 차례(M7-B): 도는 실행 먼저, 그 안과 나머지는 최근에 고친 것부터(progress 수정 시각)."""
+    return sorted(rs, key=lambda r: (r.get("status") != "running", -float(r.get("updated_at") or 0.0)))
+
+
 def runs(root):
     """실행 폴더의 실행 요약. 없는 폴더는 빈 목록, 읽는 사이 지워진 실행 하나는 빼고 나머지를 냄."""
     out = []
@@ -145,7 +150,7 @@ def runs(root):
             out.append(summary(root, name))
         except OSError:
             continue
-    return sorted(out, key=lambda r: -r["updated_at"])
+    return order(out)
 
 
 def detail(root, name):

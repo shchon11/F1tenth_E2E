@@ -1,6 +1,7 @@
 ## 다시 보기: 서버가 리플레이 기록을 자세 줄로 보내면(replay) 시뮬 없이 재생한다. 주행 HUD와 3D 장면은 생방송과 같은
 ## 코드로 그린다(이 화면이 상태 프레임을 만들어 넣는다). 조작: Space 재생·멈춤, ←/→ 5 s(Shift 1 s) 앞뒤, C 카메라,
 ## Esc·뒤로 = 결과. 화면 아래: 진행 줄(지나온 만큼 채움) + 지금 시각 / 전체.
+## 본선(M7-A, 기록의 cars = 2): 상대 차 줄(이름 + `_b`)로 둘째 차를 만들고 경주 줄(간격)을 상태 프레임의 race로 넣는다.
 extends Control
 
 signal back_pressed
@@ -125,9 +126,29 @@ func _emit() -> void:
 		else:
 			break
 	var sess: Dictionary = data.get("session", {})
-	var st := {"t": float(ts[i]), "status": "running" if playing else "paused", "cars": [car], "scans": [],
+	var cars: Array = [car]
+	var race := {}
+	if int(data.get("cars", 1)) == 2:
+		var gb := func(k: String) -> float:
+			var a: PackedFloat32Array = fr.get(k + "_b", PackedFloat32Array())
+			return float(a[i]) if i < a.size() else NAN
+		var target := int(sess.get("laps_target", 0))
+		car["last_lap"] = nanv.call(g.call("last_lap")) if fr.has("last_lap") else null
+		car["of"] = target
+		var car_b := {"id": 1, "x": gb.call("x"), "y": gb.call("y"), "yaw": gb.call("yaw"), "v": gb.call("v"),
+			"vy": gb.call("vy"), "steer": gb.call("steer"), "cmd_steer": gb.call("cmd_steer"), "cmd_v": gb.call("cmd_v"),
+			"lap": int(gb.call("lap")) if not is_nan(gb.call("lap")) else 0, "lap_t": nanv.call(gb.call("lap_t")),
+			"best_lap": nanv.call(gb.call("best_lap")), "last_lap": nanv.call(gb.call("last_lap")),
+			"contact": gb.call("contact") > 0.5, "roll": nanv.call(gb.call("roll")), "pitch": nanv.call(gb.call("pitch")),
+			"wf": nanv.call(gb.call("wf")), "wr": nanv.call(gb.call("wr")), "of": target}
+		cars.append(car_b)
+		var gm: float = g.call("gap_m") if fr.has("gap_m") else NAN
+		race = {"laps_target": target, "gap_m": nanv.call(gm)}
+	var st := {"t": float(ts[i]), "status": "running" if playing else "paused", "cars": cars, "scans": [],
 		"t_left": g.call("t_left"), "duration_s": float(sess.get("duration_s", t1)), "boxes": poses,
 		"boxes_on": not poses.is_empty(), "alive": _alive(poses), "plan": _plan_at(fr, i)}
+	if not race.is_empty():
+		st["race"] = race
 	if absf(float(ts[i]) - _last_emit_t) > 1e-6:
 		_last_emit_t = float(ts[i])
 		frame.emit(st)

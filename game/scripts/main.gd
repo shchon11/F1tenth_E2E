@@ -126,7 +126,8 @@ func _ready() -> void:
 		_request_preview(cid, {"source": "none"}))
 	live.camera_cycle.connect(func():
 		_live_camera = world.next_camera()
-		Prefs.set_value("camera", _live_camera))
+		Prefs.set_value("camera", _live_camera)
+		_send_focus())
 	live.layer_toggled.connect(func(n, on): world.set_layer(n, on))
 	live.bev_heading_changed.connect(func(h): world.cam.set_bev_heading(h))
 	live.exit_pressed.connect(func(): SimLink.command("end"))
@@ -145,7 +146,9 @@ func _ready() -> void:
 	replay.frame.connect(func(st):
 		world.apply_state(st)
 		live.on_state(st))
-	replay.camera_cycle.connect(func(): _live_camera = world.next_camera())
+	replay.camera_cycle.connect(func():
+		_live_camera = world.next_camera()
+		live.focus = world.followed_car())
 	if App.args.has("spec"):
 		var parsed = JSON.parse_string(String(App.args["spec"]))
 		if typeof(parsed) == TYPE_DICTIONARY:
@@ -272,6 +275,14 @@ func go(spec: Dictionary) -> void:
 	live.show_banner("")
 	show_screen("live")
 	SimLink.start_session(spec, true)
+
+
+## (M7-A 본선) 카메라가 따라가는 차를 HUD(속도·게이지)와 서버(그 차의 스캔·궤적)에 알린다
+func _send_focus() -> void:
+	var f: int = world.followed_car()
+	live.focus = f
+	if live.race and screen == "live":
+		SimLink.command_with("focus", {"car": f})
 
 
 func _on_connected(_info: Dictionary) -> void:
@@ -652,6 +663,7 @@ func _run_steps() -> void:
 		live.set_bev_heading(String(s.bev_heading))
 	elif s.has("camera"):
 		world.set_camera(String(s.camera), true)
+		_send_focus()
 	elif s.has("burst"):
 		var b: Array = s.burst
 		App.start_burst(screen, float(b[0]), float(b[1]), int(b[2]) if b.size() > 2 else 960,

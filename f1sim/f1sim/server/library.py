@@ -31,6 +31,8 @@ STATUSES = {"measured": "측정됨", "lower_bound": "하한만", "not_identified
             "unverified": "미확인"}       # 미확인(M6-S): 규격서 PDF와 대조하지 못한 규격 값
 KINDS = {"course": "tenth.course/1", "rules": "tenth.rules/1", "driver": "tenth.driver/1", "physics": "tenth.physics/1"}
 FOLDERS = {"course": "courses", "rules": "rules", "driver": "drivers", "physics": "physics"}
+#: 서버가 세션으로 달릴 수 있는 규칙 형식: 예선(quali.py), 본선 1대1(race.py, M7-A)
+READY_FORMATS = ("qualifier", "head_to_head")
 REQUIRED = {
     "course": ("id", "name", "track", "layouts"),
     "rules": ("id", "name", "format", "duration_s", "boxes"),
@@ -249,7 +251,9 @@ class Library:
         for r in self.rules:
             rules.append({
                 "id": r["id"], "name": r["name"], "short": r.get("short", r["name"]), "format": r["format"],
-                "summary": r.get("summary", ""), "available": r.get("available_from") in (None, "M1"),
+                # 달릴 수 있는 형식: 예선(M1)과 본선(M7-A, race.py). 파일의 available_from 표기(M6)는 설계 때 적은 예정 단계
+                "summary": r.get("summary", ""),
+                "available": r.get("available_from") in (None, "M1") or r["format"] in READY_FORMATS,
                 "available_from": r.get("available_from", ""),
                 "duration_s": r["duration_s"], "boxes": r["boxes"], "start": r.get("start", {}),
                 "clean_lap": r.get("clean_lap", {}), "scoring": r.get("scoring", []), "win": r.get("win"),

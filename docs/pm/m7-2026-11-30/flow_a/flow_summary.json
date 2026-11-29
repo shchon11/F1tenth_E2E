@@ -1,0 +1,215 @@
+{
+ "captures": [
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_a/01_a1_01_setup.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_a/02_a1_02_live_start.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_a/03_a1_03_live.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_a/04_a1_04_rival.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_a/05_a1_05_layers.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_a/06_a1_06_full.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_a/07_a1_07_result.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/m7-2026-11-30/flow_a/08_a1_08_laps.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 80.8,
+ "app_cpu_pct": 19.5,
+ "server_peak_rss_mb": 2437,
+ "app_peak_rss_mb": 847,
+ "rt_running": [
+  0.872,
+  0.72,
+  0.807,
+  0.791,
+  0.754,
+  0.8,
+  0.809,
+  0.846,
+  0.838
+ ],
+ "session": {
+  "id": "20261130-020453-h2h-scan31b-u475-hyu-ws-5398fba",
+  "build_s": 4.99,
+  "facts": {
+   "track": "real:korea26_scan+duct",
+   "resolution_m": 0.0125,
+   "walls": "smooth",
+   "device": "cuda",
+   "cuda_graphs": true,
+   "build_s": 4.68,
+   "mode": "plan",
+   "kind": "plan",
+   "ego": "policy",
+   "policy_idle": false,
+   "exec": "real",
+   "response": null,
+   "response_source": null,
+   "steer_table": "neutral",
+   "plan_limits": "trained",
+   "scan_adapter": null,
+   "info": "planner(재설계 v2): pick_scan31b_u475/state_latest.pt · update 475 · LiDAR 3장 + IMU 원시값 + 직전 명령·plan, 속도는 스스로 짐작 -> 점 10개 x 0.1 s(차 한계 안) -> MAP(11-15 튜닝, 실차와 같음), 10 Hz",
+   "log": [
+    "상대차 teacher 는 eager 로 둡니다: teacher 상대차 없음"
+   ],
+   "car_check": [
+    {
+     "checked": 56,
+     "same": 56,
+     "differs": []
+    },
+    {
+     "checked": 56,
+     "same": 56,
+     "differs": []
+    }
+   ],
+   "obs_delay": {
+    "car_ms": [
+     {
+      "inference": [
+       3.0,
+       17.0
+      ],
+      "scan_rx": [
+       0.0,
+       11.6
+      ]
+     },
+     {
+      "inference": [
+       3.0,
+       17.0
+      ],
+      "scan_rx": [
+       0.0,
+       11.6
+      ]
+     }
+    ],
+    "installed": {
+     "plan": {
+      "kind": "plan",
+      "rows": {
+       "0": {
+        "decisions": 0,
+        "delay_ms_mean": 0.0,
+        "delay_ms_max": 0.0,
+        "steps_mean": 0.0
+       }
+      },
+      "released": 0
+     },
+     "command": {
+      "kind": "command",
+      "rows": {
+       "1": {
+        "steps": 0,
+        "delay_ms_mean": 0.0,
+        "steps_mean": 0.0
+       }
+      }
+     }
+    }
+   }
+  },
+  "physics_check": {
+   "profile": "params.py 기본값",
+   "checked": 0,
+   "same": 0,
+   "differs": [],
+   "not_in_P": [],
+   "values": {
+    "mu": 1.0,
+    "B_f": 2.8158750534057617,
+    "B_r": 5.452748775482178,
+    "h": 0.0,
+    "cmd_delay": 0.032999999821186066,
+    "servo_tau": 0.02981800027191639
+   }
+  }
+ },
+ "result": {
+  "id": "20261130-020453-h2h-scan31b-u475-hyu-ws-5398fba",
+  "score": {
+   "best_clean_streak": 2,
+   "best_lap": 7.406851072066189
+  },
+  "n_laps": 5,
+  "contacts": 4,
+  "files": {
+   "json": "/data/tenth/results/20261130-020453-h2h-scan31b-u475-hyu-ws-5398fba.json",
+   "steps": "/data/tenth/results/20261130-020453-h2h-scan31b-u475-hyu-ws-5398fba.steps.npz",
+   "replay": "/data/tenth/replays/20261130-020453-h2h-scan31b-u475-hyu-ws-5398fba.tenthrec"
+  },
+  "measured": {
+   "rt_mean": 0.838,
+   "step_ms_median": 23.0,
+   "step_ms_mean": 29.8,
+   "device": "cuda",
+   "speed_setting": 1.0
+  },
+  "format": "head_to_head",
+  "winner": 0,
+  "winner_text": "내 차 · scan31b u475",
+  "verdict": {
+   "winner": 0,
+   "reason": "laps",
+   "margin": null,
+   "unit": "s",
+   "basis": "laps",
+   "ended_by": "laps",
+   "t": 39.8999999999988
+  },
+  "laps": [
+   5,
+   3
+  ],
+  "car_contacts": 3
+ },
+ "verify": {
+  "cars": [
+   {
+    "server_laps": 5,
+    "independent_laps": 4,
+    "lap_time_max_abs_diff_s": 0.007496646737651602,
+    "same_contacts_per_lap": true,
+    "n_laps_ok": true,
+    "agree": true,
+    "server_lap_times": [
+     7.696952911879218,
+     7.684218302972532,
+     8.840848764499356,
+     7.406851072066189,
+     7.424249319276889
+    ],
+    "independent_lap_times": [
+     7.697692058483815,
+     7.67672165623488,
+     8.847794415855738,
+     7.401646343805329
+    ]
+   },
+   {
+    "server_laps": 3,
+    "independent_laps": 3,
+    "lap_time_max_abs_diff_s": 0.011991654149955622,
+    "same_contacts_per_lap": true,
+    "n_laps_ok": true,
+    "agree": true,
+    "server_lap_times": [
+     10.296777251885466,
+     10.982705427888435,
+     9.691069890941957
+    ],
+    "independent_lap_times": [
+     10.295842479223499,
+     10.99348071070305,
+     9.679078236792002
+    ]
+   }
+  ],
+  "independent_winner": 0,
+  "server_winner": 0,
+  "winner_unresolved_by_record": false,
+  "same_winner": true,
+  "agree": true
+ }
+}

@@ -9,6 +9,7 @@
 #   tenth-launch               실행기(서버 -> 준비되면 앱 -> 앱을 닫으면 서버 정리)
 #   install.sh                 그 PC에서 설정 파일·앱 메뉴·바탕화면 아이콘을 마무리(install_here.sh)
 #   server/f1sim/              시뮬 서버 코드 사본(f1sim 패키지), library/ 자료 사본
+#   docs/...                   훈련 화면 기준선 채점 파일(library/training.yaml baselines[].file, 같은 상대 경로)
 #   icon.svg, icon.png, VERSION, LICENSES/
 # 템플릿: 공식 릴리스의 export_templates.tpz를 받아 SHA-512를 확인하고 linux x86_64 두 개만
 #   game/.godot_bin/xdg_data/godot/export_templates/4.7.2.stable/ 에 푼다(git 무시). 내보낼 때만 XDG_DATA_HOME을 그리로 돌린다.
@@ -75,6 +76,19 @@ else
   say "작업 트리 스냅샷(HEAD $COMMIT + 커밋 안 한 변경)"
   git ls-files -co --exclude-standard -- "${PATHS[@]}" | tar -c -T - | tar -x -C "$STAGE"
 fi
+# 훈련 화면 채점 표의 기준선 파일(library/training.yaml baselines[].file, 저장소 기준 상대 경로, 보통 docs/ 아래): 서버는
+# REPO(설치본 = 설치본 폴더) 기준으로 읽으므로 설치본의 같은 상대 경로에 둔다(11-30: 설치본에 없어 기준선 줄이 비었음)
+mapfile -t BASEFILES < <(sed -n 's/^[[:space:]]*-[[:space:]]*file:[[:space:]]*//p' library/training.yaml \
+  | sed 's/[[:space:]]*#.*$//; s/^["'"'"']//; s/["'"'"']$//' | grep -v '^/' || true)
+for f in "${BASEFILES[@]}"; do
+  if [ "$MODE" = head ]; then
+    git cat-file -e "HEAD:$f" 2>/dev/null || { echo "기준선 파일이 HEAD에 없습니다: $f" >&2; exit 1; }
+    git archive HEAD -- "$f" | tar -x -C "$STAGE"
+  else
+    [ -f "$f" ] || { echo "기준선 파일이 없습니다: $f" >&2; exit 1; }
+    mkdir -p "$STAGE/$(dirname "$f")"; cp "$f" "$STAGE/$f"
+  fi
+done
 find "$STAGE" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # ---------------------------------------------------------------- 3. Godot 가져오기 + 릴리스 내보내기(헤드리스)
@@ -102,6 +116,9 @@ cp "$OUTB/tenth.x86_64" "$OUTB/tenth.pck" "$DIST/"
 cp -r "$STAGE/f1sim/f1sim" "$DIST/server/f1sim"
 rm -rf "$DIST/server/f1sim/server/tests"
 cp -r "$STAGE/library" "$DIST/library"
+for f in "${BASEFILES[@]}"; do
+  mkdir -p "$DIST/$(dirname "$f")"; cp "$STAGE/$f" "$DIST/$f"
+done
 install -m 755 "$HERE/tenth_launch.py" "$DIST/tenth-launch"
 install -m 755 "$HERE/install_here.sh" "$DIST/install.sh"
 cp "$HERE/server_boot.py" "$DIST/server/tenth_boot.py"      # 편집 설치(f1sim -e)의 찾기 고리를 떼고 사본만 쓴다

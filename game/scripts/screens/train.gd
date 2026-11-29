@@ -20,7 +20,8 @@ const SCORE_COLS := [["update", "update"], ["condition", "조건"], ["clean_stre
 var page := "list"                   # list | run | scores | new | new_courses
 var sources: Array = []
 var pending: Array = []
-var focused := {}                    # {source, name}
+var focused := {}                    # {source, name} 또는 시험 실행 접은 줄이면 {source, name: "", fold: true}
+var folds_open := {}                 # 묶음(source id) -> true: 그 묶음의 "시험 실행 N개"를 펼침(M7-B)
 var run: Dictionary = {}             # train_run 메시지의 run
 var run_src := ""
 var baselines: Array = []
@@ -74,6 +75,20 @@ var _rep_boxes_key := ""
 func _ready() -> void:
 	_build()
 	SimLink.data_received.connect(_on_data)
+	SimLink.preview_received.connect(_on_preview)
+
+
+## 보기에서 코스를 바꾸면(위아래) 새 코스 미리 보기가 오고, 앱은 훈련 화면이면 카메라를 목록용 "overview"(코스를 오른쪽에 둔
+## 자리)로 둔다 -> 코스가 화면 오른쪽으로 치우쳤다(11-30 흐름). 그 처리 뒤에 보기 카메라로 되돌린다(이 화면이 먼저 받으므로 뒤로 미룸).
+func _on_preview(_pv: Dictionary) -> void:
+	if page == "watch" and visible:
+		call_deferred("_restore_watch_camera")
+
+
+func _restore_watch_camera() -> void:
+	if page == "watch":
+		camera.emit(watch_cam)
+		_quiet_fx()
 
 
 # ------------------------------------------------------------------ 부품
@@ -317,6 +332,7 @@ func _on_data(kind: String, m: Dictionary) -> void:
 
 func _rebuild() -> void:
 	var keep := focused.duplicate()
+	var sv := _scroll.scroll_vertical
 	for c in _list.get_children():
 		_list.remove_child(c)
 		if c != _empty_row:                       # "실행 없음" 줄은 다시 씀(맨 끝에 다시 붙임)
@@ -335,21 +351,117 @@ func _rebuild() -> void:
 			m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			m.add_child(gl)
 			_list.add_child(m)
+		# 차례는 서버가 정함(도는 것 먼저 -> 최근 것부터). 시험 실행(서버가 trial로 표시)은 묶음 끝의 한 줄로 접고, 펼치면 그 아래에
+		var src := String(s.get("id", ""))
+		var trial: Array = []
 		for r in runs:
-			var b := _row(String(s.get("id", "")), r)
+			if bool(r.get("trial", false)):
+				trial.append(r)
+				continue
+			var b := _row(src, r)
 			_list.add_child(b)
 			_btns.append(b)
+		if not trial.is_empty():
+			var fb := _fold_row(src, trial)
+			_list.add_child(fb)
+			_btns.append(fb)
+			if folds_open.get(src, false):
+				for r in trial:
+					var b := _row(src, r)
+					_list.add_child(b)
+					_btns.append(b)
 	_empty_row.visible = _btns.is_empty()
 	_list.add_child(_empty_row)                  # 마지막 줄: 묶음 이름표들 아래
 	var target: Button = null
 	for b in _btns:
-		if String(b.get_meta("name")) == String(keep.get("name", "")) and String(b.get_meta("source")) == String(keep.get("source", "")):
+		if _is_focused(b, keep):
 			target = b
 	if target == null and not _btns.is_empty():
 		target = _btns[0]
 	if target != null and is_visible_in_tree() and page == "list":
 		target.grab_focus()
-		_on_focus(String(target.get_meta("source")), String(target.get_meta("name")))
+		_focus_row(target)
+	_keep_scroll(sv, target)
+
+
+## 다시 지은 목록의 스크롤 자리: 줄을 다 바꿔 끼운 직후에는 배치가 비어 스크롤이 맨 위로 가고, 고른 줄을 따라가는 것(follow_focus)도
+## 빈 배치로 자리를 재서 고른 줄이 화면 밖에 남았다(11-30 흐름: "시험 실행 N개"를 누르면 목록이 맨 위로 튐; 원격 목록이 30 s마다
+## 다시 올 때도 같음). 배치가 끝난 뒤(같은 프레임의 뒤 호출 두 번 + 다음 프레임 한 번) 전 자리로 돌리고 고른 줄이 보이게 한다.
+func _keep_scroll(sv: int, target) -> void:
+	_fix_scroll(sv, target)
+	call_deferred("_fix_scroll_soon", sv, target)
+	if is_inside_tree():
+		get_tree().process_frame.connect(_fix_scroll.bind(sv, target), CONNECT_ONE_SHOT)
+
+
+func _fix_scroll_soon(sv: int, target) -> void:
+	call_deferred("_fix_scroll", sv, target)
+
+
+func _fix_scroll(sv: int, target) -> void:
+	_scroll.scroll_vertical = sv
+	if is_instance_valid(target) and (target as Control).is_inside_tree() and (target as Control).has_focus():
+		_scroll.ensure_control_visible(target)
+
+
+## 그 줄이 f(focused 꼴)가 가리키는 줄인가: 실행 줄은 묶음 + 이름, 접은 줄은 묶음
+func _is_focused(b: Button, f: Dictionary) -> bool:
+	if String(b.get_meta("source")) != String(f.get("source", "")):
+		return false
+	if bool(f.get("fold", false)):
+		return bool(b.get_meta("fold", false))
+	return not bool(b.get_meta("fold", false)) and String(b.get_meta("name")) == String(f.get("name", ""))
+
+
+func _focus_row(b: Button) -> void:
+	if bool(b.get_meta("fold", false)):
+		_on_fold_focus(String(b.get_meta("source")))
+	else:
+		_on_focus(String(b.get_meta("source")), String(b.get_meta("name")))
+
+
+## 시험 실행 N개(접은 줄): 누르면 펼치고 다시 누르면 접는다. 오른쪽 값 = 그 가운데 도는 실행 수(없으면 비움)
+func _fold_row(src: String, trial: Array) -> Button:
+	var b := Kit.word("시험 실행 %d개" % trial.size(), ROW_H)
+	b.name = "Fold_" + src
+	b.add_theme_font_size_override("font_size", 40)
+	b.add_theme_color_override("font_color", Look.DIM)
+	b.custom_minimum_size = Vector2(Kit.COL_W, ROW_H)
+	b.size_flags_horizontal = Control.SIZE_FILL
+	b.set_meta("name", "")
+	b.set_meta("source", src)
+	b.set_meta("fold", true)
+	var n_run := 0
+	for r in trial:
+		if String(r.get("status", "")) == "running":
+			n_run += 1
+	var u := Kit.label(("도는 중 %d" % n_run) if n_run > 0 else "", &"Cell30", Look.DIM)
+	u.name = "Upd"
+	u.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	u.offset_left = -300
+	u.offset_right = -36
+	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	u.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	b.add_child(u)
+	b.focus_entered.connect(func():
+		u.add_theme_color_override("font_color", Look.INK)
+		_on_fold_focus(src))
+	b.focus_exited.connect(func(): u.add_theme_color_override("font_color", Look.DIM))
+	b.mouse_entered.connect(func(): b.grab_focus())
+	b.pressed.connect(func(): toggle_fold(src))
+	return b
+
+
+func toggle_fold(src: String) -> void:
+	folds_open[src] = not folds_open.get(src, false)
+	focused = {"source": src, "name": "", "fold": true}
+	_rebuild()
+
+
+func _on_fold_focus(src: String) -> void:
+	focused = {"source": src, "name": "", "fold": true}
+	for k in _vals:
+		(_vals[k] as Label).text = "—"
 
 
 func _row(src: String, r: Dictionary) -> Button:
@@ -412,7 +524,7 @@ func focus_default() -> void:
 	match page:
 		"list":
 			for b in _btns:
-				if String(b.get_meta("name")) == String(focused.get("name", "")):
+				if _is_focused(b, focused):
 					b.grab_focus()
 					return
 			if not _btns.is_empty():

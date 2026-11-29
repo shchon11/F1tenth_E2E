@@ -41,6 +41,9 @@ var _clock := -1.0
 var _rx: Array = []          # [[벽시계 s, 시뮬 t], ...] 최근 1 s 받은 기록(배속 재기)
 var _rate := 0.0
 var _running := false
+## (M7-A 본선) 상대 차는 밝은 회색(디자인 A: 강조색 없음, 밝기로만 구분): 모형이 거의 검은색이라 곱하기로는 안 바뀌어
+## 모든 재질에 회색 빛(emission)을 더한다. 0 = 그대로(내 차). 장면에 넣기 전에 정한다
+var lift := 0.0
 
 
 func _ready() -> void:
@@ -185,6 +188,10 @@ func _fix_materials(n: Node) -> void:
 				var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
 				sm.vertex_color_use_as_albedo = true
 				sm.vertex_color_is_srgb = true
+				if lift > 0.0:
+					sm.emission_enabled = true
+					sm.emission = Color(lift, lift, lift * 1.02)
+					sm.emission_energy_multiplier = 1.0
 				mi.set_surface_override_material(s, sm)
 	for c in n.get_children():
 		_fix_materials(c)
