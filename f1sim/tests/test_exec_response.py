@@ -441,6 +441,37 @@ def test_recipe_extends_and_reward_sections():
     assert PR.apply_recipe(a, ap) == "" and a.mem_keep_s == 0.0
 
 
+def test_recipe_p1_a10_changes_only_its_three_things():
+    """(11-30) p1_a10 = p1_a9 + speed lookahead 0.24 s (la6) + re-encounter scenes 30 s + the IMU's shock rate / accel vibration"""
+    import argparse
+    from f1sim.learn import plan_rl as PR
+    from f1sim.exec_response import load_config, check_config
+    from f1sim.params import ImuParams
+    ap = argparse.ArgumentParser()
+    for k, d in (("recipe", ""), ("mem_keep_s", 0.0), ("removal_p", -1.0), ("scene_replay", 0.0), ("scene_episode_s", 5.0),
+                 ("init", "")):
+        ap.add_argument("--" + k.replace("_", "-"), type=type(d), default=d)
+    ap.add_argument("--mem-keep-log", action="store_true")
+    a9 = ap.parse_args(["--recipe", "p1_a9", "--init", "x.pt"])
+    a10 = ap.parse_args(["--recipe", "p1_a10", "--init", "x.pt"])
+    assert PR.apply_recipe(a9, ap) == "" and PR.apply_recipe(a10, ap) == ""
+    c9, c10 = load_config(a9.exec_config), load_config(a10.exec_config)
+    check_config(c10)
+    assert c9["speed"]["lookahead"] == 0.141 and c10["speed"]["lookahead"] == 0.24
+    strip = lambda x: {k: strip(v) for k, v in x.items() if not k.startswith("_")} if isinstance(x, dict) else x
+    s9, s10 = strip(c9), strip(c10)
+    s10["speed"]["lookahead"] = 0.141
+    assert s9 == s10                                                     # nothing else in the response moved
+    assert a9.scene_episode_s == 20.0 and a10.scene_episode_s == 30.0 and a10.reenc["episode_s"] == 30.0
+    assert {k: v for k, v in a10.reenc.items() if k != "episode_s"} == {k: v for k, v in a9.reenc.items() if k != "episode_s"}
+    i9, i10 = a9.sensors["imu"], a10.sensors["imu"]
+    assert i10["shock_rate"] == 0.25 and "shock_rate" not in i9
+    assert all(hasattr(ImuParams, k) for k in i10)
+    assert {k: i10[k] for k in i9 if k.startswith("vib_gy")} == {k: i9[k] for k in i9 if k.startswith("vib_gy")}
+    assert strip(a10.sensors)["scan"] == strip(a9.sensors)["scan"] and a10.sensors["lidar"] == a9.sensors["lidar"]
+    assert (a10.session, a10.box_hist, a10.lap_reward, a10.mean_bound) == (a9.session, a9.box_hist, a9.lap_reward, a9.mean_bound)
+
+
 def test_lap_scale_is_exactly_one_on_the_reference_lap():
     lap = torch.tensor([41.817818], dtype=torch.float32)                 # IFAC 2026 scan map, walls-only lap
     sc = lap.float() / 41.817818

@@ -1336,5 +1336,92 @@
         "fill": "max"
       }
     }
+  },
+  "p1_a10": {
+    "_doc": "(2026-11-30) p1_a9에서 세 가지: (가) 속도 예견 0.141 -> 0.24 s(exec_response_la6_curr.json; 대회 bag 재생 오차 최소, RMSE 0.265 -> 0.097 m/s), (나) 다시 만남 장면 20 -> 30 s(reencounter.episode_s), (다) IMU 큰 충격 빈도 0.25 /s와 가속도 진동 다시 맞춤(sensors.imu; 대회 bag |a_x| > 1 g 0~0.07 /s 대 지금 시뮬 0.19~0.27). 근거 docs/pm/redesign-2026-11-29/scripts/xcheck_race/.",
+    "extends": "p1_a9",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_la6_curr.json",
+      "nominal": false
+    },
+    "reencounter": {
+      "share": 0.25,
+      "episode_s": 30.0,
+      "lap_back_m": 3.0,
+      "history_s": 30.0,
+      "stride": 10,
+      "memory_start": "zero",
+      "stuck": {
+        "v_max": 0.3,
+        "still_s": 1.0,
+        "contact_within_s": 3.0,
+        "moved_m": 5.0
+      }
+    },
+    "sensors": {
+      "_doc": "(2026-11-30, p1_a10) p1_a9의 센서에서 IMU만 고침: 큰 충격 빈도 shock_rate 2.4 -> 0.25 /s(대회 bag 두 개의 주행 구간, 5 Hz 고역통과 |a_x| > 1 g 사건 0~0.07 /s(대회 bag 13개 0~0.023), 2.4 /s 시뮬은 0.19~0.27 /s, 0.25 /s는 0.014~0.028 /s), 충격을 배경으로 두고 맞췄던 가속도 진동을 같은 방법으로 다시 맞춤(바닥 1.333, 기울기 0.6789, 축 배수 1 / 1.157 / 2.601; 로그 오차 rms 0.50 -> 0.24, 1 m/s 아래 가속도 x 0.117 -> 0.040 g 대 실측 0.036). 자이로 진동은 그대로. 근거 docs/pm/redesign-2026-11-29/scripts/xcheck_race/out/imu_fit3.json, imu_verify3.json. 나머지(LiDAR, 스캔 모형, 단위)는 p1_a9와 같음: (2026-11-30) 실차 센서(docs/pm/realcar-2026-11-29/REPORT.md, standtest A, race_bags/imu_noise.json). lidar: 시뮬 LiDAR 자체 잡음은 0(정책 입력 스캔 모형이 실측 잡음을 넣음), 무작위 누락 0.5 %(가린 빔 빼고 실측 0.498 %). imu: 진동을 지상 주행 실측(5 Hz 고역통과, 1.28 s 창 표준편차 중앙)에 다시 맞춤(scripts/sensors_a7/imu_fit2.json; 축마다 배수; 큰 충격 모형 shock_*은 그대로 배경으로 둠 -- 그 때문에 1 m/s 아래 가속도 x·y는 실측의 2~3배로 남음; 로그 오차 rms 가속도 0.46, 자이로 0.30; 지금 값은 가속도가 실측의 3~8배). scan: 정책 입력 직전의 가린 빔(실측 58개 구간, 판마다 경계 ±2 빔, 구간 빼기 10 %, 더하기 10 %, 경계 빔 스캔마다 50 % 누락)과 거리·입사각 잡음(scan_noise_fit.json), 채우기 'max'(지금까지의 정책 입력과 같음, f1sim/scan_fill.py -- 탑재 노드도 같은 함수). 가속도 단위: 정책 입력은 m/s^2 그대로, 실차 VESC IMU는 g -> 탑재 노드에서 x 9.80665 (docs/pm/redesign-2026-11-29/ONBOARD_TODO.md) [p1_a8: 가린 빔 구간 없음 -- 정지 측정 장면의 산물이었음]",
+      "lidar": {
+        "noise_std": 0.0,
+        "noise_std_rel": 0.0,
+        "dropout_prob": 0.0001
+      },
+      "imu": {
+        "vib_accel_floor": 1.333,
+        "vib_accel": 0.6789,
+        "vib_ax_x": 1.0,
+        "vib_ax_y": 1.157,
+        "vib_ax_z": 2.601,
+        "vib_gyro_floor": 0.2151,
+        "vib_gyro": 0.1391,
+        "vib_gy_x": 1.0,
+        "vib_gy_y": 1.684,
+        "vib_gy_z": 0.676,
+        "shock_rate": 0.25
+      },
+      "scan": {
+        "sectors_deg": [],
+        "jitter_beams": 2,
+        "p_drop_sector": 0.0,
+        "p_add_sector": 0.0,
+        "add_width_beams": [
+          1,
+          20
+        ],
+        "edge_dropout": 0.0,
+        "noise": {
+          "range_edges_m": [
+            0.0,
+            0.5,
+            1.0,
+            2.0,
+            4.0,
+            8.0
+          ],
+          "range_sd_mm": [
+            5.0,
+            4.4,
+            4.9,
+            6.5,
+            13.5
+          ],
+          "incidence_edges_deg": [
+            0.0,
+            50.0,
+            65.0,
+            80.0,
+            90.01
+          ],
+          "incidence_factor": [
+            1.0,
+            1.4,
+            3.2,
+            4.0
+          ],
+          "beam_lognormal_sigma": 0.356
+        },
+        "fill": "max"
+      }
+    }
   }
 }
