@@ -95,12 +95,17 @@ class PlanDelay:
         env = self.env
         due = (env._dec_cnt[self.lid] % SUB) == 0
         pose = env.sim.state[:, :3].clone()
+        kv_before = env.ext_plan_kv
         out = self.runner(scan, ego)
         kv = env.ext_plan_kv
-        if kv is not None and bool(due.any()):
+        # 이번 주기에 결정한 행이 있는가 = 실행기가 계획 묶음을 새로 걸었는가(`PlanRunner`는 결정한 행이 있을 때만
+        # `env.ext_plan_kv = (kk, vv)`를 새 tuple로 건다: 같은 `_dec_cnt`로 같은 판단). 11-30: 전에는 `bool(due.any())`로
+        # GPU에 물었다(매 주기 동기화 하나 -- GPU를 다른 일과 나눠 쓸 때 한 번에 수 ms)
+        if kv is not None and kv is not kv_before:
             n = self.s.steps()
             self.delays_steps.append(n)
-            rows = self.lid[due]
+            # 결정한 행의 표(env 행 B개): 행 번호 목록(`lid[due]`, 동기화) 대신 장치 위의 표로 들고 있다가 그대로 씀
+            rows = torch.zeros(env.B, dtype=torch.bool, device=env.device).index_copy_(0, self.lid, due)
             self.pending.append((self.k + n, rows, kv[0].clone(), kv[1].clone(), pose))
         if self.kk_act is None and kv is not None:
             self.kk_act, self.vv_act = kv[0].clone(), kv[1].clone()
@@ -121,8 +126,9 @@ class PlanDelay:
         if ready:
             self.pending = [p for p in self.pending if p[0] > self.k]
             _, rows, kk, vv, pose = ready[-1]          # 같은 주기에 둘이 도착하면 나중 것
-            self.kk_act[rows] = kk[rows]
-            self.vv_act[rows] = vv[rows]
+            # 결정한 행(`rows`, env 행 표)만 제자리에서 바꾼다(env와 추종기가 이 텐서를 들고 있음)
+            self.kk_act.copy_(torch.where(rows[:, None], kk, self.kk_act))
+            self.vv_act.copy_(torch.where(rows[:, None], vv, self.vv_act))
             self.released += 1
         if getattr(self, "_first", False):
             self._first = False                       # 첫 계획은 지금 자세에서(지연 없이 출발: 정지 상태)
@@ -136,8 +142,7 @@ class PlanDelay:
         path, pv, pk, d_tw, tot_tw = plan_tw.run_path(self.kk_act, self.vv_act, M.PLAN_WP_SPACING, n_tw)
         v1 = torch.where(self.vv_act[:, 0].abs() < plan_tw.V_STOP, torch.zeros_like(self.vv_act[:, 0]), self.vv_act[:, 0])
         hp, hv, hk, h0 = tr._held
-        m = torch.zeros(self.env.B, dtype=torch.bool, device=self.env.device)
-        m[rows] = True
+        m = rows
         if hp.shape == path.shape:
             tr._held = (torch.where(m[:, None, None], path.to(hp.dtype), hp), torch.where(m[:, None], pv.to(hv.dtype), hv),
                         torch.where(m[:, None], pk.to(hk.dtype), hk), torch.where(m[:, None], pose.to(h0.dtype), h0))

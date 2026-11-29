@@ -217,6 +217,9 @@ class SteerLUT:
         self.steers, self.vels, self.table = steers, vels, table
         # ETH-PBL / race_stack truncate a column at its first NaN (`find_closest_neighbors`)
         self.valid = torch.cumprod((~torch.isnan(table)).to(torch.int32), dim=1).bool()       # (G, S, V)
+        # (11-30) the speed grid's ends as Python floats, read once here: `_bilinear` read them off the device every call --
+        # two host syncs a control step (and a call that cannot be captured in a CUDA graph). The same numbers.
+        self._v_ends = (float(vels[0]), float(vels[-1]))
 
     def to(self, device) -> "SteerLUT":
         return SteerLUT(self.steers.to(device), self.vels.to(device), self.table.to(device))
@@ -263,7 +266,7 @@ class SteerLUT:
         bracketing columns, and in each column linear in acceleration along its rising part (a request
         past the column's largest settled acceleration gets that steering)."""
         V = self.vels.numel()
-        v = vel.clamp(float(self.vels[0]), float(self.vels[-1]))
+        v = vel.clamp(*self._v_ends)
         hi = torch.searchsorted(self.vels, v.contiguous()).clamp(1, V - 1)
         lo = hi - 1
         w = ((v - self.vels[lo]) / (self.vels[hi] - self.vels[lo])).clamp(0.0, 1.0)
@@ -541,9 +544,17 @@ def config_lut(cfg=None, device="cpu"):
     return lut, nominal
 
 
+_GRIP_LV: Dict[tuple, torch.Tensor] = {}
+
+
 def grip_index(P, nominal: dict) -> torch.Tensor:
     """(B,) the steering table a car reads: the grip level at or below its front grip."""
-    lv = torch.tensor(GRIP_LEVELS, device=P["mu"].device, dtype=P["mu"].dtype)
+    # the levels as a device tensor made once per device and dtype (11-30): `torch.tensor(list, device=cuda)` every control
+    # step was a copy from pageable host memory that waited for the GPU (1.6 ms a step in the race server). Same values.
+    key = (P["mu"].device, P["mu"].dtype)
+    lv = _GRIP_LV.get(key)
+    if lv is None:
+        lv = _GRIP_LV[key] = torch.tensor(GRIP_LEVELS, device=P["mu"].device, dtype=P["mu"].dtype)
     g = (P["mu"] * P["mu_f_scale"]) / (float(nominal["mu"]) * float(nominal["mu_f_scale"]))
     return (torch.searchsorted(lv, g.contiguous(), right=True) - 1).clamp(0, len(GRIP_LEVELS) - 1)
 
@@ -615,7 +626,7 @@ class MAPPlanTracker:
     def __setattr__(self, name, value):
         if name in ("_inner", "map", "nominal", "map_rows", "map_off", "P", "last_map", "hold_rows", "pose_now", "_held", "auto_backout",
                     "tw", "tw_plan", "_held_tw", "wheelbase", "tw_action", "back_la_min", "back_la_t", "back_mode", "tw_fmt", "tw_kv", "tw_speed_lead",
-                    "_tw_cache", "_held_ref",
+                    "_tw_cache", "_held_ref", "_tw_tend", "no_sync",
                     "beta"):
             object.__setattr__(self, name, value)
         else:
@@ -681,7 +692,10 @@ class MAPPlanTracker:
         out = self._inner(action, v_meas, speed_cap, yaw_rate, delay)     # every row; the traffic keeps it
         # `map_off` (11-14): the env knows there are no MAP rows (every policy car on ideal execution) without asking the
         # GPU -- `bool(map_rows.any())` was a host sync every control step, 39 % of a training process's CPU time waiting
-        if self.__dict__.get("map_off", False) or not bool(self.map_rows.any()) or self.P is None:
+        if self.__dict__.get("map_off", False) or self.P is None:
+            return out
+        # `no_sync`: the env's `map_off` is trusted (a server whose rows never change role); otherwise asked of the GPU
+        if not self.__dict__.get("no_sync", False) and not bool(self.map_rows.any()):
             return out
         B = action.shape[0]
         dev = action.device
@@ -798,7 +812,15 @@ class MAPPlanTracker:
             v_cmd_tw = v1_tw
             if self.tw_speed_lead > 0 and self.tw_plan is not None:
                 tp_ = self.tw_plan
-                j_ = int(round(self.tw_speed_lead / float(tp_[0, -1, 4]) * (tp_.shape[1] - 1)))
+                # the plan's end time: `plan_tw.dense` fills that column with constants set by its shape alone, so it is read
+                # off the device once per shape (11-30: it was a host sync every control step)
+                ends = self.__dict__.get("_tw_tend")
+                if ends is None:
+                    ends = self._tw_tend = {}
+                key_t = (tuple(tp_.shape[1:]), tp_.dtype)
+                if key_t not in ends:
+                    ends[key_t] = float(tp_[0, -1, 4])
+                j_ = int(round(self.tw_speed_lead / ends[key_t] * (tp_.shape[1] - 1)))
                 v_lead = tp_[:, min(j_, tp_.shape[1] - 1), 3].to(v1_tw.dtype)
                 # the lead only on a run that keeps its direction (a change of direction is a stop first)
                 v_cmd_tw = torch.where(torch.sign(v_lead) == torch.sign(v1_tw), v_lead, v1_tw)
@@ -806,7 +828,9 @@ class MAPPlanTracker:
             # a backward first run: pure pursuit (kinematic bicycle) to the point `back_la_min` m (or `back_la_t` s) back along it
             from . import plan_tw
             back = d_tw < 0
-            if bool(back.any()) and self.back_mode == "pp":
+            # `no_sync` (11-30, set by the race server): the backward pursuit is computed for every row and kept only where
+            # `back` -- the same numbers without asking the GPU whether any row backs (a host sync every control step)
+            if self.back_mode == "pp" and (self.__dict__.get("no_sync", False) or bool(back.any())):
                 ar_ = torch.arange(B, device=dev)
                 near = ((path - pos[:, None, :]) ** 2).sum(-1).argmin(1)
                 la = torch.clamp(self.back_la_t * v_meas.abs(), min=self.back_la_min)

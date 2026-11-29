@@ -27,6 +27,8 @@ from . import protocol as P
 from . import transports, wire
 
 REPLAYS = os.path.join(os.environ.get("TENTH_DATA", "/data/tenth"), "replays")
+#: [s] 진행 중 상태 프레임의 최소 간격(60 Hz): 화면은 이 이상 받지 않는다
+FRAME_MIN_S = 1.0 / 60.0
 
 
 class Recorder:
@@ -580,7 +582,9 @@ class RaceServer:
         if now - self.win[0] >= 1.0:
             self.rt = (s.t - self.win[1]) / (now - self.win[0])
             self.win = (now, s.t)
-        self.send_state(force=n > 0)
+        # 상태 프레임: 주기를 돌린 tick마다 보내되 60 Hz를 넘지 않게(11-30: 배속 > 1에서 주기마다 스냅샷·직렬화·기록을 하던 것;
+        # 실시간 1배는 주기 간격 25 ms > 16.7 ms라 그대로 주기마다 한 장)
+        self.send_state(force=n > 0 and time.perf_counter() - self.last_frame_wall >= FRAME_MIN_S)
         if s.done:
             self.finish()
 
