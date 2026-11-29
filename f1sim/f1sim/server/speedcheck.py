@@ -7,7 +7,14 @@
   # 대조: 두 기록이 비트 단위로 같은가, 아니면 처음 갈라진 주기와 차이의 크기
   python -m f1sim.server.speedcheck compare a.npz b.npz
 
-빠른 길은 TENTH_FAST=0으로 끈다(같은 코드로 전후 비교). 수정 전 코드와의 대조는 수정 전 트리를 PYTHONPATH로 골라 record한다.
+빠른 길은 TENTH_FAST=0으로 끈다(같은 코드로 전후 비교). 수정 전 코드와의 대조는 수정 전 트리를 PYTHONPATH로 골라 record한다:
+  git archive bcf2104e f1sim library | tar -x -C /tmp/base && cp f1sim/f1sim/server/speedcheck.py /tmp/base/f1sim/f1sim/server/
+  PYTHONPATH=/tmp/base/f1sim python -m f1sim.server.speedcheck record --out base.npz [같은 인자]
+  PYTHONPATH=f1sim python -m f1sim.server.speedcheck record --out new.npz [같은 인자]
+  python -m f1sim.server.speedcheck compare base.npz new.npz
+11-30에 비트 단위로 같았던 조건(30 s, IFAC 2026, 무작위 상자 #3 3개, 15 s에 치움): 예선 scan31b-u475 real / ideal / response,
+Follow-the-Gap, HYU_WS; 1대1 scan31b/scan31b, scan31b/FTG, FTG/scan31b. 수정 전 코드끼리도 두 번 돌려 같음을 먼저 확인했다
+(본선은 세션 id가 지연 난수 씨앗이라 record가 id를 고정한다).
 """
 from __future__ import annotations
 
