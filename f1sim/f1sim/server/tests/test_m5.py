@@ -56,7 +56,7 @@ class _Srv:
 def _cfg(tmp_path, local, remote=None):
     p = tmp_path / "training.yaml"
     p.write_text(json.dumps({"local": [{"path": local}], "remote": remote or [], "baselines": [
-        {"file": "docs/pm/redesign-2026-11-29/p1_out/baseline_scores.jsonl", "course": "kr26-hall", "condition": "real",
+        {"file": "library/baselines/baseline_scores.jsonl", "course": "kr26-hall", "condition": "real",
          "label_contains": "실차 방식", "names": {"scan31b": "scan31b u475", "hs43b": "hs43b u900"}}],
         "worlds": [{"courses": ["kr26-hall"], "local": "/x/qual.json", "remote": "/r/qual_d1.json"}],
         "standard_args": "--memory 128 --mem-front"}))

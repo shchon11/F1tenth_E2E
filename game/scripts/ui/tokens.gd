@@ -1,4 +1,4 @@
-# 자동 생성: game/tools/tokens_to_theme.py <- docs/pm/sim-design-2026-11-28/tokens.css
+# 자동 생성: game/tools/tokens_to_theme.py <- game/theme/tokens.css
 # 손으로 고치지 말 것. 컴포넌트는 C_* · S_* · T_* 만 쓴다(원색 PALETTE 직접 사용 금지).
 class_name Tokens
 extends RefCounted

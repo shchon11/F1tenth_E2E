@@ -15,7 +15,7 @@ from f1sim.learn.plan_policy import (Actor2, Critic, N_SCANS, ResScanEncoder, Sc
 
 BEAMS = 360
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PROBE_MODELS = os.path.join(REPO, "docs", "pm", "arch-review-2026-11-29", "scripts", "probe_models.py")
+PROBE_MODELS = os.path.join(REPO, "f1sim", "tests", "reference", "probe_models.py")
 
 
 def _scans(n, seed, beams=BEAMS):

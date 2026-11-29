@@ -15,7 +15,7 @@ from f1sim.learn.plan_policy import (Actor2, Critic, N_SCANS, PlanObs2, RIMG, ST
                                      load_critic, scan_encoder_of, set_enc_chunk)
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-LIDARS3D = os.path.join(REPO, "docs", "pm", "sensors-2026-11-29", "lidars3d.yaml")
+LIDARS3D = os.path.join(REPO, "f1sim", "tests", "data", "lidars3d.yaml")
 G8 = S3.RangeGrid(8, 64, -15.0, 15.0, -180.0, 180.0)          # small grids for the tests
 G8N = S3.RangeGrid(8, 64, -15.0, 15.0, -135.0, 135.0)
 

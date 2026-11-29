@@ -31,7 +31,7 @@ standard_args: >-
   --opp-every 4 --compile-leaves --align-episodes
 # 기준선(같은 채점기, 같은 시험): 실행 화면의 채점 표 맨 위 줄
 baselines:
-  - file: docs/pm/redesign-2026-11-29/p1_out/baseline_scores.jsonl
+  - file: library/baselines/baseline_scores.jsonl
     course: kr26-hall
     condition: real
     label_contains: 실차 방식

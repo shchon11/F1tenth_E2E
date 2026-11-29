@@ -407,9 +407,12 @@ def test_thresholds_in_one_place_and_printed(drive, tmp_path):
 def test_guide_points_at_the_threshold_module_and_new_behaviour():
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     guide = open(os.path.join(root, "docs", "bag_recording_guide.md")).read()
-    fp = open(os.path.join(root, "docs", "pm", "sysid-2026-11-28", "FIELD_PROTOCOL.md")).read()
     assert "thresholds.py" in guide and "hand_measured" in guide
     assert "이 bag으로 잴 수 있는 것은 다 쟀음" in guide
+    fp_path = os.path.join(root, "docs", "pm", "sysid-2026-11-28", "FIELD_PROTOCOL.md")   # internal notes, local only
+    if not os.path.isfile(fp_path):
+        pytest.skip("the 11-28 field protocol (internal notes) is not in this checkout")
+    fp = open(fp_path).read()
     assert fp.lstrip().split("\n", 3)[2].startswith("> **최신 안내서는 `docs/bag_recording_guide.md`") or "최신 안내서는 `docs/bag_recording_guide.md`" in fp[:400]
     assert "comp_car_map08x23" in fp and "> 30°/1 s" in fp and "합쳐서 10 s" in fp and "오른쪽은 0.25 rad까지" in fp
     assert f"{TH.SLIDE_DEG:.0f}°" in fp

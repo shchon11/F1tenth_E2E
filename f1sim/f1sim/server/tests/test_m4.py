@@ -199,8 +199,7 @@ def test_generator_closed_realistic(seed):
     b = HS.build(g["doc"], hint=g["centerline"])
     assert b["closed"] and b["centerline"] is not None
     st = CM.measure(b["lane"], b["origin"], b["res"], b["centerline"])
-    real = json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "docs", "pm", "sim-m4-2026-11-29",
-                                       "gen", "real_stats.json")))
+    real = json.load(open(os.path.join(os.path.dirname(__file__), "data", "real_stats.json")))
     for k in ("min_width_m", "med_width_m", "curv_p95"):
         lo = min(r[k] for r in real.values())
         hi = max(r[k] for r in real.values())

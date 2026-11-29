@@ -9,7 +9,7 @@
 - 글꼴 묶음(--font-*)은 모두 Pretendard 가변 글꼴 하나(굵기 = wght 축). 11-29: 옛 Saira·Plex는 쓰지 않는다.
 - CSS의 px = Godot의 px(1920×1200 기준 화면). 행간(line-height)은 Godot Label에 직접 대응이 없어 상수로만 남긴다.
 
-사용: python3 game/tools/tokens_to_theme.py [--css docs/pm/sim-design-2026-11-28/tokens.css]
+사용: python3 game/tools/tokens_to_theme.py [--css game/theme/tokens.css]
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.dirname(HERE)
 REPO = os.path.dirname(GAME)
-DEFAULT_CSS = os.path.join(REPO, "docs", "pm", "sim-design-2026-11-28", "tokens.css")
+DEFAULT_CSS = os.path.join(GAME, "theme", "tokens.css")
 
 # 글꼴: Pretendard 한 가족(round3 SPEC §1-8, 11-29). 옛 Saira·IBM Plex 파일은 프로젝트에서 뺐다(빌드 가져오기 오류).
 # 모든 묶음이 같은 가변 글꼴 파일을 쓰고, 굵기는 FontVariation의 wght 축으로 준다. 한글도 같은 파일이라 대체 글꼴이 없다.
@@ -107,7 +107,7 @@ def main(argv=None) -> int:
             types[k] = (fam, w, size, line_px)
 
     # ---------------------------------------------------------------- tokens.gd
-    L = ["# 자동 생성: game/tools/tokens_to_theme.py <- docs/pm/sim-design-2026-11-28/tokens.css",
+    L = ["# 자동 생성: game/tools/tokens_to_theme.py <- game/theme/tokens.css",
          "# 손으로 고치지 말 것. 컴포넌트는 C_* · S_* · T_* 만 쓴다(원색 PALETTE 직접 사용 금지).",
          "class_name Tokens", "extends RefCounted", ""]
     for k, c in sorted(colors.items()):
