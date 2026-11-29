@@ -275,5 +275,121 @@
       "critic_plus": true,
       "enc_chunk": 128
     }
+  },
+  "bis2_prev": {
+    "_doc": "(2026-11-29 원인 가르기 2차) 1차에서 '차의 응답'(update 15 멈춤 81 %)과 '정책 쪽 변경'(59 %)이 학습을 서게 함. 그 안의 항목을 하나씩만 켠 25 update 시험용. 본 학습에 쓰지 않음.",
+    "actor": {
+      "prev_plan_in": true,
+      "plan_start": "estimate"
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "bis2_std": {
+    "_doc": "(2026-11-29 원인 가르기 2차) 1차에서 '차의 응답'(update 15 멈춤 81 %)과 '정책 쪽 변경'(59 %)이 학습을 서게 함. 그 안의 항목을 하나씩만 켠 25 update 시험용. 본 학습에 쓰지 않음.",
+    "actor": {
+      "prev_plan_in": false,
+      "plan_start": "estimate",
+      "std_param": "softplus"
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "bis2_mean": {
+    "_doc": "(2026-11-29 원인 가르기 2차) 1차에서 '차의 응답'(update 15 멈춤 81 %)과 '정책 쪽 변경'(59 %)이 학습을 서게 함. 그 안의 항목을 하나씩만 켠 25 update 시험용. 본 학습에 쓰지 않음.",
+    "actor": {
+      "prev_plan_in": false,
+      "plan_start": "estimate",
+      "mean_bound": 1.5
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "bis2_mem": {
+    "_doc": "(2026-11-29 원인 가르기 2차) 1차에서 '차의 응답'(update 15 멈춤 81 %)과 '정책 쪽 변경'(59 %)이 학습을 서게 함. 그 안의 항목을 하나씩만 켠 25 update 시험용. 본 학습에 쓰지 않음.",
+    "actor": {
+      "prev_plan_in": false,
+      "plan_start": "estimate",
+      "mem_keep_s": 30.0,
+      "mem_keep_log": true
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "bis2_exec_steer": {
+    "_doc": "(2026-11-29 원인 가르기 2차) 1차에서 '차의 응답'(update 15 멈춤 81 %)과 '정책 쪽 변경'(59 %)이 학습을 서게 함. 그 안의 항목을 하나씩만 켠 25 update 시험용. 본 학습에 쓰지 않음.",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_bis_steer.json",
+      "nominal": false
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "bis2_exec_speed": {
+    "_doc": "(2026-11-29 원인 가르기 2차) 1차에서 '차의 응답'(update 15 멈춤 81 %)과 '정책 쪽 변경'(59 %)이 학습을 서게 함. 그 안의 항목을 하나씩만 켠 25 update 시험용. 본 학습에 쓰지 않음.",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_bis_speed.json",
+      "nominal": false
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "bis2_exec_obs": {
+    "_doc": "(2026-11-29 원인 가르기 2차) 1차에서 '차의 응답'(update 15 멈춤 81 %)과 '정책 쪽 변경'(59 %)이 학습을 서게 함. 그 안의 항목을 하나씩만 켠 25 update 시험용. 본 학습에 쓰지 않음.",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_bis_obs.json",
+      "nominal": false
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "bis2_exec_cmd": {
+    "_doc": "(2026-11-29 원인 가르기 2차) 1차에서 '차의 응답'(update 15 멈춤 81 %)과 '정책 쪽 변경'(59 %)이 학습을 서게 함. 그 안의 항목을 하나씩만 켠 25 update 시험용. 본 학습에 쓰지 않음.",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response.json",
+      "nominal": false
+    },
+    "actor": {
+      "prev_plan_in": false,
+      "plan_start": "command"
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
   }
 }
