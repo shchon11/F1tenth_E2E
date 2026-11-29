@@ -35,12 +35,14 @@ echo "$Q" > $R/$NAME.log
 echo "$Q" > $R/$NAME.question.txt
 echo "code: $(cat $C/SYNCED 2>/dev/null || echo p1env_b copy) world: $W gpus: $GPUS envs: $ENVS init: ${INIT:-none}" >> $R/$NAME.log
 EXTRA=""
-[ -n "$INIT" ] && EXTRA="--init $INIT --init-critic --lr-warmup 10"
+[ -n "$INIT" ] && EXTRA="--init $INIT --init-critic --lr-warmup 10 --update-offset ${OFFSET:-0}"
+# FADE: 진행 보상을 끄는 구간 "U0,U1"(기본 100,150), FADE=none 이면 끄지 않음(11-29: 응답을 다 켜고 진행 보상이 꺼진 뒤 모든 실행이 느려지다 섬)
+FADE=${FADE:-100,150}; FADE_ARG="--shaping-fade $FADE"; [ "$FADE" = none ] && FADE_ARG=""
 ARGS="--name $NAME --runs $R --recipe ${RECIPE:-p1_base} --world $W --updates ${UPDATES:-1000} --save-every ${SAVE_EVERY:-50} --seed ${SEED:-1} \
   --memory 128 --mem-front --mem-value 0.15 --mem-prev 80 --mem-chunk-rollout --tail-consistency 1.0 --hard-contact-ends \
   --plan-hit-share 0.0 --tail-target driven --tail-trunk --tail-trunk-ratio 0.5 --mem-chunk 128 --opp-restart-s 2.0 \
   --scene-keep-unsolved --scene-from 100 --noise-corr 0.9 --noise-corr-steer --noise-corr-box 1.5,4.0 --noise-corr-car 2.0,4.0 \
-  --noise-corr-ramp 200,250 --speed-std-floor 0.4 --steer-std-floor 0.3 --shaping-fade 100,150 --plan-lat-margin 0.95 \
+  --noise-corr-ramp 200,250 --speed-std-floor 0.4 --steer-std-floor 0.3 $FADE_ARG --plan-lat-margin 0.95 \
   --lidar-mount-x 0.12555 --online-boxes 0.5 --online-late 4.0 --box-range 12.0 --horizon-auto 4 --horizon-auto-min 2 \
   --horizon-auto-mult 2.0 --horizon-auto-down --accum-actor-auto --accum-ratchet --accum-auto-frac 0.5 --noise-probe-every 4 \
   --opp-every 4 --compile-leaves --align-episodes $EXTRA"

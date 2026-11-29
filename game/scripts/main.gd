@@ -60,6 +60,7 @@ func _ready() -> void:
 	# M5: 훈련 -> 실행 하나 -> 체크포인트를 드라이버로 등록하면 레이스 준비에서 그 드라이버로
 	menu.training_pressed.connect(func(): show_screen("train"))
 	train.back_pressed.connect(func(): show_screen("main"))
+	train.world = world
 	train.scene_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
 	train.camera.connect(func(mode): if screen == "train": world.set_camera(mode))
 	train.run_driver.connect(func(did):
@@ -636,6 +637,8 @@ func _run_steps() -> void:
 		live.set_layers_temp(s.layers)
 	elif s.has("spec"):
 		setup.apply_spec(s.spec)
+	elif s.has("fleet_style"):
+		train.set_fleet_style(String(s.fleet_style))
 	elif s.has("screen"):
 		show_screen(String(s.screen))          # 자동 흐름: 메뉴가 흐린 화면(차고·기록 확인 전)도 바로 연다
 	elif s.has("diag"):

@@ -2803,6 +2803,10 @@ def main(argv=None):
                 pick = [int(r_) for r_ in torch.linspace(0, Bl - 1, args.live_taps + 2)[1:-1].round().long().tolist()]
             for k_, r_ in enumerate(pick[:args.live_taps], start=1):
                 taps.append(LiveTap(env, run, row=r_, name=f"live_tap_{k_}.json", label=lab_(r_)))
+    # (M5-D, 2026-11-29) 시뮬 앱의 훈련 화면: 학습 차 전부를 결정마다 내보냄 -- 보는 사람이 있을 때만(<run>/live_fleet.want),
+    # 읽기·복사만(학습 결과는 그대로)
+    from .live_fleet import LiveFleet
+    fleet = LiveFleet(env, run, lid)
     tap_pm = torch.zeros(10, 2, device=dev)
     ie_env = None                                                  # --intent-effect-every: the eval's own small env (rank 0)
     # (11-24) the live view's reward parts, named: every term that enters the reward this run, in `tap_parts`' order (a
@@ -3478,6 +3482,7 @@ def main(argv=None):
                                pred_pose=getattr(tp_, "pose0", None),
                                pred_clear=(actor.pc_out[_q] * PC_SCALE) if (pc_on and actor.pc_out is not None) else None,
                                dec_in=getattr(tp_, "dec_in", None), **tap_opp_plan(_q))
+                fleet.record(upd, xw_[:, PT_IDX.to(dev)], yw_[:, PT_IDX.to(dev)])
                 if args.dump_rollout:
                     DMP["hard"].append((env.sim.contact_counts[lid, 3:6] - hard_d0).clamp_min(0).float())
                     DMP["touch"].append((env.sim.contact_counts[lid, 0:3] - touch_d0).clamp_min(0).float())

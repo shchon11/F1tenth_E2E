@@ -74,7 +74,7 @@ REQ_OPS = ("catalog", "preview", "layouts", "layout_get", "layout_save", "layout
            "hoses_get", "hoses_check", "course_save", "course_delete", "course_gen",
            "bag_list", "bag_start", "bag_status", "bag_cancel", "bag_save", "bag_diff",
            # M5: 훈련 화면(실행 읽기, 체크포인트를 드라이버로, 새 실행 명령)
-           "train_list", "train_run", "train_register", "train_new", "train_command")
+           "train_list", "train_run", "train_register", "train_new", "train_command", "train_watch", "train_unwatch")
 SESSION_OPS = ("start",)
 STATUS = ("idle", "building", "ready", "running", "paused", "finished", "stopped")
 

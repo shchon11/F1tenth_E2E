@@ -100,3 +100,24 @@ func test_menu_training_enabled() -> void:
 	(Engine.get_main_loop() as SceneTree).root.add_child(m)
 	check(not (m.get_node("Menu/Training") as Button).disabled, "메인 메뉴의 훈련이 켜짐")
 	m.queue_free()
+
+
+func test_fleet_view_instances_and_styles() -> void:
+	var f := FleetView.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(f)
+	var x := PackedFloat32Array([0.0, 1.0, 2.0])
+	var y := PackedFloat32Array([0.0, 0.0, 0.0])
+	var yaw := PackedFloat32Array([0.0, 0.5, 1.0])
+	f.push(x, y, yaw, PackedInt32Array([0, 1, 2]), 0.1)
+	eq(f.count, 3, "차 셋")
+	eq(f._mmi.multimesh.instance_count, 3, "인스턴스 셋(한 번에 그림)")
+	f._process(0.016)
+	eq(f._mmi.multimesh.buffer.size(), 3 * 16, "변환 12 + 값 4")
+	f.set_style("trail")
+	f.push(PackedFloat32Array([0.1, 1.1, 2.1]), y, yaw, PackedInt32Array([0, 1, 2]), 0.1)
+	f.push(PackedFloat32Array([0.2, 1.2, 2.2]), y, yaw, PackedInt32Array([0, 1, 2]), 0.1)
+	check(f._trail.visible and f._trail.multimesh.instance_count == 3, "잔상: 지난 묶음의 차")
+	# 판이 새로 시작해 크게 뛴 차는 이어 그리지 않고 바로 옮김
+	f.push(PackedFloat32Array([0.3, 9.0, 2.3]), y, yaw, PackedInt32Array([0, 1, 2]), 0.1)
+	eq(f._px[1], 9.0, "1.5 m 넘게 뛴 차는 바로 그 자리")
+	f.queue_free()

@@ -207,3 +207,125 @@ def test_new_structure_checkpoint_drives(tmp_path, monkeypatch):
             n += 1
         assert n >= 100 and all(map(lambda v: v == v, (q.engine.last["x"], q.engine.last["y"])))
         q.close()
+
+
+# ------------------------------------------------------------------ 학습 중인 차 전부 보기(M5-D)
+def _write_fleet(d, n=6, seq=1, rep=2, base_of=None):
+    import numpy as np
+    from f1sim.learn import live_fleet as LF
+    os.makedirs(d, exist_ok=True)
+    json.dump({"version": 1, "bases": ["real:korea26_scan+duct", "real:iv2024"], "n": n, "car": [0.58, 0.31],
+               "shapes": [[0.3, 0.3, 0.3]], "plan_points": 10}, open(os.path.join(d, "live_fleet.json"), "w"))
+    base = np.array(base_of if base_of is not None else [0, 0, 0, 1, 1, 0], np.uint8)
+    flags = np.array([4, 4, 4, 4, 0, 6], np.uint8)
+    x = np.arange(n, dtype=np.float32); y = -x; yaw = np.zeros(n, np.float32); v = np.full(n, 2.0, np.float32)
+    plan = np.stack([np.linspace(2, 3, 10), np.zeros(10)], 1).astype(np.float32)
+    boxes = np.array([[0, 1.0, 2.0, 0.5]], np.float32)
+    buf = (LF.HEAD.pack(LF.MAGIC, seq, 7, time.time(), n, rep, 1) + np.concatenate([x, y, yaw, v]).astype("<f4").tobytes()
+           + base.tobytes() + flags.tobytes() + np.concatenate([plan.reshape(-1), boxes.reshape(-1)]).astype("<f4").tobytes())
+    open(os.path.join(d, "live_fleet.bin"), "wb").write(buf)
+    return LF.read(buf)
+
+
+def test_fleet_watch_local_and_remote(tmp_path):
+    """학습 차 묶음: 보는 동안 want를 고쳐 쓰고(대표 차 번호), 새 묶음을 고른 코스의 차만 앱 메시지로(대표 차의 계획·상자 포함).
+    원격은 같은 것을 ssh 한 줄 흐름으로(여기서는 이 PC의 bash)."""
+    root = str(tmp_path / "runs")
+    _fake_runs(root, "p9w")
+    d = os.path.join(root, "p9w")
+    f = _write_fleet(d)
+    assert f["n"] == 6 and f["rep"] == 2 and f["boxes"].shape == (1, 4)
+    srv = _Srv()
+    t = TR.Training(srv, _cfg(tmp_path, root))
+    t.handle(1, {"op": "train_watch", "source": "local", "name": "p9w", "rep": 2})
+    got = None
+    for _ in range(100):
+        t.tick()
+        got = next((m for m in srv.sent if m.get("k") == "train_fleet"), None)
+        if got:
+            break
+        time.sleep(0.05)
+    assert got is not None
+    assert json.load(open(os.path.join(d, "live_fleet.want")))["rep"] == 2          # 학습에 보는 중임을 알림
+    assert got["course"] == "kr26-hall" and got["n"] == 4 and list(got["idx"]) == [0, 1, 2, 5]
+    assert [c["id"] for c in got["courses"]] == ["kr26-hall", "iv2024"]
+    assert got["rep"]["i"] == 2 and len(got["rep"]["plan"]) == 30 and got["rep"]["boxes"][0]["w"] == 0.3
+    t.handle(1, {"op": "train_watch", "source": "local", "name": "p9w", "course": "iv2024"})
+    _write_fleet(d, seq=2)
+    srv.sent.clear()
+    for _ in range(100):
+        t.tick()
+        got = next((m for m in srv.sent if m.get("k") == "train_fleet"), None)
+        if got:
+            break
+        time.sleep(0.05)
+    assert got["course"] == "iv2024" and list(got["idx"]) == [3, 4] and "rep" not in got
+    t.handle(1, {"op": "train_unwatch"})
+    assert not os.path.exists(os.path.join(d, "live_fleet.want"))                  # 그만 보면 학습도 쉼
+    # 원격(ssh 흐름) = 이 PC의 bash
+    rem = {"name": "FAR", "hops": [], "runs": root, "python": "python3"}
+    t2 = TR.Training(srv, _cfg(tmp_path, root, [rem]))
+    srv.sent.clear()
+    t2.handle(1, {"op": "train_watch", "source": "FAR", "name": "p9w", "rep": 2})
+    got = None
+    for _ in range(200):
+        t2.tick()
+        got = next((m for m in srv.sent if m.get("k") == "train_fleet"), None)
+        if got:
+            break
+        time.sleep(0.05)
+    assert got is not None and got["n"] == 4 and got["rep"]["i"] == 2
+    t2.handle(1, {"op": "train_unwatch"})
+
+
+def test_live_fleet_maps_variant_cars_onto_base():
+    """변형 지도(+warp)의 차는 바탕 지도의 같은 진행 비율·같은 옆 거리로 옮겨 적는다(한 판의 차가 지도 하나에 겹침)."""
+    import torch
+    from f1sim.learn.live_fleet import LiveFleet
+
+    class TB:
+        tracks = [type("T", (), {"name": "real:a"})(), type("T", (), {"name": "real:a+warp0"})()]
+        n = 400
+        th = torch.linspace(0, 2 * 3.14159265, n + 1)[:-1]
+        cl = torch.stack([torch.stack([10 * torch.cos(th), 10 * torch.sin(th)], 1),
+                          torch.stack([11 * torch.cos(th), 11 * torch.sin(th)], 1)])            # 변형 = 10 % 큼
+        seg = torch.roll(cl, -1, 1) - cl
+        cl_tangent = seg / seg.norm(dim=2, keepdim=True)
+        cl_s = torch.cat([torch.zeros(2, 1), torch.cumsum(seg.norm(dim=2), 1)[:, :-1]], 1)
+        length = seg.norm(dim=2).sum(1)
+        n_cl = n
+
+        def pose_at_s(self, s, tid):
+            L = self.length[tid]
+            s = s % L
+            idx = (torch.searchsorted(self.cl_s[tid], s[:, None], right=True) - 1).clamp(0, self.n_cl - 1)[:, 0]
+            ar = torch.arange(s.shape[0])
+            p, t = self.cl[tid, idx], self.cl_tangent[tid, idx]
+            return p + t * (s - self.cl_s[tid][ar, idx])[:, None], torch.atan2(t[:, 1], t[:, 0])
+
+    class Sim:
+        track = TB()
+        tid = torch.tensor([0, 1])
+        cl_idx = torch.tensor([100, 100])
+        s = torch.stack([TB.cl_s[0, 100], TB.cl_s[1, 100]])
+        state = torch.zeros(2, 8)
+        contact_counts = torch.zeros(2, 6, dtype=torch.long)
+    st = Sim.state
+    st[0, :2] = TB.cl[0, 100] * 1.02                     # 바탕 지도: 중심선 바깥 0.2 m
+    st[1, :2] = TB.cl[1, 100] * (1 + 0.2 / 11)           # 변형 지도: 같은 자리(비율), 바깥 0.2 m
+    st[:, 2] = torch.atan2(TB.cl_tangent[:, 100, 1], TB.cl_tangent[:, 100, 0])
+
+    class Env:
+        sim = Sim()
+        procedural = None
+        cfg = type("C", (), {"vehicle": type("V", (), {"length": 0.58, "width": 0.31})()})()
+    import tempfile
+    d = tempfile.mkdtemp()
+    fl = LiveFleet(Env(), d, torch.tensor([0, 1]))
+    open(os.path.join(d, "live_fleet.want"), "w").write('{"rep": 0}')
+    fl.record(3)
+    from f1sim.learn.live_fleet import read
+    f = read(open(os.path.join(d, "live_fleet.bin"), "rb").read())
+    assert list(f["flags"]) == [4, 0] and list(f["base"]) == [0, 0]
+    assert abs(f["x"][1] - f["x"][0]) < 0.05 and abs(f["y"][1] - f["y"][0]) < 0.05      # 같은 자리로 겹침
+    assert abs(f["yaw"][1] - f["yaw"][0]) < 0.02

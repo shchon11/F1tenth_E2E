@@ -53,6 +53,20 @@ var _new_vals := {}
 var _course_rows: VBoxContainer
 var _edit: LineEdit
 var _editing := ""
+# 학습 중인 차 전부 보기(M5-D): 글자 없는 전체 화면. 좌우 = 대표 차 바꾸기, 위아래 = 코스(여러 지도 학습), Esc = 돌아감
+var world: Node3D
+var _veil: Control
+var _band: Control
+var fleet: FleetView
+var fleet_style := "cars"
+var watch := {}                      # {source, name, course, rep}
+var fleet_last: Dictionary = {}
+var _watch_alive := 0.0
+var _rep_prev := {}
+var _rep_cur := {}
+var _rep_t := 0.0
+var _rep_dt := 0.2
+var _rep_boxes_key := ""
 
 
 func _ready() -> void:
@@ -76,8 +90,8 @@ func _build() -> void:
 		return
 	_built = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	Kit.veil(self, 0.5)
-	Kit.band(self, true, 300.0, 0.9)
+	_veil = Kit.veil(self, 0.5)
+	_band = Kit.band(self, true, 300.0, 0.9)
 	_title = Kit.title(self, "훈련")
 	# --- 목록(16)
 	var pl := _page("list")
@@ -128,9 +142,10 @@ func _build() -> void:
 	_go.pressed.connect(_on_go)
 	rc.add_child(_go)
 	rc.add_child(Kit.gap(42))
-	_run_words = Kit.words(["채점 표", "뒤로"])
+	_run_words = Kit.words(["채점 표", "보기", "뒤로"])
 	rc.add_child(_run_words)
 	Kit.word_button(_run_words, "채점 표").pressed.connect(func(): _show("scores" if page == "run" else "run"))
+	Kit.word_button(_run_words, "보기").pressed.connect(func(): _open_watch())
 	Kit.word_button(_run_words, "뒤로").pressed.connect(func(): _back())
 	_curves = Control.new()
 	_curves.name = "Curves"
@@ -154,6 +169,8 @@ func _build() -> void:
 	_table.add_theme_constant_override("v_separation", 10)
 	_table.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ps.add_child(_table)
+	# --- 보기(글자 없음)
+	_page("watch")
 	# --- 새 훈련
 	var pn := _page("new")
 	var nc := Kit.column(pn, 270, 6)
@@ -211,7 +228,7 @@ func _show(p: String) -> void:
 	for k in _pages:
 		(_pages[k] as Control).visible = (k == p) or (k == "run" and p == "scores")
 	_curves.visible = p == "run"
-	camera.emit("low" if p in ["run", "scores"] else "overview")
+	camera.emit("full" if p == "watch" else ("low" if p in ["run", "scores"] else "overview"))
 	match p:
 		"list":
 			_title.text = "훈련"
@@ -223,7 +240,9 @@ func _show(p: String) -> void:
 			_title.text = "새 훈련"
 		"new_courses":
 			_title.text = "코스"
-	_title.visible = not _edit.visible
+	_title.visible = not _edit.visible and p != "watch"
+	_veil.visible = p != "watch"                 # 보기는 장면만(막·글자 없음)
+	_band.visible = p != "watch"
 
 
 func is_naming() -> bool:
@@ -270,6 +289,9 @@ func _on_data(kind: String, m: Dictionary) -> void:
 			elif st == "downloading":
 				_go.text = "내려받는 중"
 				_go.disabled = true
+		"train_fleet":
+			if page == "watch":
+				_on_fleet(m)
 		"train_new":
 			opts = m
 			_new_refresh()
@@ -406,6 +428,10 @@ func _back() -> void:
 		_cancel_edit()
 		return
 	match page:
+		"watch":
+			_close_watch()
+			_show("run")
+			focus_default()
 		"run", "scores", "new":
 			_show("list")
 			SimLink.request("train_list", {})
@@ -771,6 +797,162 @@ func _request_command() -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if not visible:
 		return
+	if page == "watch":
+		if ev.is_action_pressed("ui_left") or ev.is_action_pressed("ui_right"):
+			_step_rep(-1 if ev.is_action_pressed("ui_left") else 1)
+			get_viewport().set_input_as_handled()
+			return
+		if ev.is_action_pressed("ui_up") or ev.is_action_pressed("ui_down"):
+			_step_course(-1 if ev.is_action_pressed("ui_up") else 1)
+			get_viewport().set_input_as_handled()
+			return
 	if ev.is_action_pressed("ui_cancel"):
 		_back()
 		get_viewport().set_input_as_handled()
+
+
+# ------------------------------------------------------------------ 학습 중인 차 전부 보기(M5-D)
+func _open_watch() -> void:
+	if world == null:
+		return
+	if fleet == null:
+		fleet = FleetView.new()
+		fleet.name = "Fleet"
+		world.add_child(fleet)
+	fleet.set_style(fleet_style)
+	fleet.visible = true
+	watch = {"source": run_src, "name": String(run.get("name", "")), "course": "", "rep": -1}
+	_rep_cur = {}
+	_rep_prev = {}
+	_rep_boxes_key = ""
+	_show("watch")
+	_send_watch()
+
+
+func set_fleet_style(st: String) -> void:
+	fleet_style = st
+	if fleet != null:
+		fleet.set_style(st)
+
+
+func _send_watch() -> void:
+	_watch_alive = Time.get_ticks_msec() / 1000.0
+	SimLink.request("train_watch", {"source": watch.get("source", "local"), "name": watch.get("name", ""),
+		"rep": int(watch.get("rep", -1)), "course": String(watch.get("course", ""))})
+
+
+func _close_watch() -> void:
+	SimLink.request("train_unwatch", {})
+	if fleet != null:
+		var st := fleet.stats()
+		print("TENTH_FLEET_STATS ", JSON.stringify(st))
+		if App.args.has("capture-dir"):              # 자동 흐름: 보는 동안 잰 그리기 시간을 캡처 폴더에
+			var fn := String(App.args["capture-dir"]).path_join("fleet_stats_%s.json" % String(watch.get("name", "")))
+			var f := FileAccess.open(fn, FileAccess.WRITE)
+			if f != null:
+				f.store_string(JSON.stringify(st, " "))
+		fleet.clear()
+		fleet.visible = false
+	if world != null:
+		world.plan_view.set_plan(null)
+		world.plan_view.visible = false
+		world.boxes_view.setup([])
+	watch = {}
+	var cs: Array = run.get("courses", [])
+	if not cs.is_empty():
+		scene_course.emit(String(cs[0]))          # 장면을 코스 미리 보기로 되돌림(차는 출발 자리에)
+
+
+func _on_fleet(m: Dictionary) -> void:
+	fleet_last = m
+	var x = m.get("x")
+	if not (x is PackedFloat32Array):
+		fleet.clear()
+		return
+	if String(watch.get("course", "")) == "":
+		watch.course = String(m.get("course", ""))
+	var rate := maxf(float(m.get("rate", 5.0)), 0.5)
+	var idx: PackedInt32Array = m.get("idx", PackedInt32Array())
+	fleet.car_len = float((m.get("car", [0.58, 0.31]) as Array)[0])
+	fleet.car_wid = float((m.get("car", [0.58, 0.31]) as Array)[1])
+	fleet.push(x, m.get("y"), m.get("yaw"), idx, 1.0 / rate)
+	var r = m.get("rep")
+	if r is Dictionary:
+		_rep_prev = _rep_now() if not _rep_cur.is_empty() and int(_rep_cur.get("i", -1)) == int(r.i) else r
+		_rep_cur = r
+		_rep_t = Time.get_ticks_msec() / 1000.0
+		_rep_dt = 1.0 / rate
+		var key := str(int(r.i)) + ":" + str((r.get("boxes", []) as Array).size())
+		if key != _rep_boxes_key:
+			_rep_boxes_key = key
+			world.boxes_view.setup(r.get("boxes", []))
+			world.boxes_view.set_poses([], true)
+		world.plan_view.visible = true
+		world.plan_view.set_plan(r.get("plan"))
+	elif int(watch.get("rep", -1)) < 0 or _rep_cur.is_empty():
+		_step_rep(0)                              # 대표 차가 아직 없음: 바탕 지도 위의 첫 차로
+
+
+func _rep_now() -> Dictionary:
+	if _rep_cur.is_empty():
+		return {}
+	if _rep_prev.is_empty():
+		return _rep_cur
+	var a := clampf((Time.get_ticks_msec() / 1000.0 - _rep_t) / maxf(_rep_dt, 1e-3), 0.0, 1.0)
+	var jump := absf(float(_rep_cur.x) - float(_rep_prev.x)) + absf(float(_rep_cur.y) - float(_rep_prev.y)) > 1.5
+	if jump:
+		return _rep_cur
+	return {"i": _rep_cur.i, "x": lerpf(float(_rep_prev.x), float(_rep_cur.x), a), "y": lerpf(float(_rep_prev.y), float(_rep_cur.y), a),
+		"yaw": lerp_angle(float(_rep_prev.yaw), float(_rep_cur.yaw), a)}
+
+
+## 대표 차: 바탕 지도 위를 달리는 차(표시 bit 2) 가운데에서 차례로
+func _step_rep(d: int) -> void:
+	var idx: PackedInt32Array = fleet_last.get("idx", PackedInt32Array())
+	var fl: PackedByteArray = fleet_last.get("flags", PackedByteArray())
+	var cand: Array = []
+	for k in idx.size():
+		if k < fl.size() and (fl[k] & 4) != 0:
+			cand.append(int(idx[k]))
+	if cand.is_empty():
+		return
+	var cur := int(watch.get("rep", -1))
+	var j := cand.find(cur)
+	if j < 0:
+		# 처음 고를 때: 바탕 지도 위에서 가장 빠른 차(계획 궤적이 잘 보이게)
+		var spd: PackedFloat32Array = fleet_last.get("spd", PackedFloat32Array())
+		var best := -1.0
+		j = 0
+		for k in idx.size():
+			if k < fl.size() and (fl[k] & 4) != 0 and k < spd.size() and absf(spd[k]) > best:
+				best = absf(spd[k])
+				j = cand.find(int(idx[k]))
+	else:
+		j = posmod(j + d, cand.size())
+	watch.rep = int(cand[j])
+	_rep_cur = {}
+	_rep_boxes_key = ""
+	_send_watch()
+
+
+func _step_course(d: int) -> void:
+	var cs: Array = fleet_last.get("courses", [])
+	if cs.size() < 2:
+		return
+	var ids := cs.map(func(c): return String(c.id))
+	var j := ids.find(String(watch.get("course", "")))
+	watch.course = String(ids[posmod(j + d, ids.size())])
+	watch.rep = -1
+	_rep_cur = {}
+	scene_course.emit(String(watch.course))
+	_send_watch()
+
+
+func _process(_dt: float) -> void:
+	if page != "watch" or not visible:
+		return
+	if Time.get_ticks_msec() / 1000.0 - _watch_alive > 2.0:
+		_send_watch()                             # 살려 둠(서버는 8 s 끊기면 멈춤)
+	var r := _rep_now()
+	if not r.is_empty() and world != null:
+		world.car_view.set_state({"x": float(r.x), "y": float(r.y), "yaw": float(r.yaw), "steer": 0.0})

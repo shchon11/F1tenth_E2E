@@ -16,6 +16,14 @@
             req {op: train_register, source, name, update} -> train_registered {driver, name} + catalog (원격은 내려받은 뒤)
             req {op: train_new}                          -> train_new {courses, recipes, inits, wheres}
             req {op: train_command, ...}                 -> train_command {command, world, launchable: false, problems}
+            req {op: train_watch, source, name, rep?, course?} -> 이후 train_fleet 묶음(학습 차 전부, 고른 코스만; M5-D)
+                                                          2 s마다 다시 보내 살려 둠(8 s 끊기면 멈춤)
+            req {op: train_unwatch}                      -> 멈춤
+
+학습 차 전부 보기(M5-D): 학습이 `<run>/live_fleet.bin`에 결정마다 덮어쓴 것(`learn/live_fleet.py`, 보는 사람이 있을 때만 --
+`<run>/live_fleet.want`를 1 s마다 고쳐 씀)을 읽어 앱에 보낸다. 이 PC는 파일을 직접, 원격은 ssh 한 줄 흐름(원격 쪽은 표준
+라이브러리만 쓰는 작은 고리: want를 고치고 bin이 바뀌면 base64 한 줄). 학습은 굴리기(결정) 뒤 갱신(멈춤)을 되풀이하므로
+결정이 몰려 오고 끊긴다: 받은 묶음을 쌓아 두고 지난 60 s의 평균 빠르기로 고르게 내보낸다(0.2~10 Hz, 늦어도 20 s치까지만).
 """
 from __future__ import annotations
 
@@ -294,6 +302,192 @@ def command(cfg: dict, spec: dict, lib) -> dict:
             "mode": "특화" if len(courses) == 1 else "기반", "launchable": False, "problems": problems}
 
 
+# ------------------------------------------------------------------ 학습 차 전부 보기(M5-D)
+FLEET_REMOTE = r'''
+import base64, json, os, sys, threading, time
+d = sys.argv[1]; rep = [int(sys.argv[2])]
+def inp():
+    for ln in sys.stdin:
+        try:
+            rep[0] = int(ln.strip())
+        except ValueError:
+            pass
+threading.Thread(target=inp, daemon=True).start()
+want, binp, head = os.path.join(d, "live_fleet.want"), os.path.join(d, "live_fleet.bin"), os.path.join(d, "live_fleet.json")
+last, hm, tw = None, None, 0.0
+while True:
+    now = time.time()
+    if now - tw > 1.0:
+        open(want, "w").write(json.dumps({"rep": rep[0]})); tw = now
+    try:
+        m = os.stat(head).st_mtime
+        if m != hm:
+            hm = m; print("H" + open(head).read().replace("\n", " "), flush=True)
+        m = os.stat(binp).st_mtime_ns
+        if m != last:
+            last = m; print("F" + base64.b64encode(open(binp, "rb").read()).decode(), flush=True)
+    except OSError:
+        pass
+    time.sleep(0.05)
+'''
+
+
+class FleetWatch:
+    """한 실행의 학습 차 전부 보기. 이 PC: 파일 직접, 원격: ssh 흐름(뒤 스레드)."""
+
+    def __init__(self, cid, source: str, name: str, root: str, rem: Optional[dict], rep: int = -1, course: str = ""):
+        import collections
+        self.cid, self.source, self.name = cid, source, name
+        self.dir = os.path.join(root, name) if root else ""
+        self.rem = rem
+        self.rep, self.course = int(rep), str(course or "")
+        self.alive_at = time.time()
+        self.head: Optional[dict] = None
+        self.frames = collections.deque(maxlen=400)
+        self.made = collections.deque(maxlen=2000)            # 받은 시각(빠르기 재기)
+        self.last_mtime = None
+        self.last_emit = 0.0
+        self.t_want = 0.0
+        self.proc = None
+        self.dead = False
+        if rem is not None:
+            self._start_remote()
+
+    # 원격: ssh로 작은 고리를 띄우고 줄을 읽음
+    def _start_remote(self) -> None:
+        pre = str(self.rem.get("prefix") or "").strip()
+        core = " ".join([str(self.rem.get("python") or "python3"), "-u", "-c", shlex.quote(FLEET_REMOTE),
+                         shlex.quote(f"{self.rem['runs']}/{self.name}"), str(self.rep)])
+        argv = remote_argv(self.rem, (pre + " ; " + core) if pre else core)
+        try:
+            self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                         text=True, bufsize=1)
+        except OSError:
+            self.dead = True
+            return
+
+        def reader():
+            import base64
+            for ln in self.proc.stdout:
+                if ln.startswith("H"):
+                    try:
+                        self.head = json.loads(ln[1:])
+                    except ValueError:
+                        pass
+                elif ln.startswith("F"):
+                    try:
+                        self._got(base64.b64decode(ln[1:].strip()))
+                    except Exception:
+                        pass
+            self.dead = True
+        threading.Thread(target=reader, daemon=True).start()
+
+    def set_rep(self, rep: int) -> None:
+        if int(rep) == self.rep:
+            return
+        self.rep = int(rep)
+        self.t_want = 0.0
+        if self.proc is not None and self.proc.stdin is not None:
+            try:
+                self.proc.stdin.write(f"{self.rep}\n")
+                self.proc.stdin.flush()
+            except OSError:
+                pass
+
+    def _got(self, buf: bytes) -> None:
+        from ..learn.live_fleet import read
+        self.frames.append(read(buf))
+        self.made.append(time.time())
+
+    def poll_local(self) -> None:
+        now = time.time()
+        if now - self.t_want > 1.0:
+            try:
+                with open(os.path.join(self.dir, "live_fleet.want"), "w") as f:
+                    json.dump({"rep": self.rep}, f)
+            except OSError:
+                pass
+            self.t_want = now
+        try:
+            if self.head is None:
+                self.head = json.load(open(os.path.join(self.dir, "live_fleet.json")))
+            m = os.stat(os.path.join(self.dir, "live_fleet.bin")).st_mtime_ns
+        except (OSError, ValueError):
+            return
+        if m != self.last_mtime:
+            self.last_mtime = m
+            try:
+                self._got(open(os.path.join(self.dir, "live_fleet.bin"), "rb").read())
+            except Exception:
+                pass
+
+    def rate(self) -> float:
+        now = time.time()
+        recent = [t for t in self.made if now - t < 60.0]
+        if len(recent) < 2:
+            return 5.0
+        span = max(now - recent[0], 1.0)
+        return min(10.0, max(0.2, len(recent) / span))
+
+    def next_frame(self) -> Optional[dict]:
+        """고르게 내보낼 다음 묶음(때가 아니면 None). 20 s치 넘게 밀리면 오래된 것을 버림."""
+        r = self.rate()
+        while len(self.frames) > r * 20:
+            self.frames.popleft()
+        now = time.time()
+        if not self.frames or now - self.last_emit < 1.0 / r:
+            return None
+        self.last_emit = now
+        return self.frames.popleft()
+
+    def close(self) -> None:
+        if self.proc is not None:
+            try:
+                self.proc.terminate()
+            except OSError:
+                pass
+        if self.rem is None and self.dir:
+            try:
+                os.remove(os.path.join(self.dir, "live_fleet.want"))
+            except OSError:
+                pass
+
+
+def fleet_message(lib, w: FleetWatch, f: dict) -> dict:
+    """묶음 하나 -> 앱 메시지: 고른 코스(바탕 지도)의 차만, 대표 차의 계획·상자."""
+    import numpy as np
+    head = w.head or {}
+    bases = list(head.get("bases") or [])
+    shapes = list(head.get("shapes") or [])
+    courses = []
+    for k, b in enumerate(bases):
+        cs = courses_of(lib, [b])
+        if cs:
+            courses.append({"id": cs[0]["id"], "name": cs[0]["name"], "base": k, "n": int(np.sum(f["base"] == k))})
+    pick = next((c for c in courses if c["id"] == w.course), courses[0] if courses else None)
+    out = {"source": w.source, "name": w.name, "seq": int(f["seq"]), "update": int(f["update"]),
+           "courses": [{k: c[k] for k in ("id", "name", "n")} for c in courses], "rate": round(w.rate(), 2),
+           "car": head.get("car", [0.58, 0.31])}
+    if pick is None:
+        out.update(course="", n=0)
+        return out
+    m = f["base"] == pick["base"]
+    idx = np.nonzero(m)[0].astype(np.int32)
+    out.update(course=pick["id"], n=int(idx.size), idx=idx, x=f["x"][m].astype(np.float32), y=f["y"][m].astype(np.float32),
+               yaw=f["yaw"][m].astype(np.float32), spd=f["v"][m].astype(np.float32), flags=f["flags"][m].astype(np.uint8))
+    # 속도는 "spd": 메시지의 "v"는 규약 판 번호(protocol.msg)
+    r = int(f["rep"])
+    if 0 <= r < f["n"] and bool(m[r]) and bool(f["flags"][r] & 4):
+        plan = np.concatenate([f["plan"].astype(np.float32), np.full((10, 1), 3.0, np.float32)], 1).reshape(-1)
+        boxes = []
+        for k, (sid, bx, by, byaw) in enumerate(f["boxes"].tolist()):
+            sh = shapes[int(sid)] if 0 <= int(sid) < len(shapes) else [0.3, 0.3, 0.3]
+            boxes.append({"i": k, "x": bx, "y": by, "yaw": byaw, "w": sh[0], "d": sh[1], "h": sh[2]})
+        out["rep"] = {"i": r, "x": float(f["x"][r]), "y": float(f["y"][r]), "yaw": float(f["yaw"][r]), "v": float(f["v"][r]),
+                      "plan": plan, "boxes": boxes}
+    return out
+
+
 # ------------------------------------------------------------------ 서버 쪽
 class Training:
     def __init__(self, srv, config: Optional[str] = None):
@@ -303,6 +497,7 @@ class Training:
         self.remote_runs: Dict[tuple, dict] = {}        # (원격, 실행) -> 자세히(마지막으로 읽은 것)
         self.jobs: List[dict] = []                      # 뒤 스레드 일: {kind, cid, thread, out, ...}
         self._last_remote = {}
+        self.watch: Optional[FleetWatch] = None
         for rem in self.cfg["remote"]:
             c = self._cache_read(rem["name"])
             self.remote_state[rem["name"]] = dict(c or {"runs": [], "gpus": []}, reachable=None, error="")
@@ -419,6 +614,30 @@ class Training:
                     return {"run": run, "update": upd, "path": dest, "source": src}
                 self._start("download", cid, dl, source=src, name=name, update=upd)
                 srv.send(P.msg("train_status", state="downloading", source=src, name=name, update=upd), cid)
+        elif op == "train_watch":
+            src, name = str(m.get("source") or "local"), str(m.get("name") or "")
+            w = self.watch
+            if w is None or w.source != src or w.name != name or w.dead:
+                if w is not None:
+                    w.close()
+                root, rem = "", None
+                if src == "local":
+                    root = self._local_root(name)
+                    if not root:
+                        raise LibraryError(f"실행 {name}이 이 PC에 없습니다")
+                else:
+                    rem = self._remote(src)
+                self.watch = w = FleetWatch(cid, src, name, root, rem, int(m.get("rep", -1)), str(m.get("course") or ""))
+            w.cid = cid
+            w.alive_at = time.time()
+            if m.get("rep") is not None:
+                w.set_rep(int(m["rep"]))
+            if m.get("course") is not None:
+                w.course = str(m["course"])
+        elif op == "train_unwatch":
+            if self.watch is not None:
+                self.watch.close()
+                self.watch = None
         elif op == "train_new":
             srv.send(P.msg("train_new", **self.new_options()), cid)
         elif op == "train_command":
@@ -426,6 +645,13 @@ class Training:
         else:
             raise LibraryError(f"모르는 훈련 요청 {op}")
         return True
+
+    def _local_root(self, name: str) -> str:
+        for loc in self.cfg["local"]:
+            root = os.path.expanduser(str(loc.get("path", "")))
+            if os.path.isfile(os.path.join(root, name, "progress.jsonl")):
+                return root
+        return ""
 
     def _find_local(self, name: str) -> dict:
         for loc in self.cfg["local"]:
@@ -499,6 +725,20 @@ class Training:
 
     # -------------------------------------------------------------- 주기
     def tick(self) -> None:
+        w = self.watch
+        if w is not None:
+            if time.time() - w.alive_at > 8.0:                # 앱이 더 보지 않음
+                w.close()
+                self.watch = None
+            else:
+                if w.rem is None:
+                    w.poll_local()
+                f = w.next_frame()
+                if f is not None:
+                    try:
+                        self.srv.send(P.msg("train_fleet", **fleet_message(self.srv.lib, w, f)), w.cid)
+                    except Exception as exc:
+                        print(f"[training] 학습 차 묶음을 보내지 못함: {exc}", flush=True)
         done = [j for j in self.jobs if not j["thread"].is_alive()]
         if not done:
             return
