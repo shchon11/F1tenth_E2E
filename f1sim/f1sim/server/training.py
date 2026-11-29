@@ -20,6 +20,9 @@
             req {op: train_watch, source, name, rep?, course?} -> 이후 train_fleet 묶음(학습 차 전부, 고른 코스만; M5-D)
                                                           2 s마다 다시 보내 살려 둠(8 s 끊기면 멈춤)
             req {op: train_unwatch}                      -> 멈춤
+            req {op: train_stop, source: local, name}    -> train_status {state: stopped} + train_list (4차 설계: 이 PC의
+                                                          도는 실행만. <실행 폴더>/<이름>.pid의 프로세스가 그 실행의
+                                                          plan_rl일 때만 SIGTERM)
 
 학습 차 전부 보기(M5-D): 학습이 `<run>/live_fleet.bin`에 결정마다 덮어쓴 것(`learn/live_fleet.py`, 보는 사람이 있을 때만 --
 `<run>/live_fleet.want`를 1 s마다 고쳐 씀)을 읽어 앱에 보낸다. 이 PC는 파일을 직접, 원격은 ssh 한 줄 흐름(원격 쪽은 표준
@@ -750,13 +753,46 @@ class Training:
                 print(f"[training] 이 PC 실행 폴더를 읽지 못함 {root}: {exc}", flush=True)
         return out
 
-    def _decorate(self, runs: List[dict]) -> List[dict]:
+    def _decorate(self, runs: List[dict], source: str = "local") -> List[dict]:
         for r in runs:
             cs = courses_of(self.srv.lib, r.get("tracks") or [])
             r["courses"] = [c["id"] for c in cs]
             r["course_names"] = [c["name"] for c in cs]
             r["trial"] = bool(TRIAL_RUNS.search(str(r.get("name", ""))))
+            if source != "local":
+                # (4차 설계 §5) 원격이 닿지 않아도 '달려 보기'는 이미 받아 둔 체크포인트로 된다: 받아 둔 지점들
+                d = os.path.join(DOWNLOADS, source, str(r.get("name", "")))
+                got = []
+                try:
+                    for f in os.listdir(d):
+                        m = TS.CK_RE.match(f)
+                        if m:
+                            got.append(int(m.group(1)))
+                except OSError:
+                    pass
+                r["downloaded"] = sorted(got)
         return runs
+
+    # (4차 설계 §5) 원격 실행 자세히(그래프·채점)도 디스크에 남겨, 서버를 다시 띄운 뒤 원격이 닿지 않아도 읽어 둔 것을 보인다
+    def _run_cache_path(self, source: str, name: str) -> str:
+        return os.path.join(CACHE, re.sub(r"[^0-9A-Za-z_-]+", "_", source) + "__" +
+                            re.sub(r"[^0-9A-Za-z_.-]+", "_", name) + ".run.json")
+
+    def _run_cache_read(self, source: str, name: str) -> Optional[dict]:
+        try:
+            return json.load(open(self._run_cache_path(source, name)))
+        except (OSError, ValueError):
+            return None
+
+    def _run_cache_write(self, source: str, name: str, run: dict) -> None:
+        try:
+            os.makedirs(CACHE, exist_ok=True)
+            p = self._run_cache_path(source, name)
+            with open(p + ".tmp", "w") as f:
+                json.dump(dict(run, read_at=time.time()), f, ensure_ascii=False)
+            os.replace(p + ".tmp", p)
+        except OSError:
+            pass
 
     def sources(self) -> List[dict]:
         """실행 묶음(이 PC + 원격). 묶음마다 도는 실행 먼저, 그다음 최근 것부터(원격의 옛 캐시·옛 사본이 읽은 것도 같은 차례로)."""
@@ -766,8 +802,14 @@ class Training:
             st = self.remote_state.get(rem["name"], {})
             out.append({"id": rem["name"], "name": rem["name"], "kind": "remote", "reachable": st.get("reachable"),
                         "read_at": st.get("read_at"), "error": st.get("error", ""),
-                        "runs": self._decorate(TS.order(list(st.get("runs") or []))), "gpus": st.get("gpus") or []})
+                        "runs": self._decorate(TS.order(list(st.get("runs") or [])), rem["name"]),
+                        "gpus": st.get("gpus") or []})
         return out
+
+    def list_message(self) -> dict:
+        """train_list: 묶음 + 아직 읽는 원격 + 기준선(목록의 작은 추이·비교 화면의 가로선, 코스마다)."""
+        return P.msg("train_list", sources=self.sources(), pending=[j["source"] for j in self.jobs if j["kind"] == "list"],
+                     baselines=self.baselines(None))
 
     def _start(self, kind: str, cid, fn, **meta) -> None:
         job = dict(meta, kind=kind, cid=cid, out=None, err=None)
@@ -806,7 +848,7 @@ class Training:
             with (job.active() if job is not None else _null()):
                 ST.step("local")
                 self.refresh_remote(cid, force=bool(m.get("force")))
-                srv.send(P.msg("train_list", sources=self.sources(), pending=[j["source"] for j in self.jobs if j["kind"] == "list"]), cid)
+                srv.send(self.list_message(), cid)
             if job is not None:
                 pend = sorted({j["source"] for j in self.jobs if j["kind"] == "list"})
                 if pend:
@@ -822,6 +864,10 @@ class Training:
             else:
                 rem = self._remote(src)
                 cached = self.remote_runs.get((src, name))
+                if cached is None:
+                    cached = self._run_cache_read(src, name)
+                    if cached is not None:
+                        cached = self._decorate([cached], src)[0]
                 if cached is not None:
                     srv.send(P.msg("train_run", source=src, run=cached, baselines=self.baselines(cached), stale=True), cid)
                 self._start("run", cid, lambda: run_scan_remote(rem, ["run", rem["runs"], name])["run"], source=src, name=name)
@@ -881,6 +927,13 @@ class Training:
             if self.watch is not None:
                 self.watch.close()
                 self.watch = None
+        elif op == "train_stop":
+            name = str(m.get("name") or "")
+            if str(m.get("source") or "local") != "local":
+                raise LibraryError("원격 실행은 이 앱에서 멈추지 않습니다")
+            pid = self.stop_local(name)
+            srv.send(P.msg("train_status", state="stopped", source="local", name=name, pid=pid), cid)
+            srv.send(self.list_message(), cid)
         elif op == "train_new":
             srv.send(P.msg("train_new", **self.new_options()), cid)
         elif op == "train_command":
@@ -888,6 +941,27 @@ class Training:
         else:
             raise LibraryError(f"모르는 훈련 요청 {op}")
         return True
+
+    def stop_local(self, name: str) -> int:
+        """이 PC의 도는 실행을 멈춘다: <실행 폴더>/<이름>.pid의 프로세스가 그 실행의 학습(plan_rl, --name <이름>)이면 SIGTERM."""
+        import signal
+        root = self._local_root(name)
+        if not root:
+            raise LibraryError(f"실행 {name}이 이 PC에 없습니다")
+        try:
+            pid = int(open(os.path.join(root, name + ".pid")).read().split()[0])
+        except (OSError, ValueError, IndexError):
+            raise LibraryError(f"{name}의 프로세스 번호 파일이 없습니다")
+        try:
+            argv = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+        except OSError:
+            raise LibraryError(f"{name}은 이미 돌지 않습니다")
+        args = [a.decode("utf-8", "replace") for a in argv]
+        if not any("plan_rl" in a for a in args) or name not in args:
+            raise LibraryError(f"{name}의 프로세스 번호가 그 실행의 학습이 아닙니다(pid {pid})")
+        os.kill(pid, signal.SIGTERM)
+        print(f"TENTH_TRAIN_STOP {name} pid {pid}", flush=True)
+        return pid
 
     def _local_root(self, name: str) -> str:
         """그 실행이 있는 이 PC 실행 폴더(없거나 비운 폴더는 건너뜀; 빈 경로가 작업 폴더 기준으로 읽히지 않게)."""
@@ -922,7 +996,7 @@ class Training:
     def baselines(self, run: Optional[dict]) -> List[dict]:
         """그 실행의 코스에 맞는 기준선 줄(같은 채점기, 실차 방식)."""
         out = []
-        cs = set((run or {}).get("courses") or [])
+        cs = set((run or {}).get("courses") or [])            # run이 None이면 모든 코스의 기준선(목록·비교)
         for b in self.cfg.get("baselines", []):
             if b.get("course") and cs and b["course"] not in cs:
                 continue
@@ -1001,12 +1075,12 @@ class Training:
                         self._cache_write(j["source"], {"runs": st["runs"], "gpus": st["gpus"], "read_at": st["read_at"]})
                     else:
                         st.update(reachable=False, error=j["err"])
-                    srv.send(P.msg("train_list", sources=self.sources(),
-                                   pending=[x["source"] for x in self.jobs if x["kind"] == "list"]), j["cid"])
+                    srv.send(self.list_message(), j["cid"])
                 elif j["kind"] == "run":
                     if j["err"] is None:
-                        run = self._decorate([j["out"]])[0]
+                        run = self._decorate([j["out"]], j["source"])[0]
                         self.remote_runs[(j["source"], j["name"])] = run
+                        self._run_cache_write(j["source"], j["name"], j["out"])
                         srv.send(P.msg("train_run", source=j["source"], run=run, baselines=self.baselines(run)), j["cid"])
                     else:
                         st = self.remote_state.setdefault(j["source"], {"runs": [], "gpus": []})

@@ -1,55 +1,105 @@
-## 훈련(M5, round3 16·17): 학습 실행 목록 -> 실행 하나(질문·진행 곡선·채점 표·체크포인트) -> 체크포인트를 드라이버로 등록해
-## 달려 보기. "새 훈련"은 코스·구성·이어 받을 체크포인트·어디서를 골라 띄울 명령을 만든다(이번 단계는 띄우지 않음).
-## 실행은 실제 이름 그대로, 드라이버 이름 = 실행 이름 u번호(서버가 정함). 원격(ACE)이 닿지 않으면 묶음 이름표 옆에 "닿지 않음"만
-## 두고 마지막으로 읽은 값을 보인다. 글은 이름표와 값뿐.
-## (12-01 사용성) 목록: 한 번 누름 = 고르기(오른쪽 위 값·장면), 두 번 누름·Enter = 실행 하나 열기. 마우스를 올리기만 하면 아무것도
-## 바뀌지 않는다. 목록·코스 고르기 = ListScroll(휠로 굴림, 오른쪽 가는 막대). 보기(글자 없음): 왼쪽 누름 = 다음 차, 오른쪽 누름 =
-## 카메라, 휠 = 코스, 마우스 뒤로 단추·Esc = 돌아감.
+## 훈련(4차 설계 05~10, docs/pm/sim-design-2026-11-30/SPEC.md §2~§5): 학습 실행 목록 -> 실행 하나 -> 비교.
+## 한눈에 보여야 하는 것: 무엇이 돌고 있고, 어디까지 왔고, 가장 최근 점수가 얼마인가. 값은 서버가 읽은 실행 기록 그대로
+## (progress.jsonl·scores.tsv·args.json·<실행>.log, f1sim/server/train_scan.py) — 지어낸 값 없음.
+## - 목록(05): 묶음(ACE / 이 PC)마다 실행 줄(이름 + 최근 채점의 무충돌 연속 + 지금 / 목표 업데이트). 고른 줄 아래에 값 넷
+##   (분당 바퀴 · 속도 = 최근 5 업데이트 평균, 최고 랩 = 최근 채점, 남은 시간 = 남은 업데이트 × 최근 20 업데이트 평균 시간).
+##   오른쪽 위 코스 · 구성 · 자리 · 차, 오른쪽 아래 무충돌 연속의 작은 추이(갈라져 나온 실행은 부모 점을 45 %로). 장면 = 고른
+##   실행의 학습 차 전부(도는 실행만, 닿지 않거나 멈춘 실행은 코스만). 주 버튼 없음: Enter·두 번 누름 = 실행 하나.
+## - 실행 하나(06): 지점 · 조건 · 점수 넷 · 달려 보기 · 차 보기 / 비교 / 질문 / 멈춤(이 PC의 도는 실행) / 뒤로. 그래프 셋(무충돌 연속 ·
+##   최고 랩 · 분당 바퀴), 기준선 가로선, 고른 지점 세로선. 달려 보기 = 체크포인트를 드라이버로 등록(원격은 받은 뒤) -> 곧바로 달리기 준비.
+## - 받는 중(09): 주 버튼이 그 자리에서 '받는 중  3.2 / 5.1 MB' + 아래 변의 흰 선(서버 단계 메시지 download의 받은 바이트).
+##   Esc = 받기를 그만둠(앱이 기다리지 않음), 실패 = '받지 못함' 2 s.
+## - 비교(07): 장면 없이 바탕색. 조건 · 기준 · 실행마다 켬 / 끔(같은 코스만, 여섯까지). 그림 셋, 선 끝 이름표.
+## - 비어 있음(08) · 닿지 않음(10): 실행이 하나도 없으면 묶음마다 값 줄 하나 + 주 버튼 새 훈련. 원격이 닿지 않으면 읽어 둔 목록을
+##   t4로, 묶음 이름 옆 '닿지 않음', 오른쪽 위 마지막 칸 '읽음 시:분', 남은 시간 —, 학습 차 없음, 낱말 맨 앞 '다시 읽기'.
+## (12-01 사용성) 목록: 한 번 누름 = 고르기, 두 번 누름·Enter = 열기. 올리기만 하면 아무것도 바뀌지 않는다. 휠 = 목록 굴림.
+## 보기(차 보기, 글자 없음): 왼쪽 누름 = 다음 차, 오른쪽 누름 = 카메라, 휠 = 코스, Esc = 돌아감. 새 훈련은 명령만 만든다.
 extends Control
 
 signal back_pressed
 signal scene_course(course_id: String)
-signal run_driver(driver_id: String)
+signal run_driver(driver_id: String, course_id: String)
 signal camera(mode: String)
 
 const ROW_H := 92.0
-const WINDOW_ROWS := 6
+const ROW_LOW := 72.0
+const LIST_TOP := 262.0
+const LIST_BOTTOM := 1020.0
+const RIGHT_STREAK := 410.0           # 줄 안에서 무충돌 연속 값의 오른쪽 끝(화면 x 470)
+const RIGHT_UPD := 600.0              # 업데이트 값의 오른쪽 끝(화면 x 660)
+const T4 := Color(0.957, 0.957, 0.945, 0.30)
 const STATUS := {"running": "도는 중", "finished": "끝남", "stopped": "멈춤"}
-const CURVES := [["speed", "속도"], ["laps_per_min", "분당 바퀴"], ["contacts", "분당 접촉"]]
-const SCORE_COLS := [["update", "update"], ["condition", "조건"], ["clean_streak_laps", "무충돌 연속"],
-	["no_hard_session_share", "세게 안 닿음"], ["rehit_ratio", "재접촉 비"], ["best_lap_s", "최고 랩"],
-	["lap_empty_s", "빈 구간 랩"], ["lap_after_removal_s", "치운 뒤 랩"], ["dnf_share", "완주 실패"]]
+const CONDS := {"real": "실차 방식", "real+sensors": "실차 방식 + 센서"}
+const BASE_CHOICES := ["scan31b u475", "hs43b u900", ""]
+const COMPARE_MAX := 6
+const REREAD_S := 30.0
+const DRAW_IN_S := 0.4
 
-var page := "list"                   # list | run | scores | new | new_courses
+var page := "list"                   # list | run | compare | watch | new | new_courses
 var sources: Array = []
 var pending: Array = []
+var baselines: Array = []            # train_list의 기준선(코스마다): 목록 추이·비교
+var run_baselines: Array = []        # train_run의 기준선(그 실행의 코스)
 var focused := {}                    # {source, name} 또는 시험 실행 접은 줄이면 {source, name: "", fold: true}
-var folds_open := {}                 # 묶음(source id) -> true: 그 묶음의 "시험 실행 N개"를 펼침(M7-B)
+var folds_open := {}
 var run: Dictionary = {}             # train_run 메시지의 run
 var run_src := ""
-var baselines: Array = []
+var run_stale := false
+var parents := {}                    # "원천:이름" -> 부모 실행 자세히(분당 바퀴 곡선의 앞부분)
 var ck_idx := -1
-var _ck_user := false               # 지점을 사람이 옮겼으면 새 자료가 와도 그 지점을 지킨다(아니면 가장 최근)
+var _ck_user := false
+var cond := "real"
+var base_name := "scan31b u475"
 var busy := ""                       # 등록 중이면 그 드라이버 이름
-var opts: Dictionary = {}            # train_new
+var fetch := {}                      # 받는 중: {name, update, got, total, ratio, note}
+var _fetch_fail_until := -1.0
+var _ignore_reg := {}                # 그만둔 받기: 그 드라이버 등록이 와도 달리기로 넘어가지 않음
+var _stop_armed := false
+var compare_on := {}                 # "원천:이름" -> true
+var compare_focus := ""
+var opts: Dictionary = {}
 var nw := {"name": "", "question": "", "courses": [], "recipe": "", "init": 0, "where": 0}
 var cmd: Dictionary = {}
 var _built := false
 var _title: Label
 var _pages := {}
+var _veil: Control
+var _band: Control
+var _ink: ColorRect
+# 목록
 var _scroll: ListScroll
 var _list: VBoxContainer
 var _btns: Array = []
-var _empty: Label
-var _empty_row: MarginContainer     # "실행 없음" 줄: 목록 흐름의 마지막(원격 묶음 이름표 아래로 쌓임, 겹치지 않음)
-var _vals := {}
+var _detail: MarginContainer
+var _detail_vals := {}
 var _list_words: MarginContainer
+var _vals := {}
+var _trend: Control
+var _empty_box: VBoxContainer
+var _empty_rows := {}
+var _empty_new: Button
+var _empty_words: MarginContainer
+var _last_read := 0.0
+var _scene_cid := ""                 # 장면에 올린 코스(같은 코스를 다시 미리 보기로 부르지 않게: 30 s마다 목록이 다시 와도 장면 그대로)
+# 실행 하나
 var _q: Label
 var _run_rows := {}
 var _go: Button
+var _wait_box: Control
+var _wait_l: Label
+var _wait_r: Label
 var _run_words: MarginContainer
-var _curves: Control
-var _table: GridContainer
+var _run_vals := {}
+var _graph: Control
+var _anim_t0 := 0.0
+var _sel_x := -1.0
+# 비교
+var _cmp_rows := {}
+var _cmp_list: VBoxContainer
+var _cmp_scroll: ListScroll
+var _cmp_graph: Control
+var _cmp_vals := {}
+# 새 훈련(명령만)
 var _new_rows := {}
 var _launch: Button
 var _cmd_label: Label
@@ -60,13 +110,11 @@ var _course_scroll: ListScroll
 var _watch_input: Control
 var _edit: LineEdit
 var _editing := ""
-# 학습 중인 차 전부 보기(M5-D): 글자 없는 전체 화면. 좌우 = 대표 차 바꾸기, 위아래 = 코스(여러 지도 학습), Esc = 돌아감
+# 학습 중인 차 전부(M5-D): 목록·실행 화면의 장면과 '차 보기'(글자 없는 전체 화면)가 같은 흐름을 쓴다
 var world: Node3D
-var _veil: Control
-var _band: Control
 var fleet: FleetView
 var fleet_style := "trail"
-var watch_cam := "full"                # 보기의 카메라: full = 코스 전체, follow = 대표 차 따라가기 (C로 바꿈)
+var watch_cam := "full"
 var watch := {}                      # {source, name, course, rep}
 var fleet_last: Dictionary = {}
 var _watch_alive := 0.0
@@ -81,19 +129,32 @@ func _ready() -> void:
 	_build()
 	SimLink.data_received.connect(_on_data)
 	SimLink.preview_received.connect(_on_preview)
+	SimLink.stage_received.connect(_on_stage)
+	visibility_changed.connect(func():
+		if not visible:
+			_watch_stop())
 
 
-## 보기에서 코스를 바꾸면(위아래) 새 코스 미리 보기가 오고, 앱은 훈련 화면이면 카메라를 목록용 "overview"(코스를 오른쪽에 둔
-## 자리)로 둔다 -> 코스가 화면 오른쪽으로 치우쳤다(11-30 흐름). 그 처리 뒤에 보기 카메라로 되돌린다(이 화면이 먼저 받으므로 뒤로 미룸).
 func _on_preview(_pv: Dictionary) -> void:
-	if page == "watch" and visible:
-		call_deferred("_restore_watch_camera")
+	if visible:
+		call_deferred("_restore_camera")
 
 
-func _restore_watch_camera() -> void:
-	if page == "watch":
-		camera.emit(watch_cam)
-		_quiet_fx()
+## 미리 보기가 오면 앱이 카메라를 정하므로 그 뒤에 이 화면의 구도로 되돌린다(이 화면이 먼저 받으므로 뒤로 미룸)
+func _restore_camera() -> void:
+	if visible:
+		camera.emit(scene_camera())
+		if page == "watch":
+			_quiet_fx()
+
+
+## 지금 쪽의 장면 구도: 목록 = 위(x 740~1880, y 300~680), 실행 = 아래(그래프 밑), 보기 = 전체/따라가기
+func scene_camera() -> String:
+	match page:
+		"watch": return watch_cam
+		"run": return "low"
+		"list": return "upper"
+	return "overview"
 
 
 # ------------------------------------------------------------------ 부품
@@ -112,91 +173,188 @@ func _build() -> void:
 		return
 	_built = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cond = String(Prefs.get_value("train_condition", "real"))
+	base_name = String(Prefs.get_value("train_baseline", "scan31b u475"))
+	# 비교: 장면 없이 바탕색(ink). 실행 <-> 비교 = 0.3 s에 나타남 / 사라짐
+	_ink = ColorRect.new()
+	_ink.color = Color(0.055, 0.059, 0.067)
+	_ink.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ink.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ink.visible = false
+	add_child(_ink)
 	_veil = Kit.veil(self, 0.5)
 	_band = Kit.band(self, true, 300.0, 0.9)
 	_title = Kit.title(self, "훈련")
-	# --- 목록(16)
+	_build_list()
+	_build_run()
+	_build_compare()
+	_build_watch()
+	_build_new()
+	_show("list")
+
+
+func _build_list() -> void:
 	var pl := _page("list")
-	_scroll = Kit.list_scroll(pl, Vector2(Kit.COL_X, 270), Vector2(Kit.COL_W, ROW_H * WINDOW_ROWS))
+	_scroll = Kit.list_scroll(pl, Vector2(Kit.COL_X, LIST_TOP), Vector2(Kit.COL_W, LIST_BOTTOM - LIST_TOP))
 	_list = VBoxContainer.new()
 	_list.add_theme_constant_override("separation", 0)
 	_list.custom_minimum_size = Vector2(Kit.COL_W, 0)
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scroll.add_child(_list)
-	# "실행 없음"은 목록 안의 줄로 둔다. 예전에는 목록 위 고정 자리(y 290)라 첫 원격 묶음 이름표("ACE   닿지 않음", 목록 맨 위 +22)와
-	# 같은 자리에 겹쳐 그려졌다(11-29 연구실 PC). 목록 흐름 안이면 묶음 이름표 아래로 쌓인다.
-	_empty_row = MarginContainer.new()
-	_empty_row.name = "Empty"
-	_empty_row.add_theme_constant_override("margin_left", int(Kit.TEXT_X - Kit.COL_X))
-	_empty_row.add_theme_constant_override("margin_top", 20)
-	_empty_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_empty = Kit.label("실행 없음", &"Row26", Look.DIM)
-	_empty_row.add_child(_empty)
-	_empty_row.visible = false
-	_list.add_child(_empty_row)
-	var lc := Kit.column(pl, 270 + ROW_H * WINDOW_ROWS + 42, 0)
+	# 고른 줄 아래의 값 넷(이름 22/500 t2, 값 28/700, 간격 44, 위 16 아래 22)
+	_detail = MarginContainer.new()
+	_detail.name = "Detail"
+	_detail.add_theme_constant_override("margin_left", int(Kit.TEXT_X - Kit.COL_X))
+	_detail.add_theme_constant_override("margin_top", 16)
+	_detail.add_theme_constant_override("margin_bottom", 22)
+	_detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dh := HBoxContainer.new()
+	dh.add_theme_constant_override("separation", 44)
+	dh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail.add_child(dh)
+	for kv in [["lpm", "분당 바퀴"], ["speed", "속도"], ["best", "최고 랩"], ["eta", "남은 시간"]]:
+		var v := VBoxContainer.new()
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_theme_constant_override("separation", 2)
+		v.add_child(Kit.label(String(kv[1]), &"Label22"))
+		var val := Kit.label("—", &"Value28")
+		val.add_theme_font_override("font", Look.font(700, true))
+		v.add_child(val)
+		dh.add_child(v)
+		_detail_vals[kv[0]] = val
+	var lc := Kit.column(pl, LIST_BOTTOM + 28, 0)
 	lc.name = "Words"
-	_list_words = Kit.words(["새 훈련", "뒤로"])
+	_list_words = Kit.words(["다시 읽기", "새 훈련", "비교", "뒤로"])
 	lc.add_child(_list_words)
+	Kit.word_button(_list_words, "다시 읽기").pressed.connect(func(): reread(true))
 	Kit.word_button(_list_words, "새 훈련").pressed.connect(func(): _open_new())
+	Kit.word_button(_list_words, "비교").pressed.connect(func(): _open_compare(String(focused.get("source", "")),
+		String(focused.get("name", ""))))
 	Kit.word_button(_list_words, "뒤로").pressed.connect(func(): back_pressed.emit())
-	_vals = Kit.top_right(pl, [["코스", "course"], ["상태", "status"], ["속도", "speed"], ["멈춤", "stopped"],
-		["분당 바퀴", "lpm"], ["채점", "score"]])
-	# --- 실행 하나(17)
+	_vals = Kit.top_right(pl, [["코스", "course"], ["구성", "recipe"], ["자리", "place"], ["차", "cars"]])
+	# 오른쪽 아래 작은 추이(x 1180~1600, y 936~1126)
+	_trend = Control.new()
+	_trend.name = "Trend"
+	_trend.position = Vector2(1180, 900)
+	_trend.size = Vector2(660, 240)
+	_trend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_trend.draw.connect(_draw_trend)
+	pl.add_child(_trend)
+	# 비어 있음(08): 묶음마다 값 줄 하나(t4, 초점 없음) + 주 버튼 새 훈련 + 다시 읽기 · 뒤로
+	_empty_box = Kit.column(pl, Kit.CONTENT_Y, 6)
+	_empty_box.name = "Empty"
+	_empty_box.visible = false
+	_empty_new = Kit.primary("새 훈련")
+	_empty_new.pressed.connect(func(): _open_new())
+	_empty_words = Kit.words(["다시 읽기", "뒤로"])
+	Kit.word_button(_empty_words, "다시 읽기").pressed.connect(func(): reread(true))
+	Kit.word_button(_empty_words, "뒤로").pressed.connect(func(): back_pressed.emit())
+
+
+func _build_run() -> void:
 	var pr := _page("run")
 	_q = Kit.label("", &"Label22")
-	_q.position = Vector2(Kit.TEXT_X, 222)
+	_q.position = Vector2(Kit.TEXT_X, 232)
 	_q.size = Vector2(Kit.COL_W - 36, 56)
 	_q.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_q.max_lines_visible = 2
+	_q.visible = false
 	pr.add_child(_q)
-	var rc := Kit.column(pr, 300, 6)
-	for kv in [["ck", "지점"], ["streak", "무충돌 연속"], ["clean", "세게 안 닿음"], ["rehit", "재접촉 비"], ["best", "최고 랩"]]:
+	var rc := Kit.column(pr, Kit.CONTENT_Y, 6)
+	for kv in [["ck", "지점"], ["cond", "조건"]]:
 		var r := Kit.value_row(String(kv[0]), String(kv[1]))
-		r.focus_mode = Control.FOCUS_ALL if kv[0] == "ck" else Control.FOCUS_NONE
+		r.stepped.connect(func(k, d): _run_step(String(k), d))
 		rc.add_child(r)
 		_run_rows[kv[0]] = r
-	_run_rows.ck.stepped.connect(func(_k, d): _step_ck(d))
+	# 점수 넷: 낮은 줄(72), 바꿀 수 없음(값은 기둥 안쪽 오른쪽 선에)
+	for kv in [["streak", "무충돌 연속"], ["clean", "세게 안 닿은 세션"], ["rehit", "재접촉 비"], ["best", "최고 랩"]]:
+		var ir := InfoRow.make(String(kv[0]), String(kv[1]), ROW_LOW)
+		rc.add_child(ir)
+		_run_rows[kv[0]] = ir
 	rc.add_child(Kit.gap(38))
 	_go = Kit.primary("달려 보기")
 	_go.pressed.connect(_on_go)
 	rc.add_child(_go)
+	# 받는 중(09): 같은 크기, 채움 없음, 테두리 3px t4(비활성 모양), 왼쪽 '받는 중', 오른쪽 바이트, 아래 변 6px 흰 선
+	_wait_box = Control.new()
+	_wait_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_wait_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wait_box.visible = false
+	_wait_box.draw.connect(_draw_wait)
+	_go.add_child(_wait_box)
+	_wait_l = Kit.label("받는 중", &"Unit")
+	_wait_l.position = Vector2(36, 0)
+	_wait_l.size = Vector2(300, 112)
+	_wait_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_wait_box.add_child(_wait_l)
+	_wait_r = Kit.label("", &"Unit")
+	_wait_r.add_theme_font_override("font", Look.font(700, true))
+	_wait_r.position = Vector2(Kit.COL_W - 336, 0)
+	_wait_r.size = Vector2(300, 112)
+	_wait_r.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_wait_r.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_wait_box.add_child(_wait_r)
 	rc.add_child(Kit.gap(42))
-	_run_words = Kit.words(["채점 표", "보기", "뒤로"])
+	_run_words = Kit.words(["차 보기", "비교", "질문", "멈춤", "뒤로"])
 	rc.add_child(_run_words)
-	Kit.word_button(_run_words, "채점 표").pressed.connect(func(): _show("scores" if page == "run" else "run"))
-	Kit.word_button(_run_words, "보기").pressed.connect(func(): _open_watch())
+	Kit.word_button(_run_words, "차 보기").pressed.connect(func(): _open_watch())
+	Kit.word_button(_run_words, "비교").pressed.connect(func(): _open_compare(run_src, String(run.get("name", ""))))
+	var qb := Kit.word_button(_run_words, "질문")
+	qb.focus_entered.connect(func(): _q.visible = _q.text != "")
+	qb.focus_exited.connect(func(): _q.visible = false)
+	Kit.word_button(_run_words, "멈춤").pressed.connect(_on_stop)
+	Kit.word_button(_run_words, "멈춤").focus_exited.connect(func():
+		_stop_armed = false
+		Kit.word_button(_run_words, "멈춤").text = "멈춤")
 	Kit.word_button(_run_words, "뒤로").pressed.connect(func(): _back())
-	_curves = Control.new()
-	_curves.name = "Curves"
-	_curves.position = Vector2(780, 230)
-	_curves.size = Vector2(1060, 560)
-	_curves.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_curves.draw.connect(_draw_curves)
-	pr.add_child(_curves)
-	# --- 채점 표(실행 하나의 안쪽 쪽)
-	var ps := _page("scores")
-	var film := ColorRect.new()
-	film.color = Color(Look.VEIL, 0.72)
-	film.position = Vector2(740, 220)
-	film.size = Vector2(1140, 900)
-	film.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ps.add_child(film)
-	_table = GridContainer.new()
-	_table.columns = SCORE_COLS.size()
-	_table.position = Vector2(764, 250)
-	_table.add_theme_constant_override("h_separation", 22)
-	_table.add_theme_constant_override("v_separation", 10)
-	_table.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ps.add_child(_table)
-	# --- 보기(글자 없음). 마우스: 왼쪽 누름 = 다음 차, 오른쪽 누름 = 카메라, 휠 = 코스(키보드의 좌우·C·위아래와 같음)
+	_run_vals = Kit.top_right(pr, [["코스", "course"], ["구성", "recipe"], ["자리", "place"], ["업데이트당", "per"], ["남은 시간", "eta"]])
+	_graph = Control.new()
+	_graph.name = "Graph"
+	_graph.position = Vector2(0, 0)
+	_graph.size = Vector2(1920, 780)
+	_graph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_graph.draw.connect(_draw_run_graphs)
+	pr.add_child(_graph)
+
+
+func _build_compare() -> void:
+	var pc := _page("compare")
+	var rc := Kit.column(pc, Kit.CONTENT_Y, 6)
+	for kv in [["cond", "조건"], ["base", "기준"]]:
+		var r := Kit.value_row(String(kv[0]), String(kv[1]))
+		r.stepped.connect(func(k, d): _cmp_step(String(k), d))
+		rc.add_child(r)
+		_cmp_rows[kv[0]] = r
+	_cmp_scroll = Kit.list_scroll(pc, Vector2(Kit.COL_X, Kit.CONTENT_Y + 2 * (ROW_H + 6)), Vector2(Kit.COL_W, 6 * (ROW_LOW + 6)))
+	_cmp_list = VBoxContainer.new()
+	_cmp_list.add_theme_constant_override("separation", 6)
+	_cmp_list.custom_minimum_size = Vector2(Kit.COL_W, 0)
+	_cmp_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cmp_scroll.add_child(_cmp_list)
+	var wc := Kit.column(pc, Kit.CONTENT_Y + 2 * (ROW_H + 6) + 6 * (ROW_LOW + 6) + 30, 0)
+	var w := Kit.words(["뒤로"])
+	wc.add_child(w)
+	Kit.word_button(w, "뒤로").pressed.connect(func(): _back())
+	_cmp_vals = Kit.top_right(pc, [["코스", "course"], ["세션", "sessions"]])
+	_cmp_graph = Control.new()
+	_cmp_graph.name = "CompareGraph"
+	_cmp_graph.position = Vector2.ZERO
+	_cmp_graph.size = Vector2(1920, 1200)
+	_cmp_graph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cmp_graph.draw.connect(_draw_compare)
+	pc.add_child(_cmp_graph)
+
+
+func _build_watch() -> void:
 	var pw := _page("watch")
 	_watch_input = Control.new()
 	_watch_input.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_watch_input.mouse_filter = Control.MOUSE_FILTER_STOP
 	_watch_input.gui_input.connect(_watch_mouse)
 	pw.add_child(_watch_input)
-	# --- 새 훈련
+
+
+func _build_new() -> void:
 	var pn := _page("new")
 	var nc := Kit.column(pn, 270, 6)
 	for kv in [["name", "이름"], ["question", "질문"], ["courses", "코스"], ["recipe", "구성"], ["init", "이어 받기"],
@@ -206,7 +364,7 @@ func _build() -> void:
 		_new_rows[kv[0]] = r
 		r.stepped.connect(func(k, d): _new_step(k, d))
 		if kv[0] in ["name", "question", "courses"]:
-			r.click_acts = true                    # 글 입력 줄·코스 고르기: 누르면 바로 입력 창 / 코스 고르기
+			r.click_acts = true
 			r.pressed.connect(func(): _new_press(String(kv[0])))
 	nc.add_child(Kit.gap(38))
 	_launch = Kit.primary("띄우기")
@@ -216,7 +374,7 @@ func _build() -> void:
 	var nw_words := Kit.words(["뒤로"])
 	nc.add_child(nw_words)
 	Kit.word_button(nw_words, "뒤로").pressed.connect(func(): _back())
-	var cfilm := ColorRect.new()                   # 명령 글 뒤의 막(장면의 코스와 겹쳐 읽히지 않게)
+	var cfilm := ColorRect.new()
 	cfilm.color = Color(Look.VEIL, 0.72)
 	cfilm.position = Vector2(740, 230)
 	cfilm.size = Vector2(1140, 640)
@@ -231,11 +389,10 @@ func _build() -> void:
 	_cmd_label.size = Vector2(1060, 820)
 	_cmd_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	pn.add_child(_cmd_label)
-	# --- 새 훈련: 코스 고르기
 	var pc := _page("new_courses")
 	_course_scroll = Kit.list_scroll(pc, Vector2(Kit.COL_X, 250), Vector2(Kit.COL_W, 816))
 	var cbw := Kit.column(pc, 1100, 0)
-	var cb_words := Kit.words(["뒤로"])                # 마우스만으로도 돌아가게(Esc와 같음)
+	var cb_words := Kit.words(["뒤로"])
 	cbw.add_child(cb_words)
 	Kit.word_button(cb_words, "뒤로").pressed.connect(func(): _back())
 	_course_rows = VBoxContainer.new()
@@ -256,31 +413,46 @@ func _build() -> void:
 	_edit.visible = false
 	_edit.text_submitted.connect(func(t): _finish_edit(t))
 	add_child(_edit)
-	_show("list")
 
 
 func _show(p: String) -> void:
+	var prev := page
 	page = p
 	for k in _pages:
-		(_pages[k] as Control).visible = (k == p) or (k == "run" and p == "scores")
-	_curves.visible = p == "run"
-	camera.emit(watch_cam if p == "watch" else ("low" if p in ["run", "scores"] else "overview"))
+		(_pages[k] as Control).visible = k == p
+	if p != "list" and p != "run" and p != "watch":
+		_watch_stop()
+	camera.emit(scene_camera())
 	if p == "watch":
 		_quiet_fx()
 	match p:
 		"list":
 			_title.text = "훈련"
-		"run", "scores":
+		"run":
 			_title.text = String(run.get("name", focused.get("name", "")))
-			if p == "scores":
-				_fill_table()
+		"compare":
+			_title.text = "비교"
 		"new":
 			_title.text = "새 훈련"
 		"new_courses":
 			_title.text = "코스"
 	_title.visible = not _edit.visible and p != "watch"
-	_veil.visible = p != "watch"                 # 보기는 장면만(막·글자 없음)
-	_band.visible = p != "watch"
+	_veil.visible = p != "watch" and p != "compare"
+	_band.visible = p != "watch" and p != "compare"
+	# 실행 <-> 비교: 장면이 0.3 s에 사라짐 / 나타남
+	if p == "compare":
+		_ink.visible = true
+		_ink.modulate.a = 0.0
+		create_tween().tween_property(_ink, "modulate:a", 1.0, 0.3)
+	elif _ink.visible:
+		if prev == "compare":
+			var tw := create_tween()
+			tw.tween_property(_ink, "modulate:a", 0.0, 0.3)
+			tw.tween_callback(func(): _ink.visible = page == "compare")
+		else:
+			_ink.visible = false
+	if p in ["run", "compare"]:
+		_anim_t0 = App.elapsed_s()             # 들어올 때 선이 왼쪽에서 오른쪽으로 0.4 s에
 
 
 func is_naming() -> bool:
@@ -290,8 +462,16 @@ func is_naming() -> bool:
 # ------------------------------------------------------------------ 열기·자료
 func open() -> void:
 	_build()
+	_scene_cid = ""
 	_show("list")
-	SimLink.request("train_list", {})
+	reread(false)
+	_refresh_list_scene()
+
+
+## 목록을 다시 읽는다(원격은 서버가 30 s보다 자주 읽지 않음; force = '다시 읽기')
+func reread(force: bool) -> void:
+	_last_read = App.elapsed_s()
+	SimLink.request("train_list", {"force": force} if force else {})
 
 
 func _on_data(kind: String, m: Dictionary) -> void:
@@ -299,36 +479,50 @@ func _on_data(kind: String, m: Dictionary) -> void:
 		"train_list":
 			sources = m.get("sources", [])
 			pending = m.get("pending", [])
-			_rebuild()
-		"train_run":
-			if String(m.get("run", {}).get("name", "")) == String(focused.get("name", "")) and \
-					String(m.get("source", "")) == String(focused.get("source", "")):
-				var keep := _ck_update()
-				run = m.get("run", {})
-				run_src = String(m.get("source", ""))
+			if m.has("baselines"):
 				baselines = m.get("baselines", [])
+			_rebuild()
+			if page == "compare":
+				_fill_compare()
+		"train_run":
+			var src := String(m.get("source", ""))
+			var r: Dictionary = m.get("run", {})
+			var nm := String(r.get("name", ""))
+			if nm == String(run.get("name", "")) and src == run_src and page in ["run", "watch", "compare"]:
+				var keep := _ck_update()
+				run = r
+				run_stale = bool(m.get("stale", false))
+				run_baselines = m.get("baselines", [])
 				var cks := _cks()
 				ck_idx = cks.find(keep) if (_ck_user and keep >= 0) else cks.size() - 1
 				if ck_idx < 0:
 					ck_idx = cks.size() - 1
+				_need_parent()
 				_refresh_run()
-				if page == "scores":
-					_fill_table()
+			else:
+				parents[src + ":" + nm] = r
+				_graph.queue_redraw()
 		"train_registered":
+			var did := String(m.get("driver", ""))
+			var dname := String(m.get("name", ""))
 			busy = ""
+			fetch = {}
+			if _ignore_reg.has(dname):
+				_ignore_reg.erase(dname)
+				_refresh_run()
+				return
 			_refresh_run()
-			run_driver.emit(String(m.get("driver", "")))
+			var cs: Array = run.get("courses", [])
+			run_driver.emit(did, String(cs[0]) if not cs.is_empty() else "")
 		"train_status":
 			var st := String(m.get("state", ""))
-			if st in ["download_failed", "unreachable"]:
-				busy = ""
-				_go.text = "닿지 않음"
-				_go.disabled = true
-			elif st == "downloading":
-				_go.text = "내려받는 중"
-				_go.disabled = true
+			if st in ["download_failed", "unreachable"] and busy != "":
+				_fetch_failed()
+			elif st == "stopped":
+				_stop_armed = false
+				reread(false)
 		"train_fleet":
-			if page == "watch":
+			if not watch.is_empty():
 				_on_fleet(m)
 		"train_new":
 			opts = m
@@ -342,29 +536,158 @@ func _on_data(kind: String, m: Dictionary) -> void:
 			_new_vals.world.text = w.get_file() if w.contains("/") else w
 
 
+## 서버 단계 메시지: 체크포인트 받기(download)의 받은 바이트(4차 설계 09)
+func _on_stage(m: Dictionary) -> void:
+	if String(m.get("job", "")) != "download" or fetch.is_empty():
+		return
+	var st := String(m.get("state", ""))
+	if String(m.get("code", "")) == "job" and st == "end":
+		if not bool(m.get("ok", true)):
+			_fetch_failed()
+		return
+	if m.get("ratio") != null:
+		fetch["ratio"] = float(m.ratio)
+	if String(m.get("note", "")) != "":
+		fetch["note"] = String(m.note)
+	_paint_go()
+
+
+# ------------------------------------------------------------------ 값
+## 채점 조건의 열쇠: ifac·real = 실차 방식, ifac+sensors·real+sensors = 실차 방식 + 센서(train_scan의 map / condition 열)
+static func cond_key(row: Dictionary) -> String:
+	var c := String(row.get("map", row.get("condition", "")))
+	if c in ["ifac", "real", ""]:
+		return "real"
+	if c in ["ifac+sensors", "real+sensors", "sensors"]:
+		return "real+sensors"
+	return c
+
+
+static func cond_name(c: String) -> String:
+	return String(CONDS.get(c, c))
+
+
+## 실행의 채점(그 조건, 업데이트 순): [{u, streak, clean, rehit, best, sessions}]. 숫자 업데이트만(기준선 줄은 뺌)
+static func scores_of(r: Dictionary, c: String) -> Array:
+	var rows: Array = r.get("score_rows", [])
+	if rows.is_empty() and r.get("scores") is Dictionary:
+		rows = (r.scores as Dictionary).get("rows", [])
+	if rows.is_empty() and r.get("last_score") is Dictionary:
+		rows = [r.last_score]                     # 옛 캐시(채점 줄 이전): 마지막 채점 하나
+	var out: Array = []
+	for x in rows:
+		var d: Dictionary = x
+		var u = d.get("update")
+		if not (u is float or u is int) or cond_key(d) != c:
+			continue
+		out.append({"u": int(u), "streak": d.get("clean_streak_laps"), "clean": d.get("no_hard_session_share"),
+			"rehit": d.get("rehit_ratio"), "best": d.get("best_lap_s"), "sessions": d.get("sessions")})
+	out.sort_custom(func(a, b): return int(a.u) < int(b.u))
+	return out
+
+
+static func latest(r: Dictionary, c: String) -> Dictionary:
+	var s := scores_of(r, c)
+	return s[s.size() - 1] if not s.is_empty() else {}
+
+
+## 남은 시간 표기(단위 둘까지): 10시간 이상 '19시간', 그 아래 '4시간 20분', 1시간 아래 '35분'
+static func fmt_eta(s: Variant) -> String:
+	if s == null:
+		return "—"
+	var m := int(round(float(s) / 60.0))
+	if m >= 600:
+		return "%d시간" % int(round(float(m) / 60.0))
+	if m >= 60:
+		return "%d시간 %d분" % [m / 60, m % 60] if m % 60 != 0 else "%d시간" % (m / 60)
+	return "%d분" % maxi(m, 1) if float(s) > 0.0 else "0분"
+
+
+static func _num(v: Variant, f: String, scale: float = 1.0) -> String:
+	return (f % (float(v) * scale)) if (v is float or v is int) else "—"
+
+
+func _source(src: String) -> Dictionary:
+	for s in sources:
+		if String(s.get("id", "")) == src:
+			return s
+	return {}
+
+
+func _reachable(src: String) -> bool:
+	return _source(src).get("reachable") != false
+
+
+func _find(src: String, name: String) -> Dictionary:
+	for r in _source(src).get("runs", []):
+		if String(r.name) == name:
+			return r
+	return {}
+
+
+func _place(src: String, r: Dictionary) -> String:
+	var sn := String(_source(src).get("name", src))
+	return sn + (" GPU %d" % int(r.gpu) if r.get("gpu") != null else "")
+
+
+func _course_text(r: Dictionary) -> String:
+	var names: Array = r.get("course_names", [])
+	return (String(names[0]) if names.size() == 1 else ("%d개" % names.size())) if not names.is_empty() else "—"
+
+
+## 기준선(코스·조건이 맞는 것, 고른 이름). 없음이면 {}
+func _baseline_for(courses: Array, c: String, from: Array = []) -> Dictionary:
+	if base_name == "" or c != "real":
+		return {}
+	var list: Array = from if not from.is_empty() else baselines
+	for b in list:
+		if String(b.get("name", "")) != base_name:
+			continue
+		var bc := String(b.get("map", ""))
+		if bc != "" and not courses.is_empty() and not courses.has(bc):
+			continue
+		return b
+	return {}
+
+
+# ------------------------------------------------------------------ 목록
 func _rebuild() -> void:
 	var keep := focused.duplicate()
 	var sv := _scroll.scroll_vertical
 	for c in _list.get_children():
 		_list.remove_child(c)
-		if c != _empty_row:                       # "실행 없음" 줄은 다시 씀(맨 끝에 다시 붙임)
+		if c != _detail:
 			c.queue_free()
 	_btns.clear()
+	var any_run := false
 	for s in sources:
+		if not (s.get("runs", []) as Array).is_empty():
+			any_run = true
+	_empty_box.visible = not any_run and page == "list"
+	_scroll.visible = any_run
+	_scroll.bar.visible = any_run
+	_list_words.get_parent().visible = any_run
+	_trend.visible = any_run
+	((_vals.course as Label).get_meta("box") as Control).get_parent().visible = any_run      # 비어 있음(08): 오른쪽 위 줄 없음
+	if not any_run:
+		_fill_empty()
+		for k in _vals:
+			(_vals[k] as Label).text = "—"
+		return
+	# 묶음 차례: 도는 실행이 있는 묶음 먼저(그 안은 서버 차례)
+	var groups: Array = sources.duplicate()
+	groups.sort_custom(func(a, b):
+		var ra := (a.get("runs", []) as Array).any(func(r): return String(r.get("status", "")) == "running")
+		var rb := (b.get("runs", []) as Array).any(func(r): return String(r.get("status", "")) == "running")
+		if ra != rb:
+			return ra
+		return sources.find(a) < sources.find(b))
+	var first := true
+	for s in groups:
 		var runs: Array = s.get("runs", [])
-		if String(s.get("kind", "")) == "remote":
-			var gl := Kit.label(String(s.get("name", "")) + ("   닿지 않음" if s.get("reachable") == false else
-				("   읽는 중" if String(s.get("name", "")) in pending and runs.is_empty() else "")), &"Label22")
-			var m := MarginContainer.new()
-			m.name = "Group_" + String(s.get("id", ""))
-			m.add_theme_constant_override("margin_left", int(Kit.TEXT_X - Kit.COL_X))
-			m.add_theme_constant_override("margin_top", 22)
-			m.add_theme_constant_override("margin_bottom", 6)
-			m.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			m.add_child(gl)
-			_list.add_child(m)
-		# 차례는 서버가 정함(도는 것 먼저 -> 최근 것부터). 시험 실행(서버가 trial로 표시)은 묶음 끝의 한 줄로 접고, 펼치면 그 아래에
 		var src := String(s.get("id", ""))
+		_list.add_child(_group_row(s, first))
+		first = false
 		var trial: Array = []
 		for r in runs:
 			if bool(r.get("trial", false)):
@@ -382,24 +705,55 @@ func _rebuild() -> void:
 					var b := _row(src, r)
 					_list.add_child(b)
 					_btns.append(b)
-	_empty_row.visible = _btns.is_empty()
-	_list.add_child(_empty_row)                  # 마지막 줄: 묶음 이름표들 아래
 	var target: Button = null
 	for b in _btns:
 		if _is_focused(b, keep):
 			target = b
 	if target == null and not _btns.is_empty():
 		target = _btns[0]
-	if target != null and is_visible_in_tree() and page == "list":
-		target.grab_focus()
+	if target != null:
 		_focus_row(target)
+		if is_visible_in_tree() and page == "list":
+			target.grab_focus()
 	_mark()
 	_keep_scroll(sv, target)
+	# 원격 묶음 이름 옆: 닿지 않음 / 읽는 중. 닿지 않으면 다시 읽기를 낱말 맨 앞에
+	var any_unreach := sources.any(func(x): return x.get("reachable") == false)
+	Kit.word_button(_list_words, "다시 읽기").visible = any_unreach
 
 
-## 다시 지은 목록의 스크롤 자리: 줄을 다 바꿔 끼운 직후에는 배치가 비어 스크롤이 맨 위로 가고, 고른 줄을 따라가는 것(follow_focus)도
-## 빈 배치로 자리를 재서 고른 줄이 화면 밖에 남았다(11-30 흐름: "시험 실행 N개"를 누르면 목록이 맨 위로 튐; 원격 목록이 30 s마다
-## 다시 올 때도 같음). 배치가 끝난 뒤(같은 프레임의 뒤 호출 두 번 + 다음 프레임 한 번) 전 자리로 돌리고 고른 줄이 보이게 한다.
+## 묶음 이름 줄(22/500 t2): 왼쪽 이름(+ 닿지 않음 / 읽는 중, 22/600 흰색), 첫 묶음은 오른쪽에 두 열의 이름
+func _group_row(s: Dictionary, first: bool) -> Control:
+	var c := Control.new()
+	c.name = "Group_" + String(s.get("id", ""))
+	c.custom_minimum_size = Vector2(Kit.COL_W, 30 + (0 if first else 26))
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var y := 0.0 if first else 26.0
+	var nm := Kit.label(String(s.get("name", "")), &"Label22")
+	nm.position = Vector2(Kit.TEXT_X - Kit.COL_X, y)
+	c.add_child(nm)
+	var state := ""
+	if s.get("reachable") == false:
+		state = "닿지 않음"
+	elif String(s.get("name", "")) in pending:
+		state = "읽는 중"
+	if state != "":
+		var st := Kit.label(state, &"HudName", Look.WHITE)
+		st.name = "State"
+		var fw: Font = nm.get_theme_font(&"font")
+		var w := fw.get_string_size(nm.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x if fw != null else 40.0
+		st.position = Vector2(Kit.TEXT_X - Kit.COL_X + w + 14, y)
+		c.add_child(st)
+	if first:
+		for kv in [["무충돌 연속", RIGHT_STREAK], ["업데이트", RIGHT_UPD]]:
+			var l := Kit.label(String(kv[0]), &"Label22")
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			l.position = Vector2(float(kv[1]) - 200, y)
+			l.size = Vector2(200, 28)
+			c.add_child(l)
+	return c
+
+
 func _keep_scroll(sv: int, target) -> void:
 	_fix_scroll(sv, target)
 	call_deferred("_fix_scroll_soon", sv, target)
@@ -417,7 +771,6 @@ func _fix_scroll(sv: int, target) -> void:
 		_scroll.ensure_control_visible(target)
 
 
-## 그 줄이 f(focused 꼴)가 가리키는 줄인가: 실행 줄은 묶음 + 이름, 접은 줄은 묶음
 func _is_focused(b: Button, f: Dictionary) -> bool:
 	if String(b.get_meta("source")) != String(f.get("source", "")):
 		return false
@@ -433,7 +786,6 @@ func _focus_row(b: Button) -> void:
 		_on_focus(String(b.get_meta("source")), String(b.get_meta("name")))
 
 
-## 시험 실행 N개(접은 줄): 누르면 펼치고 다시 누르면 접는다. 오른쪽 값 = 그 가운데 도는 실행 수(없으면 비움)
 func _fold_row(src: String, trial: Array) -> Button:
 	var b := Kit.word("시험 실행 %d개" % trial.size(), ROW_H)
 	b.name = "Fold_" + src
@@ -448,19 +800,14 @@ func _fold_row(src: String, trial: Array) -> Button:
 	for r in trial:
 		if String(r.get("status", "")) == "running":
 			n_run += 1
-	var u := Kit.label(("도는 중 %d" % n_run) if n_run > 0 else "", &"Cell30", Look.DIM)
+	var u := _cell(("도는 중 %d" % n_run) if n_run > 0 else "", RIGHT_UPD, Look.DIM)
 	u.name = "Upd"
-	u.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-	u.offset_left = -300
-	u.offset_right = -36
-	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	u.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	b.add_child(u)
+	b.set_meta("cells", [u])
+	b.set_meta("cell_color", Look.DIM)
 	b.focus_entered.connect(func(): _on_fold_focus(src))
-	b.set_meta("upd", u)
-	b.set_meta("upd_color", Look.DIM)
-	b.focus_exited.connect(func(): _paint_upd(b))
-	b.pressed.connect(func(): toggle_fold(src))     # 접은 줄: 누르면 펼침·접음(누름 = 그 일)
+	b.focus_exited.connect(func(): _paint_cells(b))
+	b.pressed.connect(func(): toggle_fold(src))
 	return b
 
 
@@ -473,8 +820,22 @@ func toggle_fold(src: String) -> void:
 func _on_fold_focus(src: String) -> void:
 	focused = {"source": src, "name": "", "fold": true}
 	_mark()
+	_place_detail(null)
 	for k in _vals:
 		(_vals[k] as Label).text = "—"
+	_trend.queue_redraw()
+	_watch_stop()
+
+
+## 줄 오른쪽의 값 한 칸(28/600 고정폭 숫자, 오른쪽 끝 right)
+func _cell(text: String, right: float, col: Color) -> Label:
+	var l := Kit.label(text, &"Value28", col)
+	l.add_theme_font_override("font", Look.font(600, true))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.position = Vector2(right - 220, 0)
+	l.size = Vector2(220, ROW_H)
+	return l
 
 
 func _row(src: String, r: Dictionary) -> Button:
@@ -484,27 +845,28 @@ func _row(src: String, r: Dictionary) -> Button:
 	b.size_flags_horizontal = Control.SIZE_FILL
 	b.set_meta("name", String(r.name))
 	b.set_meta("source", src)
-	var done := String(r.get("status", "")) == "finished"
-	if done:
-		b.add_theme_color_override("font_color", Color(Look.WHITE, 0.30))
-	var u := Kit.label("%d / %d" % [int(r.get("update", 0)), int(r.get("updates", 0))] if int(r.get("updates", 0)) > 0 else
-		str(int(r.get("update", 0))), &"Cell30", Color(Look.WHITE, 0.30) if done else Look.DIM)
+	# 멈춘 실행(끝난 실행 포함)·닿지 않는 원격의 줄은 t4
+	var off := String(r.get("status", "")) != "running" or not _reachable(src)
+	if off:
+		b.add_theme_color_override("font_color", T4)
+	var col := T4 if off else Look.DIM
+	var ls := latest(r, cond)
+	var st := _cell(_num(ls.get("streak"), "%.1f"), RIGHT_STREAK, col)
+	st.name = "Streak"
+	b.add_child(st)
+	var u := _cell("%d / %d" % [int(r.get("update", 0)), int(r.get("updates", 0))] if int(r.get("updates", 0)) > 0 else
+		str(int(r.get("update", 0))), RIGHT_UPD, col)
 	u.name = "Upd"
-	u.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-	u.offset_left = -300
-	u.offset_right = -36
-	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	u.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	b.add_child(u)
+	b.set_meta("cells", [st, u])
+	b.set_meta("cell_color", col)
 	b.focus_entered.connect(func(): _on_focus(src, String(r.name)))
-	b.set_meta("upd", u)
-	b.set_meta("upd_color", Color(Look.WHITE, 0.30) if done else Look.DIM)
-	b.focus_exited.connect(func(): _paint_upd(b))
+	b.focus_exited.connect(func(): _paint_cells(b))
 	Kit.pickable(b, func(): _open_run(src, String(r.name)), func(): _on_focus(src, String(r.name)))
 	return b
 
 
-## 고른 줄만 흰 띠(초점이 보조 낱말로 가도 남음). 오른쪽 숫자 글 색도 띠에 맞춤
+## 고른 줄만 흰 띠(초점이 낱말로 가도 남음). 오른쪽 숫자 글 색도 띠에 맞춤
 func _mark() -> void:
 	var chosen: Button = null
 	for b in _btns:
@@ -513,114 +875,255 @@ func _mark() -> void:
 	Kit.set_selected(_btns, chosen)
 	for b in _btns:
 		if is_instance_valid(b):
-			_paint_upd(b)
+			_paint_cells(b)
 
 
-func _paint_upd(b: Button) -> void:
-	var u: Label = b.get_meta("upd", null)
-	if u == null:
+func _paint_cells(b: Button) -> void:
+	var lit := bool(b.get_meta("selected", false))
+	for l in b.get_meta("cells", []):
+		(l as Label).add_theme_color_override("font_color", Look.INK if lit else (b.get_meta("cell_color") as Color))
+
+
+## 고른 실행 줄 바로 아래에 값 넷
+func _place_detail(after: Button) -> void:
+	if _detail.get_parent() != null:
+		_detail.get_parent().remove_child(_detail)
+	if after == null or not is_instance_valid(after) or after.get_parent() != _list:
 		return
-	var lit := bool(b.get_meta("selected", false))        # 고른 줄 = 흰 띠(마우스로 얻은 초점은 띠를 그리지 않음)
-	u.add_theme_color_override("font_color", Look.INK if lit else (b.get_meta("upd_color") as Color))
-
-
-func _find(src: String, name: String) -> Dictionary:
-	for s in sources:
-		if String(s.get("id", "")) == src:
-			for r in s.get("runs", []):
-				if String(r.name) == name:
-					return r
-	return {}
+	_list.add_child(_detail)
+	_list.move_child(_detail, after.get_index() + 1)
 
 
 func _on_focus(src: String, name: String) -> void:
 	focused = {"source": src, "name": name}
 	_mark()
 	var r := _find(src, name)
-	var names: Array = r.get("course_names", [])
-	_vals.course.text = (String(names[0]) if names.size() == 1 else ("%d개" % names.size())) if not names.is_empty() else "—"
-	_vals.status.text = String(STATUS.get(String(r.get("status", "")), "—"))
-	_vals.speed.text = ("%.2f m/s" % float(r.speed)) if r.get("speed") != null else "—"
-	_vals.stopped.text = ("%d %%" % int(round(100.0 * float(r.stopped)))) if r.get("stopped") != null else "—"
-	_vals.lpm.text = ("%.2f" % float(r.laps_per_min)) if r.get("laps_per_min") != null else "—"
-	var ls = r.get("last_score")
-	_vals.score.text = ("u%d  %.1f바퀴" % [int(ls.get("update", 0)), float(ls.get("clean_streak_laps", 0.0))]) \
-		if ls is Dictionary and ls.get("clean_streak_laps") is float else "—"
+	var reach := _reachable(src)
+	for b in _btns:
+		if is_instance_valid(b) and _is_focused(b, focused):
+			_place_detail(b)
+	var ls := latest(r, cond)
+	var lpm = r.get("laps_per_min_5", r.get("laps_per_min"))
+	var spd = r.get("speed_5", r.get("speed"))
+	_detail_vals.lpm.text = _num(lpm, "%.2f")
+	_detail_vals.speed.text = _num(spd, "%.2f m/s")
+	_detail_vals.best.text = _num(ls.get("best"), "%.2f s")
+	var running := String(r.get("status", "")) == "running"
+	_detail_vals.eta.text = fmt_eta(r.get("eta_s")) if (running and reach) else "—"
+	_vals.course.text = _course_text(r)
+	_vals.recipe.text = String(r.get("recipe", "")) if String(r.get("recipe", "")) != "" else "—"
+	_vals.place.text = _place(src, r)
+	_set_top_last(src, r)
+	_trend.queue_redraw()
 	var cs: Array = r.get("courses", [])
-	if not cs.is_empty():
-		scene_course.emit(String(cs[0]))
+	if not cs.is_empty() and page == "list":
+		_emit_scene(String(cs[0]))
+	_refresh_list_scene()
 
 
-func focus_default() -> void:
-	if not is_inside_tree():
+func _emit_scene(cid: String) -> void:
+	if cid == "" or cid == _scene_cid:
 		return
-	match page:
-		"list":
-			for b in _btns:
-				if _is_focused(b, focused):
-					b.grab_focus()
-					return
-			if not _btns.is_empty():
-				_btns[0].grab_focus()
-			else:
-				Kit.word_button(_list_words, "새 훈련").grab_focus()
-		"run", "scores":
-			_run_rows.ck.grab_focus()
-		"new":
-			_new_rows.name.grab_focus()
-		"new_courses":
-			if _course_rows.get_child_count() > 0:
-				(_course_rows.get_child(0) as Control).grab_focus()
+	_scene_cid = cid
+	scene_course.emit(cid)
 
 
-func primary_button() -> Button:
-	if page in ["run", "scores"]:
-		return _go
-	if page == "new":
-		return _launch
-	return null
+## 오른쪽 위 마지막 칸: 차(학습 차 수), 원격이 닿지 않으면 '읽음 시:분'(마지막으로 읽은 시각)
+func _set_top_last(src: String, r: Dictionary) -> void:
+	var lab: Label = (_vals.cars.get_meta("box") as Control).get_child(0)
+	var s := _source(src)
+	if s.get("reachable") == false and s.get("read_at") != null:
+		lab.text = "읽음"
+		var t := Time.get_datetime_dict_from_unix_time(int(float(s.read_at)) + _tz_bias())
+		_vals.cars.text = "%02d:%02d" % [int(t.hour), int(t.minute)]
+	else:
+		lab.text = "차"
+		_vals.cars.text = str(int(r.envs)) if r.get("envs") != null else "—"
 
 
-func _back() -> void:
-	if _edit.visible:
-		_cancel_edit()
+static func _tz_bias() -> int:
+	return int(Time.get_time_zone_from_system().get("bias", 0)) * 60
+
+
+## 목록의 장면: 고른 실행이 돌고 원격이 닿으면 학습 차 전부, 아니면 코스만
+func _refresh_list_scene() -> void:
+	if page != "list" or not visible:
 		return
-	match page:
-		"watch":
-			_close_watch()
-			_show("run")
-			focus_default()
-		"run", "scores", "new":
-			_show("list")
-			SimLink.request("train_list", {})
-		"new_courses":
-			_show("new")
-			_new_refresh()
-			_request_command()
-			focus_default()
-		_:
-			back_pressed.emit()
+	var src := String(focused.get("source", ""))
+	var nm := String(focused.get("name", ""))
+	var r := _find(src, nm)
+	if nm != "" and String(r.get("status", "")) == "running" and _reachable(src):
+		_watch_start(src, nm)
+	else:
+		_watch_stop()
 
 
-func handle_cancel() -> bool:
-	if page == "list" and not _edit.visible:
-		return false
-	_back()
-	return true
+func _fill_empty() -> void:
+	for c in _empty_box.get_children():
+		_empty_box.remove_child(c)
+		if not (c in [_empty_new, _empty_words]):
+			c.queue_free()
+	_empty_rows.clear()
+	for s in sources:
+		var r := InfoRow.make(String(s.get("id", "")), String(s.get("name", "")))
+		var txt := "실행 없음"
+		if s.get("reachable") == false:
+			txt = "닿지 않음"
+		elif String(s.get("name", "")) in pending:
+			txt = "읽는 중"
+		r.set_value(txt)
+		r.set_faint(true)
+		_empty_box.add_child(r)
+		_empty_rows[String(s.get("id", ""))] = r
+	_empty_box.add_child(Kit.gap(30))
+	_empty_box.add_child(_empty_new)
+	_empty_box.add_child(Kit.gap(30))
+	_empty_box.add_child(_empty_words)
+	if is_visible_in_tree() and page == "list":
+		_empty_new.grab_focus()
 
 
-# ------------------------------------------------------------------ 실행 하나
+## 작은 추이(05): 고른 실행의 무충돌 연속 채점값(업데이트 1 ~ 목표), 기준 가로선, 마지막 점만 채움 + 값, 부모 점 45 %
+func _draw_trend() -> void:
+	var r := _find(String(focused.get("source", "")), String(focused.get("name", "")))
+	var own := scores_of(r, cond)
+	var par := _parent_scores(String(focused.get("source", "")), r)
+	if own.is_empty() and par.is_empty():
+		return
+	var c := _trend
+	var font := Look.font(500)
+	var fb := Look.font(700, true)
+	var x0 := 0.0
+	var x1 := 420.0
+	var y0 := 60.0
+	var y1 := 180.0
+	var umax := maxf(float(r.get("updates", 0)), 1.0)
+	var bl := _baseline_for(r.get("courses", []), cond)
+	var vals: Array = []
+	for p in own + par:
+		if p.streak != null:
+			vals.append(float(p.streak))
+	if bl.get("clean_streak_laps") != null:
+		vals.append(float(bl.clean_streak_laps))
+	if vals.is_empty():
+		return
+	var lo: float = vals.min()
+	var hi: float = vals.max()
+	var pad := maxf((hi - lo) * 0.1, 0.5)
+	lo -= pad
+	hi += pad
+	var xf := func(u: float) -> float: return x0 + (x1 - x0) * clampf((u - 1.0) / maxf(umax - 1.0, 1.0), 0.0, 1.0)
+	var yf := func(v: float) -> float: return y1 - (y1 - y0) * (v - lo) / maxf(hi - lo, 1e-6)
+	c.draw_string(font, Vector2(0, 34), "무충돌 연속", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+	if not bl.is_empty() and bl.get("clean_streak_laps") != null:
+		var yb: float = yf.call(float(bl.clean_streak_laps))
+		c.draw_line(Vector2(x0, yb), Vector2(x1, yb), Color(Look.WHITE, 0.30), 2.0)
+		c.draw_string(font, Vector2(x1 + 16, yb + 8), "%s  %.1f" % [String(bl.name), float(bl.clean_streak_laps)],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Look.WHITE, 0.60))
+	_plot_points(c, par, xf, yf, "streak", 0.45, false, Look.WHITE, 2.0, 5.0)
+	_plot_points(c, own, xf, yf, "streak", 1.0, true, Look.WHITE, 2.5, 5.0, par)
+	if not own.is_empty():
+		var lp: Dictionary = own[own.size() - 1]
+		if lp.streak != null:
+			var p := Vector2(xf.call(float(lp.u)), yf.call(float(lp.streak)))
+			c.draw_string(fb, p + Vector2(18, 44), "%.1f" % float(lp.streak), HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Look.WHITE)
+	c.draw_string(font, Vector2(x0, y1 + 46), "u1", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Look.WHITE, 0.60))
+	c.draw_string(font, Vector2(x1 - 160, y1 + 46), "u%d" % int(umax), HORIZONTAL_ALIGNMENT_RIGHT, 160, 22, Color(Look.WHITE, 0.60))
+
+
+## 점과 선: alpha(부모 45 %), last_filled = 마지막 점만 채운 점(반지름 7). join = 앞 묶음의 마지막 점에서 이어 그림
+func _plot_points(c: Control, pts: Array, xf: Callable, yf: Callable, key: String, alpha: float, last_filled: bool, col: Color,
+		width: float, r: float, join: Array = [], frac: float = 1.0) -> void:
+	var line := PackedVector2Array()
+	if not join.is_empty():
+		var jp: Dictionary = join[join.size() - 1]
+		if jp.get(key) != null:
+			line.append(Vector2(xf.call(float(jp.u)), yf.call(float(jp[key]))))
+	var dots: Array = []
+	for p in pts:
+		if p.get(key) == null:
+			continue
+		var v := Vector2(xf.call(float(p.u)), yf.call(float(p[key])))
+		line.append(v)
+		dots.append(v)
+	var xmax := -INF
+	if frac < 1.0 and line.size() > 0:
+		var xa := line[0].x
+		var xb := line[line.size() - 1].x
+		xmax = lerpf(xa, xb, frac)
+	var cc := Color(col, col.a * alpha)
+	if line.size() >= 2:
+		var clipped := PackedVector2Array()
+		for i in line.size():
+			if xmax > -INF and line[i].x > xmax:
+				if i > 0:
+					var a := line[i - 1]
+					var t := (xmax - a.x) / maxf(line[i].x - a.x, 1e-6)
+					clipped.append(a.lerp(line[i], t))
+				break
+			clipped.append(line[i])
+		if clipped.size() >= 2:
+			c.draw_polyline(clipped, cc, width, true)
+	for i in dots.size():
+		var v: Vector2 = dots[i]
+		if xmax > -INF and v.x > xmax + 0.5:
+			continue
+		if last_filled and i == dots.size() - 1:
+			c.draw_circle(v, r + 2.0, cc)
+		else:
+			c.draw_circle(v, r, Color(Look.INK, alpha))
+			c.draw_arc(v, r, 0, TAU, 20, cc, 2.0, true)
+
+
+## 부모 실행의 채점(갈라진 지점까지): 같은 원천의 목록에서
+func _parent_scores(src: String, r: Dictionary) -> Array:
+	var p = r.get("parent")
+	if not (p is Dictionary):
+		return []
+	var pr := _find(src, String(p.get("name", "")))
+	var out: Array = []
+	for x in scores_of(pr, cond):
+		if int(x.u) <= int(p.get("update", 0)):
+			out.append(x)
+	return out
+
+
+# ------------------------------------------------------------------ 실행 하나(06)
 func _open_run(src: String, name: String) -> void:
 	focused = {"source": src, "name": name}
-	run = _find(src, name).duplicate(true)       # 요약으로 먼저(원격이면 자세한 값이 늦게 온다)
+	run = _find(src, name).duplicate(true)
 	run_src = src
-	baselines = []
+	run_stale = not _reachable(src)
+	run_baselines = []
 	ck_idx = _cks().size() - 1
 	_ck_user = false
+	_stop_armed = false
+	fetch = {}
+	busy = ""
 	_show("run")
 	_refresh_run()
 	focus_default()
 	SimLink.request("train_run", {"source": src, "name": name})
+	_need_parent()
+	if String(run.get("status", "")) == "running" and _reachable(src):
+		_watch_start(src, name)
+	else:
+		_watch_stop()
+	var cs: Array = run.get("courses", [])
+	if not cs.is_empty():
+		_emit_scene(String(cs[0]))
+
+
+## 갈라져 나온 실행: 부모의 진행 기록(분당 바퀴 곡선 앞부분)을 한 번 읽는다
+func _need_parent() -> void:
+	var p = run.get("parent")
+	if not (p is Dictionary):
+		return
+	var key := run_src + ":" + String(p.get("name", ""))
+	if parents.has(key) or _find(run_src, String(p.get("name", ""))).is_empty():
+		return
+	parents[key] = {}
+	SimLink.request("train_run", {"source": run_src, "name": String(p.get("name", ""))})
 
 
 func _cks() -> Array:
@@ -648,14 +1151,45 @@ func _step_ck(d: int) -> void:
 	_refresh_run()
 
 
+func _run_step(k: String, d: int) -> void:
+	if k == "ck":
+		_step_ck(d)
+	elif k == "cond":
+		_cycle_cond(d)
+		_refresh_run()
+
+
+func _conds() -> Array:
+	var out: Array = ["real", "real+sensors"]
+	for s in sources:
+		for r in s.get("runs", []):
+			for x in r.get("score_rows", []):
+				var k := cond_key(x)
+				if not out.has(k):
+					out.append(k)
+	return out
+
+
+func _cycle_cond(d: int) -> void:
+	var cs := _conds()
+	cond = String(cs[posmod(cs.find(cond) + d, cs.size())])
+	Prefs.set_value("train_condition", cond)
+
+
 func _score_at(u: int) -> Dictionary:
-	var rows: Array = (run.get("scores", {}) as Dictionary).get("rows", []) if run.get("scores") is Dictionary else []
-	var best := {}
-	for r in rows:
-		if int(float(r.get("update", -1))) == u:
-			if best.is_empty() or String(r.get("condition", r.get("map", ""))) == "real":
-				best = r
-	return best
+	for x in scores_of(run, cond):
+		if int(x.u) == u:
+			return x
+	return {}
+
+
+## '달려 보기'를 쓸 수 있나: 이 PC 실행은 체크포인트가 있으면, 원격은 닿거나 이미 받아 둔 지점이면
+func _can_run(u: int) -> bool:
+	if u < 0:
+		return false
+	if run_src == "local" or _reachable(run_src):
+		return true
+	return (run.get("downloaded", []) as Array).has(u)
 
 
 func _refresh_run() -> void:
@@ -663,152 +1197,523 @@ func _refresh_run() -> void:
 	var u := _ck_update()
 	_q.text = String(run.get("question", "")).trim_prefix("질문:").strip_edges()
 	_run_rows.ck.set_value(("u%d" % u) if u >= 0 else "—", cks.size() > 1)
+	_run_rows.cond.set_value(cond_name(cond), _conds().size() > 1)
 	var sc := _score_at(u) if u >= 0 else {}
-	var num := func(k: String, f: String, scale: float = 1.0) -> String:
-		var v = sc.get(k)
-		return (f % (float(v) * scale)) if (v is float or v is int) else "—"
-	_run_rows.streak.set_value(num.call("clean_streak_laps", "%.1f바퀴"), false)
-	_run_rows.clean.set_value(num.call("no_hard_session_share", "%.0f %%", 100.0), false)
-	_run_rows.rehit.set_value(num.call("rehit_ratio", "%.1f"), false)
-	_run_rows.best.set_value(num.call("best_lap_s", "%.2f s"), false)
-	if busy == "":
-		_go.text = "달려 보기"
-		_go.disabled = u < 0
-	_curves.queue_redraw()
+	_run_rows.streak.set_value(_num(sc.get("streak"), "%.1f"), false)
+	_run_rows.clean.set_value(_num(sc.get("clean"), "%.0f %%", 100.0), false)
+	_run_rows.rehit.set_value(_num(sc.get("rehit"), "%.0f"), false)
+	_run_rows.best.set_value(_num(sc.get("best"), "%.2f s"), false)
+	var running := String(run.get("status", "")) == "running"
+	Kit.word_button(_run_words, "멈춤").visible = run_src == "local" and running
+	# 오른쪽 위: 코스 · 구성 · 자리 · 업데이트당 · 남은 시간(끝난 실행은 끝남 + 날짜)
+	_run_vals.course.text = _course_text(run)
+	_run_vals.recipe.text = String(run.get("recipe", "")) if String(run.get("recipe", "")) != "" else "—"
+	_run_vals.place.text = _place(run_src, run)
+	var per_lab: Label = (_run_vals.per.get_meta("box") as Control).get_child(0)
+	var eta_lab: Label = (_run_vals.eta.get_meta("box") as Control).get_child(0)
+	if String(run.get("status", "")) == "finished":
+		per_lab.text = "끝남"
+		var t := Time.get_datetime_dict_from_unix_time(int(float(run.get("updated_at", 0.0))) + _tz_bias())
+		_run_vals.per.text = "%02d-%02d" % [int(t.month), int(t.day)]
+		(_run_vals.eta.get_meta("box") as Control).visible = false
+	else:
+		per_lab.text = "업데이트당"
+		eta_lab.text = "남은 시간"
+		(_run_vals.eta.get_meta("box") as Control).visible = true
+		_run_vals.per.text = _num(run.get("sec_per_update"), "%.0f s")
+		_run_vals.eta.text = fmt_eta(run.get("eta_s")) if (running and _reachable(run_src)) else "—"
+	_paint_go()
+	_graph.queue_redraw()
+
+
+## 주 버튼: 달려 보기 / 받는 중(09) / 받지 못함(2 s) / 꺼짐(닿지 않고 받아 둔 것도 없음)
+func _paint_go() -> void:
+	var u := _ck_update()
+	var waiting := not fetch.is_empty()
+	_wait_box.visible = waiting
+	if waiting:
+		_go.text = ""
+		_go.disabled = true
+		var note := String(fetch.get("note", ""))
+		_wait_r.text = note
+		_wait_box.queue_redraw()
+		return
+	if _fetch_fail_until > App.elapsed_s():
+		_go.text = "받지 못함"
+		_go.disabled = true
+		return
+	_go.text = "달려 보기"
+	_go.disabled = busy != "" or not _can_run(u)
+
+
+func _draw_wait() -> void:
+	var w := _wait_box.size.x
+	var h := _wait_box.size.y
+	var r := clampf(float(fetch.get("ratio", 0.0)), 0.0, 1.0)
+	if r > 0.0:
+		_wait_box.draw_rect(Rect2(0, h - 6, w * r, 6), Look.WHITE)
 
 
 func _on_go() -> void:
 	var u := _ck_update()
-	if u < 0 or busy != "":
+	if not _can_run(u) or busy != "" or not fetch.is_empty():
 		return
 	busy = "%s u%d" % [String(run.get("name", "")), u]
-	_go.disabled = true
+	var remote := run_src != "local" and not (run.get("downloaded", []) as Array).has(u)
+	if remote:
+		fetch = {"name": busy, "update": u, "ratio": 0.0, "note": ""}
+	_paint_go()
 	SimLink.request("train_register", {"source": run_src, "name": String(run.get("name", "")), "update": u})
 
 
-## 진행 곡선 셋(축·눈금·범례 없음): 이름표, 끝 값, 양 끝 update. 15 update 이동 평균. 체크포인트 = 위 곡선의 빈 점,
-## 고른 지점 = 세로줄 + 채운 점.
-func _draw_curves() -> void:
+## 받기를 그만둠(Esc): 앱이 기다리지 않는다(서버는 받던 파일을 마저 받아 드라이버로 등록해 둘 수 있다)
+func _fetch_cancel() -> void:
+	if fetch.is_empty():
+		return
+	_ignore_reg[String(fetch.get("name", ""))] = true
+	fetch = {}
+	busy = ""
+	_paint_go()
+
+
+func _fetch_failed() -> void:
+	fetch = {}
+	busy = ""
+	_fetch_fail_until = App.elapsed_s() + 2.0
+	_paint_go()
+
+
+## 멈춤(이 PC의 도는 실행): 한 번 더 눌러야 멈춘다(학습 프로세스를 끝냄)
+func _on_stop() -> void:
+	var b := Kit.word_button(_run_words, "멈춤")
+	if not _stop_armed:
+		_stop_armed = true
+		b.text = "한 번 더 눌러 멈춤"
+		return
+	_stop_armed = false
+	b.text = "멈춤"
+	SimLink.request("train_stop", {"source": run_src, "name": String(run.get("name", ""))})
+
+
+## 그래프 셋(06): x 800~1740, 가로축 업데이트 1 ~ 지금. 축 상자·눈금·범례 없음
+func _draw_run_graphs() -> void:
+	if page != "run":
+		return
+	var c := _graph
+	var font := Look.font(500)
+	var fb := Look.font(700, true)
+	var X0 := 800.0
+	var X1 := 1740.0
+	var now_u := maxf(float(run.get("update", 0)), 2.0)
+	var xf := func(u: float) -> float: return X0 + (X1 - X0) * clampf((u - 1.0) / maxf(now_u - 1.0, 1.0), 0.0, 1.0)
+	var frac := clampf((App.elapsed_s() - _anim_t0) / DRAW_IN_S, 0.0, 1.0)
+	var sel := float(_ck_update())
+	var own := scores_of(run, cond)
+	var par := _parent_scores(run_src, run)
+	var bl := _baseline_for(run.get("courses", []), cond, run_baselines)
+	var specs := [["streak", "무충돌 연속", 206.0, 250.0, 340.0, false, "%.1f", "clean_streak_laps"],
+		["best", "최고 랩", 392.0, 436.0, 526.0, true, "%.2f", "best_lap_s"]]
+	for sp in specs:
+		var key := String(sp[0])
+		c.draw_string(font, Vector2(X0, float(sp[2])), String(sp[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+		var vals: Array = []
+		for p in own + par:
+			if p.get(key) != null:
+				vals.append(float(p[key]))
+		var bv = bl.get(String(sp[7])) if not bl.is_empty() else null
+		if bv != null:
+			vals.append(float(bv))
+		if vals.is_empty():
+			continue
+		var lo: float = vals.min()
+		var hi: float = vals.max()
+		var pad := maxf((hi - lo) * 0.1, 0.05 if key == "best" else 0.3)
+		lo -= pad
+		hi += pad
+		var ya := float(sp[3])
+		var yb := float(sp[4])
+		var inv := bool(sp[5])
+		var yf := func(v: float) -> float:
+			var k := (v - lo) / maxf(hi - lo, 1e-6)
+			return (ya + (yb - ya) * k) if inv else (yb - (yb - ya) * k)
+		if bv != null:
+			var y: float = yf.call(float(bv))
+			c.draw_line(Vector2(X0, y), Vector2(X1, y), Color(Look.WHITE, 0.30), 2.0)
+			c.draw_string(font, Vector2(X0, y - 10), "%s  %s" % [String(bl.name), String(sp[6]) % float(bv)],
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Look.WHITE, 0.60))
+		_plot_points(c, par, xf, yf, key, 0.45, false, Look.WHITE, 3.5, 6.0, [], frac)
+		_plot_points(c, own, xf, yf, key, 1.0, false, Look.WHITE, 3.5, 6.0, par, frac)
+		for p in own:
+			if int(p.u) == int(sel) and p.get(key) != null and frac >= 1.0:
+				c.draw_circle(Vector2(xf.call(sel), yf.call(float(p[key]))), 9.0, Look.WHITE)
+		if not own.is_empty() and own[own.size() - 1].get(key) != null:
+			var lv := float(own[own.size() - 1][key])
+			c.draw_string(fb, Vector2(X1 + 18, yf.call(lv) + 10), String(sp[6]) % lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Look.WHITE)
+	# 분당 바퀴: 진행 기록, 5 업데이트 평균. 갈라져 나온 실행은 부모 구간을 45 %로
+	c.draw_string(font, Vector2(X0, 578), "분당 바퀴", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
 	var ser: Dictionary = run.get("series", {})
+	var p = run.get("parent")
+	var pser: Dictionary = {}
+	if p is Dictionary:
+		pser = (parents.get(run_src + ":" + String(p.get("name", "")), {}) as Dictionary).get("series", {})
+	var mine := _smooth(ser, 5)
+	var pre: Array = []
+	if p is Dictionary:
+		for q in _smooth(pser, 5):
+			if int(q.u) <= int(p.get("update", 0)) and (mine.is_empty() or int(q.u) < int(mine[0].u)):
+				pre.append(q)
+	var allv: Array = (mine + pre).map(func(q): return float(q.v))
+	if not allv.is_empty():
+		var lo2 := 0.0
+		var hi2: float = maxf(allv.max() * 1.1, 1.0)
+		var yf2 := func(v: float) -> float: return 690.0 - 90.0 * clampf(v / hi2, 0.0, 1.2)
+		_line_series(c, pre, xf, yf2, 0.45, frac)
+		_line_series(c, (pre.slice(pre.size() - 1) if not pre.is_empty() else []) + mine, xf, yf2, 1.0, frac)
+		if not mine.is_empty():
+			var lv2 := float(mine[mine.size() - 1].v)
+			c.draw_string(fb, Vector2(X1 + 18, yf2.call(lv2) + 10), "%.2f" % lv2, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Look.WHITE)
+			for q in mine:
+				if int(q.u) == int(sel) and frac >= 1.0:
+					c.draw_circle(Vector2(xf.call(sel), yf2.call(float(q.v))), 9.0, Look.WHITE)
+	# 고른 지점: 세로선(2px, 45 %, y 222~700) + 위의 u번호(28/700), 0.15 s에 따라감
+	if sel >= 1.0:
+		var want: float = xf.call(sel)
+		_sel_x = want if _sel_x < 0.0 else _sel_x
+		c.draw_line(Vector2(_sel_x, 222), Vector2(_sel_x, 700), Color(Look.WHITE, 0.45), 2.0)
+		c.draw_string(fb, Vector2(_sel_x - 80, 206), "u%d" % int(sel), HORIZONTAL_ALIGNMENT_CENTER, 160, 28, Look.WHITE)
+	c.draw_string(font, Vector2(X0, 734), "u1", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Look.WHITE, 0.60))
+	var right := "u%d" % int(run.get("update", 0)) + ((" / %d" % int(run.get("updates", 0))) if int(run.get("updates", 0)) > 0 else "")
+	c.draw_string(font, Vector2(X1 - 300, 734), right, HORIZONTAL_ALIGNMENT_RIGHT, 300, 22, Color(Look.WHITE, 0.60))
+
+
+## 진행 기록의 분당 바퀴를 n 업데이트 이동 평균으로: [{u, v}]
+static func _smooth(ser: Dictionary, n: int) -> Array:
 	var ups: Array = ser.get("update", [])
-	var c := _curves
+	var raw: Array = ser.get("laps_per_min", [])
+	var out: Array = []
+	var win: Array = []
+	var acc := 0.0
+	for j in mini(ups.size(), raw.size()):
+		var v := float(raw[j]) if raw[j] != null else 0.0
+		win.append(v)
+		acc += v
+		if win.size() > n:
+			acc -= float(win.pop_front())
+		out.append({"u": int(ups[j]), "v": acc / win.size()})
+	return out
+
+
+func _line_series(c: Control, pts: Array, xf: Callable, yf: Callable, alpha: float, frac: float) -> void:
+	if pts.size() < 2:
+		return
+	var line := PackedVector2Array()
+	var xa: float = xf.call(float(pts[0].u))
+	var xb: float = xf.call(float(pts[pts.size() - 1].u))
+	var xmax := lerpf(xa, xb, frac) if frac < 1.0 else INF
+	for q in pts:
+		var v := Vector2(xf.call(float(q.u)), yf.call(float(q.v)))
+		if v.x > xmax:
+			break
+		line.append(v)
+	if line.size() >= 2:
+		c.draw_polyline(line, Color(Look.WHITE, alpha), 2.5, true)
+
+
+# ------------------------------------------------------------------ 비교(07)
+func _open_compare(src: String, name: String) -> void:
+	var r := _find(src, name)
+	if r.is_empty() and name != "" and String(run.get("name", "")) == name:
+		r = run
+	compare_on.clear()
+	compare_focus = src + ":" + name if name != "" else ""
+	var cs: Array = r.get("courses", [])
+	if name != "":
+		compare_on[src + ":" + name] = true
+		var p = r.get("parent")
+		if p is Dictionary and not _find(src, String(p.get("name", ""))).is_empty():
+			compare_on[src + ":" + String(p.get("name", ""))] = true
+	# 같은 코스의 도는 실행(여섯까지)
+	for s in sources:
+		for x in s.get("runs", []):
+			if compare_on.size() >= COMPARE_MAX:
+				break
+			if String(x.get("status", "")) == "running" and _same_course(x, cs) and not scores_of(x, cond).is_empty():
+				compare_on[String(s.get("id", "")) + ":" + String(x.name)] = true
+	_watch_stop()
+	_show("compare")
+	_fill_compare()
+	focus_default()
+
+
+func _same_course(x: Dictionary, cs: Array) -> bool:
+	if cs.is_empty():
+		return true
+	var xc: Array = x.get("courses", [])
+	return not xc.is_empty() and String(xc[0]) == String(cs[0])
+
+
+## 비교에 올릴 수 있는 실행: 채점이 있는 실행(그 조건). 고른 실행과 코스가 다르면 켤 수 없음(t4)
+func _compare_runs() -> Array:
+	var out: Array = []
+	for s in sources:
+		for x in s.get("runs", []):
+			if scores_of(x, cond).is_empty():
+				continue
+			out.append({"key": String(s.get("id", "")) + ":" + String(x.name), "src": String(s.get("id", "")), "run": x})
+	out.sort_custom(func(a, b): return bool(compare_on.get(a.key, false)) and not bool(compare_on.get(b.key, false)))
+	return out
+
+
+func _compare_course() -> Array:
+	var k := compare_focus if compare_focus != "" else (String(compare_on.keys()[0]) if not compare_on.is_empty() else "")
+	if k == "":
+		return []
+	var p := k.split(":", true, 1)
+	return _find(p[0], p[1]).get("courses", [])
+
+
+func _fill_compare() -> void:
+	_cmp_rows.cond.set_value(cond_name(cond), _conds().size() > 1)
+	_cmp_rows.base.set_value(base_name if base_name != "" else "없음")
+	var keep := ""
+	var fo := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if fo is ValueRow and _cmp_list.is_ancestor_of(fo):
+		keep = String((fo as ValueRow).key)
+	for c in _cmp_list.get_children():
+		_cmp_list.remove_child(c)
+		c.queue_free()
+	var cs := _compare_course()
+	for e in _compare_runs():
+		var ok := _same_course(e.run, cs)
+		var r := Kit.value_row(String(e.key), String(e.run.name))
+		r.custom_minimum_size.y = ROW_LOW
+		r.click_acts = true
+		var on := bool(compare_on.get(e.key, false)) and ok
+		r.set_value("켬" if on else "끔", ok)
+		if not on:
+			(r.get_node("H/Name") as Label).add_theme_color_override("font_color", T4)
+			r.set_value_color(T4)
+		if ok:
+			r.stepped.connect(func(k, _d): _toggle_compare(String(k)))
+			r.pressed.connect(func(): _toggle_compare(String(e.key)))
+		r.focus_entered.connect(func():
+			compare_focus = String(e.key)
+			_cmp_graph.queue_redraw())
+		_cmp_list.add_child(r)
+		if String(e.key) == keep:
+			r.call_deferred("grab_focus")
+	var c0: Array = cs
+	var names: Array = []
+	for s in sources:
+		for x in s.get("runs", []):
+			if not (x.get("courses", []) as Array).is_empty() and String((x.courses as Array)[0]) == (String(c0[0]) if not c0.is_empty() else ""):
+				names = x.get("course_names", [])
+				break
+		if not names.is_empty():
+			break
+	_cmp_vals.course.text = String(names[0]) if not names.is_empty() else "—"
+	var sess := "—"
+	for k in compare_on:
+		var p := String(k).split(":", true, 1)
+		var l := latest(_find(p[0], p[1]), cond)
+		if l.get("sessions") != null:
+			sess = str(int(l.sessions))
+			break
+	_cmp_vals.sessions.text = sess
+	_cmp_graph.queue_redraw()
+
+
+func _toggle_compare(key: String) -> void:
+	if compare_on.get(key, false):
+		compare_on.erase(key)
+	elif compare_on.size() < COMPARE_MAX:
+		compare_on[key] = true
+	compare_focus = key
+	_fill_compare()
+
+
+func _cmp_step(k: String, d: int) -> void:
+	if k == "cond":
+		_cycle_cond(d)
+	elif k == "base":
+		var i := BASE_CHOICES.find(base_name)
+		base_name = String(BASE_CHOICES[posmod(i + d, BASE_CHOICES.size())])
+		Prefs.set_value("train_baseline", base_name)
+	_fill_compare()
+
+
+## 그림 셋(07): x 800~1540, 무충돌 연속 · 세게 안 닿은 세션 · 최고 랩. 색 없음: 초점 실행만 흰색 4px + 채운 점, 나머지 50 %
+## 2.5px + 빈 점. 선 끝 이름표(x 1568~1824): 실행 이름 + 마지막 값, 값 순서대로, 겹치면 30씩 밀어 냄. 기준도 같은 열에
+func _draw_compare() -> void:
+	if page != "compare":
+		return
+	var c := _cmp_graph
 	var font := Look.font(500)
 	var fb := Look.font(700)
-	if ups.size() < 2:
-		c.draw_string(font, Vector2(0, 40), "update %d" % int(run.get("update", 0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+	var X0 := 800.0
+	var X1 := 1540.0
+	var frac := clampf((App.elapsed_s() - _anim_t0) / DRAW_IN_S, 0.0, 1.0)
+	var lines: Array = []                    # [{key, name, pts, focus}]
+	var umax := 50.0
+	for k in compare_on:
+		var p := String(k).split(":", true, 1)
+		var r := _find(p[0], p[1])
+		if r.is_empty():
+			continue
+		var pts := _parent_scores(p[0], r) + scores_of(r, cond)
+		for q in pts:
+			umax = maxf(umax, float(q.u))
+		lines.append({"key": k, "name": String(r.name), "pts": pts, "focus": String(k) == compare_focus})
+	umax = ceilf(umax / 50.0) * 50.0
+	var xf := func(u: float) -> float: return X0 + (X1 - X0) * clampf((u - 1.0) / maxf(umax - 1.0, 1.0), 0.0, 1.0)
+	var bl := _baseline_for(_compare_course(), cond)
+	var specs := [["streak", "무충돌 연속", 168.0, 200.0, 440.0, false, "%.1f", "clean_streak_laps"],
+		["clean", "세게 안 닿은 세션", 488.0, 520.0, 730.0, false, "%.0f %%", "no_hard_session_share"],
+		["best", "최고 랩", 778.0, 810.0, 1040.0, true, "%.2f s", "best_lap_s"]]
+	for sp in specs:
+		var key := String(sp[0])
+		c.draw_string(font, Vector2(X0, float(sp[2])), String(sp[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+		var scale := 100.0 if key == "clean" else 1.0
+		var vals: Array = []
+		for ln in lines:
+			for q in ln.pts:
+				if q.get(key) != null:
+					vals.append(float(q[key]) * scale)
+		var bv = bl.get(String(sp[7])) if not bl.is_empty() else null
+		if bv != null:
+			vals.append(float(bv) * scale)
+		if vals.is_empty():
+			continue
+		var lo: float = vals.min()
+		var hi: float = vals.max()
+		var pad := maxf((hi - lo) * 0.1, 0.05)
+		lo -= pad
+		hi += pad
+		var ya := float(sp[3])
+		var yb := float(sp[4])
+		var inv := bool(sp[5])
+		var yf := func(v: float) -> float:
+			var kk := (v * scale - lo) / maxf(hi - lo, 1e-6)
+			return (ya + (yb - ya) * kk) if inv else (yb - (yb - ya) * kk)
+		var labels: Array = []               # [y, name, value text, focus]
+		if bv != null:
+			var y: float = yf.call(float(bv))
+			c.draw_line(Vector2(X0, y), Vector2(X1, y), Color(Look.WHITE, 0.30), 2.0)
+			labels.append([y, String(bl.name), String(sp[6]) % (float(bv) * scale), false])
+		for pass_focus in [false, true]:
+			for ln in lines:
+				if bool(ln.focus) != pass_focus:
+					continue
+				var col := Look.WHITE if ln.focus else Color(Look.WHITE, 0.50)
+				_plot_points(c, ln.pts, xf, yf, key, 1.0, ln.focus, col, 4.0 if ln.focus else 2.5, 6.0, [], frac)
+				var last := {}
+				for q in ln.pts:
+					if q.get(key) != null:
+						last = q
+				if not last.is_empty():
+					labels.append([yf.call(float(last[key])), String(ln.name), String(sp[6]) % (float(last[key]) * scale), ln.focus])
+		labels.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		var yprev := -INF
+		for lb in labels:
+			var y := maxf(float(lb[0]), yprev + 30.0)
+			yprev = y
+			var col2 := Look.WHITE if bool(lb[3]) else Color(Look.WHITE, 0.60)
+			var f2: Font = fb if bool(lb[3]) else font
+			c.draw_string(f2, Vector2(1568, y + 8), String(lb[1]), HORIZONTAL_ALIGNMENT_LEFT, 180, 22, col2)
+			c.draw_string(f2, Vector2(1824 - 120, y + 8), String(lb[2]), HORIZONTAL_ALIGNMENT_RIGHT, 120, 22, col2)
+	c.draw_string(font, Vector2(X0, 1090), "u1", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Look.WHITE, 0.60))
+	c.draw_string(font, Vector2(X1 - 160, 1090), "u%d" % int(umax), HORIZONTAL_ALIGNMENT_RIGHT, 160, 22, Color(Look.WHITE, 0.60))
+
+
+# ------------------------------------------------------------------ 초점·뒤로
+func focus_default() -> void:
+	if not is_inside_tree():
 		return
-	var u0 := float(ups[0])
-	var u1 := float(ups[ups.size() - 1])
-	var W := 900.0
-	var H := 96.0
-	var gap := 36.0
-	var xs := func(u: float) -> float: return W * (u - u0) / maxf(u1 - u0, 1.0)
-	var sel := float(_ck_update())
-	var cks := _cks()
-	for i in CURVES.size():
-		var key := String(CURVES[i][0])
-		var raw: Array = []
-		if key == "contacts":
-			var a: Array = ser.get("contacts_wall_per_min", [])
-			var b: Array = ser.get("contacts_prop_per_min", [])
-			var cc: Array = ser.get("contacts_car_per_min", [])
-			for j in ups.size():
-				var s := 0.0
-				for arr in [a, b, cc]:
-					if j < arr.size() and arr[j] != null:
-						s += float(arr[j])
-				raw.append(s)
-		else:
-			raw = ser.get(key, [])
-		var ys: Array = []
-		var acc := 0.0
-		var win: Array = []
-		for j in raw.size():
-			var v := float(raw[j]) if raw[j] != null else 0.0
-			win.append(v)
-			acc += v
-			if win.size() > 15:
-				acc -= float(win.pop_front())
-			ys.append(acc / win.size())
-		var lo := 1e9
-		var hi := -1e9
-		for v in ys:
-			lo = minf(lo, v)
-			hi = maxf(hi, v)
-		if hi - lo < 1e-6:
-			hi = lo + 1.0
-		var top := 30.0 + i * (H + gap + 30.0)
-		c.draw_string(font, Vector2(0, top - 8), String(CURVES[i][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
-		var yof := func(v: float) -> float: return top + 10.0 + H * (1.0 - (v - lo) / (hi - lo))
-		var pts := PackedVector2Array()
-		for j in ys.size():
-			pts.append(Vector2(xs.call(float(ups[j])), yof.call(float(ys[j]))))
-		c.draw_polyline(pts, Look.WHITE, 2.5, true)
-		var last := float(ys[ys.size() - 1])
-		var fmt := "%.2f" if absf(last) < 100.0 else "%.0f"
-		c.draw_string(fb, Vector2(W + 24, yof.call(last) + 10), fmt % last, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Look.WHITE)
-		for u in cks:
-			var j := ups.find(int(u))
-			if j < 0:
-				continue
-			var p := Vector2(xs.call(float(u)), yof.call(float(ys[j])))
-			if float(u) == sel:
-				c.draw_circle(p, 9.0, Look.WHITE)
-			elif i == 0:
-				c.draw_circle(p, 6.5, Look.VEIL)
-				c.draw_arc(p, 6.5, 0, TAU, 20, Look.WHITE, 2.0, true)
-	var yb := 30.0 + CURVES.size() * (H + gap + 30.0) - 10.0
-	if sel >= u0:
-		var xsel: float = xs.call(sel)
-		c.draw_line(Vector2(xsel, 0), Vector2(xsel, yb - 30), Color(Look.WHITE, 0.5), 2.0)
-		c.draw_string(fb, Vector2(xsel - 40, -6), "u%d" % int(sel), HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Look.WHITE)
-	c.draw_string(font, Vector2(0, yb), "u%d" % int(u0), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
-	var right := "u%d" % int(u1) + ((" / %d" % int(run.get("updates", 0))) if int(run.get("updates", 0)) > 0 else "")
-	c.draw_string(font, Vector2(W - 160, yb), right, HORIZONTAL_ALIGNMENT_RIGHT, 160, 22, Look.DIM)
+	match page:
+		"list":
+			if _empty_box.visible:
+				_empty_new.grab_focus()
+				return
+			for b in _btns:
+				if _is_focused(b, focused):
+					b.grab_focus()
+					return
+			if not _btns.is_empty():
+				_btns[0].grab_focus()
+			else:
+				Kit.word_button(_list_words, "새 훈련").grab_focus()
+		"run":
+			_run_rows.ck.grab_focus()
+		"compare":
+			_cmp_rows.cond.grab_focus()
+		"new":
+			_new_rows.name.grab_focus()
+		"new_courses":
+			if _course_rows.get_child_count() > 0:
+				(_course_rows.get_child(0) as Control).grab_focus()
 
 
-func _cell(text: String, head: bool = false, dim: bool = false) -> Label:
-	var l := Kit.label(text, &"Label22" if head else &"Cell", Look.DIM if (head or dim) else Look.WHITE)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	return l
+func primary_button() -> Button:
+	if page == "run":
+		return _go
+	if page == "new":
+		return _launch
+	if page == "list" and _empty_box.visible:
+		return _empty_new
+	return null
 
 
-func _fill_table() -> void:
-	for ch in _table.get_children():
-		_table.remove_child(ch)
-		ch.queue_free()
-	var sc: Dictionary = run.get("scores", {}) if run.get("scores") is Dictionary else {}
-	var has_map: bool = (sc.get("columns", []) as Array).has("map")
-	for col in SCORE_COLS:
-		_table.add_child(_cell("지도" if (col[0] == "condition" and has_map) else String(col[1]), true))
-	var fmtv := func(k: String, v) -> String:
-		if v == null or (v is String and String(v) == ""):
-			return "—"
-		if v is String:
-			return {"real": "실차 방식", "response": "차의 응답"}.get(String(v), String(v))
-		match k:
-			"update": return "u%d" % int(v)
-			"no_hard_session_share", "dnf_share": return "%.0f %%" % (100.0 * float(v))
-			"best_lap_s", "lap_empty_s", "lap_after_removal_s": return "%.2f" % float(v)
-			_: return "%.1f" % float(v)
-	for b in baselines:
-		for col in SCORE_COLS:
-			var k := String(col[0])
-			var t: String = String(b.get("name", "")) if k == "update" else (fmtv.call("condition", b.get("condition")) if k == "condition"
-				else fmtv.call(k, b.get(k)))
-			_table.add_child(_cell(t, false, true))
-	for r in sc.get("rows", []):
-		for col in SCORE_COLS:
-			var k := String(col[0])
-			var v = r.get("map", r.get("condition")) if k == "condition" else r.get(k)
-			_table.add_child(_cell(fmtv.call(k, v)))
-	if (sc.get("rows", []) as Array).is_empty():
-		for i in SCORE_COLS.size():
-			_table.add_child(_cell("—" if i > 0 else "채점 없음", false, true))
+func _back() -> void:
+	if _edit.visible:
+		_cancel_edit()
+		return
+	match page:
+		"watch":
+			_show("run")
+			if String(run.get("status", "")) != "running" or not _reachable(run_src):
+				_watch_stop()
+			camera.emit(scene_camera())
+			focus_default()
+		"run":
+			if not fetch.is_empty():
+				_fetch_cancel()                 # 받는 중 Esc = 받기를 그만둠
+				return
+			_show("list")
+			reread(false)
+			_refresh_list_scene()
+			focus_default()
+		"compare":
+			if String(run.get("name", "")) != "" and focused.get("name", "") == run.get("name", ""):
+				_show("run")
+				if String(run.get("status", "")) == "running" and _reachable(run_src):
+					_watch_start(run_src, String(run.get("name", "")))
+			else:
+				_show("list")
+				_refresh_list_scene()
+			focus_default()
+		"new":
+			_show("list")
+			reread(false)
+			_refresh_list_scene()
+		"new_courses":
+			_show("new")
+			_new_refresh()
+			_request_command()
+			focus_default()
+		_:
+			back_pressed.emit()
+
+
+func handle_cancel() -> bool:
+	if page == "list" and not _edit.visible:
+		return false
+	_back()
+	return true
 
 
 # ------------------------------------------------------------------ 새 훈련(명령만)
 func _open_new() -> void:
+	_watch_stop()
 	_show("new")
 	_new_refresh()
 	focus_default()
@@ -823,7 +1728,7 @@ func _course_name(cid: String) -> String:
 
 
 func _new_refresh() -> void:
-	_new_rows.name.set_value(String(nw.name) if String(nw.name) != "" else "—", false)       # 글 줄: 좌우 없음, 누르면 입력
+	_new_rows.name.set_value(String(nw.name) if String(nw.name) != "" else "—", false)
 	var q := String(nw.question)
 	_new_rows.question.set_value("—" if q == "" else (q if q.length() <= 12 else q.substr(0, 11) + "…"), false)
 	var cs: Array = nw.courses
@@ -840,7 +1745,7 @@ func _new_refresh() -> void:
 
 
 func _new_step(k: String, d: int) -> void:
-	if k in ["name", "question", "courses"]:          # 글·코스 줄: 화살표도 누른 것과 같게(입력 창 / 코스 고르기)
+	if k in ["name", "question", "courses"]:
 		_new_press(k)
 		return
 	match k:
@@ -912,7 +1817,7 @@ func _open_courses() -> void:
 	for c in opts.get("courses", []):
 		var r := Kit.value_row(String(c.id), String(c.name))
 		r.set_value("넣음" if String(c.id) in nw.courses else "—")
-		r.custom_minimum_size.y = 66                   # 대회 코스 13개가 한 화면에(긴 이름은 글자를 줄여 줄 안에)
+		r.custom_minimum_size.y = 66
 		var nl := r.get_node("H/Name") as Label
 		var fs := 26
 		var fnt: Font = nl.get_theme_font(&"font")
@@ -920,7 +1825,7 @@ func _open_courses() -> void:
 			fs -= 1
 		nl.add_theme_font_size_override("font_size", fs)
 		(r.get_node("H/Value") as Label).add_theme_font_size_override("font_size", 28)
-		r.click_acts = true                          # 켜고 끄는 줄: 누르면 넣음 / 뺌
+		r.click_acts = true
 		r.stepped.connect(func(key, _d): _toggle_course(key, r))
 		r.pressed.connect(func(): _toggle_course(String(c.id), r))
 		_course_rows.add_child(r)
@@ -965,7 +1870,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_step_course(-1 if ev.is_action_pressed("ui_up") else 1)
 			get_viewport().set_input_as_handled()
 			return
-		if ev.is_action_pressed("camera_next"):     # 레이스의 카메라 순환과 같은 키: 전체 <-> 대표 차 따라가기
+		if ev.is_action_pressed("camera_next"):
 			set_watch_camera("follow" if watch_cam == "full" else "full")
 			get_viewport().set_input_as_handled()
 			return
@@ -974,22 +1879,60 @@ func _unhandled_input(ev: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-# ------------------------------------------------------------------ 학습 중인 차 전부 보기(M5-D)
-func _open_watch() -> void:
+# ------------------------------------------------------------------ 학습 중인 차 전부(M5-D)
+## 목록·실행 화면의 장면에서 그 실행의 학습 차를 그리기 시작(같은 실행이면 그대로)
+func _watch_start(src: String, name: String) -> void:
 	if world == null:
 		return
 	if fleet == null:
 		fleet = FleetView.new()
 		fleet.name = "Fleet"
 		world.add_child(fleet)
+	if String(watch.get("source", "")) == src and String(watch.get("name", "")) == name:
+		return
+	if not watch.is_empty():
+		_watch_stop()
 	fleet.set_style(fleet_style)
 	fleet.visible = true
-	watch = {"source": run_src, "name": String(run.get("name", "")), "course": "", "rep": -1}
+	watch = {"source": src, "name": name, "course": "", "rep": -1}
 	_rep_cur = {}
 	_rep_prev = {}
 	_rep_boxes_key = ""
-	_show("watch")
 	_send_watch()
+
+
+func _watch_stop() -> void:
+	if watch.is_empty():
+		return
+	SimLink.request("train_unwatch", {})
+	if fleet != null:
+		var st := fleet.stats()
+		print("TENTH_FLEET_STATS ", JSON.stringify(st))
+		if App.args.has("capture-dir"):
+			var fn := String(App.args["capture-dir"]).path_join("fleet_stats_%s.json" % String(watch.get("name", "")))
+			var f := FileAccess.open(fn, FileAccess.WRITE)
+			if f != null:
+				f.store_string(JSON.stringify(st, " "))
+		fleet.clear()
+		fleet.visible = false
+	if world != null:
+		world.plan_view.set_plan(null)
+		world.plan_view.visible = false
+		world.boxes_view.setup([])
+	watch = {}
+	# 차(대표 차가 있던 자리)를 출발 자리로 되돌리게 코스 미리 보기를 다시
+	var c0 := _scene_cid
+	_scene_cid = ""
+	if visible and page in ["list", "run"]:
+		_emit_scene(c0)
+
+
+## 차 보기(글자 없는 전체 화면): 같은 흐름을 전체 / 따라가기 카메라로
+func _open_watch() -> void:
+	if world == null:
+		return
+	_watch_start(run_src, String(run.get("name", "")))
+	_show("watch")
 
 
 func set_watch_camera(m: String) -> void:
@@ -999,7 +1942,6 @@ func set_watch_camera(m: String) -> void:
 		_quiet_fx()
 
 
-## 보기에서는 빛 번짐(글로우)을 끈다: 옅은 실루엣이 겹친 곳이 번져 덩어리로 보였다(11-29 PM). 다른 쪽으로 가면 set_camera가 되돌림
 func _quiet_fx() -> void:
 	if world != null and world.has_node("WorldEnvironment"):
 		(world.get_node("WorldEnvironment") as WorldEnvironment).environment.glow_enabled = false
@@ -1017,29 +1959,9 @@ func _send_watch() -> void:
 		"rep": int(watch.get("rep", -1)), "course": String(watch.get("course", ""))})
 
 
-func _close_watch() -> void:
-	SimLink.request("train_unwatch", {})
-	if fleet != null:
-		var st := fleet.stats()
-		print("TENTH_FLEET_STATS ", JSON.stringify(st))
-		if App.args.has("capture-dir"):              # 자동 흐름: 보는 동안 잰 그리기 시간을 캡처 폴더에
-			var fn := String(App.args["capture-dir"]).path_join("fleet_stats_%s.json" % String(watch.get("name", "")))
-			var f := FileAccess.open(fn, FileAccess.WRITE)
-			if f != null:
-				f.store_string(JSON.stringify(st, " "))
-		fleet.clear()
-		fleet.visible = false
-	if world != null:
-		world.plan_view.set_plan(null)
-		world.plan_view.visible = false
-		world.boxes_view.setup([])
-	watch = {}
-	var cs: Array = run.get("courses", [])
-	if not cs.is_empty():
-		scene_course.emit(String(cs[0]))          # 장면을 코스 미리 보기로 되돌림(차는 출발 자리에)
-
-
 func _on_fleet(m: Dictionary) -> void:
+	if String(m.get("name", "")) != String(watch.get("name", "")):
+		return
 	fleet_last = m
 	var x = m.get("x")
 	if not (x is PackedFloat32Array):
@@ -1049,7 +1971,6 @@ func _on_fleet(m: Dictionary) -> void:
 		watch.course = String(m.get("course", ""))
 	var rate := maxf(float(m.get("rate", 5.0)), 0.5)
 	var idx: PackedInt32Array = m.get("idx", PackedInt32Array())
-	# 실루엣 크기는 묶음 머리의 "car"(시뮬 충돌 상자 0.58 × 0.31)가 아니라 대표 차 3D 모형의 외곽(FleetView가 모형에서 잼)
 	var r = m.get("rep")
 	fleet.push(x, m.get("y"), m.get("yaw"), idx, 1.0 / rate, int(r.i) if r is Dictionary else -1)
 	if r is Dictionary:
@@ -1065,7 +1986,7 @@ func _on_fleet(m: Dictionary) -> void:
 		world.plan_view.visible = true
 		world.plan_view.set_plan(r.get("plan"))
 	elif int(watch.get("rep", -1)) < 0 or _rep_cur.is_empty():
-		_step_rep(0)                              # 대표 차가 아직 없음: 바탕 지도 위의 첫 차로
+		_step_rep(0)
 
 
 func _rep_now() -> Dictionary:
@@ -1081,7 +2002,6 @@ func _rep_now() -> Dictionary:
 		"yaw": lerp_angle(float(_rep_prev.yaw), float(_rep_cur.yaw), a)}
 
 
-## 대표 차: 바탕 지도 위를 달리는 차(표시 bit 2) 가운데에서 차례로
 func _step_rep(d: int) -> void:
 	var idx: PackedInt32Array = fleet_last.get("idx", PackedInt32Array())
 	var fl: PackedByteArray = fleet_last.get("flags", PackedByteArray())
@@ -1094,7 +2014,6 @@ func _step_rep(d: int) -> void:
 	var cur := int(watch.get("rep", -1))
 	var j := cand.find(cur)
 	if j < 0:
-		# 처음 고를 때: 바탕 지도 위에서 가장 빠른 차(계획 궤적이 잘 보이게)
 		var spd: PackedFloat32Array = fleet_last.get("spd", PackedFloat32Array())
 		var best := -1.0
 		j = 0
@@ -1110,7 +2029,6 @@ func _step_rep(d: int) -> void:
 	_send_watch()
 
 
-## 보기의 마우스(글자 없는 화면): 왼쪽 누름 = 다음 차, 오른쪽 누름 = 카메라(전체 <-> 따라가기), 휠 = 코스
 func _watch_mouse(ev: InputEvent) -> void:
 	if page != "watch" or not (ev is InputEventMouseButton) or not (ev as InputEventMouseButton).pressed:
 		return
@@ -1137,12 +2055,35 @@ func _step_course(d: int) -> void:
 	watch.course = String(ids[posmod(j + d, ids.size())])
 	watch.rep = -1
 	_rep_cur = {}
-	scene_course.emit(String(watch.course))
+	_emit_scene(String(watch.course))
 	_send_watch()
 
 
-func _process(_dt: float) -> void:
-	if page != "watch" or not visible:
+func _process(dt: float) -> void:
+	if not visible:
+		return
+	var now := App.elapsed_s()
+	# 그래프: 들어올 때 0.4 s에 그려지고, 고른 지점 세로선이 0.15 s에 따라감
+	if page == "run":
+		var want := -1.0
+		var u := float(_ck_update())
+		if u >= 1.0:
+			var now_u := maxf(float(run.get("update", 0)), 2.0)
+			want = 800.0 + 940.0 * clampf((u - 1.0) / maxf(now_u - 1.0, 1.0), 0.0, 1.0)
+		if want >= 0.0 and absf(want - _sel_x) > 0.5:
+			_sel_x = want if _sel_x < 0.0 else lerpf(_sel_x, want, 1.0 - exp(-dt / 0.05))
+			_graph.queue_redraw()
+		if now - _anim_t0 < DRAW_IN_S + 0.05:
+			_graph.queue_redraw()
+		if _fetch_fail_until > 0.0 and now >= _fetch_fail_until:
+			_fetch_fail_until = -1.0
+			_paint_go()
+	elif page == "compare" and now - _anim_t0 < DRAW_IN_S + 0.05:
+		_cmp_graph.queue_redraw()
+	# 목록을 30 s마다 조용히 다시 읽는다(원격이 닿지 않은 뒤에도)
+	if page in ["list", "run"] and now - _last_read > REREAD_S:
+		reread(false)
+	if watch.is_empty():
 		return
 	if Time.get_ticks_msec() / 1000.0 - _watch_alive > 2.0:
 		_send_watch()                             # 살려 둠(서버는 8 s 끊기면 멈춤)

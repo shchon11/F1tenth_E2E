@@ -214,7 +214,7 @@ func build_preview(pv: Dictionary) -> void:
 	plan_view.set_plan(null)
 	set_two_cars(false)
 	show_opp_start(pv.get("start_b", {}))
-	if cam.mode in ["show", "overview", "low"]:
+	if cam.mode in ["show", "overview", "low", "upper"]:
 		set_camera(cam.mode)
 	_fit_to_course(cam.mode)
 
@@ -283,7 +283,7 @@ func _fit_to_course(mode: String) -> void:
 	var r: Rect2 = cam.track_rect
 	var long_span := maxf(r.size.x, r.size.y)
 	var short_span := minf(r.size.x, r.size.y)
-	if mode in ["overview", "full", "low"]:
+	if mode in ["overview", "full", "low", "upper"]:
 		var d := maxf(long_span * 1.5, short_span * 2.0) if mode != "full" else maxf(long_span, short_span * 1.6)
 		var reach := d * 1.6 + long_span                 # 카메라에서 코스 먼 끝까지(구도 맞춤이 거리를 늘릴 수 있어 넉넉히)
 		env.fog_depth_begin = maxf(14.0, reach * 1.05)

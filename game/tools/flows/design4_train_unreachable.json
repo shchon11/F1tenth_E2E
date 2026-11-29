@@ -1,0 +1,31 @@
+[
+ {
+  "wait_screen": "main",
+  "then": 3.0
+ },
+ {
+  "screen": "train",
+  "then": 10.0
+ },
+ {
+  "shot": "u10_unreachable",
+  "then": 0.0
+ },
+ {
+  "probe": "u10_unreachable"
+ },
+ {
+  "key": "Enter",
+  "then": 3.0
+ },
+ {
+  "shot": "u10b_run_cached",
+  "then": 0.0
+ },
+ {
+  "probe": "u10b_run_cached"
+ },
+ {
+  "quit": true
+ }
+]

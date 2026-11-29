@@ -455,3 +455,93 @@ def test_live_fleet_maps_variant_cars_onto_base():
     assert list(f["flags"]) == [4, 0] and list(f["base"]) == [0, 0]
     assert abs(f["x"][1] - f["x"][0]) < 0.05 and abs(f["y"][1] - f["y"][0]) < 0.05      # 같은 자리로 겹침
     assert abs(f["yaw"][1] - f["yaw"][0]) < 0.02
+
+
+# ------------------------------------------------------------------ 4차 설계(훈련 화면 05~10)
+def test_summary_recent_means_eta_parent_gpu_and_score_rows(tmp_path):
+    """(4차 설계 §2) 분당 바퀴·속도 = 최근 5 업데이트 평균, 업데이트당 = 최근 20의 (굴리기 + 갱신) 평균, 남은 시간 = 남은
+    업데이트 × 그것(도는 실행만), 부모 = 이어 받은 체크포인트 경로, GPU = 실행 기록 둘째 줄, 채점 줄 = 목록·추이·비교가 쓰는 열."""
+    root = str(tmp_path / "runs")
+    d = _fake_runs(root, "p9k", updates=100, upd=30)
+    with open(os.path.join(root, "p9k.log"), "w") as f:
+        f.write("질문: x\ncode: abc world: w.json gpus: 2 envs: 1536 init: /r/p1runs/p9p/plan_u200.pt\n")
+    a = json.load(open(os.path.join(d, "args.json")))
+    a["args"]["init"] = "/r/p1runs/p9p/plan_u200.pt"
+    json.dump(a, open(os.path.join(d, "args.json"), "w"))
+    with open(os.path.join(d, "progress.jsonl"), "a") as f:
+        for u in range(31, 41):
+            f.write(json.dumps({"update": u, "speed": 2.0, "laps_per_min": 4.0, "t_roll": 60.0, "t_upd": 30.0}) + "\n")
+    s = TS.summary(root, "p9k")
+    assert s["status"] == "running" and s["update"] == 40
+    assert abs(s["laps_per_min_5"] - 4.0) < 1e-9 and abs(s["speed_5"] - 2.0) < 1e-9
+    assert abs(s["sec_per_update"] - 90.0) < 1e-9 and abs(s["eta_s"] - 60 * 90.0) < 1e-6
+    assert s["parent"] == {"name": "p9p", "update": 200} and s["gpu"] == 2
+    assert s["score_rows"] == [{"update": 50.0, "condition": "real", "clean_streak_laps": 3.5, "no_hard_session_share": 0.2,
+                                "rehit_ratio": 12.0, "best_lap_s": 8.1}]
+
+
+def test_list_baselines_run_cache_and_downloaded(tmp_path, monkeypatch):
+    """(4차 설계 §2·§5) 목록에 기준선, 원격 실행 자세히는 디스크에 남아 서버를 다시 띄워도 닿지 않을 때 보이고, 받아 둔 지점을 안다."""
+    root = str(tmp_path / "runs")
+    _fake_runs(root)
+    rroot = str(tmp_path / "remote_runs")
+    _fake_runs(rroot, "r1a")
+    monkeypatch.setattr(TR, "CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(TR, "DOWNLOADS", str(tmp_path / "dl"))
+    os.makedirs(tmp_path / "dl" / "FAR" / "r1a")
+    open(tmp_path / "dl" / "FAR" / "r1a" / "plan_u50.pt", "wb").write(b"x")
+    rem = {"name": "FAR", "hops": [], "runs": rroot, "python": "python3"}
+    srv = _Srv()
+    t = TR.Training(srv, _cfg(tmp_path, root, [rem]))
+    t.handle(1, {"op": "train_list"})
+    first = srv.sent[-1]
+    assert [b["name"] for b in first["baselines"]] == ["hs43b u900", "scan31b u475"]
+    t.handle(1, {"op": "train_run", "source": "FAR", "name": "r1a"})
+    for _ in range(200):
+        t.tick()
+        if not t.jobs:
+            break
+        time.sleep(0.05)
+    t.tick()
+    runs = [m for m in srv.sent if m.get("k") == "train_run"]
+    assert runs and runs[-1]["run"]["name"] == "r1a" and runs[-1]["run"]["downloaded"] == [50]
+    assert os.path.isfile(t._run_cache_path("FAR", "r1a"))
+    # 다시 띄운 서버, 원격이 닿지 않음: 디스크의 자세히를 stale로
+    srv2 = _Srv()
+    t2 = TR.Training(srv2, _cfg(tmp_path, root, [dict(rem, python="false")]))
+    t2.handle(1, {"op": "train_run", "source": "FAR", "name": "r1a"})
+    st = [m for m in srv2.sent if m.get("k") == "train_run"]
+    assert st and st[0]["stale"] is True and st[0]["run"]["series"]["update"][:2] == [1, 2]
+
+
+def test_stop_local_only_the_runs_own_training(tmp_path, monkeypatch):
+    """(4차 설계 06 '멈춤') 이 PC 실행만, pid 파일의 프로세스가 그 실행의 plan_rl일 때만 멈춘다(다른 프로세스는 건드리지 않음)."""
+    import subprocess
+    import sys
+    root = str(tmp_path / "runs")
+    _fake_runs(root, "p9s")
+    srv = _Srv()
+    t = TR.Training(srv, _cfg(tmp_path, root))
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        open(os.path.join(root, "p9s.pid"), "w").write(str(p.pid))
+        with pytest.raises(LIB.LibraryError):
+            t.stop_local("p9s")                       # sleep 프로세스: 그 실행의 학습이 아님
+        assert p.poll() is None
+        with pytest.raises(LIB.LibraryError):
+            t.handle(1, {"op": "train_stop", "source": "FAR", "name": "p9s"})
+    finally:
+        p.kill()
+        p.wait()
+    fake = tmp_path / "plan_rl.py"
+    fake.write_text("import time\ntime.sleep(30)\n")
+    q = subprocess.Popen([sys.executable, str(fake), "--name", "p9s"])
+    try:
+        time.sleep(0.3)
+        open(os.path.join(root, "p9s.pid"), "w").write(str(q.pid))
+        t.handle(1, {"op": "train_stop", "source": "local", "name": "p9s"})
+        q.wait(timeout=5)
+        assert q.returncode != 0 and srv.sent[-2]["state"] == "stopped"
+    finally:
+        if q.poll() is None:
+            q.kill()

@@ -1,0 +1,20 @@
+[
+ {
+  "wait_screen": "main",
+  "then": 3.0
+ },
+ {
+  "screen": "train",
+  "then": 10.0
+ },
+ {
+  "shot": "e08_empty",
+  "then": 0.0
+ },
+ {
+  "probe": "e08_empty"
+ },
+ {
+  "quit": true
+ }
+]

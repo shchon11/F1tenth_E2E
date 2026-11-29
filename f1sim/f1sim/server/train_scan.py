@@ -20,6 +20,11 @@ SERIES_KEYS = ("speed", "laps_per_min", "stopped", "contacts_wall_per_min", "con
 #: 최근 progress가 이보다 오래되면 멈춘 것으로 봄(초)
 STALE_S = 15 * 60
 CK_RE = re.compile(r"^plan_u(\d+)\.pt$")
+#: (4차 설계 §2) 이어 받은 체크포인트 경로 -> 부모 실행·지점, 실행 기록 둘째 줄의 GPU 번호
+INIT_RE = re.compile(r"([^/]+)/plan_u(\d+)\.pt$")
+GPU_RE = re.compile(r"\bgpus?:\s*([0-9]+)")
+#: 목록·추이·비교가 쓰는 채점 열(채점 표 전체는 실행 자세히에)
+SCORE_KEYS = ("update", "map", "condition", "clean_streak_laps", "no_hard_session_share", "rehit_ratio", "best_lap_s", "sessions")
 
 
 def _tail_line(path, max_bytes=65536):
@@ -33,6 +38,39 @@ def _tail_line(path, max_bytes=65536):
         return lines[-1] if lines else ""
     except OSError:
         return ""
+
+
+def _tail_lines(path, n, max_bytes=262144):
+    """파일 마지막 n줄(끝만 읽음)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - max_bytes))
+            lines = f.read().decode("utf-8", "replace").strip().splitlines()
+        return lines[-n:]
+    except OSError:
+        return []
+
+
+def _mean(rows, key, n):
+    vals = [float(r[key]) for r in rows[-n:] if isinstance(r.get(key), (int, float))]
+    return sum(vals) / len(vals) if vals else None
+
+
+def recent(prog):
+    """(4차 설계 §2) 최근 update로 낸 값: 분당 바퀴·속도 = 최근 5 update 평균, update당 시간 = 최근 20 update의
+    (굴리기 + 갱신) 평균."""
+    rows = []
+    for ln in _tail_lines(prog, 20):
+        try:
+            rows.append(json.loads(ln))
+        except ValueError:
+            continue
+    per = [float(r["t_roll"]) + float(r["t_upd"]) for r in rows
+           if isinstance(r.get("t_roll"), (int, float)) and isinstance(r.get("t_upd"), (int, float))]
+    return {"laps_per_min_5": _mean(rows, "laps_per_min", 5), "speed_5": _mean(rows, "speed", 5),
+            "sec_per_update": (sum(per) / len(per)) if per else None}
 
 
 def _first_line(path):
@@ -124,8 +162,27 @@ def summary(root, name, now=None):
     cks = checkpoints(d)
     sc = scores(d)
     contacts = sum(float(last.get(k) or 0.0) for k in ("contacts_wall_per_min", "contacts_prop_per_min", "contacts_car_per_min"))
+    rc = recent(prog)
+    init = str(a.get("init") or "")
+    pm = INIT_RE.search(init)
+    gpu = None
+    try:
+        with open(os.path.join(root, name + ".log"), encoding="utf-8", errors="replace") as f:
+            for _ in range(5):
+                gm = GPU_RE.search(f.readline())
+                if gm:
+                    gpu = int(gm.group(1))
+                    break
+    except OSError:
+        pass
+    eta = None
+    if status == "running" and planned and rc["sec_per_update"]:
+        eta = max(0, planned - upd) * rc["sec_per_update"]
     return {"name": name, "root": root, "status": status, "update": upd, "updates": planned, "updated_at": mt,
             "question": _first_line(os.path.join(root, name + ".log")),
+            "laps_per_min_5": rc["laps_per_min_5"], "speed_5": rc["speed_5"], "sec_per_update": rc["sec_per_update"],
+            "eta_s": eta, "gpu": gpu, "parent": {"name": pm.group(1), "update": int(pm.group(2))} if pm else None,
+            "score_rows": [{k: r[k] for k in SCORE_KEYS if k in r} for r in sc["rows"]],
             "recipe": a.get("recipe", ""), "world": a.get("world", ""), "tracks": _world_tracks(a.get("world", "")),
             "init": a.get("init", ""), "envs": a.get("envs"), "save_every": a.get("save_every"),
             "minutes": last.get("min"),

@@ -12,7 +12,7 @@ extends Camera3D
 const MODES := ["follow", "chase", "bev", "full"]   # 주행 중 순환(C): 따라가기 → 추격 → BEV → 전체
 ## (M7-A 본선) 차가 둘이면 따라가기 다음에 '상대 따라가기'(rival: 따라가기와 같은 구도로 상대 차를 따라감)
 const MODES_RACE := ["follow", "rival", "chase", "bev", "full"]
-const MENU_MODES := ["show", "overview", "low", "top", "plan", "result", "wheel", "garage", "garage_steer", "garage_sensor", "chase_old",
+const MENU_MODES := ["show", "overview", "low", "upper", "top", "plan", "result", "wheel", "garage", "garage_steer", "garage_sensor", "chase_old",
 	"prep"]
 # prep(4차 SPEC §1.2): 세션 준비 동안 지금 자리에서 출발선의 차 뒤 자리(추격의 자리)까지 준비 시간 내내 한 번에 내려온다.
 # 걸리는 시간 = 지난번 준비 시간(없으면 20 s). 끝 20 %는 차 둘레를 초당 4°로 돌아 차 뒤에 닿는다(시간을 넘기면 계속 돈다).
@@ -223,7 +223,12 @@ func _static_target(m: String) -> Array:
 	if _fit_cache.get("key") == key:
 		return _fit_cache.val
 	# low(M5 훈련 실행, SPEC §5): 코스가 화면 아래 1/3로(위에 진행 곡선)
-	var region := Rect2(760, 190, 1100, 910) if m == "overview" else (Rect2(780, 840, 1060, 330) if m == "low" else Rect2(90, 230, 1740, 810))
+	# low(4차 설계 06): 그래프 아래 x 830~1790, y 770~1090. upper(4차 설계 05 훈련 목록): x 740~1880, y 300~680
+	var region := Rect2(90, 230, 1740, 810)
+	match m:
+		"overview": region = Rect2(760, 190, 1100, 910)
+		"low": region = Rect2(830, 770, 960, 320)
+		"upper": region = Rect2(740, 300, 1140, 380)
 	var c := track_rect.get_center()
 	var f := Vector2(_azimuth.x, -_azimuth.z)                  # 시뮬 좌표의 보는 방향(화면 위쪽)
 	var r := Vector2(f.y, -f.x)                                 # 화면 오른쪽
@@ -360,7 +365,7 @@ func _process(dt: float) -> void:
 	dt = clampf(dt, 0.0, 0.1)
 	var target: Transform3D
 	var tfov := FOLLOW_FOV
-	if mode in ["overview", "full", "low"]:
+	if mode in ["overview", "full", "low", "upper"]:
 		var st := _static_target(mode)
 		target = st[0]
 		tfov = st[1]

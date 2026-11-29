@@ -1,0 +1,92 @@
+[
+ {
+  "wait_screen": "main",
+  "then": 3.0
+ },
+ {
+  "screen": "train",
+  "then": 0.4
+ },
+ {
+  "shot": "t05a_list_reading",
+  "then": 0.0
+ },
+ {
+  "probe": "t05a_list_reading",
+  "then": 9.0
+ },
+ {
+  "shot": "t05_list_first",
+  "then": 0.0
+ },
+ {
+  "click": "p1a9",
+  "then": 4.0
+ },
+ {
+  "shot": "t05_list",
+  "then": 0.0
+ },
+ {
+  "probe": "t05_list"
+ },
+ {
+  "key": "Enter",
+  "then": 4.0
+ },
+ {
+  "shot": "t06_run",
+  "then": 0.0
+ },
+ {
+  "probe": "t06_run"
+ },
+ {
+  "press": "질문",
+  "then": 0.7
+ },
+ {
+  "shot": "t06c_run_question",
+  "then": 0.0
+ },
+ {
+  "press": "비교",
+  "then": 1.5
+ },
+ {
+  "shot": "t07_compare",
+  "then": 0.0
+ },
+ {
+  "probe": "t07_compare"
+ },
+ {
+  "key": "Escape",
+  "then": 1.5
+ },
+ {
+  "press": "달려 보기",
+  "then": 0.9
+ },
+ {
+  "shot": "t09_fetch",
+  "then": 0.0
+ },
+ {
+  "probe": "t09_fetch"
+ },
+ {
+  "wait_screen": "live",
+  "then": 1.0
+ },
+ {
+  "shot": "t09b_after_fetch_live",
+  "then": 0.0
+ },
+ {
+  "probe": "t09b_after_fetch_live"
+ },
+ {
+  "quit": true
+ }
+]

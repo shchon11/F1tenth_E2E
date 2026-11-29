@@ -489,6 +489,10 @@ def cmd_flow(a) -> int:
         for f in [x for x in getattr(a, "driver_files", "").split(",") if x]:
             shutil.copy(f, os.path.join(lib.env["TENTH_LIBRARY"], "drivers", os.path.basename(f)))
             log(f"드라이버 파일(임시 자료 폴더): {os.path.basename(f)}")
+        # (4차 설계 확인) --training-yaml: 임시 자료 폴더의 training.yaml을 바꿈(원격이 닿지 않음·실행 없음 화면)
+        if getattr(a, "training_yaml", ""):
+            shutil.copy(a.training_yaml, os.path.join(lib.env["TENTH_LIBRARY"], "training.yaml"))
+            log(f"훈련 설정(임시 자료 폴더): {a.training_yaml}")
         rc = _flow(a, lib.env)
     return rc or (1 if lib.changed else 0)
 
@@ -646,6 +650,7 @@ def main(argv=None) -> int:
     f.add_argument("--steps", default="", help="M2 자동 흐름 단계 파일(json)")
     f.add_argument("--cars", default="", help="(M7-X) 흐름 전에 임시 차고에 더할 차(json: [{base, name, values}])")
     f.add_argument("--drivers", default="", help="(M7-X) 흐름 전에 임시 자료 폴더에 등록할 드라이버(json: [{run, update, root}])")
+    f.add_argument("--training-yaml", default="", help="흐름 전에 임시 자료 폴더의 training.yaml을 이 파일로")
     f.add_argument("--driver-files", default="", help="흐름 전에 임시 자료 폴더 drivers/에 넣을 드라이버 파일(쉼표)")
     f.add_argument("--burst", default="", help="연속 캡처: live:<시작 초>:<길이 초>:<간격 초>[:<가로 픽셀>]")
     f.add_argument("--seed", type=int, default=None, help="(11-30) 세션 씨앗(같은 씨앗 = 같은 결과). 안 주면 세션마다 새 씨앗")

@@ -1,6 +1,6 @@
 extends TestCase
-## M5 화면 시험(서버 없이): 훈련 목록(이 PC 실행 + 닿지 않는 원격 묶음), 실행 하나(지점 줄·채점 줄·곡선), 달려 보기 = 등록 요청,
-## 새 훈련(띄우기 꺼짐, 코스 고르기), 메인 메뉴의 "훈련"이 켜짐.
+## M5 · 4차 설계(05~10) 훈련 화면 시험(서버 없이): 목록(묶음·두 값·값 넷·닿지 않음·비어 있음), 실행 하나(지점·조건·점수·
+## 받는 중), 비교(켬/끔·기준), 새 훈련(띄우기 꺼짐, 코스 고르기), 메인 메뉴의 "훈련"이 켜짐.
 
 
 func _mount() -> Control:
@@ -15,34 +15,52 @@ func _list_msg() -> Dictionary:
 	return {"sources": [
 		{"id": "local", "name": "이 PC", "kind": "local", "reachable": true, "runs": [
 			{"name": "p1a3cr", "status": "running", "update": 60, "updates": 1000, "speed": 0.71, "stopped": 0.33, "laps_per_min": 0.11,
+			 "speed_5": 0.7, "laps_per_min_5": 0.12, "eta_s": 4.0 * 3600 + 20 * 60, "envs": 768, "recipe": "p1_a3", "gpu": 0,
 			 "courses": ["kr26-hall"], "course_names": ["IFAC 2026"], "checkpoints": [50],
-			 "last_score": {"update": 50.0, "clean_streak_laps": 1.5}},
+			 "score_rows": [{"update": "scan31b_u475", "condition": "real", "clean_streak_laps": 11.09},
+				{"update": 50.0, "condition": "real", "clean_streak_laps": 1.5, "best_lap_s": 9.5}]},
 			{"name": "p1old", "status": "finished", "update": 100, "updates": 100, "courses": [], "course_names": [], "checkpoints": []}]},
-		{"id": "ACE", "name": "ACE", "kind": "remote", "reachable": false, "runs": [
+		{"id": "ACE", "name": "ACE", "kind": "remote", "reachable": false, "read_at": 1795983724.0, "runs": [
 			{"name": "p1a3", "status": "running", "update": 300, "updates": 1000, "courses": ["kr26-hall"], "course_names": ["IFAC 2026"],
-			 "checkpoints": [50, 100, 150]}]}], "pending": []}
+			 "checkpoints": [50, 100, 150], "parent": {"name": "p1a3cr", "update": 50}, "envs": 1536,
+			 "score_rows": [{"update": 100.0, "map": "ifac", "clean_streak_laps": 6.9, "best_lap_s": 8.9},
+				{"update": 100.0, "map": "ifac+sensors", "clean_streak_laps": 6.5}]}]}], "pending": [],
+		"baselines": [{"name": "scan31b u475", "condition": "real", "map": "kr26-hall", "clean_streak_laps": 11.09, "best_lap_s": 7.785}]}
 
 
-func test_list_rows_and_unreachable_group() -> void:
+## 4차 설계 05: 묶음(도는 실행이 있는 묶음 먼저) · 실행 줄의 두 값 · 고른 줄 아래 값 넷 · 오른쪽 위 · 닿지 않음(10)
+func test_list_rows_values_and_unreachable_group() -> void:
 	var t := _mount()
 	t.visible = true
 	t._on_data("train_list", _list_msg())
 	eq(t._btns.size(), 3, "실행 세 줄(이 PC 둘 + ACE 마지막 값 하나)")
 	eq(String(t._btns[0].text), "p1a3cr", "실행 이름 그대로")
-	eq(String((t._btns[0].get_node("Upd") as Label).text), "60 / 1000", "update / 계획")
-	var group: Label = t._list.get_node("Group_ACE").get_child(0)
-	check(group.text.contains("닿지 않음"), "닿지 않는 원격은 묶음 이름표에만 표시")
+	eq(String((t._btns[0].get_node("Upd") as Label).text), "60 / 1000", "지금 / 목표 업데이트")
+	eq(String((t._btns[0].get_node("Streak") as Label).text), "1.5", "최근 채점의 무충돌 연속(기준선 줄은 뺌)")
+	eq(String((t._btns[1].get_node("Streak") as Label).text), "—", "채점 없음")
+	var group: Control = t._list.get_node("Group_ACE")
+	eq(String((group.get_node("State") as Label).text), "닿지 않음", "닿지 않는 원격: 묶음 이름 옆")
 	t._on_focus("local", "p1a3cr")
 	eq(t._vals.course.text, "IFAC 2026", "오른쪽 위 코스")
-	eq(t._vals.status.text, "도는 중", "상태")
-	eq(t._vals.stopped.text, "33 %", "멈춤 비율")
-	check(t._vals.score.text.begins_with("u50"), "마지막 채점")
+	eq(t._vals.recipe.text, "p1_a3", "구성")
+	eq(t._vals.place.text, "이 PC GPU 0", "자리")
+	eq(t._vals.cars.text, "768", "차(학습 차 수)")
+	eq(t._detail_vals.lpm.text, "0.12", "분당 바퀴 = 최근 5 업데이트 평균")
+	eq(t._detail_vals.speed.text, "0.70 m/s", "속도")
+	eq(t._detail_vals.best.text, "9.50 s", "최고 랩 = 최근 채점")
+	eq(t._detail_vals.eta.text, "4시간 20분", "남은 시간")
+	eq(t._detail.get_parent(), t._list, "값 넷은 고른 줄 바로 아래")
+	eq(t._detail.get_index(), t._btns[0].get_index() + 1, "고른 줄 다음")
+	t._on_focus("ACE", "p1a3")
+	eq(t._detail_vals.eta.text, "—", "닿지 않는 원격: 남은 시간 —")
+	var last_name: Label = (t._vals.cars.get_meta("box") as Control).get_child(0)
+	eq(last_name.text, "읽음", "닿지 않음: 오른쪽 위 마지막 칸 = 읽음")
+	check(Kit.word_button(t._list_words, "다시 읽기").visible, "닿지 않음: 다시 읽기")
 	t.queue_free()
 
 
-## (11-29 연구실 PC) 실행이 하나도 없고 원격이 닿지 않을 때: "실행 없음"과 "ACE   닿지 않음"이 같은 자리에 겹쳐 그려졌다.
-## 이제 "실행 없음"은 목록 흐름의 마지막 줄 -> 묶음 이름표 아래로 쌓이고 두 사각형이 겹치지 않는다.
-func test_empty_list_does_not_overlap_unreachable_group() -> void:
+## 4차 설계 08: 실행이 하나도 없으면 묶음마다 값 줄 하나(t4) + 주 버튼 새 훈련 + 다시 읽기 · 뒤로
+func test_empty_state_rows_and_primary() -> void:
 	var t := _mount()
 	t.visible = true
 	t._show("list")
@@ -50,44 +68,17 @@ func test_empty_list_does_not_overlap_unreachable_group() -> void:
 		{"id": "local", "name": "이 PC", "kind": "local", "reachable": true, "runs": []},
 		{"id": "ACE", "name": "ACE", "kind": "remote", "reachable": false, "runs": []}], "pending": []})
 	eq(t._btns.size(), 0, "실행 없음")
-	var group: MarginContainer = t._list.get_node("Group_ACE")
-	var empty: MarginContainer = t._list.get_node("Empty")
-	var gl: Label = group.get_child(0)
-	check(gl.text.contains("닿지 않음"), "묶음 이름표 = ACE 닿지 않음")
-	check(_shown(t._empty, t) and _shown(gl, t), "둘 다 보임")
-	eq(t._empty.get_parent(), empty, "실행 없음 = 목록 안의 줄(고정 자리 아님)")
-	check(empty.get_index() > group.get_index(), "실행 없음 줄은 묶음 이름표 뒤(아래)")
-	# 시험은 프레임을 돌리지 않아 배치가 비어 있다 -> 세로 상자(간격 0)가 하는 그대로 쌓아 두 글자 사각형을 계산
-	var y := 0.0
-	var rects := {}
-	for c in t._list.get_children():
-		var cc := c as Control
-		if not cc.visible:
-			continue
-		var top := float(cc.get_theme_constant("margin_top")) if cc is MarginContainer else 0.0
-		var bot := float(cc.get_theme_constant("margin_bottom")) if cc is MarginContainer else 0.0
-		var h := cc.custom_minimum_size.y
-		if cc is MarginContainer:
-			h = maxf(h, top + (cc.get_child(0) as Label).get_minimum_size().y + bot)
-		if cc is MarginContainer:
-			rects[cc.name] = Rect2(0.0, y + top, 1.0, (cc.get_child(0) as Label).get_minimum_size().y)
-		y += h
-	var gr: Rect2 = rects.get(&"Group_ACE", Rect2())
-	var er: Rect2 = rects.get(&"Empty", Rect2())
-	check(gr.size.y > 0.0 and er.size.y > 0.0, "글자 높이 있음 (%s, %s)" % [gr, er])
-	check(not gr.intersects(er) and er.position.y >= gr.end.y, "겹치지 않고 아래: 닿지 않음 %s, 실행 없음 %s" % [gr, er])
-	# 실행이 들어오면 실행 없음 줄은 숨고, 다시 비면 다시 보임(같은 노드를 다시 씀)
+	check(t._empty_box.visible and not t._scroll.visible, "비어 있음 상자")
+	eq((t._empty_rows["local"] as InfoRow).value_text(), "실행 없음", "이 PC 실행 없음")
+	eq((t._empty_rows["ACE"] as InfoRow).value_text(), "닿지 않음", "ACE 닿지 않음")
+	eq((t._empty_rows["ACE"] as InfoRow).focus_mode, Control.FOCUS_NONE, "값 줄에 초점 없음")
+	eq(t.primary_button(), t._empty_new, "주 버튼 = 새 훈련")
 	t._on_data("train_list", _list_msg())
-	check(not empty.visible, "실행이 있으면 숨김")
-	eq(t._list.get_child(t._list.get_child_count() - 1), empty, "늘 마지막 줄")
-	t._on_data("train_list", {"sources": [{"id": "local", "name": "이 PC", "kind": "local", "reachable": true, "runs": []}],
-		"pending": []})
-	check(empty.visible and is_instance_valid(t._empty), "다시 비면 보임")
+	check(not t._empty_box.visible and t._scroll.visible, "실행이 오면 목록")
 	t.queue_free()
 
 
-## (M7-B) 시험 실행(서버가 trial로 표시)은 묶음 끝의 "시험 실행 N개" 한 줄로 접히고, 누르면 그 아래에 펼쳐지며 다시 누르면 접힌다.
-## 차례는 서버가 준 그대로(도는 것 먼저).
+## (M7-B) 시험 실행은 묶음 끝의 "시험 실행 N개" 한 줄로 접히고, 누르면 펼침
 func test_trial_runs_fold_and_expand() -> void:
 	var t := _mount()
 	t.visible = true
@@ -108,55 +99,83 @@ func test_trial_runs_fold_and_expand() -> void:
 	eq(names, ["p1a3cr", "p1old", "p1a3", "p1a4", "시험 실행 3개", "t7_next_full", "p1a3_keep", "bis4_curr_safe"], "누르면 그 아래에 펼침")
 	eq(t.focused, {"source": "ACE", "name": "", "fold": true}, "펼친 뒤에도 접은 줄에 머묾")
 	eq(t._vals.course.text, "—", "접은 줄은 실행 값 없음")
-	t._on_data("train_list", msg)
-	eq(t._btns.size(), 8, "새 목록이 와도 펼친 채")
-	t._on_focus("ACE", "t7_next_full")
-	eq(t._vals.status.text, "도는 중", "펼친 시험 실행도 고를 수 있음")
 	t.toggle_fold("ACE")
 	eq(t._btns.size(), 5, "다시 누르면 접힘")
 	t.queue_free()
 
 
-## n에서 top까지 모든 조상의 visible(헤드리스 시험은 프레임을 돌리지 않아 is_visible_in_tree가 늘 거짓)
-func _shown(n: Node, top: Node) -> bool:
-	while n != null:
-		if n is CanvasItem and not (n as CanvasItem).visible:
-			return false
-		if n == top:
-			return true
-		n = n.get_parent()
-	return false
+func test_eta_format() -> void:
+	var T: GDScript = load("res://scripts/screens/train.gd")
+	eq(T.fmt_eta(19.4 * 3600), "19시간", "10시간 이상: 시간만")
+	eq(T.fmt_eta(4 * 3600 + 20 * 60), "4시간 20분", "그 아래: 시간 분")
+	eq(T.fmt_eta(35 * 60), "35분", "1시간 아래: 분")
+	eq(T.fmt_eta(null), "—", "모름")
+	eq(T.cond_key({"map": "ifac"}), "real", "ifac = 실차 방식")
+	eq(T.cond_key({"map": "ifac+sensors"}), "real+sensors", "ifac+sensors = 실차 방식 + 센서")
 
 
-func test_run_page_checkpoint_scores_and_register() -> void:
+## 4차 설계 06: 지점·조건·점수 넷(그 조건의 채점, 없으면 —), 달려 보기 = 등록 요청, 받는 중(09)
+func test_run_page_checkpoint_scores_and_fetch() -> void:
 	var t := _mount()
 	t.visible = true
 	t._on_data("train_list", _list_msg())
 	t._open_run("local", "p1a3cr")
 	eq(t.page, "run", "실행 하나")
-	var ser := {"update": [], "speed": [], "laps_per_min": [], "contacts_wall_per_min": [], "contacts_prop_per_min": [],
-		"contacts_car_per_min": [], "stopped": []}
+	var ser := {"update": [], "speed": [], "laps_per_min": [], "stopped": []}
 	for u in range(1, 121):
-		ser.update.append(u); ser.speed.append(0.5 + u * 0.01); ser.laps_per_min.append(u * 0.02)
-		ser.contacts_wall_per_min.append(3.0); ser.contacts_prop_per_min.append(0.5); ser.contacts_car_per_min.append(0.0)
-		ser.stopped.append(0.3)
+		ser.update.append(u); ser.speed.append(0.5 + u * 0.01); ser.laps_per_min.append(u * 0.02); ser.stopped.append(0.3)
 	t._on_data("train_run", {"source": "local", "run": {"name": "p1a3cr", "question": "질문: 덜 박는가", "update": 120,
-		"updates": 1000, "series": ser, "checkpoint_files": [{"update": 50}, {"update": 100}],
+		"updates": 1000, "status": "running", "series": ser, "checkpoint_files": [{"update": 50}, {"update": 100}],
 		"scores": {"columns": ["update", "condition", "clean_streak_laps"], "rows": [
-			{"update": 100.0, "condition": "real", "clean_streak_laps": 4.25, "no_hard_session_share": 0.3, "rehit_ratio": 9.0,
+			{"update": 100.0, "condition": "real", "clean_streak_laps": 4.25, "no_hard_session_share": 0.844, "rehit_ratio": 26.6,
 			 "best_lap_s": 7.91}]}}, "baselines": [{"name": "scan31b u475", "condition": "real", "clean_streak_laps": 11.1}]})
 	eq(t._q.text, "덜 박는가", "질문(로그 첫 줄)")
 	eq(t._run_rows.ck.value_text(), "u100", "지점 = 가장 최근 체크포인트")
-	eq(t._run_rows.streak.value_text(), "4.2바퀴", "그 지점의 채점")
+	eq(t._run_rows.cond.value_text(), "실차 방식", "조건")
+	eq(t._run_rows.streak.value_text(), "4.2", "그 지점의 무충돌 연속")
+	eq(t._run_rows.clean.value_text(), "84 %", "세게 안 닿은 세션")
+	eq(t._run_rows.rehit.value_text(), "27", "재접촉 비")
 	eq(t._run_rows.best.value_text(), "7.91 s", "최고 랩")
 	t._step_ck(-1)
 	eq(t._run_rows.ck.value_text(), "u50", "지점 옮기기")
 	eq(t._run_rows.streak.value_text(), "—", "채점 없는 지점")
-	check(not t._go.disabled, "달려 보기 켜짐")
-	t._show("scores")
-	check(t._table.get_child_count() >= 9 * 3, "채점 표: 머리 + 기준선 + 실행 줄")
-	var cells: Array = t._table.get_children().map(func(c): return (c as Label).text)
-	check("scan31b u475" in cells, "기준선 줄")
+	check(not t._go.disabled, "채점 없는 지점도 달려 보기")
+	t._run_step("cond", 1)
+	eq(t._run_rows.cond.value_text(), "실차 방식 + 센서", "조건 바꿈")
+	t._run_step("cond", -1)
+	check(Kit.word_button(t._run_words, "멈춤").visible, "이 PC의 도는 실행: 멈춤")
+	# 원격(닿지 않음): 받아 둔 지점만 달려 보기
+	t._open_run("ACE", "p1a3")
+	check(t._go.disabled, "닿지 않고 받아 둔 것 없음: 꺼짐")
+	check(not Kit.word_button(t._run_words, "멈춤").visible, "원격 실행: 멈춤 없음")
+	t.sources[1].reachable = true
+	t._on_go()
+	check(t._wait_box.visible, "받는 중: 버튼이 진행 표시로")
+	t._on_stage({"job": "download", "code": "fetch", "state": "progress", "ratio": 0.62, "note": "3.2 / 5.1 MB"})
+	eq(t._wait_r.text, "3.2 / 5.1 MB", "받은 바이트")
+	near(float(t.fetch.ratio), 0.62, 1e-6, "아래 변 흰 선 비율")
+	t._back()
+	check(not t._wait_box.visible and t.page == "run", "Esc = 받기를 그만둠(화면은 그대로)")
+	t.queue_free()
+
+
+## 4차 설계 07: 처음 켜진 실행 = 온 실행과 그 부모(같은 코스), 켬 / 끔, 기준 바꾸기는 설정에 남음
+func test_compare_rows_and_toggle() -> void:
+	var t := _mount()
+	t.visible = true
+	t._on_data("train_list", _list_msg())
+	t._open_compare("ACE", "p1a3")
+	eq(t.page, "compare", "비교")
+	check(t.compare_on.has("ACE:p1a3") and t.compare_on.has("local:p1a3cr"), "온 실행과 그 부모가 켜짐")
+	eq((t._cmp_list.get_child_count()), 2, "채점이 있는 실행 둘")
+	t._toggle_compare("local:p1a3cr")
+	check(not t.compare_on.has("local:p1a3cr"), "끔")
+	var before: String = t.base_name
+	t._cmp_step("base", 1)
+	check(t.base_name != before and String(Prefs.get_value("train_baseline", "")) == t.base_name, "기준은 설정에 남음")
+	t._cmp_step("base", -1)
+	t._back()
+	eq(t.page, "list", "뒤로")
 	t.queue_free()
 
 

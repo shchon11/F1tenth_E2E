@@ -77,15 +77,19 @@ func _ready() -> void:
 	menu.courses_pressed.connect(func(): show_screen("courses"))
 	menu.garage_pressed.connect(func(): show_screen("garage"))
 	menu.records_pressed.connect(func(): show_screen("records"))
-	# M5: 훈련 -> 실행 하나 -> 체크포인트를 드라이버로 등록하면 레이스 준비에서 그 드라이버로
+	# M5: 훈련 -> 실행 하나 -> 체크포인트를 드라이버로 등록하면(원격은 받은 뒤) 그 실행의 코스·그 드라이버로 곧바로 달리기 준비
+	# (4차 설계 §1.5 '받는 중': 다 받으면 드라이버로 등록하고 곧바로 달리기 준비로)
 	menu.training_pressed.connect(func(): show_screen("train"))
 	train.back_pressed.connect(func(): show_screen("main"))
 	train.world = world
 	train.scene_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
 	train.camera.connect(func(mode): if screen == "train": world.set_camera(mode))
-	train.run_driver.connect(func(did):
+	train.run_driver.connect(func(did, cid):
+		if cid != "":
+			setup.choose(cid)
 		setup.apply_spec({"driver": did})
-		show_screen("setup"))
+		show_screen("setup")
+		go(setup.spec()))
 	garage.back_pressed.connect(func(): show_screen("main"))
 	garage.scene_changed.connect(_on_garage_scene)
 	garage.cars_changed.connect(func():
@@ -257,8 +261,8 @@ func show_screen(name: String) -> void:
 			world.edit_hoses(false)
 			bag_import.open(SimLink.catalog.get("cars", []))
 		"train":
-			world.set_camera("overview")
 			train.open()
+			world.set_camera(train.scene_camera())
 	App.screen_entered(name)
 	print("TENTH_SCREEN ", name)
 
@@ -475,7 +479,7 @@ func _on_preview(pv: Dictionary) -> void:
 			world.set_camera("overview")
 		"train":
 			world.build_preview(pv)
-			world.set_camera("low" if train.page in ["run", "scores"] else "overview")
+			world.set_camera(train.scene_camera())
 		"courses":
 			if String(pv.get("course", "")) == courses.focused_id():
 				world.build_preview(pv)

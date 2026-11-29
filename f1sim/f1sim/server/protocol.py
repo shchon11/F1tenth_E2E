@@ -115,6 +115,7 @@ REQ_OPS = ("catalog", "preview", "layouts", "layout_get", "layout_save", "layout
            "bag_list", "bag_start", "bag_status", "bag_cancel", "bag_save", "bag_diff",
            # M5: 훈련 화면(실행 읽기, 체크포인트를 드라이버로, 새 실행 명령)
            "train_list", "train_run", "train_register", "train_new", "train_command", "train_watch", "train_unwatch",
+           "train_stop",
            # M7-X: 본선 두 드라이버·두 차를 함께 달릴 수 있나(준비 화면)
            "race_check")
 SESSION_OPS = ("start",)
