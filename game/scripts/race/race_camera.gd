@@ -251,6 +251,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		return
 	if ev is InputEventMouseButton:
 		var mb := ev as InputEventMouseButton
+		if mb.position.x < 700.0:
+			return                    # (12-01) 왼쪽 메뉴 위의 휠은 장면을 당기지 않음(장면 쪽에서만 확대·축소)
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			orbit_dist = maxf(1.2, orbit_dist * 0.9)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:

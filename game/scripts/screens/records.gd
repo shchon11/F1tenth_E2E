@@ -1,9 +1,11 @@
 ## 기록(round3 18): 지난 세션 목록(최근 먼저). 줄 = 날짜·시각 · 드라이버 · 최고 랩. 오른쪽 위 = 초점 세션의 코스 · 차 · 시간 ·
 ## 무충돌 연속 · 최고 랩. 장면 = 초점 세션의 코스와 달린 선. 주 버튼 "다시 보기"(그 세션의 기록 파일), 줄을 누르면 그 세션의 결과
 ## 화면. 위 두 값 줄 = 코스 · 드라이버로 좁혀 보기(전체 / 이름). 보조 낱말: 랩 비교 · 삭제(두 번) · 뒤로.
+## (12-01 사용성) 줄을 한 번 누르면 그 세션을 고른다(오른쪽 위 값·장면). 결과 화면 = 두 번 누름·Enter. 마우스를 올리기만
+## 하면 아무것도 바뀌지 않는다. 목록 = ListScroll(휠로 굴림, 오른쪽 가는 막대).
 ## 랩 비교(목업에 없음, 같은 문법): 세션 A에서 "랩 비교" -> 같은 코스의 세션 B를 골라 누름 -> 최고 랩끼리 코스 위 선 겹치기
 ## (흰 선 = A, 흐린 선 = B)와 구간별 시간 차(B − A) 줄들.
-## 수백 개여도: 서버가 요약을 캐시하고, 목록은 초점을 따라 굴리는 6줄 창(굴림막대 없음), PageUp/PageDown = 6줄씩.
+## 수백 개여도: 서버가 요약을 캐시하고, 목록은 6줄 창(고른 줄을 따라감), PageUp/PageDown = 6줄씩.
 extends Control
 
 signal back_pressed
@@ -29,7 +31,7 @@ var _list_page: Control
 var _cmp_page: Control
 var _course_row: ValueRow
 var _driver_row: ValueRow
-var _scroll: ScrollContainer
+var _scroll: ListScroll
 var _list: VBoxContainer
 var _btns: Array = []
 var _replay_btn: Button
@@ -68,20 +70,11 @@ func _build() -> void:
 	var col := Kit.column(_list_page, 262, 6)
 	_course_row = Kit.value_row("course", "코스")
 	_course_row.stepped.connect(func(_k, d): _cycle_filter("course", d))
-	_course_row.pressed.connect(func(): _cycle_filter("course", 1))
 	col.add_child(_course_row)
 	_driver_row = Kit.value_row("driver", "드라이버")
 	_driver_row.stepped.connect(func(_k, d): _cycle_filter("driver", d))
-	_driver_row.pressed.connect(func(): _cycle_filter("driver", 1))
 	col.add_child(_driver_row)
-	_scroll = ScrollContainer.new()
-	_scroll.position = Vector2(Kit.COL_X, 470)
-	_scroll.size = Vector2(Kit.COL_W, ROW_H * WINDOW_ROWS + 4 * (WINDOW_ROWS - 1))
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	_scroll.follow_focus = true
-	_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	_list_page.add_child(_scroll)
+	_scroll = Kit.list_scroll(_list_page, Vector2(Kit.COL_X, 470), Vector2(Kit.COL_W, ROW_H * WINDOW_ROWS + 4 * (WINDOW_ROWS - 1)))
 	_list = VBoxContainer.new()
 	_list.add_theme_constant_override("separation", 4)
 	_list.custom_minimum_size = Vector2(Kit.COL_W, 0)
@@ -94,7 +87,6 @@ func _build() -> void:
 	var bcol := Kit.column(_list_page, 470 + ROW_H * WINDOW_ROWS + 4 * (WINDOW_ROWS - 1) + 44, 0)
 	bcol.name = "BCol"
 	_replay_btn = Kit.primary("다시 보기")
-	_replay_btn.mouse_entered.connect(func(): if not _replay_btn.disabled: _replay_btn.grab_focus())
 	_replay_btn.pressed.connect(func(): if focused != "": replay.emit(focused))
 	bcol.add_child(_replay_btn)
 	bcol.add_child(Kit.gap(42))
@@ -185,6 +177,7 @@ func _rebuild() -> void:
 		if not (get_viewport().gui_get_focus_owner() is ValueRow):
 			target.grab_focus()
 		_on_focus(String(target.get_meta("id")))
+		_mark()
 	elif target == null:
 		focused = ""
 		_refresh_vals()
@@ -226,8 +219,7 @@ func _row(it: Dictionary) -> Button:
 	bl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	h.add_child(bl)
 	b.focus_entered.connect(func(): _on_focus(String(it.id)))
-	b.mouse_entered.connect(func(): b.grab_focus())
-	b.pressed.connect(func(): _on_pick(String(it.id)))
+	Kit.pickable(b, func(): _on_pick(String(it.id)), func(): _on_focus(String(it.id)))
 	return b
 
 
@@ -236,12 +228,22 @@ func _on_focus(rid: String) -> void:
 		return
 	focused = rid
 	detail = {}
+	_mark()
 	_refresh_vals()
 	_overlay.queue_redraw()
 	var it := _item(rid)
 	if not it.is_empty():
 		scene_course.emit(String(it.course_id))
 		SimLink.request("record_get", {"id": rid})
+
+
+## 고른 세션 줄만 띠(초점이 주 버튼·보조 낱말로 가도 남음)
+func _mark() -> void:
+	var chosen: Button = null
+	for b in _btns:
+		if is_instance_valid(b) and String(b.get_meta("id")) == focused:
+			chosen = b
+	Kit.set_selected(_btns, chosen)
 
 
 func _on_pick(rid: String) -> void:

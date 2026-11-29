@@ -1,9 +1,10 @@
-## 코스 고르기(round3 13): 왼쪽 낱말 목록(대회 코스 이름), 오른쪽 위 길이·최소 폭·크기, 장면 = 초점 코스 전체.
-## 위·아래로 초점을 옮기면 장면과 값이 바로 바뀐다. 확인 = 그 코스를 고르고 돌아감. 보조 낱말: 편집 / 새로 만들기 /
-## bag에서 가져오기 / 뒤로(M4). 사용자가 만든 코스(그린 코스·고친 코스·자동 생성·bag에서 가져온 지도)는 대회 코스 뒤에
+## 코스 고르기(round3 13): 왼쪽 낱말 목록(대회 코스 이름), 오른쪽 위 길이·최소 폭·크기, 장면 = 고른 코스 전체.
+## 위·아래로 초점을 옮기거나 줄을 한 번 누르면 그 코스를 고른다(장면과 값이 바뀜). 마우스를 올리기만 하면 아무것도 바뀌지 않는다
+## (12-01 사용성: 아래 "편집"으로 마우스를 옮기는 동안 고른 코스가 바뀌던 것). 그 코스로 달리기 = 주 버튼 "달리기"·Enter·
+## 두 번 누름. 보조 낱말: 편집(고른 코스) / 새로 만들기 / bag에서 가져오기 / 뒤로(M4). 사용자가 만든 코스(그린 코스·고친 코스·자동 생성·bag에서 가져온 지도)는 대회 코스 뒤에
 ## "만든 코스" 이름표 아래 따로 묶는다(새것이 위).
-## 코스가 많아져도(15~30개) 쓰게: 연도 내림차순(이름의 연도), 5개 넘으면 줄을 M(92 px)으로 줄이고 6줄 창을 초점을 따라
-## 굴린다(굴림막대 없음). 좌·우 = 앞·뒤 연도의 첫 코스로 건너뜀, PageUp/PageDown = 5개씩.
+## 코스가 많아져도(15~30개) 쓰게: 연도 내림차순(이름의 연도), 5개 넘으면 줄을 M(92 px)으로 줄이고 6줄 창(ListScroll: 휠로
+## 굴림, 오른쪽 가는 막대, 고른 줄을 따라감). 좌·우 = 앞·뒤 연도의 첫 코스로 건너뜀, PageUp/PageDown = 5개씩.
 extends Control
 
 signal picked(course_id: String)
@@ -19,8 +20,9 @@ var current := ""
 var _focused := ""
 var _vals := {}
 var _list: VBoxContainer
-var _scroll: ScrollContainer
+var _scroll: ListScroll
 var _words: MarginContainer
+var _go: Button
 const WINDOW_ROWS := 6
 
 
@@ -39,19 +41,17 @@ func _build() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Kit.veil(self, 0.52)
 	Kit.title(self, "코스")
-	_scroll = ScrollContainer.new()
-	_scroll.position = Vector2(Kit.COL_X, 286)
-	_scroll.size = Vector2(Kit.COL_W, 540)
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	_scroll.follow_focus = true
-	_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	add_child(_scroll)
+	_scroll = Kit.list_scroll(self, Vector2(Kit.COL_X, 286), Vector2(Kit.COL_W, 540))
 	_list = VBoxContainer.new()
 	_list.add_theme_constant_override("separation", 0)
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scroll.add_child(_list)
 	var col := Kit.column(self, 860, 0)
+	col.name = "BCol"
+	_go = Kit.primary("달리기")
+	_go.pressed.connect(func(): if _focused != "": picked.emit(_focused))
+	col.add_child(_go)
+	col.add_child(Kit.gap(36))
 	_words = Kit.words(["편집", "새로 만들기", "bag에서 가져오기", "뒤로"])
 	col.add_child(_words)
 	Kit.word_button(_words, "새로 만들기").pressed.connect(func(): new_pressed.emit())
@@ -100,9 +100,8 @@ func bind(p_courses: Array, p_current: String) -> void:
 		if many:
 			b.add_theme_font_size_override("font_size", 52)
 		b.set_meta("id", String(c.id))
-		b.pressed.connect(func(): picked.emit(String(c.id)))
+		Kit.pickable(b, func(): picked.emit(String(c.id)), func(): _on_focus(String(c.id)))
 		b.focus_entered.connect(func(): _on_focus(String(c.id)))
-		b.mouse_entered.connect(func(): b.grab_focus())
 		_list.add_child(b)
 		buttons.append(b)
 	Kit.fit_words(buttons)
@@ -119,6 +118,12 @@ func bind(p_courses: Array, p_current: String) -> void:
 	var shown := mini(buttons.size(), WINDOW_ROWS if many else 5)
 	_scroll.size = Vector2(Kit.COL_W, row_h * shown)
 	(_words.get_parent() as Control).position.y = 286 + row_h * shown + 42
+	# 다시 들어오면(목록을 새로 지음) 고른 코스는 지금 코스
+	_focused = ""
+	for b in buttons:
+		if String(b.get_meta("id")) == current:
+			_on_focus(current)
+	_mark()
 
 
 func focus_default() -> void:
@@ -134,6 +139,7 @@ func _on_focus(cid: String) -> void:
 	if cid == _focused:
 		return
 	_focused = cid
+	_mark()
 	_vals.length.text = "—"
 	_vals.width.text = "—"
 	_vals.size.text = "—"
@@ -152,6 +158,21 @@ func set_stats(cid: String, st: Dictionary) -> void:
 
 func focused_id() -> String:
 	return _focused
+
+
+## 고른 코스 줄만 흰 띠(초점이 "편집" 같은 보조 낱말로 가도 남음)
+func _mark() -> void:
+	var chosen: Button = null
+	for b in buttons:
+		if String(b.get_meta("id")) == _focused:
+			chosen = b
+	Kit.set_selected(buttons, chosen)
+	if _go != null:
+		_go.disabled = _focused == ""
+
+
+func primary_button() -> Button:
+	return _go
 
 
 func _focused_index() -> int:

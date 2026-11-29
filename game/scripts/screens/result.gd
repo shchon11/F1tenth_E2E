@@ -5,6 +5,8 @@
 ##       고른 바퀴의 달린 선 + 접촉 자리(채운 점 = 세게, 빈 점 = 약하게·스침). 오른쪽 위 "세게만 셌을 때" 무충돌 연속.
 ## 본선(M7-A, format head_to_head): 크게 승자(내 차 | 상대 | 무승부)와 바퀴(내 차 : 상대), 오른쪽 위에 상대 드라이버.
 ##       바퀴 기록은 두 차의 표를 나란히(차마다 바퀴 · 시간, 최고만 흰색). 고른 줄의 차·바퀴의 선과 접촉을 장면에.
+## (12-01 사용성) 바퀴 줄은 한 번 누르면 고름(마우스를 올리기만 하면 그대로). 바퀴가 많으면 목록 창(ListScroll: 휠로 굴림,
+## 오른쪽 가는 막대), "뒤로"는 창 밖 아래에 고정.
 extends Control
 
 signal again_pressed
@@ -22,6 +24,9 @@ var _course_l: Dictionary = {}
 var _again: Button
 var _words: MarginContainer
 var _rows: VBoxContainer
+var _laps_scroll: ListScroll
+var _laps_box: VBoxContainer
+var _laps_words: MarginContainer
 var _row_btns: Array = []
 var _sel_lap := 0
 var _laps_vals := {}
@@ -74,7 +79,6 @@ func _build() -> void:
 	(_s3[0] as Control).visible = false
 	var col := Kit.column(_score, 545, 0)
 	_again = Kit.primary("다시 달리기")
-	_again.mouse_entered.connect(func(): _again.grab_focus())
 	_again.pressed.connect(func(): again_pressed.emit())
 	col.add_child(_again)
 	col.add_child(Kit.gap(42))
@@ -98,13 +102,24 @@ func _build() -> void:
 	_laps.add_child(_overlay)
 	Kit.veil(_laps, 0.42)
 	Kit.title(_laps, "바퀴 기록")
-	_rows = Kit.column(_laps, 280, 4)
+	_laps_scroll = Kit.list_scroll(_laps, Vector2(Kit.COL_X, 280), Vector2(Kit.COL_W, 800))
+	_laps_box = VBoxContainer.new()
+	_laps_box.custom_minimum_size = Vector2(Kit.COL_W, 0)
+	_laps_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_laps_scroll.add_child(_laps_box)
+	_rows = VBoxContainer.new()
+	_rows.add_theme_constant_override("separation", 4)
+	_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_laps_box.add_child(_rows)
 	_race_cols = HBoxContainer.new()
-	_race_cols.position = Vector2(Kit.COL_X, 280)
 	_race_cols.add_theme_constant_override("separation", 24)
 	_race_cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_race_cols.visible = false
-	_laps.add_child(_race_cols)
+	_laps_box.add_child(_race_cols)
+	var lw := Kit.column(_laps, 1100, 0)
+	_laps_words = Kit.words(["뒤로"])
+	lw.add_child(_laps_words)
+	Kit.word_button(_laps_words, "뒤로").pressed.connect(func(): show_page("result"))
 	_laps_vals = Kit.top_right(_laps, [["차", "who"], ["세게 닿은 것만", "hard"], ["접촉", "n"], ["책임", "fault"], ["스핀", "spins"]])
 
 
@@ -173,13 +188,6 @@ func bind(res: Dictionary, _track: Dictionary = {}) -> void:
 		var btn := _lap_row(r, best, contacts)
 		_rows.add_child(btn)
 		_row_btns.append(btn)
-	var back := Kit.words(["뒤로"])
-	back.name = "BackWords"
-	if _rows.has_node("BackWords"):
-		_rows.get_node("BackWords").queue_free()
-	_rows.add_child(Kit.gap(20))
-	_rows.add_child(back)
-	Kit.word_button(back, "뒤로").pressed.connect(func(): show_page("result"))
 	_laps_vals.hard.text = "%d바퀴" % int((res.get("score_hard_only", {}) as Dictionary).get("best_clean_streak", 0))
 	_laps_vals.n.text = str(contacts.size())
 	_laps_vals.spins.text = str(int(res.get("spins", 0)))           # 스핀(접촉과 따로 셈, 11-29). 옛 결과에는 없음 -> 0
@@ -235,12 +243,6 @@ func _bind_race(res: Dictionary) -> void:
 			_row_btns.append(btn)
 			if _sel_lap == 0 and i == 0:
 				_sel_lap = int(r.n)
-		if i == 0:
-			var back := Kit.words(["뒤로"])
-			back.name = "BackWords"
-			col.add_child(Kit.gap(16))
-			col.add_child(back)
-			Kit.word_button(back, "뒤로").pressed.connect(func(): show_page("result"))
 	_race_vals()
 
 
@@ -274,8 +276,9 @@ func _race_lap_row(ci: int, r: Dictionary, best: Variant, w: float) -> Button:
 		_sel_car = ci
 		_sel_lap = n
 		_race_vals()
+		Kit.set_selected(_row_btns, b)
 		_overlay.queue_redraw())
-	b.mouse_entered.connect(func(): b.grab_focus())
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	return b
 
 
@@ -339,7 +342,7 @@ func _lap_row(r: Dictionary, best: Variant, contacts: Array) -> Button:
 		ex.add_child(s)
 	v.add_child(ex)
 	b.focus_entered.connect(func(): _focus_lap(n))
-	b.mouse_entered.connect(func(): b.grab_focus())
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	return b
 
 
@@ -351,6 +354,8 @@ func _focus_lap(n: int) -> void:
 		if ex:
 			ex.visible = on
 		b.custom_minimum_size.y = 142 if on else 72
+		b.set_meta("selected", on)
+		Kit.refresh_lit(b)
 	_overlay.queue_redraw()
 
 

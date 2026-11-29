@@ -27,7 +27,7 @@ vertical_alignment = 1
 text = "—"
 
 [node name="Prev" type="Button" parent="H"]
-custom_minimum_size = Vector2(44, 0)
+custom_minimum_size = Vector2(56, 0)
 layout_mode = 2
 focus_mode = 0
 theme_type_variation = &"Arrow"
@@ -41,7 +41,7 @@ vertical_alignment = 1
 text = "—"
 
 [node name="Next" type="Button" parent="H"]
-custom_minimum_size = Vector2(44, 0)
+custom_minimum_size = Vector2(56, 0)
 layout_mode = 2
 focus_mode = 0
 theme_type_variation = &"Arrow"

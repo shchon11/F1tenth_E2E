@@ -12,6 +12,8 @@
 ##   옮기기, 오른쪽 끌기·Shift+휠 = 돌리기, 빈 곳 누름 = 새 호스(누를 때마다 점, 첫 점 누름 = 고리로 닫기, Enter·오른쪽 누름 = 끝),
 ##   고른 끝점 + 빈 곳 = 그 끝에서 잇기, Delete = 점(점이 없으면 호스) 지우기, Ctrl+Z·Ctrl+Y = 되돌리기·다시 하기.
 ##   그리는 동안 서버가 닫힘·길이·최소 폭·좁은 곳을 다시 재고(0.2 s 뒤), 손을 멈추면 차가 돌 수 있는 최소 반지름까지(1.2 s 뒤).
+## (12-01 사용성) 왼쪽 값 줄(배치·상자 값·굵기)은 눌러 고른 뒤에만 휠로 바뀐다(ValueRow). 마우스를 올리기만 하면 아무것도
+##   바뀌지 않는다. 저장 안 한 것이 있으면 "뒤로"는 한 번 더 눌러야 나간다(Esc도 같음).
 extends Control
 
 signal back_pressed
@@ -151,7 +153,6 @@ func _build() -> void:
 		b.add_theme_font_size_override("font_size", 52)
 		b.set_meta("tool", t[0])
 		b.pressed.connect(func(): _pick_tool(String(t[0]), true))
-		b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())
 		_tool_box.add_child(b)
 		_tools.append(b)
 	# 방향 뒤집기(11-29 PM: 일부 코스는 주행 방향 근거가 없음): 출발선 옆. 누르면 바로 코스 파일에 반영(서버가 지도 이름에 ~rev)
@@ -165,7 +166,6 @@ func _build() -> void:
 				_hchanged()
 		else:
 			SimLink.request("course_reverse", {"course": String(course.get("id", ""))}))
-	_rev_btn.mouse_entered.connect(func(): _rev_btn.grab_focus())
 	_tool_box.add_child(_rev_btn)
 	_tools.append(_rev_btn)
 	Kit.fit_words(_tools)
@@ -179,7 +179,6 @@ func _build() -> void:
 		r.custom_minimum_size.y = 72
 		r.stepped.connect(_on_box_step)
 		r.typed.connect(_on_box_typed)
-		r.pressed.connect(func(): _on_box_step(String(kv[0]), 1))      # 확인 = 다음 값(SPEC §4-3)
 		_box_box.add_child(r)
 		_rows[kv[0]] = r
 	_hose_box = VBoxContainer.new()
@@ -189,7 +188,6 @@ func _build() -> void:
 	var dr := Kit.value_row("hose_d", "굵기")
 	dr.stepped.connect(func(_k, d): _hose_step_d(d))
 	dr.typed.connect(func(_k, t): _hose_typed_d(t))
-	dr.pressed.connect(func(): _hose_step_d(1))
 	_hose_box.add_child(dr)
 	_hrows["d"] = dr
 	var hlen := Kit.value_row("hose_len", "호스 길이")
@@ -218,7 +216,6 @@ func _build() -> void:
 	col.add_child(_measures)
 	col.add_child(Kit.gap(44))
 	_go = Kit.primary("시험 주행")
-	_go.mouse_entered.connect(func(): _go.grab_focus())
 	_go.pressed.connect(_on_go)
 	col.add_child(_go)
 	col.add_child(Kit.gap(42))
@@ -228,14 +225,14 @@ func _build() -> void:
 	Kit.word_button(_words, "복제").pressed.connect(_on_copy)
 	_del_btn = Kit.word_button(_words, "삭제")
 	_del_btn.pressed.connect(_on_delete)
-	Kit.word_button(_words, "뒤로").pressed.connect(func(): _back())
+	Kit.word_button(_words, "뒤로").pressed.connect(func(): _back_asked())
 	_hwords = Kit.words(["저장", "되돌리기", "다시 하기", "뒤로"])
 	_hwords.visible = false
 	col.add_child(_hwords)
 	Kit.word_button(_hwords, "저장").pressed.connect(func(): _on_save())
 	Kit.word_button(_hwords, "되돌리기").pressed.connect(func(): hose_undo())
 	Kit.word_button(_hwords, "다시 하기").pressed.connect(func(): hose_redo())
-	Kit.word_button(_hwords, "뒤로").pressed.connect(func(): _back())
+	Kit.word_button(_hwords, "뒤로").pressed.connect(func(): _back_asked())
 	_status = Kit.top_right(self, [["상자", "n"], ["좁은 틈", "gap"], ["상태", "state"]])
 	_hstatus = Kit.top_right(self, [["고리", "loop"], ["좁은 곳", "narrow"], ["최소 반지름", "radius"]])
 	(_hstatus.loop.get_meta("box") as Control).get_parent().visible = false
@@ -857,7 +854,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_refresh()
 			focus_default()
 		else:
-			_back()
+			_back_asked()
 		get_viewport().set_input_as_handled()
 	elif ev.is_action_pressed("edit_delete") and sel >= 0:
 		delete_selected()
@@ -970,6 +967,10 @@ func _process(_dt: float) -> void:
 	if _delete_armed > 0.0 and App.elapsed_s() > _delete_armed:
 		_delete_armed = 0.0
 		_del_btn.text = "삭제"
+	if _back_armed > 0.0 and App.elapsed_s() > _back_armed:
+		_back_armed = 0.0
+		for w in [_words, _hwords]:
+			Kit.word_button(w, "뒤로").text = "뒤로"
 	if in_map:
 		var ax := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), -Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
 		if ax.length() > 0.2:
@@ -1579,7 +1580,25 @@ func on_saved_for_go() -> void:
 		test_drive.emit(String(course.id), String(doc.id))
 
 
+## 뒤로(낱말·Esc): 저장 안 한 상자 배치·출발선·호스가 있으면 한 번 더 눌러야 나간다(3 s 안, 낱말 글 = "저장 안 함 · 한 번 더")
+var _back_armed := 0.0
+
+
+func _back_asked() -> void:
+	var unsaved := dirty or start_dirty or (hd != null and hdirty)
+	if not unsaved or (_back_armed > 0.0 and App.elapsed_s() <= _back_armed):
+		_back_armed = 0.0
+		for w in [_words, _hwords]:
+			Kit.word_button(w, "뒤로").text = "뒤로"
+		_back()
+		return
+	_back_armed = App.elapsed_s() + 3.0
+	for w in [_words, _hwords]:
+		Kit.word_button(w, "뒤로").text = "저장 안 함 · 한 번 더"
+
+
 func _back() -> void:
+	_back_armed = 0.0
 	in_map = false
 	_hose_reset()
 	draft = false

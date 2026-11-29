@@ -41,6 +41,10 @@ func _ready() -> void:
 	for c in [menu, setup, live, result_screen, courses, editor, replay, garage, records, new_course, bag_import, train]:
 		(c as Control).theme = Look.theme()
 	Keys.install()
+	# (12-01 사용성) 누를 수 있는 것은 손 모양 커서, 낱말 목록·메뉴 줄은 초점 모양을 따라감(Kit.refresh_lit)
+	for n in $UI.find_children("*", "BaseButton", true, false):
+		_on_node_added(n)
+	get_tree().node_added.connect(_on_node_added)
 	SimLink.connected.connect(_on_connected)
 	SimLink.disconnected.connect(_on_disconnected)
 	SimLink.catalog_received.connect(_on_catalog)
@@ -166,6 +170,7 @@ func _ready() -> void:
 
 
 func show_screen(name: String) -> void:
+	var prev := screen
 	screen = name
 	menu.visible = name == "main"
 	setup.visible = name == "setup"
@@ -200,7 +205,9 @@ func show_screen(name: String) -> void:
 			setup.focus_default()
 		"courses":
 			world.set_camera("overview")
-			courses.bind(SimLink.catalog.get("courses", []), String(setup.pick.course))
+			# 편집·새로 만들기·bag에서 돌아오면 거기 가기 전에 고른 코스 그대로(12-01), 메뉴에서 오면 지금 달리기 코스
+			var keep: String = String(courses.focused_id()) if prev in ["edit", "new", "bag"] else ""
+			courses.bind(SimLink.catalog.get("courses", []), keep if keep != "" else String(setup.pick.course))
 			courses.focus_default()
 		"edit":
 			world.set_camera("plan")
@@ -438,7 +445,76 @@ func _on_error(text: String) -> void:
 		live.show_banner(text)
 
 
-## 초점(흰 띠)은 늘 한 곳에 보이게: 지금 화면 안에 초점이 없으면(빈 곳 클릭·창 전환 등) 그 화면의 마지막/기본 초점으로.
+func _on_node_added(n: Node) -> void:
+	if n is BaseButton:
+		var b := n as BaseButton
+		if b.mouse_default_cursor_shape == Control.CURSOR_ARROW:
+			b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		if b is Button and String((b as Button).theme_type_variation) in ["ListItem", "MenuItem"]:
+			Kit.track_lit(b as Button)
+
+
+## (12-01 사용성) 마우스로 쓰는 중이면(마지막 입력이 마우스) 초점을 억지로 되살리지 않는다: 빈 곳을 눌러 고름을 풀면 풀린 채로.
+## 키보드·게임패드를 다시 쓰면 그 화면의 마지막 초점이 돌아온다(그 첫 방향키는 초점을 보이는 데만 쓴다).
+var _mouse_mode := false
+
+
+func _input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton:
+		var mb := ev as InputEventMouseButton
+		_mouse_mode = true
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_XBUTTON1:
+			# 마우스 뒤로 단추 = Esc(모든 화면의 뒤로·고름 풀기·일시정지가 Esc를 따른다)
+			get_viewport().set_input_as_handled()
+			_send_escape()
+		return
+	if ev is InputEventMouseMotion:
+		if (ev as InputEventMouseMotion).relative.length() > 2.0:
+			_mouse_mode = true
+		return
+	var key_like: bool = (ev is InputEventKey and (ev as InputEventKey).pressed) or (ev is InputEventJoypadButton and (ev as InputEventJoypadButton).pressed) \
+		or (ev is InputEventJoypadMotion and absf((ev as InputEventJoypadMotion).axis_value) > 0.5)
+	if not key_like or not _mouse_mode or ev.has_meta("synthetic"):
+		return
+	_mouse_mode = false
+	if _screen_has_focus() or not _focus_screen():
+		return
+	_keep_focus()
+	# 초점이 없던 화면: 첫 방향키·Enter는 초점을 다시 보이는 데만(엉뚱한 줄로 한 칸 옮기거나 누르지 않게)
+	for a in ["ui_up", "ui_down", "ui_left", "ui_right", "ui_accept", "ui_focus_next", "ui_focus_prev"]:
+		if ev.is_action_pressed(a):
+			get_viewport().set_input_as_handled()
+			return
+
+
+func _send_escape() -> void:
+	for pressed in [true, false]:
+		var k := InputEventKey.new()
+		k.keycode = KEY_ESCAPE
+		k.physical_keycode = KEY_ESCAPE
+		k.pressed = pressed
+		k.set_meta("synthetic", true)
+		Input.parse_input_event(k)
+
+
+## 지금 화면 안에 초점이 있나
+func _screen_has_focus() -> bool:
+	var root := _screen_root()
+	var fo := get_viewport().gui_get_focus_owner()
+	return fo != null and fo.is_visible_in_tree() and (root.is_ancestor_of(fo) or fo == root)
+
+
+## 초점을 되살리는 화면인가(_keep_focus와 같은 조건)
+func _focus_screen() -> bool:
+	if screen == "main":
+		return false
+	if screen in ["live", "replay"] and not (screen == "live" and live.pause_mode() != ""):
+		return false
+	return true
+
+
+## 초점(흰 띠)은 늘 한 곳에 보이게: 지금 화면 안에 초점이 없으면(창 전환 등) 그 화면의 마지막/기본 초점으로. 마우스로 쓰는
+## 중에는 되살리지 않는다(_mouse_mode).
 func _keep_focus() -> void:
 	if screen == "main":                 # 메인 화면은 M1 그대로(PM 11-29 정정)
 		return
@@ -456,6 +532,8 @@ func _keep_focus() -> void:
 	var fo := get_viewport().gui_get_focus_owner()
 	if fo != null and fo.is_visible_in_tree() and (root.is_ancestor_of(fo) or fo == root):
 		_last_focus[screen] = fo
+		return
+	if _mouse_mode:
 		return
 	var last: Control = _last_focus.get(screen)
 	if last != null and is_instance_valid(last) and last.is_visible_in_tree() and last.focus_mode != Control.FOCUS_NONE:
@@ -492,6 +570,8 @@ func _primary() -> Button:
 			return menu.get_node("%Run")
 		"setup":
 			return setup.primary_button()
+		"courses":
+			return courses.primary_button()
 		"edit":
 			return editor.primary_button()
 		"result":
@@ -510,7 +590,7 @@ func _primary() -> Button:
 
 
 func _unhandled_input(ev: InputEvent) -> void:
-	if ev.is_action_pressed("ui_primary") and screen in ["main", "setup", "edit", "result", "garage", "records", "new", "bag", "train"]:
+	if ev.is_action_pressed("ui_primary") and screen in ["main", "setup", "courses", "edit", "result", "garage", "records", "new", "bag", "train"]:
 		var fo := get_viewport().gui_get_focus_owner()
 		if fo is LineEdit:
 			return
@@ -571,13 +651,33 @@ func _run_steps() -> void:
 			e.action = String(s.action)
 			e.pressed = pressed
 			Input.parse_input_event(e)
-	elif s.has("click"):
-		_click(Vector2(float(s.click[0]), float(s.click[1])), MOUSE_BUTTON_LEFT)
-	elif s.has("move"):
-		var mm := InputEventMouseMotion.new()
-		mm.position = Vector2(float(s.move[0]), float(s.move[1]))
-		mm.global_position = mm.position
-		get_viewport().push_input(mm, true)
+	elif s.has("click") or s.has("dclick") or s.has("rclick") or s.has("move") or s.has("wheel") or s.has("mouse_back"):
+		# 마우스 흉내(12-01 사용성): 대상 = [x, y] | "버튼 글" | {"row": 값 줄 열쇠, "part": "next"|"prev"} | {"item": 글}
+		# move = 올리기만, click / dclick(두 번 누름) / rclick, wheel = 칸 수(+ 아래, − 위) + "at": 대상, mouse_back = 뒤로 단추
+		var t: Variant = s.get("click", s.get("dclick", s.get("rclick", s.get("move", s.get("at", s.get("mouse_back", null))))))
+		var p: Variant = _target(t)
+		if p == null:
+			print("TENTH_STEP_MISS ", JSON.stringify(s))
+		elif s.has("move"):
+			_hover(p)
+		elif s.has("wheel"):
+			_hover(p)
+			for k in absi(int(s.wheel)):
+				_mouse(p, MOUSE_BUTTON_WHEEL_DOWN if int(s.wheel) > 0 else MOUSE_BUTTON_WHEEL_UP, true)
+				_mouse(p, MOUSE_BUTTON_WHEEL_DOWN if int(s.wheel) > 0 else MOUSE_BUTTON_WHEEL_UP, false)
+		elif s.has("dclick"):
+			_hover(p)
+			_click(p, MOUSE_BUTTON_LEFT)
+			_mouse(p, MOUSE_BUTTON_LEFT, true, true)
+			_mouse(p, MOUSE_BUTTON_LEFT, false)
+		elif s.has("mouse_back"):
+			_hover(p)
+			_click(p, MOUSE_BUTTON_XBUTTON1)
+		else:
+			_hover(p)
+			_click(p, MOUSE_BUTTON_RIGHT if s.has("rclick") else MOUSE_BUTTON_LEFT)
+	elif s.has("probe"):
+		_probe(String(s.probe))
 	elif s.has("click_rel"):
 		_click(_rel(s.click_rel), MOUSE_BUTTON_LEFT)
 	elif s.has("click_sim"):
@@ -724,10 +824,10 @@ func _screen_root() -> Control:
 		"replay": replay, "garage": garage, "records": records, "new": new_course, "bag": bag_import, "train": train}.get(screen, menu)
 
 
-func _find_button(text: String) -> Button:
+func _find_button(text: String, any_state: bool = false) -> Button:
 	for c in _screen_root().find_children("*", "Button", true, false):
 		var b := c as Button
-		if b.text == text and b.is_visible_in_tree() and not b.disabled:
+		if b.text == text and b.is_visible_in_tree() and (any_state or not b.disabled):
 			return b
 	return null
 
@@ -770,10 +870,90 @@ func _drag(a: Vector2, b: Vector2, button: int) -> void:
 	_mouse(b, button, false)
 
 
-func _mouse(p: Vector2, button: int, pressed: bool) -> void:
+func _mouse(p: Vector2, button: int, pressed: bool, double: bool = false) -> void:
 	var mb := InputEventMouseButton.new()
 	mb.button_index = button
 	mb.pressed = pressed
+	mb.double_click = double
+	mb.factor = 1.0
 	mb.position = p
 	mb.global_position = p
+	if pressed and button == MOUSE_BUTTON_LEFT:
+		mb.button_mask = MOUSE_BUTTON_MASK_LEFT
 	get_viewport().push_input(mb, true)
+
+
+var _mouse_at := Vector2(1300, 600)
+
+
+## 마우스를 그 자리로(움직임 이벤트 한 번): 올려놓은 컨트롤이 바뀐다
+func _hover(p: Vector2) -> void:
+	get_viewport().notification(Viewport.NOTIFICATION_VP_MOUSE_ENTER)
+	var mm := InputEventMouseMotion.new()
+	mm.position = p
+	mm.global_position = p
+	mm.relative = p - _mouse_at
+	_mouse_at = p
+	get_viewport().push_input(mm, true)
+
+
+## 자동 흐름의 마우스 대상 -> 화면 좌표(못 찾으면 null)
+func _target(t: Variant) -> Variant:
+	if t is Array and (t as Array).size() >= 2:
+		return Vector2(float(t[0]), float(t[1]))
+	if t is bool or t == null:
+		return _mouse_at
+	if t is String:
+		var b := _find_button(String(t), true)
+		return _center(b) if b != null else null
+	if t is Dictionary:
+		var d: Dictionary = t
+		if d.has("row"):
+			var r := _find_row(String(d.row))
+			if r == null:
+				return null
+			match String(d.get("part", "")):
+				"next": return _center(r.get_node("H/Next"))
+				"prev": return _center(r.get_node("H/Prev"))
+				"value": return _center(r.get_node("H/Value"))
+			return _center(r) + Vector2(float(d.get("dx", 0.0)), float(d.get("dy", 0.0)))
+		if d.has("item"):
+			var b2 := _find_button(String(d.item), true)
+			return (_center(b2) + Vector2(float(d.get("dx", 0.0)), float(d.get("dy", 0.0)))) if b2 != null else null
+	return null
+
+
+## 자동 흐름 {"probe": 이름표}: 지금 화면·초점·올려놓은 것·고른 값을 로그 한 줄로(마우스 사용성 확인)
+func _probe(tag: String) -> void:
+	var fo := get_viewport().gui_get_focus_owner()
+	var hov := get_viewport().gui_get_hovered_control()
+	var desc := func(c: Control) -> String:
+		if c == null:
+			return ""
+		if c is ValueRow:
+			return "row:" + (c as ValueRow).key
+		if c is Button:
+			return "button:" + (c as Button).text
+		return c.get_class() + ":" + String(c.name)
+	var out := {"tag": tag, "screen": screen, "focus": desc.call(fo), "hover": desc.call(hov)}
+	match screen:
+		"courses":
+			out["course"] = courses.focused_id()
+		"setup":
+			out["pick"] = {"course": setup.pick.course, "driver": setup.pick.driver, "car": setup.pick.car, "rules": setup.pick.rules,
+				"duration_s": setup.pick.duration_s, "boxes": setup.pick.boxes}
+		"garage":
+			out["page"] = garage.page
+			out["pending"] = garage.pending.duplicate()
+			out["scroll"] = garage._scroll.scroll_vertical
+		"records":
+			out["record"] = records.focused
+		"train":
+			out["page"] = train.page
+			out["run"] = train.focused
+	var armed: Array = []
+	for c in _screen_root().find_children("*", "Button", true, false):
+		if c is ValueRow and (c as ValueRow).get("armed") == true:
+			armed.append((c as ValueRow).key)
+	out["armed"] = armed
+	print("TENTH_PROBE ", JSON.stringify(out))

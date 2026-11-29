@@ -98,13 +98,19 @@ static func box(color: Color, border: Color = Color(0, 0, 0, 0), pad_h: int = 36
 	return sb
 
 
+## hover(마우스를 올림, 12-01 사용성): 옅은 띠만 -- 누를 수 있다는 표시. 고름·초점과 헷갈리지 않게 초점 모양(흰 띠)과 다르다.
+## 초점·고른 줄이 마우스 아래에 있을 때의 모양은 Kit.refresh_lit가 초점 모양으로 덮는다.
+const HOVER_BG := Color(0.957, 0.957, 0.945, 0.08)
+
+
 static func _button(th: Theme, t: String, weight: int, size: int, normal: Color, normal_text: Color,
-		focus: Color, focus_text: Color, focus_border: Color = Color(0, 0, 0, 0), pad_h: int = 36) -> void:
+		focus: Color, focus_text: Color, focus_border: Color = Color(0, 0, 0, 0), pad_h: int = 36,
+		hover: Variant = null, hover_text: Variant = null) -> void:
 	var none := Color(0, 0, 0, 0)
 	if t != "Button":
 		th.set_type_variation(t, "Button")
 	th.set_stylebox("normal", t, box(normal, none, pad_h))
-	th.set_stylebox("hover", t, box(focus, focus_border, pad_h))
+	th.set_stylebox("hover", t, box(hover if hover != null else HOVER_BG, none, pad_h))
 	th.set_stylebox("pressed", t, box(focus, focus_border, pad_h))
 	th.set_stylebox("hover_pressed", t, box(focus, focus_border, pad_h))
 	th.set_stylebox("focus", t, box(focus, focus_border, pad_h))
@@ -112,8 +118,9 @@ static func _button(th: Theme, t: String, weight: int, size: int, normal: Color,
 	th.set_font("font", t, font(weight))
 	th.set_font_size("font_size", t, size)
 	th.set_color("font_color", t, normal_text)
-	for k in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+	for k in ["font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		th.set_color(k, t, focus_text)
+	th.set_color("font_hover_color", t, hover_text if hover_text != null else WHITE)
 	th.set_color("font_disabled_color", t, FAINT)
 
 
@@ -136,8 +143,9 @@ static func theme() -> Theme:
 	# 값 줄: 초점 = 밝은 띠 + 흰 테
 	_button(th, "Row", 600, 28, none, DIM, Color(WHITE, 0.16), WHITE, WHITE)
 	# 주 행동(출발): 늘 흰색으로 채운 가장 큰 버튼
-	_button(th, "Primary", 800, 44, WHITE, INK, WHITE, INK, INK)
+	_button(th, "Primary", 800, 44, WHITE, INK, WHITE, INK, INK, 36, WHITE, INK)
 	th.set_stylebox("focus", "Primary", box(WHITE, Color(INK, 0.7), 36, 12, 3))
+	th.set_stylebox("hover", "Primary", box(Color(0.90, 0.90, 0.89), Color(0, 0, 0, 0), 36, 12, 3))
 	# 비활성 주 버튼(SPEC §3): 채움 없이 t4 테 3px + t4 글(흰 채움 위 흐린 글은 보이지 않았다 -- M5 "띄우기")
 	th.set_stylebox("disabled", "Primary", box(Color(0, 0, 0, 0), FAINT, 36, 12, 3))
 	# 낱말 버튼(뒤로·설정·나가기 같은 덜 중요한 것): 초점 = 흰 글 + 아래 3px 줄(SPEC §3)
@@ -155,14 +163,19 @@ static func theme() -> Theme:
 	plain.content_margin_bottom = 6
 	th.set_stylebox("normal", "Word", plain)
 	th.set_stylebox("disabled", "Word", plain)
-	for k in ["hover", "pressed", "hover_pressed", "focus"]:
+	for k in ["pressed", "hover_pressed", "focus"]:
 		th.set_stylebox(k, "Word", under)
+	var faint_under := under.duplicate() as StyleBoxFlat
+	faint_under.border_color = Color(WHITE, 0.30)
+	faint_under.border_width_bottom = 2
+	th.set_stylebox("hover", "Word", faint_under)
+	th.set_color("font_hover_color", "Word", Color(WHITE, 0.85))
 	th.set_color("font_disabled_color", "Word", Color(WHITE, 0.30))
 	# 낱말 목록 L(코스 목록·일시정지 메뉴): 초점 = 흰 띠
 	_button(th, "ListItem", 700, 62, none, DIM, WHITE, INK)
 	th.set_color("font_disabled_color", "ListItem", Color(WHITE, 0.30))
 	# 줄 안의 화살표
-	_button(th, "Arrow", 700, 30, none, WHITE, Color(WHITE, 0.12), WHITE, none, 12)
+	_button(th, "Arrow", 700, 30, none, WHITE, Color(WHITE, 0.12), WHITE, none, 12, Color(WHITE, 0.18), WHITE)
 	_button(th, "Button", 600, 28, none, DIM, Color(WHITE, 0.12), WHITE)
 	_theme = th
 	return th

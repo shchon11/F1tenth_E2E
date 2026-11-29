@@ -5,6 +5,8 @@
 ## 센서 갈래: 장면 바닥에 LiDAR 시야가 그려지고 장착 위치·높이·기울기·방향·시야·거리를 바꾸면 따라 움직인다. 마지막 줄
 ## "달릴 수 있는 드라이버" = 바꾼 센서로 고를 수 있는 드라이버 수(서버의 호환 검사, 저장 전에도).
 ## 자료(값·형식·출처)는 서버가 보낸다(car 메시지). 이 화면은 화면 단위의 숫자만 바꾸고 SI로 되돌려 보낸다.
+## (12-01 사용성) 값 줄은 눌러 고른 뒤에만 휠·끌기로 바뀐다(고르지 않은 줄 위의 휠 = 목록 굴리기, ListScroll). 저장하면 주 버튼
+## 자리에 "저장함"이 잠깐 남는다. 저장 안 한 값이 있으면 "뒤로"(첫 화면)는 한 번 더 눌러야 나간다(바꾼 값을 잃지 않게).
 extends Control
 
 signal back_pressed
@@ -31,7 +33,10 @@ var _list_words: MarginContainer
 var _del_btn: Button
 var _delete_armed := 0.0
 var _parts: Dictionary = {}
-var _scroll: ScrollContainer
+var _scroll: ListScroll
+var _saved_until := 0.0
+var _back_armed := 0.0
+var _back_btn: Button
 var _rows_box: VBoxContainer
 var _rows: Dictionary = {}           # key -> ValueRow
 var _save_btn: Button
@@ -81,7 +86,6 @@ func _build() -> void:
 	var col := Kit.column(_list, 260, 0)
 	_car_row = Kit.value_row("car", "차")
 	_car_row.stepped.connect(func(_k, d): _cycle_car(d))
-	_car_row.pressed.connect(func(): _cycle_car(1))
 	col.add_child(_car_row)
 	col.add_child(Kit.gap(14))
 	for b in BRANCHES:
@@ -89,7 +93,6 @@ func _build() -> void:
 		w.add_theme_font_size_override("font_size", 52)
 		w.set_meta("id", String(b[0]))
 		w.pressed.connect(func(): open_branch(String(b[0])))
-		w.mouse_entered.connect(func(): w.grab_focus())
 		col.add_child(w)
 		_branch_btns.append(w)
 	Kit.fit_words(_branch_btns)
@@ -99,7 +102,8 @@ func _build() -> void:
 	_del_btn = Kit.word_button(_list_words, "삭제")
 	Kit.word_button(_list_words, "복제").pressed.connect(func(): SimLink.request("car_copy", {"id": String(car.get("id", ""))}))
 	_del_btn.pressed.connect(_on_delete)
-	Kit.word_button(_list_words, "뒤로").pressed.connect(func(): back_pressed.emit())
+	_back_btn = Kit.word_button(_list_words, "뒤로")
+	_back_btn.pressed.connect(_leave)
 	_parts = Kit.top_right(_list, [["섀시", "chassis"], ["LiDAR", "lidar"], ["컴퓨터", "compute"]])
 	# 갈래
 	_branch = Control.new()
@@ -107,14 +111,7 @@ func _build() -> void:
 	_branch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_branch.visible = false
 	add_child(_branch)
-	_scroll = ScrollContainer.new()
-	_scroll.position = Vector2(Kit.COL_X, 270)
-	_scroll.size = Vector2(Kit.COL_W, 720)
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	_scroll.follow_focus = true
-	_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	_branch.add_child(_scroll)
+	_scroll = Kit.list_scroll(_branch, Vector2(Kit.COL_X, 270), Vector2(Kit.COL_W, 720))
 	_rows_box = VBoxContainer.new()
 	_rows_box.add_theme_constant_override("separation", 6)
 	_rows_box.custom_minimum_size = Vector2(Kit.COL_W, 0)
@@ -123,7 +120,6 @@ func _build() -> void:
 	var bcol := Kit.column(_branch, 1000, 0)
 	bcol.name = "BCol"
 	_save_btn = Kit.primary("저장")
-	_save_btn.mouse_entered.connect(func(): _save_btn.grab_focus())
 	_save_btn.pressed.connect(_on_save)
 	bcol.add_child(_save_btn)
 	bcol.add_child(Kit.gap(34))
@@ -157,6 +153,7 @@ func _on_data(kind: String, m: Dictionary) -> void:
 			scan_preview = _scan_of(m)
 			if bool(m.get("saved", false)):
 				pending.clear()
+				_saved_until = App.elapsed_s() + 2.0          # 주 버튼 자리에 "저장함"을 잠깐
 			_refresh_list()
 			if page != "list":
 				_build_rows()
@@ -241,6 +238,29 @@ func _cycle_car(d: int) -> void:
 	SimLink.request("car_get", {"id": String(cars[i].id)})
 
 
+## 첫 화면의 뒤로: 저장 안 한 값이 있으면 한 번 더 눌러야 나간다(3 s 안). 버튼 글 = "저장 안 함 · 한 번 더"
+func _leave() -> void:
+	if pending.is_empty() or (_back_armed > 0.0 and App.elapsed_s() <= _back_armed):
+		_back_armed = 0.0
+		_back_btn.text = "뒤로"
+		back_pressed.emit()
+		return
+	_back_armed = App.elapsed_s() + 3.0
+	_back_btn.text = "저장 안 함 · 한 번 더"
+
+
+func _process(_dt: float) -> void:
+	if not visible:
+		return
+	if _back_armed > 0.0 and App.elapsed_s() > _back_armed:
+		_back_armed = 0.0
+		_back_btn.text = "뒤로"
+	if _saved_until > 0.0 and App.elapsed_s() >= _saved_until:
+		_saved_until = 0.0
+		if page != "list":
+			_refresh_rows()
+
+
 func _on_delete() -> void:
 	if bool(car.get("builtin", true)):
 		return
@@ -293,7 +313,6 @@ func _build_rows() -> void:
 	for r in _branch_rows():
 		var row := Kit.value_row(String(r.key), String(r.label))
 		row.stepped.connect(func(k, d): step(k, d))
-		row.pressed.connect(func(): step(String(r.key), 1))
 		row.typed.connect(func(k, t): typed(k, t))
 		_rows_box.add_child(row)
 		_rows[String(r.key)] = row
@@ -317,8 +336,10 @@ func _refresh_rows() -> void:
 		row.set_detail(_detail_of(r))
 	_refresh_compat_row()
 	var dirty := not pending.is_empty()
-	_save_btn.visible = dirty
-	_save_btn.text = "저장" if not bool(car.get("builtin", true)) else "새 차로 저장"
+	var just_saved := not dirty and App.elapsed_s() < _saved_until
+	_save_btn.visible = dirty or just_saved
+	_save_btn.disabled = just_saved
+	_save_btn.text = "저장함" if just_saved else ("저장" if not bool(car.get("builtin", true)) else "새 차로 저장")
 	Kit.word_button(_branch_words, "다른 이름으로 저장").disabled = false
 	_refresh_list()
 	_layout_branch()
@@ -651,5 +672,5 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if page != "list":
 			show_list()
 		else:
-			back_pressed.emit()
+			_leave()
 		get_viewport().set_input_as_handled()

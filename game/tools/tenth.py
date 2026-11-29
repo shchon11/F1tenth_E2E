@@ -231,7 +231,7 @@ def free_gb() -> float:
 def primary_corner():
     """주 모니터 오른쪽 아래 구석(8×8 창의 대부분이 화면 밖에 걸치도록)."""
     try:
-        out = subprocess.run(["xrandr", "--current"], capture_output=True, text=True, timeout=5).stdout
+        out = subprocess.run(["xrandr", "--current"], capture_output=True, text=True, timeout=5, env=godot_env()).stdout
         m = re.search(r" connected primary (\d+)x(\d+)\+(\d+)\+(\d+)", out)
         if m:
             w, h, x, y = map(int, m.groups())

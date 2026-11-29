@@ -5,6 +5,8 @@
 ## 층 다섯(일시정지 → 표시, 또는 숫자 키 1~5; 고른 것은 Prefs에 남아 다음 실행에도 유지):
 ##   미니맵(오른쪽 위) · LiDAR(장면) · 드라이버 궤적(장면) · 조향·가감속(속도 양옆) · 바퀴 기록(점수 아래, 지금 연속 포함)
 ## 상자가 치워지면 가운데에 "상자 치움" 2 s. 일시정지: 전체 막 + HUD 38 % + 낱말 목록(계속·다시 달리기·표시·설정·나가기).
+## (12-01 사용성) 마우스만으로: 오른쪽 누름 = 일시정지·계속(Esc와 같음), 마우스 뒤로 단추 = Esc. 일시정지 메뉴 줄은 마우스를
+## 올리기만 하면 그대로(옅은 띠), 누르면 그 일. 표시 줄은 누르면 켜고 끔.
 ## 배치는 이 스크립트가 Kit으로 만든다(장면 파일은 뿌리 하나).
 ## 본선(M7-A, 세션 format head_to_head): 왼쪽 위가 간격(내 차 기준 경주 거리 차, + = 앞섬) + 두 차의 표
 ## (바퀴 n/M · 이번 랩 · 직전 · 최고). 속도·조향 게이지는 카메라가 따라가는 차(focus). 바퀴 기록 층은 두 차의 바퀴를 한 목록에.
@@ -232,7 +234,6 @@ func _build() -> void:
 		wb.set_meta("id", it[0])
 		wb.disabled = it[0] == "settings"
 		wb.pressed.connect(func(): _menu_pick(String(it[0])))
-		wb.mouse_entered.connect(func(): if not wb.disabled: wb.grab_focus())
 		mc.add_child(wb)
 		_menu_items.append(wb)
 	Kit.fit_words(_menu_items)
@@ -258,12 +259,14 @@ func _build() -> void:
 	var lc := Kit.column(_layers_screen, Kit.CONTENT_Y, 6)
 	for kv in LAYERS:
 		var r := Kit.value_row(kv[0], kv[1])
+		r.click_acts = true                       # 켜고 끄는 줄: 누르면 바로
 		r.stepped.connect(func(k, _d): set_layer(k, not bool(layers[k])))
 		r.pressed.connect(func(): set_layer(String(kv[0]), not bool(layers[kv[0]])))
 		lc.add_child(r)
 		_layer_rows[kv[0]] = r
 	# BEV 방위(11-29): 지도 고정(기본) / 차 기준(차가 늘 위를 보고 세상이 돎). 값은 Prefs에 남는다
 	var br := Kit.value_row("bev_heading", "BEV 방위")
+	br.click_acts = true
 	br.stepped.connect(func(_k, _d): set_bev_heading("car" if bev_heading == "map" else "map"))
 	br.pressed.connect(func(): set_bev_heading("car" if bev_heading == "map" else "map"))
 	lc.add_child(br)
@@ -674,17 +677,20 @@ func cycle_speed(d: int) -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if not visible or not input_enabled:
 		return
+	# 마우스 오른쪽 누름 = Esc와 같음(달리는 중 = 일시정지, 메뉴 = 계속, 표시 = 메뉴로)
+	var rclick: bool = ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and \
+		(ev as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT
 	if _pause_mode == "layers":
-		if ev.is_action_pressed("ui_cancel"):
+		if ev.is_action_pressed("ui_cancel") or rclick:
 			_show_pause("menu")
 			get_viewport().set_input_as_handled()
 		return
 	if _pause_mode == "menu":
-		if ev.is_action_pressed("ui_cancel") or ev.is_action_pressed("race_toggle"):
+		if ev.is_action_pressed("ui_cancel") or ev.is_action_pressed("race_toggle") or rclick:
 			toggle_pause()
 			get_viewport().set_input_as_handled()
 		return
-	if ev.is_action_pressed("race_toggle") or ev.is_action_pressed("race_end") or ev.is_action_pressed("ui_cancel"):
+	if ev.is_action_pressed("race_toggle") or ev.is_action_pressed("race_end") or ev.is_action_pressed("ui_cancel") or rclick:
 		toggle_pause()
 	elif ev.is_action_pressed("race_reset"):
 		restart()

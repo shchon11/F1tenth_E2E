@@ -5,6 +5,8 @@
 ##   오른쪽 위 "bag" + 파일 이름. 장면 = 바닥에 놓인 정리한 스캔 지도 + 녹화한 차(출발 자리).
 ## 저장: 코스(저장 | 저장 안 함) · 차(새 차 | 고른 차에 덮어쓰기 | 저장 안 함) · 장소 값(코스에 붙임 | 붙이지 않음).
 ##   덮어쓰기는 바뀌는 값을 먼저 보여 주고 한 번 더 눌러야 한다. 이름은 제목 자리에서 받는다(코스 → 차 차례).
+## (12-01 사용성) 값 줄은 눌러 고른 뒤에만 휠로 바뀐다. "bag" 줄의 경로 입력 = 두 번 누름·Enter(한 번 누름은 고르기).
+##   결과·못 잰 것 목록은 ListScroll(휠로 굴림, 오른쪽 가는 막대). 마우스를 올리기만 하면 아무것도 바뀌지 않는다.
 extends Control
 
 signal back_pressed
@@ -35,7 +37,7 @@ var _run: Control
 var _run_rows := {}
 var _res: Control
 var _res_box: VBoxContainer
-var _res_scroll: ScrollContainer
+var _res_scroll: ListScroll
 var _save_btn: Button
 var _res_words: MarginContainer
 var _miss: Control
@@ -112,7 +114,6 @@ func _build() -> void:
 	pc.add_child(_path_edit)
 	pc.add_child(Kit.gap(44))
 	_start_btn = Kit.primary("가져오기")
-	_start_btn.mouse_entered.connect(func(): _start_btn.grab_focus())
 	_start_btn.pressed.connect(_on_start)
 	pc.add_child(_start_btn)
 	pc.add_child(Kit.gap(42))
@@ -137,14 +138,7 @@ func _build() -> void:
 	_run_rows["words"] = rw
 	# 결과(목업 15)
 	_res = _page_root()
-	_res_scroll = ScrollContainer.new()
-	_res_scroll.position = Vector2(Kit.COL_X, 262)
-	_res_scroll.size = Vector2(Kit.COL_W, 560)
-	_res_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_res_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	_res_scroll.follow_focus = true
-	_res_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	_res.add_child(_res_scroll)
+	_res_scroll = Kit.list_scroll(_res, Vector2(Kit.COL_X, 262), Vector2(Kit.COL_W, 560))
 	_res_box = VBoxContainer.new()
 	_res_box.add_theme_constant_override("separation", 6)
 	_res_box.custom_minimum_size = Vector2(Kit.COL_W, 0)
@@ -152,7 +146,6 @@ func _build() -> void:
 	_res_scroll.add_child(_res_box)
 	var resc := Kit.column(_res, 852, 0)
 	_save_btn = Kit.primary("저장")
-	_save_btn.mouse_entered.connect(func(): _save_btn.grab_focus())
 	_save_btn.pressed.connect(func(): show_page("save"))
 	resc.add_child(_save_btn)
 	resc.add_child(Kit.gap(42))
@@ -162,14 +155,7 @@ func _build() -> void:
 	Kit.word_button(_res_words, "뒤로").pressed.connect(func(): show_page("pick"))
 	# 못 잰 것
 	_miss = _page_root()
-	var msc := ScrollContainer.new()
-	msc.position = Vector2(Kit.COL_X, 262)
-	msc.size = Vector2(Kit.COL_W + 300, 700)
-	msc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	msc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	msc.follow_focus = true
-	msc.mouse_filter = Control.MOUSE_FILTER_PASS
-	_miss.add_child(msc)
+	var msc := Kit.list_scroll(_miss, Vector2(Kit.COL_X, 262), Vector2(Kit.COL_W + 300, 700))
 	_miss_box = VBoxContainer.new()
 	_miss_box.add_theme_constant_override("separation", 2)
 	_miss_box.custom_minimum_size = Vector2(Kit.COL_W, 0)
@@ -185,7 +171,6 @@ func _build() -> void:
 	for kv in [["course", "코스"], ["car", "차"], ["place", "장소 값"]]:
 		var r := Kit.value_row(kv[0], kv[1])
 		r.stepped.connect(_on_save_step)
-		r.pressed.connect(func(): _on_save_step(String(kv[0]), 1))
 		sc.add_child(r)
 		_save_rows[kv[0]] = r
 	_diff_box = VBoxContainer.new()
@@ -194,7 +179,6 @@ func _build() -> void:
 	sc.add_child(_diff_box)
 	sc.add_child(Kit.gap(44))
 	_save_go = Kit.primary("저장")
-	_save_go.mouse_entered.connect(func(): _save_go.grab_focus())
 	_save_go.pressed.connect(_on_save)
 	sc.add_child(_save_go)
 	sc.add_child(Kit.gap(42))
@@ -384,7 +368,6 @@ func _row(r: Dictionary) -> ValueRow:
 	for p in r.get("detail", []):
 		det.append([String(p[0]), String(p[1])])
 	v.set_detail(det)
-	v.mouse_entered.connect(func(): v.grab_focus())
 	return v
 
 
@@ -476,7 +459,7 @@ func _miss_item(name: String, why: String) -> Button:
 		b.custom_minimum_size.y = 64 + (w.get_line_count() * 30 + 6 if on else 0)
 	b.focus_entered.connect(sync)
 	b.focus_exited.connect(sync)
-	b.mouse_entered.connect(func(): b.grab_focus())
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	return b
 
 

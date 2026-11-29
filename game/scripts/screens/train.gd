@@ -2,6 +2,9 @@
 ## 달려 보기. "새 훈련"은 코스·구성·이어 받을 체크포인트·어디서를 골라 띄울 명령을 만든다(이번 단계는 띄우지 않음).
 ## 실행은 실제 이름 그대로, 드라이버 이름 = 실행 이름 u번호(서버가 정함). 원격(ACE)이 닿지 않으면 묶음 이름표 옆에 "닿지 않음"만
 ## 두고 마지막으로 읽은 값을 보인다. 글은 이름표와 값뿐.
+## (12-01 사용성) 목록: 한 번 누름 = 고르기(오른쪽 위 값·장면), 두 번 누름·Enter = 실행 하나 열기. 마우스를 올리기만 하면 아무것도
+## 바뀌지 않는다. 목록·코스 고르기 = ListScroll(휠로 굴림, 오른쪽 가는 막대). 보기(글자 없음): 왼쪽 누름 = 다음 차, 오른쪽 누름 =
+## 카메라, 휠 = 코스, 마우스 뒤로 단추·Esc = 돌아감.
 extends Control
 
 signal back_pressed
@@ -34,7 +37,7 @@ var cmd: Dictionary = {}
 var _built := false
 var _title: Label
 var _pages := {}
-var _scroll: ScrollContainer
+var _scroll: ListScroll
 var _list: VBoxContainer
 var _btns: Array = []
 var _empty: Label
@@ -53,6 +56,8 @@ var _cmd_label: Label
 var _cmd_name: Label
 var _new_vals := {}
 var _course_rows: VBoxContainer
+var _course_scroll: ListScroll
+var _watch_input: Control
 var _edit: LineEdit
 var _editing := ""
 # 학습 중인 차 전부 보기(M5-D): 글자 없는 전체 화면. 좌우 = 대표 차 바꾸기, 위아래 = 코스(여러 지도 학습), Esc = 돌아감
@@ -112,14 +117,7 @@ func _build() -> void:
 	_title = Kit.title(self, "훈련")
 	# --- 목록(16)
 	var pl := _page("list")
-	_scroll = ScrollContainer.new()
-	_scroll.position = Vector2(Kit.COL_X, 270)
-	_scroll.size = Vector2(Kit.COL_W, ROW_H * WINDOW_ROWS)
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	_scroll.follow_focus = true
-	_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	pl.add_child(_scroll)
+	_scroll = Kit.list_scroll(pl, Vector2(Kit.COL_X, 270), Vector2(Kit.COL_W, ROW_H * WINDOW_ROWS))
 	_list = VBoxContainer.new()
 	_list.add_theme_constant_override("separation", 0)
 	_list.custom_minimum_size = Vector2(Kit.COL_W, 0)
@@ -159,10 +157,8 @@ func _build() -> void:
 		rc.add_child(r)
 		_run_rows[kv[0]] = r
 	_run_rows.ck.stepped.connect(func(_k, d): _step_ck(d))
-	_run_rows.ck.pressed.connect(func(): _step_ck(1))
 	rc.add_child(Kit.gap(38))
 	_go = Kit.primary("달려 보기")
-	_go.mouse_entered.connect(func(): if not _go.disabled: _go.grab_focus())
 	_go.pressed.connect(_on_go)
 	rc.add_child(_go)
 	rc.add_child(Kit.gap(42))
@@ -193,8 +189,13 @@ func _build() -> void:
 	_table.add_theme_constant_override("v_separation", 10)
 	_table.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ps.add_child(_table)
-	# --- 보기(글자 없음)
-	_page("watch")
+	# --- 보기(글자 없음). 마우스: 왼쪽 누름 = 다음 차, 오른쪽 누름 = 카메라, 휠 = 코스(키보드의 좌우·C·위아래와 같음)
+	var pw := _page("watch")
+	_watch_input = Control.new()
+	_watch_input.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_watch_input.mouse_filter = Control.MOUSE_FILTER_STOP
+	_watch_input.gui_input.connect(_watch_mouse)
+	pw.add_child(_watch_input)
 	# --- 새 훈련
 	var pn := _page("new")
 	var nc := Kit.column(pn, 270, 6)
@@ -204,7 +205,9 @@ func _build() -> void:
 		nc.add_child(r)
 		_new_rows[kv[0]] = r
 		r.stepped.connect(func(k, d): _new_step(k, d))
-		r.pressed.connect(func(): _new_press(String(kv[0])))
+		if kv[0] in ["name", "question", "courses"]:
+			r.click_acts = true                    # 글 입력 줄·코스 고르기: 누르면 바로 입력 창 / 코스 고르기
+			r.pressed.connect(func(): _new_press(String(kv[0])))
 	nc.add_child(Kit.gap(38))
 	_launch = Kit.primary("띄우기")
 	_launch.disabled = true                     # 이번 단계: 명령만 만든다(학습을 띄우는 권한·진행 중인 실행 보호)
@@ -230,7 +233,16 @@ func _build() -> void:
 	pn.add_child(_cmd_label)
 	# --- 새 훈련: 코스 고르기
 	var pc := _page("new_courses")
-	_course_rows = Kit.column(pc, 250, 2)
+	_course_scroll = Kit.list_scroll(pc, Vector2(Kit.COL_X, 250), Vector2(Kit.COL_W, 816))
+	var cbw := Kit.column(pc, 1100, 0)
+	var cb_words := Kit.words(["뒤로"])                # 마우스만으로도 돌아가게(Esc와 같음)
+	cbw.add_child(cb_words)
+	Kit.word_button(cb_words, "뒤로").pressed.connect(func(): _back())
+	_course_rows = VBoxContainer.new()
+	_course_rows.add_theme_constant_override("separation", 2)
+	_course_rows.custom_minimum_size = Vector2(Kit.COL_W, 0)
+	_course_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_course_scroll.add_child(_course_rows)
 	_edit = LineEdit.new()
 	_edit.position = Vector2(Kit.TEXT_X - 12, Kit.TITLE_Y)
 	_edit.size = Vector2(1500, 90)
@@ -381,6 +393,7 @@ func _rebuild() -> void:
 	if target != null and is_visible_in_tree() and page == "list":
 		target.grab_focus()
 		_focus_row(target)
+	_mark()
 	_keep_scroll(sv, target)
 
 
@@ -443,12 +456,11 @@ func _fold_row(src: String, trial: Array) -> Button:
 	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	u.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	b.add_child(u)
-	b.focus_entered.connect(func():
-		u.add_theme_color_override("font_color", Look.INK)
-		_on_fold_focus(src))
-	b.focus_exited.connect(func(): u.add_theme_color_override("font_color", Look.DIM))
-	b.mouse_entered.connect(func(): b.grab_focus())
-	b.pressed.connect(func(): toggle_fold(src))
+	b.focus_entered.connect(func(): _on_fold_focus(src))
+	b.set_meta("upd", u)
+	b.set_meta("upd_color", Look.DIM)
+	b.focus_exited.connect(func(): _paint_upd(b))
+	b.pressed.connect(func(): toggle_fold(src))     # 접은 줄: 누르면 펼침·접음(누름 = 그 일)
 	return b
 
 
@@ -460,6 +472,7 @@ func toggle_fold(src: String) -> void:
 
 func _on_fold_focus(src: String) -> void:
 	focused = {"source": src, "name": "", "fold": true}
+	_mark()
 	for k in _vals:
 		(_vals[k] as Label).text = "—"
 
@@ -483,13 +496,32 @@ func _row(src: String, r: Dictionary) -> Button:
 	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	u.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	b.add_child(u)
-	b.focus_entered.connect(func():
-		u.add_theme_color_override("font_color", Look.INK)
-		_on_focus(src, String(r.name)))
-	b.focus_exited.connect(func(): u.add_theme_color_override("font_color", Color(Look.WHITE, 0.30) if done else Look.DIM))
-	b.mouse_entered.connect(func(): b.grab_focus())
-	b.pressed.connect(func(): _open_run(src, String(r.name)))
+	b.focus_entered.connect(func(): _on_focus(src, String(r.name)))
+	b.set_meta("upd", u)
+	b.set_meta("upd_color", Color(Look.WHITE, 0.30) if done else Look.DIM)
+	b.focus_exited.connect(func(): _paint_upd(b))
+	Kit.pickable(b, func(): _open_run(src, String(r.name)), func(): _on_focus(src, String(r.name)))
 	return b
+
+
+## 고른 줄만 흰 띠(초점이 보조 낱말로 가도 남음). 오른쪽 숫자 글 색도 띠에 맞춤
+func _mark() -> void:
+	var chosen: Button = null
+	for b in _btns:
+		if is_instance_valid(b) and _is_focused(b, focused):
+			chosen = b
+	Kit.set_selected(_btns, chosen)
+	for b in _btns:
+		if is_instance_valid(b):
+			_paint_upd(b)
+
+
+func _paint_upd(b: Button) -> void:
+	var u: Label = b.get_meta("upd", null)
+	if u == null:
+		return
+	var lit := bool(b.get_meta("selected", false))        # 고른 줄 = 흰 띠(마우스로 얻은 초점은 띠를 그리지 않음)
+	u.add_theme_color_override("font_color", Look.INK if lit else (b.get_meta("upd_color") as Color))
 
 
 func _find(src: String, name: String) -> Dictionary:
@@ -503,6 +535,7 @@ func _find(src: String, name: String) -> Dictionary:
 
 func _on_focus(src: String, name: String) -> void:
 	focused = {"source": src, "name": name}
+	_mark()
 	var r := _find(src, name)
 	var names: Array = r.get("course_names", [])
 	_vals.course.text = (String(names[0]) if names.size() == 1 else ("%d개" % names.size())) if not names.is_empty() else "—"
@@ -887,6 +920,7 @@ func _open_courses() -> void:
 			fs -= 1
 		nl.add_theme_font_size_override("font_size", fs)
 		(r.get_node("H/Value") as Label).add_theme_font_size_override("font_size", 28)
+		r.click_acts = true                          # 켜고 끄는 줄: 누르면 넣음 / 뺌
 		r.stepped.connect(func(key, _d): _toggle_course(key, r))
 		r.pressed.connect(func(): _toggle_course(String(c.id), r))
 		_course_rows.add_child(r)
@@ -1074,6 +1108,24 @@ func _step_rep(d: int) -> void:
 	_rep_cur = {}
 	_rep_boxes_key = ""
 	_send_watch()
+
+
+## 보기의 마우스(글자 없는 화면): 왼쪽 누름 = 다음 차, 오른쪽 누름 = 카메라(전체 <-> 따라가기), 휠 = 코스
+func _watch_mouse(ev: InputEvent) -> void:
+	if page != "watch" or not (ev is InputEventMouseButton) or not (ev as InputEventMouseButton).pressed:
+		return
+	match (ev as InputEventMouseButton).button_index:
+		MOUSE_BUTTON_LEFT:
+			_step_rep(1)
+		MOUSE_BUTTON_RIGHT:
+			set_watch_camera("follow" if watch_cam == "full" else "full")
+		MOUSE_BUTTON_WHEEL_UP:
+			_step_course(-1)
+		MOUSE_BUTTON_WHEEL_DOWN:
+			_step_course(1)
+		_:
+			return
+	_watch_input.accept_event()
 
 
 func _step_course(d: int) -> void:

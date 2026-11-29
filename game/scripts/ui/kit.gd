@@ -84,7 +84,109 @@ static func word(text: String, height: float = 108.0) -> Button:
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(330, height)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	track_lit(b)
 	return b
+
+
+# ------------------------------------------------------------------ 마우스 사용성(12-01)
+# 원칙: 마우스를 올리기만 하면 아무것도 바뀌지 않는다(옅은 띠만, 테마의 hover). 목록 줄은 한 번 누름 = 고르기, 두 번 누름·
+# Enter·주 버튼 = 그 줄의 일. 고른 줄은 초점이 다른 곳(보조 낱말 등)으로 가도 흰 띠로 남는다(set_selected).
+
+## 목록 줄(고르기 줄): 한 번 누름 = select(고르기) + 초점, 두 번 누름 = activate, Enter = activate(Button.pressed).
+## 키보드로 초점이 오면 줄의 focus_entered가 고른다(화면 쪽에서 잇는다). 마우스 누름은 Button이 받지 않게 먹는다(한 번 눌러
+## 화면이 바뀌지 않게).
+static func pickable(b: Button, activate: Callable, select: Callable = Callable()) -> void:
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			var mb := ev as InputEventMouseButton
+			if mb.pressed:
+				if mb.double_click:
+					activate.call()
+				else:
+					if select.is_valid():
+						select.call()
+					if not b.has_focus() and b.focus_mode != Control.FOCUS_NONE and b.is_inside_tree():
+						b.grab_focus()
+			b.accept_event())
+	b.pressed.connect(func(): activate.call())
+
+
+## 고른 줄 표시: buttons 가운데 chosen만 흰 띠(초점이 없어도). chosen = null이면 모두 끔
+static func set_selected(buttons: Array, chosen: Variant) -> void:
+	for x in buttons:
+		if not is_instance_valid(x):
+			continue
+		var b := x as Button
+		b.set_meta("selected", b == chosen)
+		refresh_lit(b)
+
+
+## 흰 띠(초점 모양)를 그릴 줄을 따라간다: 초점이 들고 날 때 다시 칠함
+static func track_lit(b: Button) -> void:
+	if b.has_meta("lit_tracked"):
+		return
+	b.set_meta("lit_tracked", true)
+	b.focus_entered.connect(func(): refresh_lit(b))
+	b.focus_exited.connect(func(): refresh_lit(b))
+
+
+## 낱말 목록·메뉴 줄(ListItem·MenuItem)의 초점 모양은 흰 띠 + 먹색 글이다. Godot는 마우스가 올라간 줄의 글 색을 hover 색으로
+## 그리므로(초점이 있어도) 초점·고른 줄은 hover 모양도 흰 띠 + 먹색으로 덮는다. 고른 줄은 초점과 상관없이 흰 띠.
+## "Row" 줄(기록·바퀴 기록)은 고른 줄의 보통 모양을 초점 띠(밝은 띠 + 흰 테)로.
+static func refresh_lit(b: Button) -> void:
+	if not is_instance_valid(b):
+		return
+	var t := String(b.theme_type_variation)
+	var th := Look.theme()
+	var sel := bool(b.get_meta("selected", false))
+	var foc := b.has_focus()
+	if t in ["ListItem", "MenuItem"]:
+		var focus_box: StyleBox = th.get_stylebox(&"focus", StringName(t))
+		var ink: Color = th.get_color(&"font_focus_color", StringName(t))
+		if sel or foc:
+			for k in ["hover", "hover_pressed"]:
+				b.add_theme_stylebox_override(k, focus_box)
+			for k in ["font_hover_color", "font_hover_pressed_color", "font_pressed_color"]:
+				b.add_theme_color_override(k, ink)
+		else:
+			for k in ["hover", "hover_pressed"]:
+				b.remove_theme_stylebox_override(k)
+			for k in ["font_hover_color", "font_hover_pressed_color", "font_pressed_color"]:
+				b.remove_theme_color_override(k)
+		# 고른 줄은 초점이 있어도 보통 모양을 흰 띠로: Godot는 마우스로 얻은 초점의 띠를 그리지 않는다
+		# (gui/common/show_focus_state_on_pointer_event)
+		if sel:
+			if not b.has_meta("base_font_color") and b.has_theme_color_override(&"font_color") \
+					and b.get_theme_color(&"font_color") != ink:
+				b.set_meta("base_font_color", b.get_theme_color(&"font_color"))     # 화면이 정한 글 색(흐린 줄 등)
+			b.add_theme_stylebox_override("normal", focus_box)
+			b.add_theme_color_override("font_color", ink)
+		else:
+			b.remove_theme_stylebox_override("normal")
+			if b.has_meta("base_font_color"):
+				b.add_theme_color_override("font_color", b.get_meta("base_font_color"))
+			elif b.has_theme_color_override(&"font_color") and b.get_theme_color(&"font_color") == ink:
+				b.remove_theme_color_override("font_color")
+	elif t == "Row":
+		if sel:
+			var fb: StyleBox = th.get_stylebox(&"focus", &"Row")
+			b.add_theme_stylebox_override("normal", fb)
+			b.add_theme_stylebox_override("hover", fb)
+		else:
+			b.remove_theme_stylebox_override("normal")
+			b.remove_theme_stylebox_override("hover")
+	b.queue_redraw()
+
+
+## 긴 목록 창(ListScroll)을 parent에 붙인다(오른쪽 가는 막대 포함)
+static func list_scroll(parent: Control, pos: Vector2, size: Vector2) -> ListScroll:
+	var sc := ListScroll.new()
+	sc.position = pos
+	sc.size = size
+	parent.add_child(sc)
+	parent.add_child(sc.bar)
+	return sc
 
 
 static func fit_words(buttons: Array) -> void:
@@ -109,6 +211,7 @@ static func primary(text: String) -> Button:
 	b.text = text
 	b.theme_type_variation = &"Primary"
 	b.custom_minimum_size = Vector2(COL_W, 112)
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	return b
 
 
@@ -134,7 +237,7 @@ static func words(names: Array) -> MarginContainer:
 		b.text = String(n)
 		b.theme_type_variation = &"Word"
 		b.name = String(n)
-		b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		h.add_child(b)
 	return m
 

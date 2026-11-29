@@ -7,6 +7,8 @@
 ## (M7-X) 본선의 두 드라이버·두 차는 서버에 함께 달릴 수 있는지 묻는다(race_check): 서로 다른 학습된 드라이버(행마다 자기
 ## 실행기)·서로 다른 차(행마다 자기 값·조향표)는 된다. 안 되면(LiDAR 기종·차체 크기가 다름, 계획 추종 설정이 다른 저장 파일)
 ## 그 줄 값 뒤에 "함께 못 달림", 이유 문장은 아래 알림 줄에, 출발은 막는다. 장면에는 상대 출발선과 상대 차(반 바퀴 앞)가 보인다.
+## (12-01 사용성) 값 줄은 눌러 고른 뒤에만 휠·끌기로 바뀐다(ValueRow). ‹ › 화살표는 바로 눌러도 된다. 마우스를 올리기만 하면
+## 아무것도 바뀌지 않는다.
 extends Control
 
 signal go_pressed(spec: Dictionary)
@@ -47,9 +49,6 @@ var _race_msg := false
 func _ready() -> void:
 	%Go.pressed.connect(_on_go)
 	%Back.pressed.connect(func(): back_pressed.emit())
-	for b in [%Go, %Back]:
-		var btn: Button = b
-		btn.mouse_entered.connect(func(): if not btn.disabled: btn.grab_focus())
 	SimLink.data_received.connect(_on_data)
 	_build_rows()
 
@@ -63,7 +62,6 @@ func _build_rows() -> void:
 		r.setup(kv[0], kv[1])
 		r.custom_minimum_size.y = ROW_H       # 줄 8개(M3에 "차" 줄이 돌아옴)가 출발·뒤로와 함께 1200 안에 들게(본선 11줄은 ROW_H_RACE)
 		r.stepped.connect(_on_step)
-		r.pressed.connect(func(): _on_step(kv[0], 1))
 		rows[kv[0]] = r
 
 
@@ -415,7 +413,7 @@ func _refresh() -> void:
 	if driver_level(String(pick.driver)) == "adapt":
 		suffix = " · 3D 단면"                 # (M6-S 3단계) 3D 차: 수평 단면을 2D 부채꼴로 읽어 달림
 	rows.driver.set_value(name_of.call(catalog.get("drivers", []), pick.driver) + suffix)
-	(rows.driver.get_node("H/Value") as Label).add_theme_color_override("font_color", Look.WHITE if car_ok else Color(Look.WHITE, 0.3))
+	rows.driver.set_value_color(null if car_ok else Color(Look.WHITE, 0.3))
 	rows.car.set_value(name_of.call(catalog.get("cars", []), pick.car), catalog.get("cars", []).size() > 1)
 	var learned := _learned()
 	rows.exec.set_value(name_of.call(catalog.get("execs", []), pick.exec if learned else "real"), learned)

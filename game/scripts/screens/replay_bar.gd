@@ -1,6 +1,7 @@
 ## 다시 보기: 서버가 리플레이 기록을 자세 줄로 보내면(replay) 시뮬 없이 재생한다. 주행 HUD와 3D 장면은 생방송과 같은
 ## 코드로 그린다(이 화면이 상태 프레임을 만들어 넣는다). 조작: Space 재생·멈춤, ←/→ 5 s(Shift 1 s) 앞뒤, C 카메라,
 ## Esc·뒤로 = 결과. 화면 아래: 진행 줄(지나온 만큼 채움) + 지금 시각 / 전체.
+## (12-01 사용성) 마우스만으로: 낱말 "멈춤/재생"·"카메라"·"뒤로", 진행 줄 누르기·끌기 = 그 시각, 진행 줄 위 휠 = 5 s 앞뒤.
 ## 본선(M7-A, 기록의 cars = 2): 상대 차 줄(이름 + `_b`)로 둘째 차를 만들고 경주 줄(간격)을 상태 프레임의 race로 넣는다.
 extends Control
 
@@ -49,11 +50,14 @@ func _build() -> void:
 	bottom.add_child(h)
 	_time = Kit.label("0:00 / 0:00", &"Value30")
 	h.add_child(_time)
-	_words = Kit.words(["뒤로"])
+	_words = Kit.words(["멈춤", "카메라", "뒤로"])
 	h.add_child(_words)
+	Kit.word_button(_words, "멈춤").pressed.connect(func(): toggle_play())
+	Kit.word_button(_words, "카메라").pressed.connect(func(): camera_cycle.emit())
 	Kit.word_button(_words, "뒤로").pressed.connect(func(): back_pressed.emit())
 	_bar = Control.new()
-	_bar.custom_minimum_size = Vector2(0, 24)
+	_bar.custom_minimum_size = Vector2(0, 40)
+	_bar.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	_bar.draw.connect(_draw_bar)
 	_bar.gui_input.connect(_bar_input)
@@ -90,7 +94,16 @@ func _process(dt: float) -> void:
 			playing = false
 	_emit()
 	_time.text = "%s / %s" % [_clock(t - t0), _clock(t1 - t0)]
+	var pb := Kit.word_button(_words, "멈춤")
+	if pb != null:
+		pb.text = "멈춤" if playing else "재생"
 	_bar.queue_redraw()
+
+
+func toggle_play() -> void:
+	if t >= t1:
+		seek(t0)
+	playing = not playing
 
 
 func _emit() -> void:
@@ -186,7 +199,7 @@ func _clock(x: float) -> String:
 
 func _draw_bar() -> void:
 	var w := _bar.size.x
-	var y := 12.0
+	var y := _bar.size.y * 0.5
 	var f := (t - t0) / maxf(t1 - t0, 1e-6)
 	_bar.draw_line(Vector2(0, y), Vector2(w, y), Color(Look.WHITE, 0.3), 3.0)
 	_bar.draw_line(Vector2(0, y), Vector2(w * f, y), Look.WHITE, 3.0)
@@ -198,6 +211,10 @@ func _bar_input(ev: InputEvent) -> void:
 		seek(t0 + (t1 - t0) * clampf((ev as InputEventMouseButton).position.x / maxf(_bar.size.x, 1.0), 0.0, 1.0))
 	elif ev is InputEventMouseMotion and ((ev as InputEventMouseMotion).button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 		seek(t0 + (t1 - t0) * clampf((ev as InputEventMouseMotion).position.x / maxf(_bar.size.x, 1.0), 0.0, 1.0))
+	elif ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and \
+			(ev as InputEventMouseButton).button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		seek(t + (5.0 if (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_WHEEL_DOWN else -5.0))
+		_bar.accept_event()
 
 
 func _unhandled_input(ev: InputEvent) -> void:
@@ -205,9 +222,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		return
 	var step := 1.0 if Input.is_key_pressed(KEY_SHIFT) else 5.0
 	if ev.is_action_pressed("race_toggle") or ev.is_action_pressed("ui_primary"):
-		if t >= t1:
-			seek(t0)
-		playing = not playing
+		toggle_play()
 	elif ev.is_action_pressed("ui_left"):
 		seek(t - step)
 	elif ev.is_action_pressed("ui_right"):

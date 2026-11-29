@@ -2,6 +2,7 @@
 ## 왼쪽 기둥: 시작(자동 생성 | 빈 바닥) / 가로 / 세로 / (자동 생성만) 길이 / 폭 / 헤어핀 → 편집(주 버튼) / 다시 뽑기 · 뒤로.
 ## 장면 = 위에서 본 바닥과 뽑은 코스(앱이 호스를 바로 그림). 값을 바꾸면 같은 시드로 다시 뽑고, "다시 뽑기"는 시드를 바꾼다.
 ## 오른쪽 위: 뽑은 코스의 길이·최소 폭·헤어핀(서버가 잰 값).
+## (12-01 사용성) 값 줄은 눌러 고른 뒤에만 휠·끌기로 바뀐다(ValueRow). 마우스를 올리기만 하면 아무것도 바뀌지 않는다.
 extends Control
 
 signal back_pressed
@@ -40,12 +41,10 @@ func _build() -> void:
 		var r := Kit.value_row(kv[0], kv[1])
 		r.stepped.connect(_on_step)
 		r.typed.connect(_on_typed)
-		r.pressed.connect(func(): _on_step(String(kv[0]), 1))
 		col.add_child(r)
 		_rows[kv[0]] = r
 	col.add_child(Kit.gap(44))
 	_go = Kit.primary("편집")
-	_go.mouse_entered.connect(func(): _go.grab_focus())
 	_go.pressed.connect(_on_go)
 	col.add_child(_go)
 	col.add_child(Kit.gap(42))
