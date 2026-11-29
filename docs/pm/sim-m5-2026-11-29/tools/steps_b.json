@@ -1,0 +1,206 @@
+[
+ {
+  "wait_screen": "main"
+ },
+ {
+  "sleep": 3
+ },
+ {
+  "press": "훈련",
+  "then": 2.0
+ },
+ {
+  "wait_screen": "train"
+ },
+ {
+  "wait_data": "train_list",
+  "then": 3.0
+ },
+ {
+  "wait_data": "train_list",
+  "then": 1.5
+ },
+ {
+  "shot": "b1_list"
+ },
+ {
+  "press": "p1a3cr",
+  "then": 1.0
+ },
+ {
+  "wait_data": "train_run",
+  "then": 3.5
+ },
+ {
+  "shot": "b2_run"
+ },
+ {
+  "press": "채점 표",
+  "then": 1.5
+ },
+ {
+  "shot": "b3_scores"
+ },
+ {
+  "press": "채점 표",
+  "then": 1.0
+ },
+ {
+  "press": "달려 보기",
+  "then": 1.0
+ },
+ {
+  "wait_data": "train_registered",
+  "then": 2.0
+ },
+ {
+  "wait_screen": "setup"
+ },
+ {
+  "spec": {
+   "exec": "response",
+   "duration_s": 30,
+   "boxes": {
+    "source": "none",
+    "count": 3
+   },
+   "remove_at_s": null
+  },
+  "then": 2.0
+ },
+ {
+  "focus_row": "driver",
+  "then": 1.0
+ },
+ {
+  "shot": "b4_setup_driver"
+ },
+ {
+  "action": "ui_primary",
+  "then": 1.0
+ },
+ {
+  "wait_screen": "live"
+ },
+ {
+  "wait_status": "running"
+ },
+ {
+  "sleep": 10
+ },
+ {
+  "shot": "b5_live"
+ },
+ {
+  "wait_screen": "result"
+ },
+ {
+  "sleep": 3
+ },
+ {
+  "shot": "b6_result"
+ },
+ {
+  "press": "나가기",
+  "then": 2.0
+ },
+ {
+  "press": "뒤로",
+  "then": 2.0
+ },
+ {
+  "wait_screen": "main"
+ },
+ {
+  "press": "훈련",
+  "then": 2.0
+ },
+ {
+  "wait_screen": "train"
+ },
+ {
+  "wait_data": "train_list",
+  "then": 2.0
+ },
+ {
+  "press": "새 훈련",
+  "then": 1.0
+ },
+ {
+  "wait_data": "train_new",
+  "then": 1.0
+ },
+ {
+  "focus_row": "name",
+  "then": 0.4
+ },
+ {
+  "key": "Enter",
+  "then": 0.6
+ },
+ {
+  "type": "p1c1",
+  "then": 0.3
+ },
+ {
+  "key": "Enter",
+  "then": 0.8
+ },
+ {
+  "focus_row": "question",
+  "then": 0.4
+ },
+ {
+  "key": "Enter",
+  "then": 0.6
+ },
+ {
+  "type": "기반 8개 지도에서 배운 정책이 IFAC 2026에서 덜 박는가",
+  "then": 0.3
+ },
+ {
+  "key": "Enter",
+  "then": 0.8
+ },
+ {
+  "focus_row": "courses",
+  "then": 0.4
+ },
+ {
+  "key": "Enter",
+  "then": 1.0
+ },
+ {
+  "press_row": "kr26-hall",
+  "then": 0.4
+ },
+ {
+  "press_row": "iv2024",
+  "then": 0.4
+ },
+ {
+  "press_row": "icra2022",
+  "then": 0.4
+ },
+ {
+  "shot": "b7_new_courses"
+ },
+ {
+  "action": "ui_cancel",
+  "then": 1.5
+ },
+ {
+  "press_row": "init",
+  "then": 1.0
+ },
+ {
+  "wait_data": "train_command",
+  "then": 1.5
+ },
+ {
+  "shot": "b8_new_command"
+ },
+ {
+  "quit": true
+ }
+]

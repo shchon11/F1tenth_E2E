@@ -1,0 +1,102 @@
+extends TestCase
+## M5 화면 시험(서버 없이): 훈련 목록(이 PC 실행 + 닿지 않는 원격 묶음), 실행 하나(지점 줄·채점 줄·곡선), 달려 보기 = 등록 요청,
+## 새 훈련(띄우기 꺼짐, 코스 고르기), 메인 메뉴의 "훈련"이 켜짐.
+
+
+func _mount() -> Control:
+	var c := Control.new()
+	c.set_script(load("res://scripts/screens/train.gd"))
+	(Engine.get_main_loop() as SceneTree).root.add_child(c)
+	c._build()
+	return c
+
+
+func _list_msg() -> Dictionary:
+	return {"sources": [
+		{"id": "local", "name": "이 PC", "kind": "local", "reachable": true, "runs": [
+			{"name": "p1a3cr", "status": "running", "update": 60, "updates": 1000, "speed": 0.71, "stopped": 0.33, "laps_per_min": 0.11,
+			 "courses": ["kr26-hall"], "course_names": ["IFAC 2026"], "checkpoints": [50],
+			 "last_score": {"update": 50.0, "clean_streak_laps": 1.5}},
+			{"name": "p1old", "status": "finished", "update": 100, "updates": 100, "courses": [], "course_names": [], "checkpoints": []}]},
+		{"id": "ACE", "name": "ACE", "kind": "remote", "reachable": false, "runs": [
+			{"name": "p1a3", "status": "running", "update": 300, "updates": 1000, "courses": ["kr26-hall"], "course_names": ["IFAC 2026"],
+			 "checkpoints": [50, 100, 150]}]}], "pending": []}
+
+
+func test_list_rows_and_unreachable_group() -> void:
+	var t := _mount()
+	t.visible = true
+	t._on_data("train_list", _list_msg())
+	eq(t._btns.size(), 3, "실행 세 줄(이 PC 둘 + ACE 마지막 값 하나)")
+	eq(String(t._btns[0].text), "p1a3cr", "실행 이름 그대로")
+	eq(String((t._btns[0].get_node("Upd") as Label).text), "60 / 1000", "update / 계획")
+	var group: Label = t._list.get_node("Group_ACE").get_child(0)
+	check(group.text.contains("닿지 않음"), "닿지 않는 원격은 묶음 이름표에만 표시")
+	t._on_focus("local", "p1a3cr")
+	eq(t._vals.course.text, "IFAC 2026", "오른쪽 위 코스")
+	eq(t._vals.status.text, "도는 중", "상태")
+	eq(t._vals.stopped.text, "33 %", "멈춤 비율")
+	check(t._vals.score.text.begins_with("u50"), "마지막 채점")
+	t.queue_free()
+
+
+func test_run_page_checkpoint_scores_and_register() -> void:
+	var t := _mount()
+	t.visible = true
+	t._on_data("train_list", _list_msg())
+	t._open_run("local", "p1a3cr")
+	eq(t.page, "run", "실행 하나")
+	var ser := {"update": [], "speed": [], "laps_per_min": [], "contacts_wall_per_min": [], "contacts_prop_per_min": [],
+		"contacts_car_per_min": [], "stopped": []}
+	for u in range(1, 121):
+		ser.update.append(u); ser.speed.append(0.5 + u * 0.01); ser.laps_per_min.append(u * 0.02)
+		ser.contacts_wall_per_min.append(3.0); ser.contacts_prop_per_min.append(0.5); ser.contacts_car_per_min.append(0.0)
+		ser.stopped.append(0.3)
+	t._on_data("train_run", {"source": "local", "run": {"name": "p1a3cr", "question": "질문: 덜 박는가", "update": 120,
+		"updates": 1000, "series": ser, "checkpoint_files": [{"update": 50}, {"update": 100}],
+		"scores": {"columns": ["update", "condition", "clean_streak_laps"], "rows": [
+			{"update": 100.0, "condition": "real", "clean_streak_laps": 4.25, "no_hard_session_share": 0.3, "rehit_ratio": 9.0,
+			 "best_lap_s": 7.91}]}}, "baselines": [{"name": "scan31b u475", "condition": "real", "clean_streak_laps": 11.1}]})
+	eq(t._q.text, "덜 박는가", "질문(로그 첫 줄)")
+	eq(t._run_rows.ck.value_text(), "u100", "지점 = 가장 최근 체크포인트")
+	eq(t._run_rows.streak.value_text(), "4.2바퀴", "그 지점의 채점")
+	eq(t._run_rows.best.value_text(), "7.91 s", "최고 랩")
+	t._step_ck(-1)
+	eq(t._run_rows.ck.value_text(), "u50", "지점 옮기기")
+	eq(t._run_rows.streak.value_text(), "—", "채점 없는 지점")
+	check(not t._go.disabled, "달려 보기 켜짐")
+	t._show("scores")
+	check(t._table.get_child_count() >= 9 * 3, "채점 표: 머리 + 기준선 + 실행 줄")
+	var cells: Array = t._table.get_children().map(func(c): return (c as Label).text)
+	check("scan31b u475" in cells, "기준선 줄")
+	t.queue_free()
+
+
+func test_new_run_launch_disabled() -> void:
+	var t := _mount()
+	t.visible = true
+	t._open_new()
+	t._on_data("train_new", {"courses": [{"id": "kr26-hall", "name": "IFAC 2026"}, {"id": "iv2024", "name": "IV 2024"}],
+		"recipes": [{"id": "p1_base"}, {"id": "p1_a3"}], "inits": [{"id": "", "name": "없음"}, {"id": "local:p1a3cr:50", "name": "p1a3cr u50"}],
+		"wheres": [{"id": "local:0", "name": "이 PC GPU 0", "kind": "local", "source": "local", "gpu": 0}]})
+	check(t._launch.disabled, "띄우기는 꺼져 있음(명령만)")
+	eq(t._new_rows.recipe.value_text(), "p1_a3", "구성 기본")
+	t._new_step("init", 1)
+	eq(t._new_rows.init.value_text(), "p1a3cr u50", "이어 받을 체크포인트")
+	t._open_courses()
+	eq(t.page, "new_courses", "코스 고르기")
+	t._toggle_course("kr26-hall", t._course_rows.get_child(0))
+	t._toggle_course("iv2024", t._course_rows.get_child(1))
+	t._back()
+	eq(t._new_rows.courses.value_text(), "2개", "여러 코스 = 기반")
+	t._on_data("train_command", {"command": "echo x", "display": "echo x", "mode": "기반", "world": "새로 만듦"})
+	eq(t._new_vals.mode.text, "기반", "방식")
+	eq(t._cmd_label.text, "echo x", "명령을 보여 줌")
+	t.queue_free()
+
+
+func test_menu_training_enabled() -> void:
+	var m: Control = load("res://scenes/screens/main_menu.tscn").instantiate()
+	(Engine.get_main_loop() as SceneTree).root.add_child(m)
+	check(not (m.get_node("Menu/Training") as Button).disabled, "메인 메뉴의 훈련이 켜짐")
+	m.queue_free()

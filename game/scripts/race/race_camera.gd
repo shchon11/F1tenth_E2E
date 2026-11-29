@@ -10,7 +10,7 @@
 extends Camera3D
 
 const MODES := ["follow", "chase", "bev", "full"]   # 주행 중 순환(C): 따라가기 → 추격 → BEV → 전체
-const MENU_MODES := ["show", "overview", "top", "plan", "result", "wheel", "garage", "garage_steer", "garage_sensor", "chase_old"]
+const MENU_MODES := ["show", "overview", "low", "top", "plan", "result", "wheel", "garage", "garage_steer", "garage_sensor", "chase_old"]
 # 차고(round3 10~12): garage = 차 앞 3/4(차만), garage_steer = 앞 낮게(앞바퀴), garage_sensor = 뒤 위(바닥의 LiDAR 시야)
 # wheel: 확인용(자동 흐름의 {"camera": "wheel"}). 차 옆 0.8 m, 바퀴 높이에서 차에 붙어 따라간다(지연 없음) -> 연속 캡처에서
 # 바퀴 굴림·조향·차체 기울기만 움직여 보인다.
@@ -170,7 +170,8 @@ func _static_target(m: String) -> Array:
 	var key := [m, track_rect, get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1920, 1200)]
 	if _fit_cache.get("key") == key:
 		return _fit_cache.val
-	var region := Rect2(760, 190, 1100, 910) if m == "overview" else Rect2(90, 230, 1740, 810)
+	# low(M5 훈련 실행, SPEC §5): 코스가 화면 아래 1/3로(위에 진행 곡선)
+	var region := Rect2(760, 190, 1100, 910) if m == "overview" else (Rect2(780, 840, 1060, 330) if m == "low" else Rect2(90, 230, 1740, 810))
 	var c := track_rect.get_center()
 	var f := Vector2(_azimuth.x, -_azimuth.z)                  # 시뮬 좌표의 보는 방향(화면 위쪽)
 	var r := Vector2(f.y, -f.x)                                 # 화면 오른쪽
@@ -302,7 +303,7 @@ func _process(dt: float) -> void:
 	dt = clampf(dt, 0.0, 0.1)
 	var target: Transform3D
 	var tfov := FOLLOW_FOV
-	if mode in ["overview", "full"]:
+	if mode in ["overview", "full", "low"]:
 		var st := _static_target(mode)
 		target = st[0]
 		tfov = st[1]

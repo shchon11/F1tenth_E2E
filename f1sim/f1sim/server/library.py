@@ -97,6 +97,8 @@ def validate(kind: str, doc: dict, fname: str = "?") -> None:
 #: 코스 파일은 `courses_user/<id>.course.yaml`, 지도는 `course_maps_user/<id>/`. 코스 파일의 `track`은 LIBRARY 기준
 #: 상대 경로(다른 PC·설치본에서도 같은 파일)이고, 읽을 때 절대 경로로 바꾼다(`maps.load`가 경로 이름을 그대로 읽음).
 USER_COURSES = "courses_user"
+#: 훈련 화면에서 등록한 드라이버(M5): `drivers_user/<실행>-u<번호>.driver.yaml`(대회용으로 들인 드라이버와 따로)
+USER_DRIVERS = "drivers_user"
 USER_MAPS = "course_maps_user"
 MODIFIERS = ("~rev", "~mir")
 USER_ROOT: Optional[str] = None          # 사용자 코스를 둘 곳(기본 LIBRARY). 시험이 임시 폴더로 바꾼다
@@ -125,12 +127,16 @@ def load_dir(kind: str, root: str = LIBRARY) -> List[dict]:
     files = sorted(glob.glob(os.path.join(root, FOLDERS[kind], f"*.{kind}.yaml")))
     if kind == "course":
         files += sorted(glob.glob(os.path.join(user_root() if root == LIBRARY else root, USER_COURSES, "*.course.yaml")))
+    if kind == "driver":
+        files += sorted(glob.glob(os.path.join(user_root() if root == LIBRARY else root, USER_DRIVERS, "*.driver.yaml")))
     for fn in files:
         with open(fn, encoding="utf-8") as f:
             doc = yaml.safe_load(f) or {}
         validate(kind, doc, os.path.relpath(fn, REPO))
         doc["_file"] = os.path.relpath(fn, REPO)
         doc["_path"] = os.path.abspath(fn)          # 고쳐 쓸 때(출발선·방향): 자료 폴더가 저장소 밖이어도 맞는 경로
+        if kind == "driver" and os.path.basename(os.path.dirname(fn)) == USER_DRIVERS:
+            doc["user"] = True
         if kind == "course" and os.path.basename(os.path.dirname(fn)) == USER_COURSES:
             doc["user"] = True
             doc["_track_rel"] = doc["track"]

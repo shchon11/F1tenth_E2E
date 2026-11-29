@@ -16,6 +16,7 @@ extends Node
 @onready var records: Control = $UI/Records
 @onready var new_course: Control = $UI/NewCourse
 @onready var bag_import: Control = $UI/BagImport
+@onready var train: Control = $UI/Train
 
 var screen := ""
 var last_spec: Dictionary = {}
@@ -37,7 +38,7 @@ var courses_current := ""
 
 func _ready() -> void:
 	get_tree().root.theme = Look.theme()
-	for c in [menu, setup, live, result_screen, courses, editor, replay, garage, records, new_course, bag_import]:
+	for c in [menu, setup, live, result_screen, courses, editor, replay, garage, records, new_course, bag_import, train]:
 		(c as Control).theme = Look.theme()
 	Keys.install()
 	SimLink.connected.connect(_on_connected)
@@ -56,6 +57,14 @@ func _ready() -> void:
 	menu.courses_pressed.connect(func(): show_screen("courses"))
 	menu.garage_pressed.connect(func(): show_screen("garage"))
 	menu.records_pressed.connect(func(): show_screen("records"))
+	# M5: 훈련 -> 실행 하나 -> 체크포인트를 드라이버로 등록하면 레이스 준비에서 그 드라이버로
+	menu.training_pressed.connect(func(): show_screen("train"))
+	train.back_pressed.connect(func(): show_screen("main"))
+	train.scene_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
+	train.camera.connect(func(mode): if screen == "train": world.set_camera(mode))
+	train.run_driver.connect(func(did):
+		setup.apply_spec({"driver": did})
+		show_screen("setup"))
 	garage.back_pressed.connect(func(): show_screen("main"))
 	garage.scene_changed.connect(_on_garage_scene)
 	garage.cars_changed.connect(func():
@@ -166,6 +175,7 @@ func show_screen(name: String) -> void:
 	records.visible = name == "records"
 	new_course.visible = name == "new"
 	bag_import.visible = name == "bag"
+	train.visible = name == "train"
 	if not (name in ["edit", "new"]) and world.hose_editing:
 		world.edit_hoses(false)                   # 앱이 그리던 호스를 거두고 서버 기하로
 	if name != "garage":
@@ -210,6 +220,9 @@ func show_screen(name: String) -> void:
 		"bag":
 			world.edit_hoses(false)
 			bag_import.open(SimLink.catalog.get("cars", []))
+		"train":
+			world.set_camera("overview")
+			train.open()
 	App.screen_entered(name)
 	print("TENTH_SCREEN ", name)
 
@@ -300,6 +313,9 @@ func _on_preview(pv: Dictionary) -> void:
 		"records":
 			world.build_preview(pv)
 			world.set_camera("overview")
+		"train":
+			world.build_preview(pv)
+			world.set_camera("low" if train.page in ["run", "scores"] else "overview")
 		"courses":
 			if String(pv.get("course", "")) == courses.focused_id():
 				world.build_preview(pv)
@@ -417,6 +433,8 @@ func _keep_focus() -> void:
 		return
 	if screen == "bag" and (bag_import.is_naming() or bag_import._dialog.visible):
 		return
+	if screen == "train" and train.is_naming():
+		return
 	var root := _screen_root()
 	var fo := get_viewport().gui_get_focus_owner()
 	if fo != null and fo.is_visible_in_tree() and (root.is_ancestor_of(fo) or fo == root):
@@ -435,6 +453,7 @@ func _keep_focus() -> void:
 		"records": records.focus_default()
 		"new": new_course.focus_default()
 		"bag": bag_import.focus_default()
+		"train": train.focus_default()
 		"live": live._show_pause(live.pause_mode())
 
 
@@ -468,11 +487,13 @@ func _primary() -> Button:
 			return new_course.primary_button()
 		"bag":
 			return bag_import.primary_button()
+		"train":
+			return train.primary_button()
 	return null
 
 
 func _unhandled_input(ev: InputEvent) -> void:
-	if ev.is_action_pressed("ui_primary") and screen in ["main", "setup", "edit", "result", "garage", "records", "new", "bag"]:
+	if ev.is_action_pressed("ui_primary") and screen in ["main", "setup", "edit", "result", "garage", "records", "new", "bag", "train"]:
 		var fo := get_viewport().gui_get_focus_owner()
 		if fo is LineEdit:
 			return
@@ -678,7 +699,7 @@ func _diag(name: String) -> void:
 
 func _screen_root() -> Control:
 	return {"main": menu, "setup": setup, "courses": courses, "edit": editor, "live": live, "result": result_screen,
-		"replay": replay, "garage": garage, "records": records, "new": new_course, "bag": bag_import}.get(screen, menu)
+		"replay": replay, "garage": garage, "records": records, "new": new_course, "bag": bag_import, "train": train}.get(screen, menu)
 
 
 func _find_button(text: String) -> Button:

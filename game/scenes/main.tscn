@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/race_world.tscn" id="2_world"]
@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://scripts/screens/records.gd" id="11_records"]
 [ext_resource type="Script" path="res://scripts/screens/course_new.gd" id="12_new"]
 [ext_resource type="Script" path="res://scripts/screens/bag_import.gd" id="13_bag"]
+[ext_resource type="Script" path="res://scripts/screens/train.gd" id="14_train"]
 
 [node name="Main" type="Node"]
 script = ExtResource("1_main")
@@ -87,3 +88,11 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 script = ExtResource("13_bag")
+
+[node name="Train" type="Control" parent="UI"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("14_train")

@@ -1,0 +1,776 @@
+## 훈련(M5, round3 16·17): 학습 실행 목록 -> 실행 하나(질문·진행 곡선·채점 표·체크포인트) -> 체크포인트를 드라이버로 등록해
+## 달려 보기. "새 훈련"은 코스·구성·이어 받을 체크포인트·어디서를 골라 띄울 명령을 만든다(이번 단계는 띄우지 않음).
+## 실행은 실제 이름 그대로, 드라이버 이름 = 실행 이름 u번호(서버가 정함). 원격(ACE)이 닿지 않으면 묶음 이름표 옆에 "닿지 않음"만
+## 두고 마지막으로 읽은 값을 보인다. 글은 이름표와 값뿐.
+extends Control
+
+signal back_pressed
+signal scene_course(course_id: String)
+signal run_driver(driver_id: String)
+signal camera(mode: String)
+
+const ROW_H := 92.0
+const WINDOW_ROWS := 6
+const STATUS := {"running": "도는 중", "finished": "끝남", "stopped": "멈춤"}
+const CURVES := [["speed", "속도"], ["laps_per_min", "분당 바퀴"], ["contacts", "분당 접촉"]]
+const SCORE_COLS := [["update", "update"], ["condition", "조건"], ["clean_streak_laps", "무충돌 연속"],
+	["no_hard_session_share", "세게 안 닿음"], ["rehit_ratio", "재접촉 비"], ["best_lap_s", "최고 랩"],
+	["lap_empty_s", "빈 구간 랩"], ["lap_after_removal_s", "치운 뒤 랩"], ["dnf_share", "완주 실패"]]
+
+var page := "list"                   # list | run | scores | new | new_courses
+var sources: Array = []
+var pending: Array = []
+var focused := {}                    # {source, name}
+var run: Dictionary = {}             # train_run 메시지의 run
+var run_src := ""
+var baselines: Array = []
+var ck_idx := -1
+var _ck_user := false               # 지점을 사람이 옮겼으면 새 자료가 와도 그 지점을 지킨다(아니면 가장 최근)
+var busy := ""                       # 등록 중이면 그 드라이버 이름
+var opts: Dictionary = {}            # train_new
+var nw := {"name": "", "question": "", "courses": [], "recipe": "", "init": 0, "where": 0}
+var cmd: Dictionary = {}
+var _built := false
+var _title: Label
+var _pages := {}
+var _scroll: ScrollContainer
+var _list: VBoxContainer
+var _btns: Array = []
+var _empty: Label
+var _vals := {}
+var _list_words: MarginContainer
+var _q: Label
+var _run_rows := {}
+var _go: Button
+var _run_words: MarginContainer
+var _curves: Control
+var _table: GridContainer
+var _new_rows := {}
+var _launch: Button
+var _cmd_label: Label
+var _cmd_name: Label
+var _new_vals := {}
+var _course_rows: VBoxContainer
+var _edit: LineEdit
+var _editing := ""
+
+
+func _ready() -> void:
+	_build()
+	SimLink.data_received.connect(_on_data)
+
+
+# ------------------------------------------------------------------ 부품
+func _page(name: String) -> Control:
+	var c := Control.new()
+	c.name = name
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(c)
+	_pages[name] = c
+	return c
+
+
+func _build() -> void:
+	if _built:
+		return
+	_built = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Kit.veil(self, 0.5)
+	Kit.band(self, true, 300.0, 0.9)
+	_title = Kit.title(self, "훈련")
+	# --- 목록(16)
+	var pl := _page("list")
+	_scroll = ScrollContainer.new()
+	_scroll.position = Vector2(Kit.COL_X, 270)
+	_scroll.size = Vector2(Kit.COL_W, ROW_H * WINDOW_ROWS)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_scroll.follow_focus = true
+	_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	pl.add_child(_scroll)
+	_list = VBoxContainer.new()
+	_list.add_theme_constant_override("separation", 0)
+	_list.custom_minimum_size = Vector2(Kit.COL_W, 0)
+	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scroll.add_child(_list)
+	_empty = Kit.label("실행 없음", &"Row26", Look.DIM)
+	_empty.position = Vector2(Kit.TEXT_X, 290)
+	_empty.visible = false
+	pl.add_child(_empty)
+	var lc := Kit.column(pl, 270 + ROW_H * WINDOW_ROWS + 42, 0)
+	lc.name = "Words"
+	_list_words = Kit.words(["새 훈련", "뒤로"])
+	lc.add_child(_list_words)
+	Kit.word_button(_list_words, "새 훈련").pressed.connect(func(): _open_new())
+	Kit.word_button(_list_words, "뒤로").pressed.connect(func(): back_pressed.emit())
+	_vals = Kit.top_right(pl, [["코스", "course"], ["상태", "status"], ["속도", "speed"], ["멈춤", "stopped"],
+		["분당 바퀴", "lpm"], ["채점", "score"]])
+	# --- 실행 하나(17)
+	var pr := _page("run")
+	_q = Kit.label("", &"Label22")
+	_q.position = Vector2(Kit.TEXT_X, 222)
+	_q.size = Vector2(Kit.COL_W - 36, 56)
+	_q.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_q.max_lines_visible = 2
+	pr.add_child(_q)
+	var rc := Kit.column(pr, 300, 6)
+	for kv in [["ck", "지점"], ["streak", "무충돌 연속"], ["clean", "세게 안 닿음"], ["rehit", "재접촉 비"], ["best", "최고 랩"]]:
+		var r := Kit.value_row(String(kv[0]), String(kv[1]))
+		r.focus_mode = Control.FOCUS_ALL if kv[0] == "ck" else Control.FOCUS_NONE
+		rc.add_child(r)
+		_run_rows[kv[0]] = r
+	_run_rows.ck.stepped.connect(func(_k, d): _step_ck(d))
+	_run_rows.ck.pressed.connect(func(): _step_ck(1))
+	rc.add_child(Kit.gap(38))
+	_go = Kit.primary("달려 보기")
+	_go.mouse_entered.connect(func(): if not _go.disabled: _go.grab_focus())
+	_go.pressed.connect(_on_go)
+	rc.add_child(_go)
+	rc.add_child(Kit.gap(42))
+	_run_words = Kit.words(["채점 표", "뒤로"])
+	rc.add_child(_run_words)
+	Kit.word_button(_run_words, "채점 표").pressed.connect(func(): _show("scores" if page == "run" else "run"))
+	Kit.word_button(_run_words, "뒤로").pressed.connect(func(): _back())
+	_curves = Control.new()
+	_curves.name = "Curves"
+	_curves.position = Vector2(780, 230)
+	_curves.size = Vector2(1060, 560)
+	_curves.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_curves.draw.connect(_draw_curves)
+	pr.add_child(_curves)
+	# --- 채점 표(실행 하나의 안쪽 쪽)
+	var ps := _page("scores")
+	var film := ColorRect.new()
+	film.color = Color(Look.VEIL, 0.72)
+	film.position = Vector2(740, 220)
+	film.size = Vector2(1140, 900)
+	film.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ps.add_child(film)
+	_table = GridContainer.new()
+	_table.columns = SCORE_COLS.size()
+	_table.position = Vector2(764, 250)
+	_table.add_theme_constant_override("h_separation", 22)
+	_table.add_theme_constant_override("v_separation", 10)
+	_table.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ps.add_child(_table)
+	# --- 새 훈련
+	var pn := _page("new")
+	var nc := Kit.column(pn, 270, 6)
+	for kv in [["name", "이름"], ["question", "질문"], ["courses", "코스"], ["recipe", "구성"], ["init", "이어 받기"],
+			["where", "어디서"]]:
+		var r := Kit.value_row(String(kv[0]), String(kv[1]))
+		nc.add_child(r)
+		_new_rows[kv[0]] = r
+		r.stepped.connect(func(k, d): _new_step(k, d))
+		r.pressed.connect(func(): _new_press(String(kv[0])))
+	nc.add_child(Kit.gap(38))
+	_launch = Kit.primary("띄우기")
+	_launch.disabled = true                     # 이번 단계: 명령만 만든다(학습을 띄우는 권한·진행 중인 실행 보호)
+	nc.add_child(_launch)
+	nc.add_child(Kit.gap(42))
+	var nw_words := Kit.words(["뒤로"])
+	nc.add_child(nw_words)
+	Kit.word_button(nw_words, "뒤로").pressed.connect(func(): _back())
+	var cfilm := ColorRect.new()                   # 명령 글 뒤의 막(장면의 코스와 겹쳐 읽히지 않게)
+	cfilm.color = Color(Look.VEIL, 0.72)
+	cfilm.position = Vector2(740, 230)
+	cfilm.size = Vector2(1140, 640)
+	cfilm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pn.add_child(cfilm)
+	_new_vals = Kit.top_right(pn, [["방식", "mode"], ["세계", "world"]])
+	_cmd_name = Kit.label("명령", &"Label22")
+	_cmd_name.position = Vector2(780, 262)
+	pn.add_child(_cmd_name)
+	_cmd_label = Kit.label("", &"Small", Look.WHITE)
+	_cmd_label.position = Vector2(780, 296)
+	_cmd_label.size = Vector2(1060, 820)
+	_cmd_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	pn.add_child(_cmd_label)
+	# --- 새 훈련: 코스 고르기
+	var pc := _page("new_courses")
+	_course_rows = Kit.column(pc, 250, 2)
+	_edit = LineEdit.new()
+	_edit.position = Vector2(Kit.TEXT_X - 12, Kit.TITLE_Y)
+	_edit.size = Vector2(1500, 90)
+	_edit.add_theme_font_override("font", Look.font(800))
+	_edit.add_theme_font_size_override("font_size", 48)
+	_edit.max_length = 200
+	var ne := StyleBoxEmpty.new()
+	for k in ["normal", "focus", "read_only"]:
+		_edit.add_theme_stylebox_override(k, ne)
+	_edit.add_theme_color_override("font_color", Look.WHITE)
+	_edit.visible = false
+	_edit.text_submitted.connect(func(t): _finish_edit(t))
+	add_child(_edit)
+	_show("list")
+
+
+func _show(p: String) -> void:
+	page = p
+	for k in _pages:
+		(_pages[k] as Control).visible = (k == p) or (k == "run" and p == "scores")
+	_curves.visible = p == "run"
+	camera.emit("low" if p in ["run", "scores"] else "overview")
+	match p:
+		"list":
+			_title.text = "훈련"
+		"run", "scores":
+			_title.text = String(run.get("name", focused.get("name", "")))
+			if p == "scores":
+				_fill_table()
+		"new":
+			_title.text = "새 훈련"
+		"new_courses":
+			_title.text = "코스"
+	_title.visible = not _edit.visible
+
+
+func is_naming() -> bool:
+	return _edit.visible
+
+
+# ------------------------------------------------------------------ 열기·자료
+func open() -> void:
+	_build()
+	_show("list")
+	SimLink.request("train_list", {})
+
+
+func _on_data(kind: String, m: Dictionary) -> void:
+	match kind:
+		"train_list":
+			sources = m.get("sources", [])
+			pending = m.get("pending", [])
+			_rebuild()
+		"train_run":
+			if String(m.get("run", {}).get("name", "")) == String(focused.get("name", "")) and \
+					String(m.get("source", "")) == String(focused.get("source", "")):
+				var keep := _ck_update()
+				run = m.get("run", {})
+				run_src = String(m.get("source", ""))
+				baselines = m.get("baselines", [])
+				var cks := _cks()
+				ck_idx = cks.find(keep) if (_ck_user and keep >= 0) else cks.size() - 1
+				if ck_idx < 0:
+					ck_idx = cks.size() - 1
+				_refresh_run()
+				if page == "scores":
+					_fill_table()
+		"train_registered":
+			busy = ""
+			_refresh_run()
+			run_driver.emit(String(m.get("driver", "")))
+		"train_status":
+			var st := String(m.get("state", ""))
+			if st in ["download_failed", "unreachable"]:
+				busy = ""
+				_go.text = "닿지 않음"
+				_go.disabled = true
+			elif st == "downloading":
+				_go.text = "내려받는 중"
+				_go.disabled = true
+		"train_new":
+			opts = m
+			_new_refresh()
+			_request_command()
+		"train_command":
+			cmd = m
+			_cmd_label.text = String(m.get("display", m.get("command", "")))
+			_new_vals.mode.text = String(m.get("mode", "—")) if not (nw.courses as Array).is_empty() else "—"
+			var w := String(m.get("world", "—"))
+			_new_vals.world.text = w.get_file() if w.contains("/") else w
+
+
+func _rebuild() -> void:
+	var keep := focused.duplicate()
+	for c in _list.get_children():
+		_list.remove_child(c)
+		c.queue_free()
+	_btns.clear()
+	for s in sources:
+		var runs: Array = s.get("runs", [])
+		if String(s.get("kind", "")) == "remote":
+			var gl := Kit.label(String(s.get("name", "")) + ("   닿지 않음" if s.get("reachable") == false else
+				("   읽는 중" if String(s.get("name", "")) in pending and runs.is_empty() else "")), &"Label22")
+			var m := MarginContainer.new()
+			m.name = "Group_" + String(s.get("id", ""))
+			m.add_theme_constant_override("margin_left", int(Kit.TEXT_X - Kit.COL_X))
+			m.add_theme_constant_override("margin_top", 22)
+			m.add_theme_constant_override("margin_bottom", 6)
+			m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			m.add_child(gl)
+			_list.add_child(m)
+		for r in runs:
+			var b := _row(String(s.get("id", "")), r)
+			_list.add_child(b)
+			_btns.append(b)
+	_empty.visible = _btns.is_empty()
+	var target: Button = null
+	for b in _btns:
+		if String(b.get_meta("name")) == String(keep.get("name", "")) and String(b.get_meta("source")) == String(keep.get("source", "")):
+			target = b
+	if target == null and not _btns.is_empty():
+		target = _btns[0]
+	if target != null and is_visible_in_tree() and page == "list":
+		target.grab_focus()
+		_on_focus(String(target.get_meta("source")), String(target.get_meta("name")))
+
+
+func _row(src: String, r: Dictionary) -> Button:
+	var b := Kit.word(String(r.name), ROW_H)
+	b.add_theme_font_size_override("font_size", 52)
+	b.custom_minimum_size = Vector2(Kit.COL_W, ROW_H)
+	b.size_flags_horizontal = Control.SIZE_FILL
+	b.set_meta("name", String(r.name))
+	b.set_meta("source", src)
+	var done := String(r.get("status", "")) == "finished"
+	if done:
+		b.add_theme_color_override("font_color", Color(Look.WHITE, 0.30))
+	var u := Kit.label("%d / %d" % [int(r.get("update", 0)), int(r.get("updates", 0))] if int(r.get("updates", 0)) > 0 else
+		str(int(r.get("update", 0))), &"Cell30", Color(Look.WHITE, 0.30) if done else Look.DIM)
+	u.name = "Upd"
+	u.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	u.offset_left = -300
+	u.offset_right = -36
+	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	u.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	b.add_child(u)
+	b.focus_entered.connect(func():
+		u.add_theme_color_override("font_color", Look.INK)
+		_on_focus(src, String(r.name)))
+	b.focus_exited.connect(func(): u.add_theme_color_override("font_color", Color(Look.WHITE, 0.30) if done else Look.DIM))
+	b.mouse_entered.connect(func(): b.grab_focus())
+	b.pressed.connect(func(): _open_run(src, String(r.name)))
+	return b
+
+
+func _find(src: String, name: String) -> Dictionary:
+	for s in sources:
+		if String(s.get("id", "")) == src:
+			for r in s.get("runs", []):
+				if String(r.name) == name:
+					return r
+	return {}
+
+
+func _on_focus(src: String, name: String) -> void:
+	focused = {"source": src, "name": name}
+	var r := _find(src, name)
+	var names: Array = r.get("course_names", [])
+	_vals.course.text = (String(names[0]) if names.size() == 1 else ("%d개" % names.size())) if not names.is_empty() else "—"
+	_vals.status.text = String(STATUS.get(String(r.get("status", "")), "—"))
+	_vals.speed.text = ("%.2f m/s" % float(r.speed)) if r.get("speed") != null else "—"
+	_vals.stopped.text = ("%d %%" % int(round(100.0 * float(r.stopped)))) if r.get("stopped") != null else "—"
+	_vals.lpm.text = ("%.2f" % float(r.laps_per_min)) if r.get("laps_per_min") != null else "—"
+	var ls = r.get("last_score")
+	_vals.score.text = ("u%d  %.1f바퀴" % [int(ls.get("update", 0)), float(ls.get("clean_streak_laps", 0.0))]) \
+		if ls is Dictionary and ls.get("clean_streak_laps") is float else "—"
+	var cs: Array = r.get("courses", [])
+	if not cs.is_empty():
+		scene_course.emit(String(cs[0]))
+
+
+func focus_default() -> void:
+	if not is_inside_tree():
+		return
+	match page:
+		"list":
+			for b in _btns:
+				if String(b.get_meta("name")) == String(focused.get("name", "")):
+					b.grab_focus()
+					return
+			if not _btns.is_empty():
+				_btns[0].grab_focus()
+			else:
+				Kit.word_button(_list_words, "새 훈련").grab_focus()
+		"run", "scores":
+			_run_rows.ck.grab_focus()
+		"new":
+			_new_rows.name.grab_focus()
+		"new_courses":
+			if _course_rows.get_child_count() > 0:
+				(_course_rows.get_child(0) as Control).grab_focus()
+
+
+func primary_button() -> Button:
+	if page in ["run", "scores"]:
+		return _go
+	if page == "new":
+		return _launch
+	return null
+
+
+func _back() -> void:
+	if _edit.visible:
+		_cancel_edit()
+		return
+	match page:
+		"run", "scores", "new":
+			_show("list")
+			SimLink.request("train_list", {})
+		"new_courses":
+			_show("new")
+			_new_refresh()
+			_request_command()
+			focus_default()
+		_:
+			back_pressed.emit()
+
+
+func handle_cancel() -> bool:
+	if page == "list" and not _edit.visible:
+		return false
+	_back()
+	return true
+
+
+# ------------------------------------------------------------------ 실행 하나
+func _open_run(src: String, name: String) -> void:
+	focused = {"source": src, "name": name}
+	run = _find(src, name).duplicate(true)       # 요약으로 먼저(원격이면 자세한 값이 늦게 온다)
+	run_src = src
+	baselines = []
+	ck_idx = _cks().size() - 1
+	_ck_user = false
+	_show("run")
+	_refresh_run()
+	focus_default()
+	SimLink.request("train_run", {"source": src, "name": name})
+
+
+func _cks() -> Array:
+	var out: Array = []
+	if run.has("checkpoint_files"):
+		for c in run.checkpoint_files:
+			out.append(int(c.update))
+	else:
+		for u in run.get("checkpoints", []):
+			out.append(int(u))
+	return out
+
+
+func _ck_update() -> int:
+	var cks := _cks()
+	return int(cks[ck_idx]) if ck_idx >= 0 and ck_idx < cks.size() else -1
+
+
+func _step_ck(d: int) -> void:
+	var cks := _cks()
+	if cks.is_empty():
+		return
+	ck_idx = clampi(ck_idx + d, 0, cks.size() - 1)
+	_ck_user = true
+	_refresh_run()
+
+
+func _score_at(u: int) -> Dictionary:
+	var rows: Array = (run.get("scores", {}) as Dictionary).get("rows", []) if run.get("scores") is Dictionary else []
+	var best := {}
+	for r in rows:
+		if int(float(r.get("update", -1))) == u:
+			if best.is_empty() or String(r.get("condition", r.get("map", ""))) == "real":
+				best = r
+	return best
+
+
+func _refresh_run() -> void:
+	var cks := _cks()
+	var u := _ck_update()
+	_q.text = String(run.get("question", "")).trim_prefix("질문:").strip_edges()
+	_run_rows.ck.set_value(("u%d" % u) if u >= 0 else "—", cks.size() > 1)
+	var sc := _score_at(u) if u >= 0 else {}
+	var num := func(k: String, f: String, scale: float = 1.0) -> String:
+		var v = sc.get(k)
+		return (f % (float(v) * scale)) if (v is float or v is int) else "—"
+	_run_rows.streak.set_value(num.call("clean_streak_laps", "%.1f바퀴"), false)
+	_run_rows.clean.set_value(num.call("no_hard_session_share", "%.0f %%", 100.0), false)
+	_run_rows.rehit.set_value(num.call("rehit_ratio", "%.1f"), false)
+	_run_rows.best.set_value(num.call("best_lap_s", "%.2f s"), false)
+	if busy == "":
+		_go.text = "달려 보기"
+		_go.disabled = u < 0
+	_curves.queue_redraw()
+
+
+func _on_go() -> void:
+	var u := _ck_update()
+	if u < 0 or busy != "":
+		return
+	busy = "%s u%d" % [String(run.get("name", "")), u]
+	_go.disabled = true
+	SimLink.request("train_register", {"source": run_src, "name": String(run.get("name", "")), "update": u})
+
+
+## 진행 곡선 셋(축·눈금·범례 없음): 이름표, 끝 값, 양 끝 update. 15 update 이동 평균. 체크포인트 = 위 곡선의 빈 점,
+## 고른 지점 = 세로줄 + 채운 점.
+func _draw_curves() -> void:
+	var ser: Dictionary = run.get("series", {})
+	var ups: Array = ser.get("update", [])
+	var c := _curves
+	var font := Look.font(500)
+	var fb := Look.font(700)
+	if ups.size() < 2:
+		c.draw_string(font, Vector2(0, 40), "update %d" % int(run.get("update", 0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+		return
+	var u0 := float(ups[0])
+	var u1 := float(ups[ups.size() - 1])
+	var W := 900.0
+	var H := 96.0
+	var gap := 36.0
+	var xs := func(u: float) -> float: return W * (u - u0) / maxf(u1 - u0, 1.0)
+	var sel := float(_ck_update())
+	var cks := _cks()
+	for i in CURVES.size():
+		var key := String(CURVES[i][0])
+		var raw: Array = []
+		if key == "contacts":
+			var a: Array = ser.get("contacts_wall_per_min", [])
+			var b: Array = ser.get("contacts_prop_per_min", [])
+			var cc: Array = ser.get("contacts_car_per_min", [])
+			for j in ups.size():
+				var s := 0.0
+				for arr in [a, b, cc]:
+					if j < arr.size() and arr[j] != null:
+						s += float(arr[j])
+				raw.append(s)
+		else:
+			raw = ser.get(key, [])
+		var ys: Array = []
+		var acc := 0.0
+		var win: Array = []
+		for j in raw.size():
+			var v := float(raw[j]) if raw[j] != null else 0.0
+			win.append(v)
+			acc += v
+			if win.size() > 15:
+				acc -= float(win.pop_front())
+			ys.append(acc / win.size())
+		var lo := 1e9
+		var hi := -1e9
+		for v in ys:
+			lo = minf(lo, v)
+			hi = maxf(hi, v)
+		if hi - lo < 1e-6:
+			hi = lo + 1.0
+		var top := 30.0 + i * (H + gap + 30.0)
+		c.draw_string(font, Vector2(0, top - 8), String(CURVES[i][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+		var yof := func(v: float) -> float: return top + 10.0 + H * (1.0 - (v - lo) / (hi - lo))
+		var pts := PackedVector2Array()
+		for j in ys.size():
+			pts.append(Vector2(xs.call(float(ups[j])), yof.call(float(ys[j]))))
+		c.draw_polyline(pts, Look.WHITE, 2.5, true)
+		var last := float(ys[ys.size() - 1])
+		var fmt := "%.2f" if absf(last) < 100.0 else "%.0f"
+		c.draw_string(fb, Vector2(W + 24, yof.call(last) + 10), fmt % last, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Look.WHITE)
+		for u in cks:
+			var j := ups.find(int(u))
+			if j < 0:
+				continue
+			var p := Vector2(xs.call(float(u)), yof.call(float(ys[j])))
+			if float(u) == sel:
+				c.draw_circle(p, 9.0, Look.WHITE)
+			elif i == 0:
+				c.draw_circle(p, 6.5, Look.VEIL)
+				c.draw_arc(p, 6.5, 0, TAU, 20, Look.WHITE, 2.0, true)
+	var yb := 30.0 + CURVES.size() * (H + gap + 30.0) - 10.0
+	if sel >= u0:
+		var xsel: float = xs.call(sel)
+		c.draw_line(Vector2(xsel, 0), Vector2(xsel, yb - 30), Color(Look.WHITE, 0.5), 2.0)
+		c.draw_string(fb, Vector2(xsel - 40, -6), "u%d" % int(sel), HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Look.WHITE)
+	c.draw_string(font, Vector2(0, yb), "u%d" % int(u0), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+	var right := "u%d" % int(u1) + ((" / %d" % int(run.get("updates", 0))) if int(run.get("updates", 0)) > 0 else "")
+	c.draw_string(font, Vector2(W - 160, yb), right, HORIZONTAL_ALIGNMENT_RIGHT, 160, 22, Look.DIM)
+
+
+func _cell(text: String, head: bool = false, dim: bool = false) -> Label:
+	var l := Kit.label(text, &"Label22" if head else &"Cell", Look.DIM if (head or dim) else Look.WHITE)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	return l
+
+
+func _fill_table() -> void:
+	for ch in _table.get_children():
+		_table.remove_child(ch)
+		ch.queue_free()
+	var sc: Dictionary = run.get("scores", {}) if run.get("scores") is Dictionary else {}
+	var has_map: bool = (sc.get("columns", []) as Array).has("map")
+	for col in SCORE_COLS:
+		_table.add_child(_cell("지도" if (col[0] == "condition" and has_map) else String(col[1]), true))
+	var fmtv := func(k: String, v) -> String:
+		if v == null or (v is String and String(v) == ""):
+			return "—"
+		if v is String:
+			return {"real": "실차 방식", "response": "차의 응답"}.get(String(v), String(v))
+		match k:
+			"update": return "u%d" % int(v)
+			"no_hard_session_share", "dnf_share": return "%.0f %%" % (100.0 * float(v))
+			"best_lap_s", "lap_empty_s", "lap_after_removal_s": return "%.2f" % float(v)
+			_: return "%.1f" % float(v)
+	for b in baselines:
+		for col in SCORE_COLS:
+			var k := String(col[0])
+			var t: String = String(b.get("name", "")) if k == "update" else (fmtv.call("condition", b.get("condition")) if k == "condition"
+				else fmtv.call(k, b.get(k)))
+			_table.add_child(_cell(t, false, true))
+	for r in sc.get("rows", []):
+		for col in SCORE_COLS:
+			var k := String(col[0])
+			var v = r.get("map", r.get("condition")) if k == "condition" else r.get(k)
+			_table.add_child(_cell(fmtv.call(k, v)))
+	if (sc.get("rows", []) as Array).is_empty():
+		for i in SCORE_COLS.size():
+			_table.add_child(_cell("—" if i > 0 else "채점 없음", false, true))
+
+
+# ------------------------------------------------------------------ 새 훈련(명령만)
+func _open_new() -> void:
+	_show("new")
+	_new_refresh()
+	focus_default()
+	SimLink.request("train_new", {})
+
+
+func _course_name(cid: String) -> String:
+	for c in opts.get("courses", []):
+		if String(c.id) == cid:
+			return String(c.name)
+	return cid
+
+
+func _new_refresh() -> void:
+	_new_rows.name.set_value(String(nw.name) if String(nw.name) != "" else "—", false)       # 글 줄: 좌우 없음, 누르면 입력
+	var q := String(nw.question)
+	_new_rows.question.set_value("—" if q == "" else (q if q.length() <= 12 else q.substr(0, 11) + "…"), false)
+	var cs: Array = nw.courses
+	_new_rows.courses.set_value("—" if cs.is_empty() else (_course_name(String(cs[0])) if cs.size() == 1 else "%d개" % cs.size()), false)
+	var recs: Array = opts.get("recipes", [])
+	if String(nw.recipe) == "" and not recs.is_empty():
+		var ids := recs.map(func(r): return String(r.id))
+		nw.recipe = "p1_a3" if "p1_a3" in ids else String(recs[recs.size() - 1].id)
+	_new_rows.recipe.set_value(String(nw.recipe) if String(nw.recipe) != "" else "—", recs.size() > 1)
+	var inits: Array = opts.get("inits", [])
+	_new_rows.init.set_value(String(inits[int(nw.init)].name) if int(nw.init) < inits.size() else "없음", inits.size() > 1)
+	var ws: Array = opts.get("wheres", [])
+	_new_rows.where.set_value(String(ws[int(nw.where)].name) if int(nw.where) < ws.size() else "빈 GPU 없음", ws.size() > 1)
+
+
+func _new_step(k: String, d: int) -> void:
+	if k in ["name", "question", "courses"]:          # 글·코스 줄: 화살표도 누른 것과 같게(입력 창 / 코스 고르기)
+		_new_press(k)
+		return
+	match k:
+		"recipe":
+			var ids: Array = (opts.get("recipes", []) as Array).map(func(r): return String(r.id))
+			if not ids.is_empty():
+				nw.recipe = ids[posmod(ids.find(String(nw.recipe)) + d, ids.size())]
+		"init":
+			var n: int = (opts.get("inits", []) as Array).size()
+			if n > 0:
+				nw.init = posmod(int(nw.init) + d, n)
+		"where":
+			var n: int = (opts.get("wheres", []) as Array).size()
+			if n > 0:
+				nw.where = posmod(int(nw.where) + d, n)
+		_:
+			return
+	_new_refresh()
+	_request_command()
+
+
+func _new_press(k: String) -> void:
+	match k:
+		"name", "question":
+			_start_edit(k)
+		"courses":
+			_open_courses()
+		"recipe", "init", "where":
+			_new_step(k, 1)
+
+
+func _start_edit(k: String) -> void:
+	_editing = k
+	_edit.text = String(nw[k])
+	_edit.placeholder_text = ""
+	_edit.visible = true
+	_title.visible = false
+	_edit.call_deferred("grab_focus")
+	_edit.call_deferred("edit")
+
+
+func _finish_edit(t: String) -> void:
+	if _editing != "":
+		nw[_editing] = t.strip_edges()
+	var k := _editing
+	_cancel_edit()
+	_new_refresh()
+	_request_command()
+	if _new_rows.has(k):
+		(_new_rows[k] as Control).grab_focus()
+
+
+func _cancel_edit() -> void:
+	_editing = ""
+	_edit.visible = false
+	_title.visible = true
+
+
+func type_into(k: String, t: String) -> void:
+	nw[k] = t
+	_new_refresh()
+	_request_command()
+
+
+func _open_courses() -> void:
+	for ch in _course_rows.get_children():
+		_course_rows.remove_child(ch)
+		ch.queue_free()
+	for c in opts.get("courses", []):
+		var r := Kit.value_row(String(c.id), String(c.name))
+		r.set_value("넣음" if String(c.id) in nw.courses else "—")
+		r.custom_minimum_size.y = 66                   # 대회 코스 13개가 한 화면에(긴 이름은 글자를 줄여 줄 안에)
+		var nl := r.get_node("H/Name") as Label
+		var fs := 26
+		var fnt: Font = nl.get_theme_font(&"font")
+		while fnt != null and fs > 18 and fnt.get_string_size(nl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 400.0:
+			fs -= 1
+		nl.add_theme_font_size_override("font_size", fs)
+		(r.get_node("H/Value") as Label).add_theme_font_size_override("font_size", 28)
+		r.stepped.connect(func(key, _d): _toggle_course(key, r))
+		r.pressed.connect(func(): _toggle_course(String(c.id), r))
+		_course_rows.add_child(r)
+	_show("new_courses")
+	focus_default()
+
+
+func _toggle_course(cid: String, r: ValueRow) -> void:
+	var cs: Array = nw.courses
+	if cid in cs:
+		cs.erase(cid)
+	else:
+		cs.append(cid)
+	r.set_value("넣음" if cid in cs else "—")
+
+
+func _request_command() -> void:
+	if page not in ["new", "new_courses"]:
+		return
+	var inits: Array = opts.get("inits", [])
+	var ws: Array = opts.get("wheres", [])
+	var init = null
+	if int(nw.init) > 0 and int(nw.init) < inits.size():
+		init = inits[int(nw.init)]
+	var where := {}
+	if int(nw.where) < ws.size():
+		var w: Dictionary = ws[int(nw.where)]
+		where = {"kind": w.get("kind", "local"), "source": w.get("source", "local"), "gpu": w.get("gpu", 0)}
+	SimLink.request("train_command", {"name": nw.name, "question": nw.question, "courses": nw.courses, "recipe": nw.recipe,
+		"init": init, "where": where})
+
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if not visible:
+		return
+	if ev.is_action_pressed("ui_cancel"):
+		_back()
+		get_viewport().set_input_as_handled()

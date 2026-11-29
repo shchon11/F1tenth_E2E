@@ -1,0 +1,536 @@
+"""훈련 화면(M5, 목업 16·17)의 서버 쪽: 학습 실행 읽기(이 PC + ssh로 원격), 체크포인트를 드라이버로 등록, 새 실행 명령 만들기.
+
+읽는 곳은 `library/training.yaml`(또는 환경 변수 TENTH_TRAINING의 파일): 이 PC의 실행 폴더, 원격(ssh 경유 대상, 실행 폴더, 띄우는
+스크립트), 기준선 채점 파일. 실행 폴더는 읽기만 한다(`train_scan.py`; 원격에는 그 파일을 ssh 표준 입력으로 보내 돌림).
+
+원격은 느리고 닿지 않을 수 있다(11-29: 연구실 침수로 ACE 접속 불가). 읽기는 뒤 스레드에서 하고(ssh 연결 제한 6 s), 다 읽으면
+`tick`이 앱에 다시 보낸다. 닿지 않으면 그 사실과 마지막으로 읽은 값(`DATA_ROOT/cache/training/<이름>.json`)을 보낸다.
+
+등록: 체크포인트 하나 = 드라이버 하나. id `<실행>-u<번호>`, 이름 `<실행> u<번호>`(지어낸 이름 없음). 사용자 드라이버 폴더
+(`<user_root>/drivers_user/`)에 쓴다. 원격 체크포인트는 `DATA_ROOT/drivers/<원격>/<실행>/`로 내려받아 등록.
+
+새 실행: 이번 단계에서는 명령만 만들어 보인다(띄우지 않음 -- 학습을 띄우는 권한과 진행 중인 실행 보호).
+
+앱 -> 서버  req {op: train_list}                         -> train_list {sources: [{id, name, kind, reachable, read_at, runs}]}
+            req {op: train_run, source, name}            -> train_run {source, run, baselines}
+            req {op: train_register, source, name, update} -> train_registered {driver, name} + catalog (원격은 내려받은 뒤)
+            req {op: train_new}                          -> train_new {courses, recipes, inits, wheres}
+            req {op: train_command, ...}                 -> train_command {command, world, launchable: false, problems}
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+import threading
+import time
+from typing import Dict, List, Optional
+
+import yaml
+
+from . import protocol as P
+from . import train_scan as TS
+from .library import DATA_ROOT, LIBRARY, REPO, LibraryError, dump
+
+CONFIG = os.environ.get("TENTH_TRAINING", os.path.join(LIBRARY, "training.yaml"))
+CACHE = os.path.join(DATA_ROOT, "cache", "training")
+DOWNLOADS = os.path.join(DATA_ROOT, "drivers")
+DRIVERS_USER = "drivers_user"
+SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"]
+#: 원격 목록을 다시 읽는 간격(앱이 목록을 열 때마다 읽되 이보다 자주는 아님) [s]
+REMOTE_EVERY_S = 30.0
+#: 구성 목록에서 숨기는 것(시험용)
+HIDDEN_RECIPES = re.compile(r"^(bis|measure_)")
+MODS = ("+smooth", "+duct", "~rev", "~mir")
+
+
+def load_config(path: Optional[str] = None) -> dict:
+    p = path or CONFIG
+    try:
+        with open(p, encoding="utf-8") as f:
+            c = yaml.safe_load(f) or {}
+    except OSError:
+        c = {}
+    c.setdefault("local", [])
+    c.setdefault("remote", [])
+    c.setdefault("baselines", [])
+    return c
+
+
+def track_base(t: str) -> str:
+    t = str(t)
+    changed = True
+    while changed:
+        changed = False
+        for m in MODS:
+            if m in t:
+                t = t.replace(m, "")
+                changed = True
+    return t
+
+
+def courses_of(lib, tracks: List[str]) -> List[dict]:
+    """학습 지도 이름 -> 대회 코스(같은 지도 바탕). 없는 지도는 빠짐."""
+    by = {track_base(c["track"]): c for c in lib.courses if not c.get("user")}
+    out = []
+    for t in tracks:
+        c = by.get(track_base(t))
+        if c is not None and c not in out:
+            out.append(c)
+    return out
+
+
+# ------------------------------------------------------------------ 원격(ssh 경유)
+def remote_argv(rem: dict, shell_cmd: str) -> List[str]:
+    """hops = [대상1, 대상2, ...]: ssh 대상1 "ssh 대상2 '<명령>'" (안쪽부터 한 겹씩 따옴표)."""
+    hops = list(rem.get("hops") or [])
+    if not hops:                                       # 시험용: 이 PC의 셸
+        return ["bash", "-c", shell_cmd]
+    cmd = shell_cmd
+    for h in reversed(hops[1:]):
+        cmd = " ".join(["ssh"] + SSH_OPTS + [h, shlex.quote(cmd)])
+    return ["ssh"] + SSH_OPTS + [hops[0], cmd]
+
+
+def remote_python(rem: dict, args: List[str]) -> str:
+    pre = str(rem.get("prefix") or "").strip()
+    py = str(rem.get("python") or "python3")
+    core = py + " - " + " ".join(shlex.quote(a) for a in args)
+    return (pre + " ; " + core) if pre else core
+
+
+def run_scan_remote(rem: dict, args: List[str], timeout: float = 25.0) -> dict:
+    src = open(TS.__file__, encoding="utf-8").read()
+    r = subprocess.run(remote_argv(rem, remote_python(rem, args)), input=src, capture_output=True, text=True, timeout=timeout)
+    if r.returncode != 0:
+        err = (r.stderr or "").strip().splitlines()
+        raise RuntimeError(err[-1] if err else f"ssh 종료 코드 {r.returncode}")
+    lines = [ln for ln in r.stdout.strip().splitlines() if ln.startswith("{")]
+    if not lines:
+        raise RuntimeError("원격 응답이 비었습니다")
+    return json.loads(lines[-1])
+
+
+def fetch_remote_file(rem: dict, path: str, dest: str, timeout: float = 900.0) -> None:
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    tmp = dest + ".part"
+    with open(tmp, "wb") as f:
+        r = subprocess.run(remote_argv(rem, "cat " + shlex.quote(path)), stdout=f, stderr=subprocess.PIPE, timeout=timeout)
+    if r.returncode != 0:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        err = (r.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+        raise RuntimeError(err[-1] if err else f"ssh 종료 코드 {r.returncode}")
+    os.replace(tmp, dest)
+
+
+# ------------------------------------------------------------------ 드라이버 등록
+def sha256_of(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for blk in iter(lambda: f.read(1 << 20), b""):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def requires_of(ck_path: str) -> dict:
+    """저장 파일의 args·world에서 센서 요구 사항(기존 드라이버 파일과 같은 꼴: 빔 수·장착 x는 저장 파일, 장착 높이·기울기·방향의
+    범위는 학습 기본 무작위 범위)."""
+    beams, mount_x, src = 1081, 0.12555, "기본값"
+    try:
+        import torch
+        ck = torch.load(ck_path, map_location="cpu", weights_only=False)
+        a = dict((ck or {}).get("args") or {})
+        del ck
+        if a.get("lidar_mount_x") is not None:
+            mount_x = float(a["lidar_mount_x"])
+        w = a.get("world")
+        if w and os.path.isfile(w):
+            wj = json.load(open(w))
+            if wj.get("beams"):
+                beams = int(wj["beams"])
+        src = f"checkpoint args: beams {beams}, lidar_mount_x {mount_x:g}; params.RandomizationConfig lidar.mount_z/pitch/yaw"
+    except Exception:
+        pass
+    return {"control_rate_hz": 40,
+            "lidar": {"adapt": "none", "beams": beams, "fov_deg": 270, "rate_hz": 40, "range_max_m": 10.0, "mount_x_m": mount_x,
+                      "mount_z_m": [0.095, 0.125], "pitch_deg": [-1.146, 1.146], "yaw_deg": [-0.859, 0.859]},
+            "source": src}
+
+
+def driver_id(run: str, update: int) -> str:
+    s = re.sub(r"[^0-9A-Za-z_-]+", "-", run).strip("-").lower() or "run"
+    return f"{s}-u{int(update)}"
+
+
+def register(lib, run: dict, update: int, ck_path: str, source_name: str, root: Optional[str] = None) -> dict:
+    """체크포인트 하나를 드라이버로(사용자 드라이버 폴더). 있으면 덮어씀(같은 파일이면 같은 내용)."""
+    from .library import user_root
+    ident = driver_id(run["name"], update)
+    name = f"{run['name']} u{int(update)}"
+    trained = [c["id"] for c in courses_of(lib, run.get("tracks") or [])]
+    cnames = [c["name"] for c in courses_of(lib, run.get("tracks") or [])]
+    doc = {"schema": "tenth.driver/1", "id": ident, "name": name, "kind": "learned", "order": 50,
+           "summary": "학습된 드라이버(궤적 + 속도)." + (f" {', '.join(cnames)} 지도에서 훈련." if cnames else ""),
+           "note": f"훈련 화면에서 등록({time.strftime('%Y-%m-%d %H:%M')}): {source_name} {run.get('root', '')}/{run['name']}, "
+                   f"구성 {run.get('recipe', '')}",
+           "output": {"kind": "plan", "follower": "map"},
+           "checkpoint": {"path": ck_path, "run": run["name"], "update": int(update), "sha256": sha256_of(ck_path),
+                          "source": source_name},
+           "trained_on": trained, "requires": requires_of(ck_path), "user": True, "created": time.time()}
+    d = os.path.join(root or user_root(), DRIVERS_USER)
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, f"{ident}.driver.yaml")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(dump(doc))
+    os.replace(path + ".tmp", path)
+    return {"id": ident, "name": name, "path": path}
+
+
+# ------------------------------------------------------------------ 새 실행 명령
+def recipes() -> List[dict]:
+    p = os.path.join(REPO, "f1sim", "f1sim", "learn", "configs", "recipes.json")
+    try:
+        d = json.load(open(p, encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for k, v in d.items():
+        if k.startswith("_") or HIDDEN_RECIPES.match(k) or not isinstance(v, dict):
+            continue
+        out.append({"id": k, "extends": v.get("extends", "")})
+    return out
+
+
+def world_for(cfg: dict, where_kind: str, course_ids: List[str], lib) -> dict:
+    """고른 코스들의 학습 세계 파일: 정해진 것이 있으면 그 파일, 없으면 틀(template)에서 지도만 바꿔 새로 만듦."""
+    key = ",".join(sorted(course_ids))
+    for w in cfg.get("worlds", []):
+        if ",".join(sorted(w.get("courses", []))) == key:
+            path = (w.get("remote") if where_kind == "remote" else w.get("local")) or w.get("local")
+            return {"path": path, "new": None}
+    tmpl = os.path.join(REPO, "f1sim", "f1sim", "learn", "configs", str(cfg.get("world_template", "plan_world_p1b_base8.json")))
+    try:
+        w = json.load(open(tmpl, encoding="utf-8"))
+    except (OSError, ValueError):
+        w = {}
+    by = {c["id"]: c for c in lib.courses}
+    tracks = []
+    for cid in course_ids:
+        c = by.get(cid)
+        if c is not None:
+            t = str(c["track"])
+            tracks.append(t if t.endswith("+smooth") else t + "+smooth")
+    w["tracks"] = ",".join(tracks)
+    w["name"] = "world_" + "_".join(course_ids)
+    for k in [k for k in w if k.startswith("_note")]:
+        w.pop(k)
+    return {"path": None, "new": w}
+
+
+def command(cfg: dict, spec: dict, lib) -> dict:
+    """{command, world, launchable: False, problems: [이름표]} -- 띄우지 않는다."""
+    name = re.sub(r"[^0-9A-Za-z_-]+", "", str(spec.get("name") or ""))
+    question = str(spec.get("question") or "").strip()
+    recipe = str(spec.get("recipe") or "")
+    courses = [str(c) for c in (spec.get("courses") or [])]
+    init = spec.get("init") or None
+    where = dict(spec.get("where") or {})
+    problems = []
+    if not name:
+        problems.append("이름")
+    if not question:
+        problems.append("질문")
+    if not courses:
+        problems.append("코스")
+    if not recipe:
+        problems.append("구성")
+    kind = where.get("kind", "local")
+    wl = world_for(cfg, kind, courses, lib)
+    nm = name or "<이름>"
+    q = "질문: " + (question or "<질문>")
+    std = str(cfg.get("standard_args", "")).split()
+    if kind == "remote":
+        rem = next((r for r in cfg.get("remote", []) if r.get("name") == where.get("source")), {})
+        runs = rem.get("runs", "")
+        world = wl["path"] or f"{runs}/{nm}.world.json"
+        env = {"NAME": nm, "RECIPE": recipe, "WORLD": world, "GPU": str(where.get("gpu", "")), "QUESTION": q}
+        if init:
+            env["INIT"] = str(init.get("path", ""))
+        launch = str(rem.get("launch", "docs/pm/redesign-2026-11-29/runs/ace_p1a.sh"))
+        inner = " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()) + " bash -s"
+        cmd = " ".join(shlex.quote(a) for a in remote_argv(rem, inner)) + " < " + launch
+        if wl["new"] is not None:
+            pre = " ".join(shlex.quote(a) for a in remote_argv(rem, "cat > " + shlex.quote(world)))
+            cmd = pre + " <<'EOF'\n" + json.dumps(wl["new"], ensure_ascii=False, indent=1) + "\nEOF\n" + cmd
+    else:
+        loc = (cfg.get("local") or [{}])[0]
+        runs = os.path.expanduser(str(loc.get("path", "/data/p1runs")))
+        world = wl["path"] or f"{runs}/{nm}.world.json"
+        py = os.path.join(REPO, ".venv", "bin", "python")
+        args = ["--name", nm, "--runs", runs, "--recipe", recipe, "--world", world, "--envs", str(loc.get("envs", 768)),
+                "--updates", "1000", "--save-every", "50", "--seed", "1"] + std
+        if init:
+            args += ["--init", str(init.get("path", "")), "--init-critic", "--lr-warmup", "10"]
+        log = f"{runs}/{nm}.log"
+        parts = [f"echo {shlex.quote(q)} > {shlex.quote(log)}"]
+        if wl["new"] is not None:
+            parts.insert(0, f"cat > {shlex.quote(world)} <<'EOF'\n" + json.dumps(wl["new"], ensure_ascii=False, indent=1) + "\nEOF")
+        parts.append(f"cd {shlex.quote(REPO)} && PYTHONPATH=f1sim CUDA_DEVICE_ORDER=PCI_BUS_ID "
+                     f"CUDA_VISIBLE_DEVICES={where.get('gpu', '')} setsid nohup nice -n 10 {shlex.quote(py)} -u -W ignore "
+                     f"-m f1sim.learn.plan_rl " + " ".join(shlex.quote(a) for a in args) +
+                     f" >> {shlex.quote(log)} 2>&1 < /dev/null &")
+        cmd = "\n".join(parts)
+    disp = cmd
+    if wl["new"] is not None:                          # 화면용: 새 세계 파일 본문(수백 줄)은 지도 목록 한 줄로
+        body = json.dumps(wl["new"], ensure_ascii=False, indent=1)
+        disp = disp.replace(body, "{... \"tracks\": \"" + wl["new"]["tracks"] + "\" ...}")
+    return {"command": cmd, "display": disp, "world": wl["path"] or "새로 만듦", "world_new": wl["new"] is not None,
+            "mode": "특화" if len(courses) == 1 else "기반", "launchable": False, "problems": problems}
+
+
+# ------------------------------------------------------------------ 서버 쪽
+class Training:
+    def __init__(self, srv, config: Optional[str] = None):
+        self.srv = srv
+        self.cfg = load_config(config)
+        self.remote_state: Dict[str, dict] = {}         # 이름 -> {reachable, read_at, error, runs, gpus}
+        self.remote_runs: Dict[tuple, dict] = {}        # (원격, 실행) -> 자세히(마지막으로 읽은 것)
+        self.jobs: List[dict] = []                      # 뒤 스레드 일: {kind, cid, thread, out, ...}
+        self._last_remote = {}
+        for rem in self.cfg["remote"]:
+            c = self._cache_read(rem["name"])
+            self.remote_state[rem["name"]] = dict(c or {"runs": [], "gpus": []}, reachable=None, error="")
+
+    # -------------------------------------------------------------- 캐시
+    def _cache_path(self, name: str) -> str:
+        return os.path.join(CACHE, re.sub(r"[^0-9A-Za-z_-]+", "_", name) + ".json")
+
+    def _cache_read(self, name: str) -> Optional[dict]:
+        try:
+            return json.load(open(self._cache_path(name)))
+        except (OSError, ValueError):
+            return None
+
+    def _cache_write(self, name: str, d: dict) -> None:
+        try:
+            os.makedirs(CACHE, exist_ok=True)
+            p = self._cache_path(name)
+            with open(p + ".tmp", "w") as f:
+                json.dump(d, f, ensure_ascii=False)
+            os.replace(p + ".tmp", p)
+        except OSError:
+            pass
+
+    # -------------------------------------------------------------- 읽기
+    def local_runs(self) -> List[dict]:
+        out = []
+        for loc in self.cfg["local"]:
+            root = os.path.expanduser(str(loc.get("path", "")))
+            if os.path.isdir(root):
+                out += TS.runs(root)
+        return out
+
+    def _decorate(self, runs: List[dict]) -> List[dict]:
+        for r in runs:
+            cs = courses_of(self.srv.lib, r.get("tracks") or [])
+            r["courses"] = [c["id"] for c in cs]
+            r["course_names"] = [c["name"] for c in cs]
+        return runs
+
+    def sources(self) -> List[dict]:
+        out = [{"id": "local", "name": "이 PC", "kind": "local", "reachable": True, "read_at": time.time(),
+                "runs": self._decorate(self.local_runs()), "gpus": TS.gpus()}]
+        for rem in self.cfg["remote"]:
+            st = self.remote_state.get(rem["name"], {})
+            out.append({"id": rem["name"], "name": rem["name"], "kind": "remote", "reachable": st.get("reachable"),
+                        "read_at": st.get("read_at"), "error": st.get("error", ""),
+                        "runs": self._decorate(list(st.get("runs") or [])), "gpus": st.get("gpus") or []})
+        return out
+
+    def _start(self, kind: str, cid, fn, **meta) -> None:
+        job = dict(meta, kind=kind, cid=cid, out=None, err=None)
+
+        def run():
+            try:
+                job["out"] = fn()
+            except Exception as exc:          # 원격이 닿지 않음 등: 그대로 앱에 알림
+                job["err"] = str(exc) or exc.__class__.__name__
+        t = threading.Thread(target=run, daemon=True)
+        job["thread"] = t
+        self.jobs.append(job)
+        t.start()
+
+    def refresh_remote(self, cid, force: bool = False) -> None:
+        for rem in self.cfg["remote"]:
+            nm = rem["name"]
+            if any(j["kind"] == "list" and j.get("source") == nm for j in self.jobs):
+                continue
+            if not force and time.time() - self._last_remote.get(nm, 0.0) < REMOTE_EVERY_S:
+                continue
+            self._last_remote[nm] = time.time()
+            self._start("list", cid, lambda rem=rem: run_scan_remote(rem, ["list", rem["runs"]]), source=nm)
+
+    # -------------------------------------------------------------- 요청
+    def handle(self, cid, m: dict) -> bool:
+        op = m.get("op", "")
+        if not op.startswith("train_"):
+            return False
+        srv = self.srv
+        if op == "train_list":
+            self.refresh_remote(cid, force=bool(m.get("force")))
+            srv.send(P.msg("train_list", sources=self.sources(), pending=[j["source"] for j in self.jobs if j["kind"] == "list"]), cid)
+        elif op == "train_run":
+            src, name = str(m.get("source") or "local"), str(m.get("name") or "")
+            if src == "local":
+                run = self._find_local(name)
+                srv.send(P.msg("train_run", source=src, run=run, baselines=self.baselines(run)), cid)
+            else:
+                rem = self._remote(src)
+                cached = self.remote_runs.get((src, name))
+                if cached is not None:
+                    srv.send(P.msg("train_run", source=src, run=cached, baselines=self.baselines(cached), stale=True), cid)
+                self._start("run", cid, lambda: run_scan_remote(rem, ["run", rem["runs"], name])["run"], source=src, name=name)
+        elif op == "train_register":
+            src, name, upd = str(m.get("source") or "local"), str(m.get("name") or ""), int(m.get("update"))
+            if src == "local":
+                run = self._find_local(name)
+                ck = next((c["path"] for c in run.get("checkpoint_files", []) if c["update"] == upd), None)
+                if ck is None:
+                    raise LibraryError(f"{name} u{upd} 체크포인트가 없습니다")
+                self._registered(cid, register(srv.lib, run, upd, ck, "이 PC"))
+            else:
+                rem = self._remote(src)
+                run = self.remote_runs.get((src, name)) or next(
+                    (r for r in self.remote_state.get(src, {}).get("runs", []) if r["name"] == name), None)
+                if run is None:
+                    raise LibraryError(f"{src}의 {name}을 아직 읽지 못했습니다")
+                path = f"{rem['runs']}/{name}/plan_u{upd}.pt"
+                dest = os.path.join(DOWNLOADS, src, name, f"plan_u{upd}.pt")
+
+                def dl(rem=rem, run=run, path=path, dest=dest, upd=upd, src=src):
+                    if not os.path.isfile(dest):
+                        fetch_remote_file(rem, path, dest)
+                    return {"run": run, "update": upd, "path": dest, "source": src}
+                self._start("download", cid, dl, source=src, name=name, update=upd)
+                srv.send(P.msg("train_status", state="downloading", source=src, name=name, update=upd), cid)
+        elif op == "train_new":
+            srv.send(P.msg("train_new", **self.new_options()), cid)
+        elif op == "train_command":
+            srv.send(P.msg("train_command", **command(self.cfg, m, srv.lib)), cid)
+        else:
+            raise LibraryError(f"모르는 훈련 요청 {op}")
+        return True
+
+    def _find_local(self, name: str) -> dict:
+        for loc in self.cfg["local"]:
+            root = os.path.expanduser(str(loc.get("path", "")))
+            if os.path.isfile(os.path.join(root, name, "progress.jsonl")):
+                return self._decorate([TS.detail(root, name)])[0]
+        raise LibraryError(f"실행 {name}이 이 PC에 없습니다")
+
+    def _remote(self, name: str) -> dict:
+        rem = next((r for r in self.cfg["remote"] if r.get("name") == name), None)
+        if rem is None:
+            raise LibraryError(f"원격 {name}이 설정에 없습니다")
+        return rem
+
+    def _registered(self, cid, d: dict) -> None:
+        srv = self.srv
+        from .library import Library
+        srv.lib = Library()
+        srv.courses.lib = srv.lib
+        srv.catalog = srv.lib.catalog()
+        print("TENTH_DRIVER_REGISTERED " + json.dumps(d, ensure_ascii=False), flush=True)
+        srv.send(P.msg(P.K_CATALOG, **srv.catalog, device=srv.device), cid)
+        srv.send(P.msg("train_registered", driver=d["id"], name=d["name"]), cid)
+
+    def baselines(self, run: Optional[dict]) -> List[dict]:
+        """그 실행의 코스에 맞는 기준선 줄(같은 채점기, 실차 방식)."""
+        out = []
+        cs = set((run or {}).get("courses") or [])
+        for b in self.cfg.get("baselines", []):
+            if b.get("course") and cs and b["course"] not in cs:
+                continue
+            p = os.path.join(REPO, b["file"]) if not os.path.isabs(b["file"]) else b["file"]
+            try:
+                rows = [json.loads(ln) for ln in open(p, encoding="utf-8") if ln.strip()]
+            except (OSError, ValueError):
+                continue
+            for r in rows:
+                lab = str(r.get("label", ""))
+                if b.get("label_contains") and b["label_contains"] not in lab:
+                    continue
+                name = (b.get("names") or {}).get(lab.split()[0], lab.split()[0] if lab else "기준선")
+                out.append({"name": name, "condition": b.get("condition", "real"), "map": b.get("course", ""),
+                            "clean_streak_laps": r.get("streak"), "no_hard_session_share": r.get("clean"),
+                            "rehit_ratio": r.get("rehit"), "best_lap_s": r.get("best"), "v_empty_mps": r.get("v_empty"),
+                            "lap_empty_s": r.get("lap_empty"), "lap_after_removal_s": r.get("lap_after_rm"),
+                            "dnf_share": r.get("dnf"), "sessions": r.get("sessions")})
+        return out
+
+    def new_options(self) -> dict:
+        lib = self.srv.lib
+        courses = [{"id": c["id"], "name": c["name"]} for c in lib.courses if not c.get("user")]
+        inits = [{"id": "", "name": "없음"}]
+        wheres = []
+        for s in self.sources():
+            for r in s["runs"]:
+                for u in r.get("checkpoints") or []:
+                    path = (f"{r['root']}/{r['name']}/plan_u{u}.pt")
+                    inits.append({"id": f"{s['id']}:{r['name']}:{u}", "name": f"{r['name']} u{u}", "source": s["id"],
+                                  "path": path})
+            if s["reachable"] is False:
+                continue
+            for g in s.get("gpus") or []:
+                free = int(g.get("used_mb", 0)) < 2000
+                if not free:
+                    continue
+                label = ("이 PC" if s["kind"] == "local" else s["name"]) + f" GPU {g['index']}"
+                wheres.append({"id": f"{s['id']}:{g['index']}", "name": label, "kind": s["kind"], "source": s["id"],
+                               "gpu": g["index"], "gpu_name": g.get("name", "")})
+        return {"courses": courses, "recipes": recipes(), "inits": inits, "wheres": wheres,
+                "unreachable": [s["name"] for s in self.sources() if s["reachable"] is False]}
+
+    # -------------------------------------------------------------- 주기
+    def tick(self) -> None:
+        done = [j for j in self.jobs if not j["thread"].is_alive()]
+        if not done:
+            return
+        self.jobs = [j for j in self.jobs if j["thread"].is_alive()]
+        srv = self.srv
+        for j in done:
+            try:
+                if j["kind"] == "list":
+                    st = self.remote_state.setdefault(j["source"], {"runs": [], "gpus": []})
+                    if j["err"] is None:
+                        st.update(reachable=True, read_at=time.time(), error="", runs=j["out"].get("runs", []),
+                                  gpus=j["out"].get("gpus", []))
+                        self._cache_write(j["source"], {"runs": st["runs"], "gpus": st["gpus"], "read_at": st["read_at"]})
+                    else:
+                        st.update(reachable=False, error=j["err"])
+                    srv.send(P.msg("train_list", sources=self.sources(),
+                                   pending=[x["source"] for x in self.jobs if x["kind"] == "list"]), j["cid"])
+                elif j["kind"] == "run":
+                    if j["err"] is None:
+                        run = self._decorate([j["out"]])[0]
+                        self.remote_runs[(j["source"], j["name"])] = run
+                        srv.send(P.msg("train_run", source=j["source"], run=run, baselines=self.baselines(run)), j["cid"])
+                    else:
+                        st = self.remote_state.setdefault(j["source"], {"runs": [], "gpus": []})
+                        st.update(reachable=False, error=j["err"])
+                        srv.send(P.msg("train_status", state="unreachable", source=j["source"], name=j["name"]), j["cid"])
+                elif j["kind"] == "download":
+                    if j["err"] is None:
+                        o = j["out"]
+                        self._registered(j["cid"], register(srv.lib, o["run"], o["update"], o["path"], o["source"]))
+                    else:
+                        srv.send(P.msg("train_status", state="download_failed", source=j["source"], name=j["name"],
+                                       update=j["update"], error=j["err"]), j["cid"])
+            except Exception as exc:
+                srv.error(f"훈련 자료를 다루지 못했습니다: {exc}", j["cid"])

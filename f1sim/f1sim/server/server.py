@@ -70,6 +70,8 @@ class RaceServer:
         self.last_frame_wall = 0.0
         from .m4 import M4
         self.m4 = M4(self)            # M4: 호스 편집·새 코스·bag에서 가져오기
+        from .training import Training
+        self.training = Training(self)  # M5: 훈련 화면(실행 읽기·드라이버 등록·새 실행 명령)
         self.anchor = None            # (wall, sim) 배속 기준점
         self.win = (time.perf_counter(), 0.0)
         self.step_ms = []
@@ -413,7 +415,7 @@ class RaceServer:
                     self.error(f"다시 보기를 열지 못했습니다: {exc}", cid)
             else:
                 try:
-                    if not self.handle_m3(cid, m) and not self.m4.handle(cid, m):
+                    if not self.handle_m3(cid, m) and not self.m4.handle(cid, m) and not self.training.handle(cid, m):
                         self.handle_layout(cid, m)
                 except Exception as exc:
                     traceback.print_exc()
@@ -502,6 +504,7 @@ class RaceServer:
         """진행 중이면 배속에 맞춰 몇 주기를 돌리고, 상태 프레임을 보낸다."""
         s = self.sess
         self.m4.tick()
+        self.training.tick()
         if self.status != "running" or s is None:
             self.send_state()
             return

@@ -78,7 +78,6 @@ text = "코스"
 custom_minimum_size = Vector2(330, 108)
 layout_mode = 2
 theme_type_variation = &"MenuItem"
-disabled = true
 alignment = 0
 text = "훈련"
 

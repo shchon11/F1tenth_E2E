@@ -138,6 +138,8 @@ static func theme() -> Theme:
 	# 주 행동(출발): 늘 흰색으로 채운 가장 큰 버튼
 	_button(th, "Primary", 800, 44, WHITE, INK, WHITE, INK, INK)
 	th.set_stylebox("focus", "Primary", box(WHITE, Color(INK, 0.7), 36, 12, 3))
+	# 비활성 주 버튼(SPEC §3): 채움 없이 t4 테 3px + t4 글(흰 채움 위 흐린 글은 보이지 않았다 -- M5 "띄우기")
+	th.set_stylebox("disabled", "Primary", box(Color(0, 0, 0, 0), FAINT, 36, 12, 3))
 	# 낱말 버튼(뒤로·설정·나가기 같은 덜 중요한 것): 초점 = 흰 글 + 아래 3px 줄(SPEC §3)
 	_button(th, "Word", 600, 28, none, Color(WHITE, 0.50), none, WHITE, none, 0)
 	var under := StyleBoxFlat.new()
