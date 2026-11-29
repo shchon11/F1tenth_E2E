@@ -61,7 +61,7 @@ class RaceServer:
         self.status = "idle"
         self.gen = 0
         self.seq = 0
-        self.speed = 1.0
+        self.speed = float(os.environ.get("TENTH_SPEED", "1.0"))   # 시작 배속(측정용 환경변수: 0 = 기다리지 않고 최대)
         self.rt = 0.0
         self.rec = None
         self.record_dir = record_dir
