@@ -1078,5 +1078,14 @@
       "after_hit_s": 9.0,
       "empty_m": 10.0
     }
+  },
+  "p1_a6": {
+    "_doc": "(2026-11-30) p1_a5 + 조향 응답 개정(exec_response_la3_curr.json): 주행 bag의 명령 -> 요레이트를 닻으로, 서보는 지금 값(1차 30 ms, 3.2 rad/s)에서 무부하 영상 값(7.5 ms, 11.6 rad/s 시뮬 단위)까지 차마다 범위(요 지연이 함께 옮겨 bag 응답 유지), 순수 지연 0.027 s + PWM, 링크 유격 0~0.035 rad; 속도 앞섬이 계획의 정지도 앞서 읽음(lookahead_stop_ok). 속도 응답은 p1_a5 그대로. 근거 docs/pm/realcar-2026-11-29/, docs/pm/redesign-2026-11-29/scripts/exec_la3/",
+    "extends": "p1_a5",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_la3_curr.json",
+      "nominal": false
+    }
   }
 }

@@ -180,6 +180,85 @@ def test_speed_lookahead_keeps_the_direction():
     assert torch.allclose(out[:, 1], v[:, 0])                            # the lead would reverse: a stop first
 
 
+LA3 = __import__("os").path.join(__import__("os").path.dirname(__import__("f1sim").__file__), "learn", "configs",
+                                  "exec_response_la3_curr.json")
+
+
+def test_second_order_servo_matches_the_video(sim):
+    """(11-30, an option -- the video was of the lifted, unloaded car) the servo as a second-order system: a 21.8 deg (wheel) step overshoots ~25 % (video 25.7 +- 1.5 %), reaches
+    50 % ~50-60 ms after the command (video 60 +- 8 incl. the PWM wait) and turns at its rate limit; a 7 deg step overshoots more
+    (video 33 %); no backlash here (nominal play only shifts a first move)"""
+    cfg = load_config(LA3)
+    cfg["steer"]["backlash"] = {"nominal": 0.0, "range": [0.0, 0.0]}
+    cfg["steer"].pop("servo_span")                              # the option alone, with the (unloaded) video fit
+    cfg["steer"].update(servo_model="second_order", servo_wn={"nominal": 69.4, "range": [69.4, 69.4]},
+                        servo_zeta={"nominal": 0.30, "range": [0.30, 0.30]}, servo_rate={"nominal": 10.3, "range": [10.3, 10.3]},
+                        cmd_delay={"nominal": 0.030, "range": [0.030, 0.030]})
+    for wheel_deg, ov_lo, ov_hi in ((21.8, 0.18, 0.30), (7.0, 0.22, 0.38)):
+        dd = math.radians(wheel_deg) * 1.035 / 1.20
+        d, v, te = _drive(sim, cfg, 0.0, steer=dd, hor=0.4)
+        y = d.mean(1) / dd
+        assert ov_lo <= y.max() - 1 <= ov_hi, (wheel_deg, y.max())
+        t50 = _cross(y, (0.5,))[0]
+        assert 40.0 <= t50 <= 65.0, (wheel_deg, t50)
+        rate = np.abs(np.diff(d, axis=0)).max() / 0.001
+        assert rate <= cfg["steer"]["servo_rate"]["nominal"] + 1e-3
+
+
+def test_servo_span_interpolates_per_car():
+    """(11-30, la3) each car's servo time constant, rate limit and yaw lag sit on one line between the two fitted ends"""
+    cfg = load_config(LA3)
+    r = CarResponse(cfg, 500, "cpu", 0.001, 0.025, seed=2)
+    r.reset(torch.arange(500), torch.zeros(500, dyn.STATE_DIM))
+    sp = cfg["steer"]["servo_span"]
+    lam = r.span_l
+    assert float(lam.min()) >= 0.0 and float(lam.max()) <= 1.0 and float(lam.std()) > 0.2
+    for k_, name in (("servo_tau", "tau_s"), ("servo_rate", "sv"), ("yaw_tau", "tau_y")):
+        a_, b_ = sp[k_]
+        assert torch.allclose(getattr(r, name), a_ + (b_ - a_) * lam, atol=1e-6)
+
+
+def test_backlash_hides_small_reversals():
+    """(11-30) the wheel follows the servo only past half the play: a reversal smaller than the play does not move the wheel"""
+    cfg = load_config(LA3)
+    cfg["steer"]["backlash"] = {"nominal": 0.03, "range": [0.03, 0.03]}
+    r = CarResponse(cfg, 1, "cpu", 0.001, 0.025, seed=0, nominal=True)
+    r.reset(torch.arange(1), torch.zeros(1, dyn.STATE_DIM))
+    r.sp.fill_(0.10); r.wh.fill_(0.085)                       # came from the left: the wheel trails by half the play
+    P = {"s_max": torch.tensor([0.42])}
+    half = 0.015
+    for target in (0.10 - 0.02, 0.10):                         # back 0.02 (< play 0.03), then forward again
+        sp = torch.tensor([target])
+        wh = torch.minimum(torch.maximum(r.wh, sp - half), sp + half)
+        r.wh.copy_(wh)
+    assert abs(float(r.wh) - 0.085) < 1e-6                     # the wheel never moved
+
+
+def test_lookahead_leads_a_planned_stop():
+    """(11-30, speed.lookahead_stop_ok) the lead that reads the plan's stop commands it; past it into the other direction: 0. The
+    old rule (absent key) kept the unled command there"""
+    v = torch.tensor([0.5, 0.25, 0.0, -0.25] + [-0.5] * (PLAN_CMDS - 4))[None].expand(2, -1)
+    outs = {}
+    for ok in (False, True):
+        cfg = load_config(None)
+        cfg["speed"]["lookahead"] = 0.05
+        if ok:
+            cfg["speed"]["lookahead_stop_ok"] = True
+        r = CarResponse(cfg, 2, "cpu", 0.001, 0.025, seed=3)
+        r.reset(torch.arange(2), torch.zeros(2, dyn.STATE_DIM))
+        r.new_plan(torch.arange(2), torch.zeros(2, PLAN_CMDS), v)
+        mask = torch.ones(2, dtype=torch.bool)
+        outs[ok] = [float(r.on_step(torch.stack([torch.zeros(2), v[:, j]], 1), mask)[0, 1]) for j in range(2)]
+    assert outs[False] == [0.5, 0.25]                          # step 0 would read 0.0 (index 2): dropped to the unled 0.5
+    assert outs[True] == [0.0, 0.0]                            # led: the stop at index 2, then past it (-0.25) -> 0
+
+
+def test_old_configs_draw_nothing_new():
+    for p in (None, LA3.replace("la3_curr", "la2_curr"), LA3.replace("la3_curr", "la")):
+        r = CarResponse(load_config(p), 2, "cpu", 0.001, 0.025, seed=0)
+        assert not r.so2 and r.opt_drawn == () and not r.v_la_stop
+
+
 def test_worst_observation_delay_refused():
     cfg = load_config(None)
     bad = copy.deepcopy(cfg)
