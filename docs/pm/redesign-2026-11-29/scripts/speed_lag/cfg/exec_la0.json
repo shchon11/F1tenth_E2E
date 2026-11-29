@@ -1,0 +1,97 @@
+{
+ "_doc": "P1 (2026-11-29) '\uc774\uc0c1 \uc2e4\ud589 + \ucc28\uc758 \uc751\ub2f5' \uc2e4\ud589 \uc870\uac74\uc758 \uac12\uacfc \ubb34\uc791\uc704 \ubc94\uc704\ub97c \ub450\ub294 \ud55c \uacf3. \uc77d\ub294 \uacf3: f1sim/f1sim/exec_response.py. \uadfc\uac70: docs/pm/redesign-2026-11-29/P1_ENV.md. \ubc94\uc704 [lo, hi]\ub294 \ud310(\ucc28\uc758 \uc7ac\uc2dc\uc791)\ub9c8\ub2e4 \uace0\ub974\uac8c \ubf51\uc74c. lo == hi \uc774\uba74 \uace0\uc815\uac12. 'nominal'\uc740 \ubb34\uc791\uc704\ud654\ub97c \ub048 \uc2dc\ud5d8(validate --nominal)\uc5d0\uc11c \uc4f0\ub294 \uac12.",
+ "steer": {
+  "_doc": "\uba85\ub839 -> (\uc21c\uc218 \uc9c0\uc5f0) -> VESC \uc11c\ubcf4 PWM 50 Hz \ud45c\ubcf8-\uc720\uc9c0(\ud310\ub9c8\ub2e4 \uc704\uc0c1 \ubb34\uc791\uc704: \uba85\ub839\ub9c8\ub2e4 0~20 ms \ub300\uae30) -> \uc11c\ubcf4 1\ucc28 \uc751\ub2f5 + \uc18d\ub3c4 \uc81c\ud55c -> \ud0c0\uc774\uc5b4\u00b7\uc694 \uc751\ub2f5(\uc720\ud6a8 \uc870\ud5a5\uc758 1\ucc28 \uc9c0\uc5f0) -> \uc6b4\ub3d9\ud559 \uc790\uc804\uac70. \uc21c\uc218 \uc9c0\uc5f0\uc5d0\ub294 PWM \ub300\uae30\uc758 \ud3c9\uade0 10 ms\uac00 \ub4e4\uc5b4 \uc788\uc9c0 \uc54a\uc74c(\ub530\ub85c \ubaa8\ud615\ud654). \uac12\uc740 \uc2e4\ucc28 \uacc4\ub2e8\uc751\ub2f5(\uba85\ub839 \ub4a4 10 % 45~50, 50 % 75~85, 90 % 120~130 ms)\uc5d0 \ub9de\ucd98 \uac83.",
+  "cmd_delay": {
+   "nominal": 0.03,
+   "range": [
+    0.02,
+    0.04
+   ]
+  },
+  "pwm_period": 0.02,
+  "servo_tau": {
+   "nominal": 0.03,
+   "range": [
+    0.02,
+    0.04
+   ]
+  },
+  "servo_rate": {
+   "nominal": 3.2,
+   "range": [
+    3.2,
+    3.2
+   ]
+  },
+  "yaw_tau": {
+   "nominal": 0.015,
+   "range": [
+    0.015,
+    0.015
+   ]
+  },
+  "gain": {
+   "nominal": 1.0,
+   "range": [
+    1.0,
+    1.0
+   ]
+  },
+  "trim": {
+   "nominal": 0.0,
+   "range": [
+    0.0,
+    0.0
+   ]
+  }
+ },
+ "speed": {
+  "_doc": "\uc18d\ub3c4 \uba85\ub839 -> (\uc21c\uc218 \uc9c0\uc5f0) -> VESC \uc18d\ub3c4 \uc124\uc815\uac12 \uae30\uc6b8\uae30 \uc81c\ud55c(\uac00\uc18d ramp_up, \uac10\uc18d ramp_down) -> \uc18d\ub3c4 \ub8e8\ud504(1\ucc28 \uc9c0\uc5f0 \ub450 \ub2e8, \uc2dc\uac04\uc0c1\uc218 loop_tau \uac01\uac01; \uad6c\ub984\u00b7\uacf5\uae30 \uc800\ud56d\uc740 \ub8e8\ud504\uac00 \uba54\uc6c0) -> \ubaa8\ud130\u00b7\uc81c\ub3d9 \ud55c\uacc4(\uc2dc\ubbac\ub808\uc774\ud130 \ucc28\uc758 a_max, v_switch \ucd9c\ub825 \ud55c\uacc4, a_brake). \uc815\uc9c0 \ucd9c\ubc1c\u00b7\uc81c\ub3d9 \uc0ac\uac74(\ub300\ud68c \ucc28 bag)\uc5d0 \ub9de\ucd98 \uac12.",
+  "cmd_delay": {
+   "nominal": 0.02,
+   "range": [
+    0.015,
+    0.025
+   ]
+  },
+  "ramp_up": {
+   "nominal": 3.0,
+   "range": [
+    2.5,
+    3.5
+   ]
+  },
+  "ramp_down": {
+   "nominal": 4.0,
+   "range": [
+    3.5,
+    5.0
+   ]
+  },
+  "loop_tau": {
+   "nominal": 0.08,
+   "range": [
+    0.06,
+    0.1
+   ]
+  },
+  "lookahead": 0.0,
+  "_doc_lookahead": "(2026-11-29) \uc18d\ub3c4 \uba85\ub839\uc744 \uacc4\ud68d\uc758 \uc18d\ub3c4 \ud504\ub85c\ud30c\uc77c\uc5d0\uc11c 0.141 s \uc55e\uc5d0\uc11c \uc77d\uc74c(speed.lookahead; \uc2e4\ucc28 MAP\uc758 tw_speed_lead\uc640 \uac19\uc740 \uac12). \uadfc\uac70 p1_out/accel_lookahead.json: \uc55e\uc12c 0\uc774\uba74 \uacc4\ud68d\uc774 5 m/s^2\ub97c \uc694\uad6c\ud574\ub3c4 \uccab 1 s 1.09 m/s^2(0 -> 1 m/s 925 ms, 3 m/s\uc5d0\uc11c \uc815\uc9c0 2.3 s), 0.141\uc774\uba74 2.47 m/s^2(525 ms, \uc815\uc9c0 1.23 s; MAP+\ub3d9\uc5ed\ud559 2.61 m/s^2, 425 ms, 1.40 s), \ub118\uce68 \uc5c6\uc74c. 0.10~0.26 s\uc5d0\uc11c \uac00\uc18d\uc740 \uac19\uace0(\uc124\uc815\uac12 \uae30\uc6b8\uae30 3 m/s^2\uac00 \ud55c\uacc4) \uc81c\ub3d9\uc740 0.141\uc5d0\uc11c \uac00\uc7a5 \uc9e7\uc74c"
+ },
+ "obs": {
+  "_doc": "\uad00\uce21 \ucabd \uc9c0\uc5f0: \uacb0\uc815 k\uc758 \uad00\uce21(\uc2a4\uce94 \ub05d) \ub4a4 \uc774\ub9cc\ud07c \uc9c0\ub098\uc57c \uadf8 \uacc4\ud68d\uc774 \uba85\ub839\uc73c\ub85c \ub098\uac10. \uadf8 \uc0ac\uc774\uc5d0\ub294 \uc9c1\uc804 \uacc4\ud68d\uc758 \ub2e4\uc74c \uba85\ub839\uc774 \uacc4\uc18d \ub098\uac10(\uacc4\ud68d\uc740 \uad00\uce21 \uc2dc\uac01 \uae30\uc900 \uc2dc\uac04\ud45c). \uc2a4\uce94 \uc218\uc2e0\uc740 \uacb0\uc815\ub9c8\ub2e4, \ucd94\ub860\uc740 \ud310\ub9c8\ub2e4 \ubf51\uace0, \ud569\uc744 \uc81c\uc5b4 \uc8fc\uae30(25 ms) \ub2e8\uc704\ub85c \ud655\ub960 \ubc18\uc62c\ub9bc(\ud3c9\uade0\uc774 \uc815\ud655\ud788 \uadf8 \uac12). \ud569\uc758 \ucd5c\ub313\uac12\uc740 75 ms \ubbf8\ub9cc\uc774\uc5b4\uc57c \ud568(\uc9c1\uc804 \uacc4\ud68d\uc774 \ub298 \uc774\ubbf8 \uc801\uc6a9 \uc911\uc774\ub3c4\ub85d).",
+  "scan_rx": [
+   0.0,
+   0.0116
+  ],
+  "inference": {
+   "nominal": 0.01,
+   "range": [
+    0.003,
+    0.017
+   ]
+  },
+  "fixed": 0.002
+ }
+}

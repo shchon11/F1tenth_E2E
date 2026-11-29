@@ -947,5 +947,36 @@
       "after_hit_s": 9.0,
       "empty_m": 10.0
     }
+  },
+  "t7_la25": {
+    "_doc": "(2026-11-29 7차) p1_a3_core + 속도 앞섬 0.25 s. 가설: 속도 응답 아래에서 계획 뒷부분을 달린 경로에 맞추는 손실이 계획 속도를 끌어내림(달린 경로가 계획보다 덜 가속) -> 뒷부분 목표를 다음 계획으로(TAIL_TARGET=next) 또는 추종 오차를 줄이는 앞섬.",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_la25_curr.json",
+      "nominal": false
+    },
+    "actor": {
+      "prev_plan_in": false,
+      "plan_start": "estimate",
+      "mean_bound": 1.5,
+      "mem_keep_s": 30.0,
+      "mem_keep_log": true
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    },
+    "reward": {
+      "_doc": "lap: 'lap' = 출발선을 지날 때 +1(지금), 'distance' = +L/ref_m(L = 그 지도의 벽 기준 한 바퀴 길이). 접촉 비용·끊기 값은 원래 기준 바퀴(T_REF 7.5 s) 단위라 그대로 같은 단위. ref_m = IFAC 2026 스캔 지도(k26scan)의 벽 기준 한 바퀴 41.817818 m -> 그 지도에서는 지금과 비트 단위로 같은 값. 진행 shaping도 같은 배율.",
+      "lap": "distance",
+      "ref_m": 41.817818
+    },
+    "monitor": {
+      "_doc": "학습 기록 'monitor'(책임자 기준: 안 박는 게 우선, 필요 없는 곳까지 조심하는 것은 잘못): 빈 구간 속도(트랙 따라 empty_m 안에 상자·다른 차 없음; 0.5 m 구간별 평균과 랩 환산), 박은 뒤 after_hit_s 안 그 상자가 아닌 곳의 속도 변화(같은 구간 대비), 상자 바퀴 랩 / 빈 바퀴 랩, 상자 8 m 앞~통과 접근 속도, 박은 뒤 9 s 안 다른 상자 접근 속도 변화, 통과 여유(차 외곽-상자 거리) 분포, 재접촉 비(box_hist). 기준선 대비 5 % 넘게 느려지면 대책 검토.",
+      "after_hit_s": 9.0,
+      "empty_m": 10.0
+    }
   }
 }

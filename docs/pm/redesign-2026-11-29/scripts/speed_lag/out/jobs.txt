@@ -1,0 +1,11 @@
+a3c100_la0_train /data/p1diag/ck/p1a3c/plan_u100.pt la0 train 100
+a3c100_la141_train /data/p1diag/ck/p1a3c/plan_u100.pt la141 train 100
+a3c100_la25_train /data/p1diag/ck/p1a3c/plan_u100.pt la25 train 100
+a3c100_ideal_train /data/p1diag/ck/p1a3c/plan_u100.pt ideal train 100
+a3c100_la141_speed0 /data/p1diag/ck/p1a3c/plan_u100.pt la141 speed0 100
+a3c100_la141_none /data/p1diag/ck/p1a3c/plan_u100.pt la141 none 100
+a3c100_ideal_speed0 /data/p1diag/ck/p1a3c/plan_u100.pt ideal speed0 100
+a3c100_ideal_none /data/p1diag/ck/p1a3c/plan_u100.pt ideal none 100
+a3c150_la141_train /data/p1diag/ck/p1a3c/plan_u150.pt la141 train 150
+t5so150_la141_train /data/p1diag/ck/t5_speedonly/plan_u150.pt la141 train 150
+t5ns150_la141_train /data/p1diag/ck/t5_nospeed/plan_u150.pt la141 train 150

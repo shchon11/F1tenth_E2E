@@ -947,6 +947,10 @@ def range_scan_in(args) -> Optional[dict]:
                               args.range_source)
 
 
+#: (11-29) --dump-rollout measurements only: "speed0" = no speed exploration noise, "none" = no exploration noise
+_DUMP_NOISE = os.environ.get("F1SIM_DUMP_NOISE", "")
+
+
 def apply_recipe(args, ap=None) -> str:
     """(2026-11-29) `--recipe NAME`: the named configuration (learn/configs/recipes.json, or a json file holding one) onto
     `args`, in place: the execution condition (P1), the actor's options (P3, the exploration fixes, the memory's start), the
@@ -2993,7 +2997,7 @@ def main(argv=None):
         n_near = 0; n_near_gap = 0; n_fault = 0.0; opp_pres = 0.0   # near misses (of them: bodies < 10 cm), contacts charged to us,
                                                                     # races with the other car
         DMP = {k: [] for k in ("mean", "d_samp", "d_mean", "hard", "contact", "lap", "shaping", "pose", "std", "v_start", "v_samp",
-                                 "v_mean", "cmd_v", "resp_vf", "wall_d", "touch", "restarted")}   # --dump-rollout
+                                 "v_mean", "cmd_v", "resp_vf", "wall_d", "touch", "restarted", "plan_v")}   # --dump-rollout
         n_removed = 0
         n_restarted = 0
         HE, CCV = [], []                                       # (11-26) the decisions a hard contact ended / each decision's c
@@ -3228,6 +3232,14 @@ def main(argv=None):
                     eps = eps_n
                 else:
                     eps = torch.randn_like(mean)
+                if args.dump_rollout and _DUMP_NOISE:
+                    # (11-29, measurement only: F1SIM_DUMP_NOISE) the same rollout with the speed noise off ("speed0") or no
+                    # exploration noise at all ("none"); the AR(1) state itself is left as drawn
+                    eps = eps.clone()
+                    if _DUMP_NOISE == "none":
+                        eps.zero_()
+                    elif _DUMP_NOISE == "speed0":
+                        eps[:, PS.N_STEP:] = 0.0
                 if known_on:                                       # ... and at least kn_std wide there (the policy's distribution)
                     log_std = torch.cat([torch.where(kz, log_std[:, 0].clamp_min(kn_logstd), log_std[:, 0])[:, None],
                                          log_std[:, 1:]], 1)
@@ -3280,6 +3292,7 @@ def main(argv=None):
                     _rs = getattr(env.sim, "ideal_resp", None)
                     DMP["resp_vf"].append(_rs.v_f[lid].clone() if _rs is not None else torch.full_like(vh_, float("nan")))
                     DMP["wall_d"].append(env.sim.track.sample_edt(st_[:, :2], env.sim.tid[lid]).float().clone())
+                    DMP["plan_v"].append(obs.rel_v.float().clone())          # the LAST decision's plan: its 10 points' speeds
                     touch_d0 = env.sim.contact_counts[lid, 0:3].clone()
                 p = None
                 if v3:
