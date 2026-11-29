@@ -172,12 +172,26 @@ def substep(imu_state, ax, ay, vx, roll, pitch, roll_rate, pitch_rate, yaw_rate,
     vg_f, vg_s = P["vib_gyro_floor"] * onset, P["vib_gyro"] * speed
     n = torch.randn(vx.shape[0], 6, device=vx.device)
     m = torch.randn(vx.shape[0], 6, device=vx.device)
+    vx_ = va_s * (0.6 * (1 - bb) * tone + bb * n[:, 0]) + va_f * m[:, 0]
+    vy_ = va_s * (0.6 * (1 - bb) * tone_y + bb * n[:, 1]) + va_f * m[:, 1]
+    vz_ = va_s * (1.0 * (1 - bb) * tone_z + bb * n[:, 2]) + va_f * m[:, 2]
+    wx_ = vg_s * (0.8 * (1 - bb) * tone_y + bb * n[:, 3]) + vg_f * m[:, 3]
+    wy_ = vg_s * (0.8 * (1 - bb) * tone_z + bb * n[:, 4]) + vg_f * m[:, 4]
+    wz_ = vg_s * (0.5 * (1 - bb) * tone + bb * n[:, 5]) + vg_f * m[:, 5]
     fx = fx + va_s * (0.6 * (1 - bb) * tone + bb * n[:, 0]) + va_f * m[:, 0]
     fy = fy + va_s * (0.6 * (1 - bb) * tone_y + bb * n[:, 1]) + va_f * m[:, 1]
     fz = fz + va_s * (1.0 * (1 - bb) * tone_z + bb * n[:, 2]) + va_f * m[:, 2]
     gx = gx + vg_s * (0.8 * (1 - bb) * tone_y + bb * n[:, 3]) + vg_f * m[:, 3]
     gy = gy + vg_s * (0.8 * (1 - bb) * tone_z + bb * n[:, 4]) + vg_f * m[:, 4]
     gz = gz + vg_s * (0.5 * (1 - bb) * tone + bb * n[:, 5]) + vg_f * m[:, 5]
+    # (2026-11-30) `vib_ax_*` / `vib_gy_*`: per-axis multipliers on the vibration, applied as (k - 1) x the same vibration on top:
+    # with k = 1 the term is an exact 0, so the default stays bit-exact even where a compiler fuses the lines above
+    fx = fx + (P["vib_ax_x"] - 1.0) * vx_
+    fy = fy + (P["vib_ax_y"] - 1.0) * vy_
+    fz = fz + (P["vib_ax_z"] - 1.0) * vz_
+    gx = gx + (P["vib_gy_x"] - 1.0) * wx_
+    gy = gy + (P["vib_gy_y"] - 1.0) * wy_
+    gz = gz + (P["vib_gy_z"] - 1.0) * wz_
     sh_out = imu_state[:, 21:22]
     if shock:
         # Impact / shock. The vibration model above is stationary by construction and never produces

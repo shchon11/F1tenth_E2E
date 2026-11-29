@@ -99,6 +99,16 @@ def build_env(a, device, extra=None):
     _mx = float(os.environ.get("F1SIM_LIDAR_MOUNT_X") or 0.0) if _mx is None else float(_mx or 0.0)
     if _mx > 0:
         cfg.lidar.mount_x = _mx
+    # (2026-11-30, plan_rl recipe "sensors") the LiDAR / IMU settings the recipe gives (`sensor_cfg` {"lidar": {...}, "imu": {...}});
+    # absent = the Config's as before
+    _sc = getattr(a, "sensor_cfg", None) or {}
+    for _g in ("lidar", "imu"):
+        for _k, _v in (_sc.get(_g) or {}).items():
+            if _k.startswith("_"):
+                continue
+            if not hasattr(getattr(cfg, _g), _k):
+                raise ValueError(f"sensor_cfg: {_g}.{_k} is not a {_g} setting")
+            setattr(getattr(cfg, _g), _k, _v)
     # friction: pinned at x1.0 (front 0.92) for every world -- the default, unchanged. (11-29, compbench2) `a.friction` =
     # "config" leaves both ranges as the Config has them (`params.RandomizationConfig` or whatever a physics profile put
     # there before make_env): an exam condition can then draw friction from its own profile

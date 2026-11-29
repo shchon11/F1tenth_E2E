@@ -922,6 +922,9 @@ RECIPES = os.path.join(os.path.dirname(__file__), "configs", "recipes.json")
 RECIPE_DEFAULTS = dict(exec="ideal", exec_config="", exec_nominal=False, prev_plan_in="off", plan_start="estimate",
                        std_param="max", mean_bound=0.0, session=None, reenc=None, box_hist=None, recipe_dict=None,
                        lap_reward=None, monitor=None, contact_lg=None,
+                       # (2026-11-30, recipe section "sensors") the real sensors: {"lidar": LidarParams overrides, "imu": ImuParams
+                       # overrides, "scan": scan_model.ScanModel (the policy input's occluded beams / range noise / fill)}
+                       sensors=None,
                        # (2026-11-29, architecture review; recipe section "net") the networks' structure options
                        actor_enc="conv", critic_enc="conv", critic_head="mlp", critic_head_width=1024, critic_head_blocks=4,
                        critic_plus=False, enc_chunk=0,
@@ -979,7 +982,8 @@ def apply_recipe(args, ap=None) -> str:
             seen.add(base)
             rec = {**allr[base], **{k: v for k, v in rec.items() if k != "_doc"}, "_doc": rec.get("_doc", "")}
     args.recipe_dict = rec
-    known = {"_doc", "exec", "actor", "session", "reencounter", "box_history", "reward", "monitor", "contact_lagrange", "net"}
+    known = {"_doc", "exec", "actor", "session", "reencounter", "box_history", "reward", "monitor", "contact_lagrange", "net",
+             "sensors"}
     if set(rec) - known:
         return f"--recipe {name}: unknown sections {sorted(set(rec) - known)}"
     net = rec.get("net") or {}
@@ -1044,6 +1048,8 @@ def apply_recipe(args, ap=None) -> str:
         args.monitor = dict(rec["monitor"])
         if args.box_hist is None:
             return f"--recipe {name}: monitor needs box_history (the encounters it reads)"
+    if rec.get("sensors"):
+        args.sensors = dict(rec["sensors"])
     if rec.get("contact_lagrange"):
         args.contact_lg = dict(rec["contact_lagrange"])
         if args.box_hist is None or args.lap_reward is None:
@@ -2071,6 +2077,10 @@ def main(argv=None):
         ov["removal_s"] = [float(args.session["remove_at_s"])] * 2
         print(f"[plan_rl] 판 = 대회 세션 (--recipe): {ov['episode_s']:g} s, 상자 있는 판 {ov['prop_fraction'] * 100:.0f} %, 같은 배치로 "
               f"여러 바퀴, {ov['removal_s'][0]:g} s에 치움, 기억은 판이 바뀔 때만 0", flush=True)
+    if args.sensors:                               # (2026-11-30, recipe "sensors") the LiDAR / IMU settings for the env's Config
+        ov["sensor_cfg"] = {g_: dict(args.sensors.get(g_) or {}) for g_ in ("lidar", "imu")}
+        print(f"[plan_rl] 센서(--recipe): LiDAR {ov['sensor_cfg']['lidar']}, IMU {ov['sensor_cfg']['imu']}, 정책 입력 스캔 모형 "
+              f"{'있음' if args.sensors.get('scan') else '없음'}", flush=True)
     resp_cfg = None
     if args.exec == "response":                    # (P1) the car's response: its values, kept in every checkpoint
         from ..exec_response import load_config as _resp_load
@@ -2129,6 +2139,12 @@ def main(argv=None):
               f"{rgrid.el_lo:g}~{rgrid.el_hi:g}°, 방위 {rgrid.az_lo:g}~{rgrid.az_hi:g}°, 거리 / {rgrid.r_max:g} m, 출처 "
               + ("대역(STAND-IN: 2D 스캔 + 차 높이로 만든 가짜 영상, 연기 시험 전용 -- 이 정책은 실제 3D 센서에 의미 없음)"
                  if scan_in["source"] == "standin" else "3D 센서 모형"), flush=True)
+    if args.sensors and v2 and scan_in is None:        # (2026-11-30, recipe "sensors") the policy input's real-scan properties
+        from .plan_policy import attach_scan_model
+        if attach_scan_model(obs, args.sensors, seed=args.seed):
+            print(f"[plan_rl] 정책 입력 스캔(--recipe sensors.scan): 가린 구간 {len(obs.scan_model.sectors)}개(경계 ±"
+                  f"{obs.scan_model.jit} 빔, 빼기 {obs.scan_model.p_drop:g}, 더하기 {obs.scan_model.p_add:g}), 거리·입사각 잡음, 채우기 "
+                  f"'{obs.scan_model.fill}'", flush=True)
     pp_on = args.prev_plan_in == "on"                  # (P3) the previous plan as output, a state input
     cmd_start = args.plan_start == "command"           # (P1) a plan starts from the commands in effect
     if v2:

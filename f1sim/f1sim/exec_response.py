@@ -186,6 +186,10 @@ class CarResponse:
         #: direction commands 0 (a stop first); absent = the rule of before (the lead dropped whenever its sign differs, which
         #: also dropped it on a planned stop)
         self.v_la_stop = bool(cfg["speed"].get("lookahead_stop_ok", False))
+        #: (11-30) the VESC releases the motor for a speed command under `speed.zero_release` [m/s] (300 ERPM on the real car):
+        #: the car rolls out on its resistance alone, and the speed loop restarts from the speed it then has. Absent = a zero
+        #: command is a speed set point like any other (before)
+        self.v_rel = float(cfg["speed"].get("zero_release", 0.0))
         self.v_ref = z()                              # VESC 속도 설정값(기울기 제한 뒤) [m/s]
         self.v_f = z()                                # 속도 루프 첫 단 [m/s]
         #: 0차원 배율(커리큘럼): 지연·시간상수 x s, 기울기 제한 / s. 장면 재시작이 덮어쓰지 않게 0차원
@@ -329,6 +333,11 @@ class CarResponse:
         a_cmd = (vf - v0) / tau_v.clamp_min(dt) + res                 # 루프 + 저항 메움(적분기의 정상 상태)
         a = dyn.motor_accel(a_cmd, v0, P)
         res = torch.sign(v0) * torch.minimum(res.abs(), v0.abs() / dt)
+        if self.v_rel > 0:
+            # (11-30) 모터 해제: 명령이 해제 문턱 아래면 구동·제동 없이 저항만으로 굴러감; 루프는 그때 속도에서 다시 시작
+            rel = c_v.abs() < self.v_rel
+            a = torch.where(rel, torch.zeros_like(a), a)
+            self.v_ref.copy_(torch.where(rel, v0, self.v_ref)); self.v_f.copy_(torch.where(rel, v0, self.v_f))
         v_i = v0 + (a - res) * dt
         return d_i, v_i, teff
 
@@ -400,4 +409,5 @@ class CarResponse:
                 + ("" if self.span is not None else f" + 요 {f('steer.yaw_tau')} s") + f"; 속도 순수지연 {f('speed.cmd_delay')} s, 기울기 "
                 f"{f('speed.ramp_up')}/{f('speed.ramp_down')} m/s^2, 루프 {f('speed.loop_tau')} s x2; 관측 수신 {list(self.rx)} + 추론 "
                 f"{f('obs.inference')} + {self.obs_fixed} s" + (f"; 속도 명령은 계획에서 {self.v_la:g} s 앞을 읽음" if self.v_la > 0 else "")
-                + ("(멈춤도 앞섬)" if self.v_la_stop else "") + (" [nominal]" if self.nominal else ""))
+                + ("(멈춤도 앞섬)" if self.v_la_stop else "") + (f"; 명령 {self.v_rel:g} m/s 아래 = 모터 해제" if self.v_rel > 0 else "")
+                + (" [nominal]" if self.nominal else ""))

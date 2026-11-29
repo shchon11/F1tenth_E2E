@@ -298,12 +298,19 @@ class PlanObs:
         src = getattr(self, "scan_src", None)          # (an observation made without __init__ reads the 2D scan, as before)
         if src is not None:
             return src.frame(self.env, self.lid)
-        return (self.env.last_result.scan[self.lid].float() / self.range).clamp(0.0, 1.0)
+        raw = self.env.last_result.scan[self.lid].float()
+        sm = getattr(self, "scan_model", None)             # (2026-11-30, recipe "sensors") the real scan's properties
+        if sm is not None:
+            raw = sm.apply(raw)
+        return (raw / self.range).clamp(0.0, 1.0)
 
     def reset_rows(self, rows: torch.Tensor) -> None:
         """rows (into the learner rows) just started: every scan is the one now, the plan is the car standing where it is"""
         if rows.numel() == 0:
             return
+        sm = getattr(self, "scan_model", None)
+        if sm is not None:                                  # (2026-11-30) a new episode: its occluded sectors drawn afresh
+            sm.reset(rows)
         f = self._scan()[rows]
         self.scans[rows] = f[:, None].expand(-1, N_SCANS, *f.shape[1:])
         st = self.env.sim.state[self.lid][rows]
@@ -429,6 +436,19 @@ def load_actor(ck: dict, device) -> Actor:
     return actor
 
 
+def attach_scan_model(obs, sensors, seed: int = 0) -> bool:
+    """(2026-11-30) recipe "sensors"."scan" -> `scan_model.ScanModel` on this observation (its rows), then its scans refilled.
+    False when there is nothing to attach"""
+    sc = (sensors or {}).get("scan") if isinstance(sensors, dict) else None
+    if not sc:
+        return False
+    from ..scan_model import ScanModel
+    L = obs.env.sim.cfg.lidar
+    obs.scan_model = ScanModel(sc, int(L.n_beams), float(L.fov), float(L.range_max), int(obs.lid.numel()), obs.lid.device, seed)
+    obs.reset_rows(torch.arange(int(obs.lid.numel()), device=obs.lid.device))
+    return True
+
+
 class PlanRunner:
     """Drives a `plan_rl` checkpoint in an env: called once per control step (the console's actor runner's place). Each
     learner row plans on its own decision steps (`GymEnv._dec_cnt` % SUB == 0, the env built with decision_every SUB, so
@@ -461,6 +481,8 @@ class PlanRunner:
                 print(f"[plan] LiDAR {mx:.3f} m ahead of the CoG (the checkpoint's)", flush=True)
             self.actor = load_actor2(ck, device, check_mount=False)
             self.obs = PlanObs2(env, self.lim, None)
+            if attach_scan_model(self.obs, (ck.get("args") or {}).get("sensors")):     # (2026-11-30) as trained
+                print("[plan] 스캔 입력: 학습 때의 센서 모형(가린 빔·거리 잡음·채우기)", flush=True)
             if getattr(self.actor, "pace_levels", 0):            # its state inputs exist before anything reads the state
                 self.obs.pace_on(self.actor.pace_levels, self.actor.pace_hold)
             if getattr(self.actor, "intent_k", 0):               # (11-26) an intent policy: argmax at each redraw, held

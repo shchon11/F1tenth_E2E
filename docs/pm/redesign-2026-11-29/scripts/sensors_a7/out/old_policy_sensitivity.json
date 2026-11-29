@@ -1,0 +1,402 @@
+{
+ "t7_base_none": {
+  "decisions": 196608,
+  "track_err_bias_rms_n": {
+   "accel_0.1s": [
+    -0.141,
+    0.194,
+    79642
+   ],
+   "cruise_0.1s": [
+    0.005,
+    0.166,
+    35758
+   ],
+   "decel_0.1s": [
+    0.086,
+    0.139,
+    74264
+   ],
+   "accel_0.3s": [
+    -0.061,
+    0.107,
+    79422
+   ],
+   "cruise_0.3s": [
+    0.01,
+    0.079,
+    35677
+   ],
+   "decel_0.3s": [
+    0.091,
+    0.118,
+    74068
+   ],
+   "accel_0.5s": [
+    0.009,
+    0.13,
+    79211
+   ],
+   "cruise_0.5s": [
+    0.046,
+    0.166,
+    35594
+   ],
+   "decel_0.5s": [
+    0.071,
+    0.136,
+    73867
+   ]
+  },
+  "phase_share": {
+   "accel": 0.421,
+   "cruise": 0.189,
+   "decel": 0.391
+  },
+  "speed_wobble_std": 0.692,
+  "accel_sign_flips_per_s": 0.002,
+  "speed_mean": 4.284,
+  "laps_per_car_min": 6.207,
+  "hard_per_car_min": 0.134,
+  "speed_spread_same_place": 0.619,
+  "value_explained_var": 0.934,
+  "value_bias_ret_minus_v": 0.0187,
+  "speed_noise_sigma_used": 0.4,
+  "corr_speed_noise_adv": NaN,
+  "adv_fast_slow_samples": [
+   NaN,
+   NaN
+  ],
+  "V_before_hard": 0.109,
+  "V_mean": 1.875,
+  "contact_cost_per_hard": -0.3699,
+  "lap_reward_per_decision": 0.01035,
+  "p_hard_1s_base_and_per_relspeed": [
+   0.00215,
+   -0.01954
+  ],
+  "p_hard_1s_faster_10pc": 0.00046,
+  "p_hard_1s_at_place_mean": 0.00076,
+  "p_hard_1s_slower_10pc": 0.01202
+ },
+ "t7_sensors_none": {
+  "decisions": 196608,
+  "track_err_bias_rms_n": {
+   "accel_0.1s": [
+    -0.158,
+    0.236,
+    71198
+   ],
+   "cruise_0.1s": [
+    -0.028,
+    0.197,
+    43444
+   ],
+   "decel_0.1s": [
+    0.057,
+    0.144,
+    72519
+   ],
+   "accel_0.3s": [
+    -0.071,
+    0.125,
+    71012
+   ],
+   "cruise_0.3s": [
+    0.004,
+    0.091,
+    43342
+   ],
+   "decel_0.3s": [
+    0.095,
+    0.132,
+    72321
+   ],
+   "accel_0.5s": [
+    -0.012,
+    0.196,
+    70813
+   ],
+   "cruise_0.5s": [
+    0.043,
+    0.208,
+    43253
+   ],
+   "decel_0.5s": [
+    0.116,
+    0.208,
+    72126
+   ]
+  },
+  "phase_share": {
+   "accel": 0.379,
+   "cruise": 0.236,
+   "decel": 0.384
+  },
+  "speed_wobble_std": 0.634,
+  "accel_sign_flips_per_s": 0.004,
+  "speed_mean": 4.011,
+  "laps_per_car_min": 5.884,
+  "hard_per_car_min": 0.259,
+  "speed_spread_same_place": 0.58,
+  "value_explained_var": 0.856,
+  "value_bias_ret_minus_v": 0.0022,
+  "speed_noise_sigma_used": 0.4,
+  "corr_speed_noise_adv": NaN,
+  "adv_fast_slow_samples": [
+   NaN,
+   NaN
+  ],
+  "V_before_hard": 1.324,
+  "V_mean": 1.857,
+  "contact_cost_per_hard": -0.2051,
+  "lap_reward_per_decision": 0.00981,
+  "p_hard_1s_base_and_per_relspeed": [
+   0.00428,
+   -0.01254
+  ],
+  "p_hard_1s_faster_10pc": 0.00354,
+  "p_hard_1s_at_place_mean": 0.00267,
+  "p_hard_1s_slower_10pc": 0.01172
+ },
+ "t7_scan_none": {
+  "decisions": 196608,
+  "track_err_bias_rms_n": {
+   "accel_0.1s": [
+    -0.158,
+    0.235,
+    71201
+   ],
+   "cruise_0.1s": [
+    -0.029,
+    0.199,
+    43651
+   ],
+   "decel_0.1s": [
+    0.057,
+    0.146,
+    72450
+   ],
+   "accel_0.3s": [
+    -0.071,
+    0.125,
+    71004
+   ],
+   "cruise_0.3s": [
+    0.004,
+    0.091,
+    43555
+   ],
+   "decel_0.3s": [
+    0.095,
+    0.131,
+    72252
+   ],
+   "accel_0.5s": [
+    -0.013,
+    0.196,
+    70816
+   ],
+   "cruise_0.5s": [
+    0.041,
+    0.208,
+    43455
+   ],
+   "decel_0.5s": [
+    0.116,
+    0.206,
+    72055
+   ]
+  },
+  "phase_share": {
+   "accel": 0.38,
+   "cruise": 0.236,
+   "decel": 0.384
+  },
+  "speed_wobble_std": 0.632,
+  "accel_sign_flips_per_s": 0.005,
+  "speed_mean": 4.011,
+  "laps_per_car_min": 5.872,
+  "hard_per_car_min": 0.29,
+  "speed_spread_same_place": 0.587,
+  "value_explained_var": 0.834,
+  "value_bias_ret_minus_v": 0.0,
+  "speed_noise_sigma_used": 0.4,
+  "corr_speed_noise_adv": NaN,
+  "adv_fast_slow_samples": [
+   NaN,
+   NaN
+  ],
+  "V_before_hard": 1.377,
+  "V_mean": 1.859,
+  "contact_cost_per_hard": -0.2039,
+  "lap_reward_per_decision": 0.00979,
+  "p_hard_1s_base_and_per_relspeed": [
+   0.00461,
+   -0.012
+  ],
+  "p_hard_1s_faster_10pc": 0.00446,
+  "p_hard_1s_at_place_mean": 0.00259,
+  "p_hard_1s_slower_10pc": 0.01312
+ },
+ "t7_base_train": {
+  "decisions": 196608,
+  "track_err_bias_rms_n": {
+   "accel_0.1s": [
+    -0.169,
+    0.247,
+    80802
+   ],
+   "cruise_0.1s": [
+    0.003,
+    0.244,
+    36898
+   ],
+   "decel_0.1s": [
+    0.111,
+    0.202,
+    71045
+   ],
+   "accel_0.3s": [
+    -0.115,
+    0.175,
+    80559
+   ],
+   "cruise_0.3s": [
+    -0.002,
+    0.134,
+    36819
+   ],
+   "decel_0.3s": [
+    0.112,
+    0.163,
+    70871
+   ],
+   "accel_0.5s": [
+    -0.082,
+    0.207,
+    80315
+   ],
+   "cruise_0.5s": [
+    0.016,
+    0.216,
+    36750
+   ],
+   "decel_0.5s": [
+    0.106,
+    0.198,
+    70691
+   ]
+  },
+  "phase_share": {
+   "accel": 0.428,
+   "cruise": 0.199,
+   "decel": 0.373
+  },
+  "speed_wobble_std": 0.652,
+  "accel_sign_flips_per_s": 0.016,
+  "speed_mean": 4.16,
+  "laps_per_car_min": 6.036,
+  "hard_per_car_min": 0.186,
+  "speed_spread_same_place": 0.619,
+  "value_explained_var": 0.917,
+  "value_bias_ret_minus_v": 0.0103,
+  "speed_noise_sigma_used": 0.4,
+  "corr_speed_noise_adv": 0.0028,
+  "adv_fast_slow_samples": [
+   0.01021,
+   0.00973
+  ],
+  "V_before_hard": 0.9,
+  "V_mean": 1.876,
+  "contact_cost_per_hard": -0.221,
+  "lap_reward_per_decision": 0.01006,
+  "p_hard_1s_base_and_per_relspeed": [
+   0.00288,
+   -0.00725
+  ],
+  "p_hard_1s_faster_10pc": 0.00351,
+  "p_hard_1s_at_place_mean": 0.00173,
+  "p_hard_1s_slower_10pc": 0.00802
+ },
+ "t7_sensors_train": {
+  "decisions": 196608,
+  "track_err_bias_rms_n": {
+   "accel_0.1s": [
+    -0.185,
+    0.278,
+    73360
+   ],
+   "cruise_0.1s": [
+    -0.036,
+    0.259,
+    43429
+   ],
+   "decel_0.1s": [
+    0.088,
+    0.211,
+    69075
+   ],
+   "accel_0.3s": [
+    -0.119,
+    0.186,
+    73162
+   ],
+   "cruise_0.3s": [
+    -0.009,
+    0.137,
+    43335
+   ],
+   "decel_0.3s": [
+    0.116,
+    0.18,
+    68884
+   ],
+   "accel_0.5s": [
+    -0.089,
+    0.249,
+    72960
+   ],
+   "cruise_0.5s": [
+    0.016,
+    0.236,
+    43242
+   ],
+   "decel_0.5s": [
+    0.146,
+    0.255,
+    68700
+   ]
+  },
+  "phase_share": {
+   "accel": 0.394,
+   "cruise": 0.236,
+   "decel": 0.37
+  },
+  "speed_wobble_std": 0.599,
+  "accel_sign_flips_per_s": 0.021,
+  "speed_mean": 3.909,
+  "laps_per_car_min": 5.685,
+  "hard_per_car_min": 0.351,
+  "speed_spread_same_place": 0.6,
+  "value_explained_var": 0.815,
+  "value_bias_ret_minus_v": -0.0075,
+  "speed_noise_sigma_used": 0.4,
+  "corr_speed_noise_adv": -0.0012,
+  "adv_fast_slow_samples": [
+   -0.00793,
+   -0.00721
+  ],
+  "V_before_hard": 1.185,
+  "V_mean": 1.848,
+  "contact_cost_per_hard": -0.2294,
+  "lap_reward_per_decision": 0.00948,
+  "p_hard_1s_base_and_per_relspeed": [
+   0.00568,
+   -0.01142
+  ],
+  "p_hard_1s_faster_10pc": 0.00715,
+  "p_hard_1s_at_place_mean": 0.00333,
+  "p_hard_1s_slower_10pc": 0.01678
+ }
+}

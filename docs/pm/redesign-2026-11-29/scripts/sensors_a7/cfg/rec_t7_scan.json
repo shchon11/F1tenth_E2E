@@ -1,0 +1,133 @@
+{
+ "_doc": "(2026-11-29) \ubcf8 \ud559\uc2b5 \ud6c4\ubcf4 A: \ucc28\uc758 \uc751\ub2f5(\uc18d\ub3c4 \uc55e\uc12c 0.141 s, update 30~130\uc5d0 \uac78\uccd0 \ucf2c) + \uc138\uc158\ud615 \ud310 + \ub2e4\uc2dc \ub9cc\ub0a8 \uc7a5\uba74 + \uac70\ub9ac \ube44\ub840 \ubcf4\uc0c1 + critic \uc0c1\uc790 \uc774\ub825 + \ucd9c\ub825 \uc0c1\ud55c + \uae34 \uc2dc\uac04 \ucc99\ub3c4 \uae30\uc5b5 \ucd08\uae30\ud654. \ube80 \uac83: \uc9c1\uc804 \uacc4\ud68d \uc785\ub825, softplus \ud45c\uc900\ud3b8\ucc28(\uac01\uac01 \ucd08\ubc18 \ud559\uc2b5\uc744 \ub2a6\ucd94\uace0 \ud569\uce58\uba74 \uc11c \ubc84\ub9bc: bis2_*, bis3_*, bis4_*).",
+ "exec": {
+  "mode": "response",
+  "config": "/home/shchon11/F1tenth_E2E/f1sim/f1sim/learn/configs/exec_response_la_curr.json",
+  "nominal": false
+ },
+ "actor": {
+  "prev_plan_in": false,
+  "plan_start": "estimate",
+  "mean_bound": 1.5,
+  "mem_keep_s": 30.0,
+  "mem_keep_log": true
+ },
+ "session": {
+  "episode_s": 120.0,
+  "box_share": 0.8,
+  "remove_at_s": 60.0
+ },
+ "reencounter": {
+  "share": 0.25,
+  "episode_s": 20.0,
+  "lap_back_m": 3.0,
+  "history_s": 30.0,
+  "stride": 10,
+  "memory_start": "zero",
+  "stuck": {
+   "v_max": 0.3,
+   "still_s": 1.0,
+   "contact_within_s": 3.0,
+   "moved_m": 5.0
+  }
+ },
+ "box_history": {
+  "critic_input": true,
+  "near_m": 2.0,
+  "approach_m": 8.0,
+  "time_scale_s": 10.0
+ },
+ "reward": {
+  "_doc": "lap: 'lap' = \ucd9c\ubc1c\uc120\uc744 \uc9c0\ub0a0 \ub54c +1(\uc9c0\uae08), 'distance' = +L/ref_m(L = \uadf8 \uc9c0\ub3c4\uc758 \ubcbd \uae30\uc900 \ud55c \ubc14\ud034 \uae38\uc774). \uc811\ucd09 \ube44\uc6a9\u00b7\ub04a\uae30 \uac12\uc740 \uc6d0\ub798 \uae30\uc900 \ubc14\ud034(T_REF 7.5 s) \ub2e8\uc704\ub77c \uadf8\ub300\ub85c \uac19\uc740 \ub2e8\uc704. ref_m = IFAC 2026 \uc2a4\uce94 \uc9c0\ub3c4(k26scan)\uc758 \ubcbd \uae30\uc900 \ud55c \ubc14\ud034 41.817818 m -> \uadf8 \uc9c0\ub3c4\uc5d0\uc11c\ub294 \uc9c0\uae08\uacfc \ube44\ud2b8 \ub2e8\uc704\ub85c \uac19\uc740 \uac12. \uc9c4\ud589 shaping\ub3c4 \uac19\uc740 \ubc30\uc728.",
+  "lap": "distance",
+  "ref_m": 41.817818
+ },
+ "monitor": {
+  "_doc": "\ud559\uc2b5 \uae30\ub85d 'monitor'(\ucc45\uc784\uc790 \uae30\uc900: \uc548 \ubc15\ub294 \uac8c \uc6b0\uc120, \ud544\uc694 \uc5c6\ub294 \uacf3\uae4c\uc9c0 \uc870\uc2ec\ud558\ub294 \uac83\uc740 \uc798\ubabb): \ube48 \uad6c\uac04 \uc18d\ub3c4(\ud2b8\ub799 \ub530\ub77c empty_m \uc548\uc5d0 \uc0c1\uc790\u00b7\ub2e4\ub978 \ucc28 \uc5c6\uc74c; 0.5 m \uad6c\uac04\ubcc4 \ud3c9\uade0\uacfc \ub7a9 \ud658\uc0b0), \ubc15\uc740 \ub4a4 after_hit_s \uc548 \uadf8 \uc0c1\uc790\uac00 \uc544\ub2cc \uacf3\uc758 \uc18d\ub3c4 \ubcc0\ud654(\uac19\uc740 \uad6c\uac04 \ub300\ube44), \uc0c1\uc790 \ubc14\ud034 \ub7a9 / \ube48 \ubc14\ud034 \ub7a9, \uc0c1\uc790 8 m \uc55e~\ud1b5\uacfc \uc811\uadfc \uc18d\ub3c4, \ubc15\uc740 \ub4a4 9 s \uc548 \ub2e4\ub978 \uc0c1\uc790 \uc811\uadfc \uc18d\ub3c4 \ubcc0\ud654, \ud1b5\uacfc \uc5ec\uc720(\ucc28 \uc678\uacfd-\uc0c1\uc790 \uac70\ub9ac) \ubd84\ud3ec, \uc7ac\uc811\ucd09 \ube44(box_hist). \uae30\uc900\uc120 \ub300\ube44 5 % \ub118\uac8c \ub290\ub824\uc9c0\uba74 \ub300\ucc45 \uac80\ud1a0.",
+  "after_hit_s": 9.0,
+  "empty_m": 10.0
+ },
+ "sensors": {
+  "lidar": {
+   "noise_std": 0.0,
+   "noise_std_rel": 0.0,
+   "dropout_prob": 0.005
+  },
+  "scan": {
+   "sectors_deg": [
+    [
+     -112.25,
+     -112.25
+    ],
+    [
+     59.75,
+     64.5
+    ],
+    [
+     66.25,
+     67.75
+    ],
+    [
+     68.75,
+     71.0
+    ],
+    [
+     72.5,
+     74.5
+    ],
+    [
+     117.5,
+     119.0
+    ],
+    [
+     126.25,
+     126.25
+    ],
+    [
+     127.25,
+     127.75
+    ]
+   ],
+   "jitter_beams": 2,
+   "p_drop_sector": 0.1,
+   "p_add_sector": 0.1,
+   "add_width_beams": [
+    1,
+    20
+   ],
+   "edge_dropout": 0.5,
+   "noise": {
+    "range_edges_m": [
+     0.0,
+     0.5,
+     1.0,
+     2.0,
+     4.0,
+     8.0
+    ],
+    "range_sd_mm": [
+     3.23,
+     3.46,
+     6.9,
+     8.2,
+     13.4
+    ],
+    "incidence_edges_deg": [
+     0.0,
+     50.0,
+     65.0,
+     80.0,
+     90.01
+    ],
+    "incidence_factor": [
+     1.0,
+     1.161,
+     1.363,
+     2.003
+    ],
+    "beam_lognormal_sigma": 0.356
+   },
+   "fill": "max"
+  }
+ }
+}

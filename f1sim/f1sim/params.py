@@ -470,6 +470,14 @@ class ImuParams:
     vib_accel: float = 1.223       # [m/s^2 per m/s] tonal slope on top of the floor
     vib_gyro: float = 0.165        # [rad/s per m/s]
     vib_broadband: float = 0.4     # fraction of vib amplitude that is broadband (white) instead of tonal
+    # (2026-11-30) per-axis multipliers on the vibration (floor and slope alike): the race bags' ground vibration is not the same
+    # on every axis (accel z 2-3x x/y, yaw rate below roll/pitch). 1.0 = as before (bit-exact)
+    vib_ax_x: float = 1.0
+    vib_ax_y: float = 1.0
+    vib_ax_z: float = 1.0
+    vib_gy_x: float = 1.0
+    vib_gy_y: float = 1.0
+    vib_gy_z: float = 1.0
     tire_d: float = 0.11           # [m]
     gear_ratio: float = 8.0        # motor revs per wheel rev (Slash 4x4 stock ~ 8-10)
     # ---- impact / shock (live only with vehicle.wheel_model) -------------------------------
