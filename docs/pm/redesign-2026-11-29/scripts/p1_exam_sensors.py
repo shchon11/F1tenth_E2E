@@ -2,9 +2,10 @@
 않고(runpy) 감싸, 학습 구성 `p1_a7`의 실차 센서를 시험 환경에 넣는다 -- 기준선과 이어지는 `real` 조건은 그대로 두고 한 줄 더.
   - LiDAR·IMU 설정: 레시피의 sensors.lidar(시뮬 LiDAR 자체 잡음 0, 무작위 누락 0.5 %)와 sensors.imu(지상 주행에 맞춘 진동)를
     `state_rl.build_env`에 넘김(`sensor_cfg`).
-  - 정책 입력 스캔: `scan_model.ScanModel`을 학습 차의 관측(`PlanObs2`)에 붙임. 가린 구간은 **실측 기준값 고정**(흔들기·빼기·
-    더하기 없음), 경계 빔 누락(실측 5~99 %)·거리·입사각 잡음·채우기('max')는 실측 모형 그대로.
-환경 변수: P1_SENSORS_RECIPE = 센서를 읽을 레시피 이름(기본 p1_a7). 인자: exam_record.py와 같음(ckpt out.npz map n_env count secs rm_t)."""
+  - 정책 입력 스캔: `scan_model.ScanModel`을 학습 차의 관측(`PlanObs2`)에 붙임: 거리·입사각 잡음, 채우기('max').
+    (11-30 정정) 가린 빔 구간은 넣지 않음: '빔 58개가 항상 무효'는 정지 측정 장소의 장면이었음(대회 주행 bag에서는 그 구간이
+    0.6~3.8 %만 무효; docs/pm/realcar-2026-11-29/scan_invalid.py). 레시피 p1_a8은 그 구간이 비어 있음.
+환경 변수: P1_SENSORS_RECIPE = 센서를 읽을 레시피 이름(기본 p1_a8). 인자: exam_record.py와 같음(ckpt out.npz map n_env count secs rm_t)."""
 import json
 import os
 import runpy
@@ -22,7 +23,7 @@ import f1sim.learn.plan_policy as PP  # noqa: E402
 import f1sim.learn.state_rl as SR  # noqa: E402
 from f1sim.scan_model import ScanModel  # noqa: E402
 
-_rname = os.environ.get("P1_SENSORS_RECIPE", "p1_a7")
+_rname = os.environ.get("P1_SENSORS_RECIPE", "p1_a8")
 _rec = json.load(open(os.path.join(SRC, "f1sim", "learn", "configs", "recipes.json")))
 while _rname and "sensors" not in _rec[_rname]:
     _rname = _rec[_rname].get("extends")

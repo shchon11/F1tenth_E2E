@@ -1,4 +1,5 @@
 {
+ "_CORRECTION_2026_11_30": "폐기: 이 파일의 *_real_sensors 와 t7_u200_part_* 결과는 '빔 58개 항상 무효'(정지 측정 장소의 장면이었음)를 넣은 첫 판 조건이라 근거가 없음. 다시 잰 값은 real_sensors_a8_scores.json",
  "hs43b_u900_real_sensors": {
   "sessions": 128,
   "streak": 9.0390625,

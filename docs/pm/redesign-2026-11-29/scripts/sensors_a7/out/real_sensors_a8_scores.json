@@ -1,0 +1,33 @@
+{
+ "_doc": "real_sensors(11-30 정정 판: p1_a8 센서 = 가린 구간 없음, 거리·입사각 잡음, 누락 0.5 %, IMU 진동), 128세션, 이 PC 4070. real 기준: scan31b·hs43b = p1_out/baseline_scores.jsonl, t7 u200 = ACE p1runs/t7_next_full/scores.tsv",
+ "hs43b_u900_real_sensors_a8": {
+  "sessions": 128,
+  "streak": 10.0234375,
+  "clean": 0.390625,
+  "rehit": 14.767235166946914,
+  "best": 7.808834287138879,
+  "dnf": 0.1015625,
+  "wall_hard": 0.5546875,
+  "box_hard": 1.390625
+ },
+ "scan31b_u475_real_sensors_a8": {
+  "sessions": 128,
+  "streak": 10.9765625,
+  "clean": 0.4453125,
+  "rehit": 27.977387914230018,
+  "best": 7.756413835457707,
+  "dnf": 0.1015625,
+  "wall_hard": 0.890625,
+  "box_hard": 1.40625
+ },
+ "t7_u200_real_sensors_a8": {
+  "sessions": 128,
+  "streak": 10.5859375,
+  "clean": 0.765625,
+  "rehit": 41.34375,
+  "best": 8.640187988953599,
+  "dnf": 0.046875,
+  "wall_hard": 0.015625,
+  "box_hard": 0.421875
+ }
+}

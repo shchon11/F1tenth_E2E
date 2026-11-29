@@ -6,12 +6,12 @@ export PYTHONPATH=$REPO/f1sim F1SIM_SRC=$REPO/f1sim CUDA_DEVICE_ORDER=PCI_BUS_ID
 for job in "scan31b_u475 /home/shchon11/f1sim_runs/pick_scan31b_u475/state_latest.pt" "hs43b_u900 /home/shchon11/f1sim_runs/pick_hs43b_u900/state_latest.pt" \
            "t7_u200 /data/p1diag/ck/t7_next_full/plan_u200.pt"; do
   set -- $job
-  [ -s $O/$1_real_sensors.npz ] && continue
+  [ -s $O/$1_real_sensors${SUF:-}.npz ] && continue
   while [ $(free -m | awk '/Mem:/{print $7}') -lt 3500 ]; do sleep 30; done
   t0=$(date +%s)
   systemd-run --user --scope -q -p MemoryMax=5G -p MemorySwapMax=0 nice -n 10 timeout 3600 $REPO/.venv/bin/python -u -W ignore \
-    $S/p1_exam_sensors.py $2 $O/$1_real_sensors.npz map 256 line3 120 60 > $O/$1_real_sensors.log 2>&1
+    $S/p1_exam_sensors.py $2 $O/$1_real_sensors${SUF:-}.npz map 256 line3 120 60 > $O/$1_real_sensors${SUF:-}.log 2>&1
   echo "$1 $(( $(date +%s) - t0 )) s"
-  $REPO/.venv/bin/python $S/p1_score.py $O/$1_real_sensors.npz > $O/$1_real_sensors.score.json 2>> $O/score_err.log
+  $REPO/.venv/bin/python $S/p1_score.py $O/$1_real_sensors${SUF:-}.npz > $O/$1_real_sensors${SUF:-}.score.json 2>> $O/score_err.log
 done
 echo ALL DONE
