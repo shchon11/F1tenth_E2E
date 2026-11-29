@@ -1,0 +1,379 @@
+[
+ {
+  "length_m": 36.7,
+  "min_width_m": 1.62,
+  "med_width_m": 2.08,
+  "width_cv": 0.331,
+  "curv_p95": 1.305,
+  "straight_frac": 0.575,
+  "sharp_turns": 11,
+  "hairpins": 2,
+  "fold_frac": 0.918,
+  "islands": 1,
+  "size_m": [
+   9.6,
+   14.6
+  ],
+  "seed": 1,
+  "like": "cdc2024",
+  "seconds": 8.56,
+  "tries": 15,
+  "params": {
+   "width_m": 11.7,
+   "height_m": 14.8,
+   "length_m": 37.0,
+   "w_min": 1.5,
+   "w_max": 2.38,
+   "hairpins": 0
+  },
+  "kind": "ring-L"
+ },
+ {
+  "length_m": 32.0,
+  "min_width_m": 1.08,
+  "med_width_m": 1.88,
+  "width_cv": 0.402,
+  "curv_p95": 1.266,
+  "straight_frac": 0.583,
+  "sharp_turns": 10,
+  "hairpins": 2,
+  "fold_frac": 0.928,
+  "islands": 1,
+  "size_m": [
+   17.0,
+   3.8
+  ],
+  "seed": 2,
+  "like": "german2022",
+  "seconds": 4.85,
+  "tries": 17,
+  "params": {
+   "width_m": 17.2,
+   "height_m": 6.9,
+   "length_m": 32.0,
+   "w_min": 1.0,
+   "w_max": 1.88,
+   "hairpins": 2
+  },
+  "kind": "room-I"
+ },
+ {
+  "length_m": 37.2,
+  "min_width_m": 1.6,
+  "med_width_m": 2.03,
+  "width_cv": 0.353,
+  "curv_p95": 1.268,
+  "straight_frac": 0.497,
+  "sharp_turns": 9,
+  "hairpins": 2,
+  "fold_frac": 0.892,
+  "islands": 1,
+  "size_m": [
+   10.5,
+   11.2
+  ],
+  "seed": 3,
+  "like": "iccas2024",
+  "seconds": 7.83,
+  "tries": 10,
+  "params": {
+   "width_m": 21.1,
+   "height_m": 15.9,
+   "length_m": 42.0,
+   "w_min": 1.41,
+   "w_max": 1.98,
+   "hairpins": 0
+  },
+  "kind": "ring-U"
+ },
+ {
+  "length_m": 52.6,
+  "min_width_m": 1.15,
+  "med_width_m": 1.58,
+  "width_cv": 0.232,
+  "curv_p95": 1.142,
+  "straight_frac": 0.548,
+  "sharp_turns": 8,
+  "hairpins": 2,
+  "fold_frac": 0.882,
+  "islands": 1,
+  "size_m": [
+   9.6,
+   17.6
+  ],
+  "seed": 4,
+  "like": "icra2022",
+  "seconds": 7.72,
+  "tries": 10,
+  "params": {
+   "width_m": 20.8,
+   "height_m": 18.1,
+   "length_m": 58.0,
+   "w_min": 1.11,
+   "w_max": 1.84,
+   "hairpins": 3
+  },
+  "kind": "ring-U"
+ },
+ {
+  "length_m": 54.2,
+  "min_width_m": 1.52,
+  "med_width_m": 1.75,
+  "width_cv": 0.254,
+  "curv_p95": 1.082,
+  "straight_frac": 0.535,
+  "sharp_turns": 11,
+  "hairpins": 1,
+  "fold_frac": 0.851,
+  "islands": 1,
+  "size_m": [
+   22.8,
+   8.6
+  ],
+  "seed": 5,
+  "like": "icra2023-long",
+  "seconds": 7.13,
+  "tries": 12,
+  "params": {
+   "width_m": 23.8,
+   "height_m": 8.8,
+   "length_m": 64.0,
+   "w_min": 1.34,
+   "w_max": 2.1,
+   "hairpins": 1
+  },
+  "kind": "ring-L"
+ },
+ {
+  "length_m": 35.4,
+  "min_width_m": 1.68,
+  "med_width_m": 2.4,
+  "width_cv": 0.272,
+  "curv_p95": 1.305,
+  "straight_frac": 0.585,
+  "sharp_turns": 5,
+  "hairpins": 2,
+  "fold_frac": 0.952,
+  "islands": 1,
+  "size_m": [
+   16.9,
+   7.2
+  ],
+  "seed": 6,
+  "like": "icra2023-short",
+  "seconds": 7.75,
+  "tries": 17,
+  "params": {
+   "width_m": 22.9,
+   "height_m": 7.4,
+   "length_m": 50.0,
+   "w_min": 1.5,
+   "w_max": 2.22,
+   "hairpins": 1
+  },
+  "kind": "ring-L"
+ },
+ {
+  "length_m": 79.6,
+  "min_width_m": 0.93,
+  "med_width_m": 1.58,
+  "width_cv": 0.368,
+  "curv_p95": 0.756,
+  "straight_frac": 0.592,
+  "sharp_turns": 11,
+  "hairpins": 1,
+  "fold_frac": 0.153,
+  "islands": 1,
+  "size_m": [
+   22.4,
+   10.3
+  ],
+  "seed": 7,
+  "like": "icra2025",
+  "seconds": 9.66,
+  "tries": 9,
+  "params": {
+   "width_m": 24.8,
+   "height_m": 14.3,
+   "length_m": 94.0,
+   "w_min": 1.15,
+   "w_max": 1.66,
+   "hairpins": 2
+  },
+  "kind": "ring-U"
+ },
+ {
+  "length_m": 61.2,
+  "min_width_m": 1.68,
+  "med_width_m": 1.98,
+  "width_cv": 0.221,
+  "curv_p95": 0.944,
+  "straight_frac": 0.575,
+  "sharp_turns": 6,
+  "hairpins": 2,
+  "fold_frac": 0.92,
+  "islands": 1,
+  "size_m": [
+   17.6,
+   18.2
+  ],
+  "seed": 8,
+  "like": "icra2026-classic",
+  "seconds": 11.68,
+  "tries": 12,
+  "params": {
+   "width_m": 17.8,
+   "height_m": 18.4,
+   "length_m": 73.0,
+   "w_min": 1.4,
+   "w_max": 1.99,
+   "hairpins": 2
+  },
+  "kind": "ring-L"
+ },
+ {
+  "length_m": 43.6,
+  "min_width_m": 1.45,
+  "med_width_m": 1.68,
+  "width_cv": 0.371,
+  "curv_p95": 1.329,
+  "straight_frac": 0.651,
+  "sharp_turns": 7,
+  "hairpins": 3,
+  "fold_frac": 0.977,
+  "islands": 1,
+  "size_m": [
+   12.5,
+   7.4
+  ],
+  "seed": 9,
+  "like": "iv2024",
+  "seconds": 7.38,
+  "tries": 36,
+  "params": {
+   "width_m": 14.6,
+   "height_m": 7.9,
+   "length_m": 45.0,
+   "w_min": 1.25,
+   "w_max": 2.08,
+   "hairpins": 3
+  },
+  "kind": "room-U"
+ },
+ {
+  "length_m": 82.4,
+  "min_width_m": 1.18,
+  "med_width_m": 1.52,
+  "width_cv": 0.209,
+  "curv_p95": 0.94,
+  "straight_frac": 0.684,
+  "sharp_turns": 8,
+  "hairpins": 2,
+  "fold_frac": 0.902,
+  "islands": 1,
+  "size_m": [
+   18.2,
+   16.7
+  ],
+  "seed": 10,
+  "like": "iv2026",
+  "seconds": 7.92,
+  "tries": 6,
+  "params": {
+   "width_m": 28.7,
+   "height_m": 18.8,
+   "length_m": 90.0,
+   "w_min": 1.07,
+   "w_max": 1.58,
+   "hairpins": 2
+  },
+  "kind": "ring-U"
+ },
+ {
+  "length_m": 47.0,
+  "min_width_m": 1.58,
+  "med_width_m": 2.38,
+  "width_cv": 0.266,
+  "curv_p95": 0.976,
+  "straight_frac": 0.572,
+  "sharp_turns": 8,
+  "hairpins": 2,
+  "fold_frac": 0.951,
+  "islands": 1,
+  "size_m": [
+   11.0,
+   14.2
+  ],
+  "seed": 11,
+  "like": "kr25-iccas",
+  "seconds": 7.7,
+  "tries": 9,
+  "params": {
+   "width_m": 21.7,
+   "height_m": 16.4,
+   "length_m": 48.0,
+   "w_min": 1.8,
+   "w_max": 2.47,
+   "hairpins": 0
+  },
+  "kind": "ring-U"
+ },
+ {
+  "length_m": 41.3,
+  "min_width_m": 1.45,
+  "med_width_m": 2.25,
+  "width_cv": 0.284,
+  "curv_p95": 0.92,
+  "straight_frac": 0.569,
+  "sharp_turns": 7,
+  "hairpins": 1,
+  "fold_frac": 0.925,
+  "islands": 1,
+  "size_m": [
+   7.1,
+   19.0
+  ],
+  "seed": 12,
+  "like": "kr26-hall",
+  "seconds": 7.18,
+  "tries": 17,
+  "params": {
+   "width_m": 7.3,
+   "height_m": 21.8,
+   "length_m": 46.0,
+   "w_min": 1.8,
+   "w_max": 2.79,
+   "hairpins": 0
+  },
+  "kind": "ring-L"
+ },
+ {
+  "length_m": 37.9,
+  "min_width_m": 1.93,
+  "med_width_m": 2.53,
+  "width_cv": 0.373,
+  "curv_p95": 1.334,
+  "straight_frac": 0.459,
+  "sharp_turns": 9,
+  "hairpins": 2,
+  "fold_frac": 0.76,
+  "islands": 1,
+  "size_m": [
+   10.8,
+   12.8
+  ],
+  "seed": 13,
+  "like": "pnu2025",
+  "seconds": 5.9,
+  "tries": 5,
+  "params": {
+   "width_m": 11.0,
+   "height_m": 17.9,
+   "length_m": 44.0,
+   "w_min": 1.63,
+   "w_max": 2.5,
+   "hairpins": 0
+  },
+  "kind": "ring-U"
+ }
+]

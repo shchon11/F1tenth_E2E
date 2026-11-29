@@ -38,7 +38,7 @@ def main():
     print("\n".join(lines))
     from PIL import Image, ImageDraw
     a = Image.open(os.path.join(OUT, f"gallery_gen_{tag}.png"))
-    b = Image.open(os.path.join(OUT, "gallery_real_plain.png"))
+    b = Image.open(os.path.join(OUT, "gallery_real_v2.png" if os.path.exists(os.path.join(OUT, "gallery_real_v2.png")) else "gallery_real_plain.png"))
     W = a.width + b.width + 60
     H = max(a.height, b.height) + 60
     im = Image.new("L", (W, H), 255)
@@ -47,7 +47,7 @@ def main():
     d = ImageDraw.Draw(im)
     try:
         from PIL import ImageFont
-        f = ImageFont.truetype(os.path.join(HERE, "..", "..", "..", "..", "game", "assets", "fonts", "PretendardVariable.ttf"), 36)
+        f = ImageFont.truetype(os.path.join(HERE, "..", "..", "..", "..", "f1sim", "f1sim", "assets", "fonts", "Pretendard-Medium.otf"), 36)
     except Exception:
         f = None
     d.text((20, 6), f"생성 {len(gen)} (시드 1~{max(x['seed'] for x in gen)})", fill=0, font=f)

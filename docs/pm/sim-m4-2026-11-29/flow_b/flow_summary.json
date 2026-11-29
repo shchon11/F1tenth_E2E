@@ -13,27 +13,27 @@
   "/home/shchon11/F1tenth_E2E/docs/pm/sim-m4-2026-11-29/flow_b/11_b9_result.png"
  ],
  "app_exit": 0,
- "server_cpu_pct": 93.6,
- "app_cpu_pct": 14.6,
- "server_peak_rss_mb": 2398,
- "app_peak_rss_mb": 820,
+ "server_cpu_pct": 78.9,
+ "app_cpu_pct": 15.0,
+ "server_peak_rss_mb": 2455,
+ "app_peak_rss_mb": 842,
  "rt_running": [
-  0.961,
-  0.954,
-  0.969,
-  0.989,
-  0.908
+  1.022,
+  0.987,
+  0.997,
+  0.992,
+  1.008
  ],
  "session": {
-  "id": "20261129-073117-scan31b-u475",
-  "build_s": 7.29,
+  "id": "20261129-090833-scan31b-u475",
+  "build_s": 5.78,
   "facts": {
-   "track": "u-내-연습-코스-c920f0fd1c06",
+   "track": "u-내-연습-코스-da0b37def400",
    "resolution_m": 0.0125,
    "walls": "smooth",
    "device": "cuda",
    "cuda_graphs": true,
-   "build_s": 6.99,
+   "build_s": 5.63,
    "mode": "plan",
    "kind": "plan",
    "ego": "policy",
@@ -53,8 +53,8 @@
    "obs_delay": {
     "car_ms": {
      "inference": [
-      30.0,
-      30.0
+      3.0,
+      17.0
      ],
      "scan_rx": [
       0.0,
@@ -89,7 +89,7 @@
   }
  },
  "result": {
-  "id": "20261129-073117-scan31b-u475",
+  "id": "20261129-090833-scan31b-u475",
   "score": {
    "best_clean_streak": 0,
    "best_lap": null
@@ -97,14 +97,14 @@
   "n_laps": 0,
   "contacts": 4,
   "files": {
-   "json": "/data/tenth/results/20261129-073117-scan31b-u475.json",
-   "steps": "/data/tenth/results/20261129-073117-scan31b-u475.steps.npz",
-   "replay": "/data/tenth/replays/20261129-073117-scan31b-u475.tenthrec"
+   "json": "/data/tenth/results/20261129-090833-scan31b-u475.json",
+   "steps": "/data/tenth/results/20261129-090833-scan31b-u475.steps.npz",
+   "replay": "/data/tenth/replays/20261129-090833-scan31b-u475.tenthrec"
   },
   "measured": {
-   "rt_mean": 1.007,
-   "step_ms_median": 27.8,
-   "step_ms_mean": 24.8,
+   "rt_mean": 1.054,
+   "step_ms_median": 16.3,
+   "step_ms_mean": 23.7,
    "device": "cuda",
    "speed_setting": 1.0
   }
@@ -126,8 +126,8 @@
    "contacts_per_lap": [],
    "hard_per_lap": [],
    "contacts_total": 4.0,
-   "hard_total": 1.0,
-   "first_crossing_t": 0.9500000000000001
+   "hard_total": 3.0,
+   "first_crossing_t": null
   },
   "lap_time_max_abs_diff_s": null,
   "lap1_abs_diff_s": null,

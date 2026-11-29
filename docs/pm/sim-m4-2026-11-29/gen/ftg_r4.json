@@ -1,0 +1,132 @@
+[
+ {
+  "seed": 1,
+  "length_m": 37.5,
+  "laps": 3,
+  "contacts": 0,
+  "hard": 0,
+  "best_lap_s": 10.027754644990337,
+  "radius_m": 1.46,
+  "wall_s": 62.1
+ },
+ {
+  "seed": 2,
+  "length_m": 25.4,
+  "laps": 5,
+  "contacts": 4,
+  "hard": 3,
+  "best_lap_s": 7.24969177811805,
+  "radius_m": 1.2,
+  "wall_s": 62.9
+ },
+ {
+  "seed": 3,
+  "length_m": 44.9,
+  "laps": 3,
+  "contacts": 0,
+  "hard": 0,
+  "best_lap_s": 12.340572522698526,
+  "radius_m": 1.89,
+  "wall_s": 64.1
+ },
+ {
+  "seed": 4,
+  "length_m": 51.8,
+  "laps": 2,
+  "contacts": 0,
+  "hard": 0,
+  "best_lap_s": 14.354074125975664,
+  "radius_m": 1.32,
+  "wall_s": 68.8
+ },
+ {
+  "seed": 5,
+  "length_m": 49.0,
+  "laps": 0,
+  "contacts": 2,
+  "hard": 2,
+  "best_lap_s": null,
+  "radius_m": 0.99,
+  "wall_s": 64.8
+ },
+ {
+  "seed": 6,
+  "length_m": 32.7,
+  "laps": 3,
+  "contacts": 0,
+  "hard": 0,
+  "best_lap_s": 12.060074141896004,
+  "radius_m": 1.47,
+  "wall_s": 61.4
+ },
+ {
+  "seed": 7,
+  "length_m": 83.5,
+  "laps": 1,
+  "contacts": 2,
+  "hard": 2,
+  "best_lap_s": 23.300288913255322,
+  "radius_m": 1.41,
+  "wall_s": 67.9
+ },
+ {
+  "seed": 8,
+  "length_m": 54.3,
+  "laps": 2,
+  "contacts": 2,
+  "hard": 0,
+  "best_lap_s": 15.121080772560294,
+  "radius_m": 1.49,
+  "wall_s": 64.7
+ },
+ {
+  "seed": 9,
+  "length_m": 34.9,
+  "laps": 3,
+  "contacts": 0,
+  "hard": 0,
+  "best_lap_s": 10.167238677120709,
+  "radius_m": 1.26,
+  "wall_s": 63.3
+ },
+ {
+  "seed": 10,
+  "length_m": 83.5,
+  "laps": 1,
+  "contacts": 5,
+  "hard": 4,
+  "best_lap_s": 21.522158567448813,
+  "radius_m": 1.19,
+  "wall_s": 65.1
+ },
+ {
+  "seed": 11,
+  "length_m": 45.3,
+  "laps": 3,
+  "contacts": 0,
+  "hard": 0,
+  "best_lap_s": 12.626417038714012,
+  "radius_m": 1.32,
+  "wall_s": 64.2
+ },
+ {
+  "seed": 12,
+  "length_m": 31.7,
+  "laps": 0,
+  "contacts": 2,
+  "hard": 1,
+  "best_lap_s": null,
+  "radius_m": 1.52,
+  "wall_s": 64.9
+ },
+ {
+  "seed": 13,
+  "length_m": 36.5,
+  "laps": 3,
+  "contacts": 0,
+  "hard": 0,
+  "best_lap_s": 10.287066905601579,
+  "radius_m": 1.93,
+  "wall_s": 62.9
+ }
+]
