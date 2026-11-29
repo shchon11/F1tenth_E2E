@@ -1,0 +1,47 @@
+{
+ "conv": {
+  "gpu_eager_ms": 0.7974084874149412,
+  "gpu_graph_ms": 0.07445501978509128,
+  "gpu_fleet_enc_ms": 2.132937021087855,
+  "gpu_fleet_enc_peak_mb": 186.17578125
+ },
+ "res": {
+  "gpu_eager_ms": 1.119570981245488,
+  "gpu_graph_ms": 0.2871670003514737,
+  "gpu_fleet_enc_ms": 40.045430505415425,
+  "gpu_fleet_enc_peak_mb": 199.2744140625
+ },
+ "8x270": {
+  "gpu_eager_ms": 1.656393491430208,
+  "gpu_graph_ms": 0.33044302836060524,
+  "gpu_fleet_enc_ms": 34.52563102473505,
+  "gpu_fleet_enc_peak_mb": 280.08935546875,
+  "gpu_fleet_standin_ms": 6.316932005574927,
+  "gpu_fleet_standin_peak_mb": 482.37890625
+ },
+ "16x360": {
+  "gpu_eager_ms": 1.7014234908856452,
+  "gpu_graph_ms": 0.34726501326076686,
+  "gpu_fleet_enc_ms": 88.6301085120067,
+  "gpu_fleet_enc_peak_mb": 659.36474609375,
+  "gpu_fleet_standin_ms": 13.146751007298008,
+  "gpu_fleet_standin_peak_mb": 907.88818359375
+ },
+ "16x1024": {
+  "gpu_eager_ms": 1.6944605158641934,
+  "gpu_graph_ms": 0.3662899835035205,
+  "gpu_fleet_enc_ms": 134.20260651037097,
+  "gpu_fleet_enc_peak_mb": 1111.923828125,
+  "gpu_fleet_standin_ms": 15.151822502957657,
+  "gpu_fleet_standin_peak_mb": 917.447265625
+ },
+ "32x1024": {
+  "gpu_eager_ms": 1.6651650075800717,
+  "gpu_graph_ms": 0.36839451058767736,
+  "gpu_fleet_enc_ms": 143.56844301801175,
+  "gpu_fleet_enc_peak_mb": 1505.236328125,
+  "gpu_fleet_standin_ms": 30.10982947307639,
+  "gpu_fleet_standin_peak_mb": 1764.2275390625
+ },
+ "_gpu": "NVIDIA GeForce RTX 4070 SUPER"
+}

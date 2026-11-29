@@ -2,7 +2,8 @@
 
 What the actor sees -- only what the car can measure (no map, no localisation, no line):
   * the LiDAR ranges of the last 3 scans, 0.1 s apart (1081 beams each, / range_max, clipped to 1). The sim's per-beam
-    wall / box / car labels are NOT given: the real scan has none.
+    wall / box / car labels are NOT given: the real scan has none. (2026-11-29, `scan3d`, plan_rl recipe net.scan_input
+    "range_image") or instead a 3D LiDAR's range image, the last 3 frames of (range, sampled) on an elevation x azimuth grid.
   * its own speed (the VESC's wheel speed), steering angle (what it last commanded), yaw rate (the gyro)
   * its previous plan: the 10 points (x, y) and speeds, in the car's frame now
 The critic (training only) sees the same and the simulator's state: `GymEnv.privileged_v2` (opponents, props, the
@@ -20,6 +21,7 @@ import torch.nn as nn
 
 from .. import plan_steps as PS
 from .. import dynamics as dyn
+from . import scan3d as S3
 
 N_SCANS = 3
 SCAN_DT = 0.1             # [s] between the scans the actor sees
@@ -72,6 +74,9 @@ class ScanEncoder(nn.Module):
 # feature every 16 beams (4 deg). Same input (the 3 scans as channels) and output (256), so the memory, trunk and heads are
 # unchanged. Cost: 194 MFLOP a decision against 6.5 (actor), 1.1 M weights.
 SCAN_ENCODERS = ("conv", "res")
+# (2026-11-29, `scan3d`) the range-image encoder of a 3D LiDAR (plan_rl recipe net.scan_input "range_image"): not one of the 2D
+# scan's kinds above -- its input is (B, N_SCANS, 2, H, W), and the grid it reads (`scan_in`) is part of what it is
+RIMG = "rimg"
 
 
 class ResBlock1D(nn.Module):
@@ -130,25 +135,34 @@ class ResScanEncoder(nn.Module):
         return torch.cat([self.run(c) for c in scans.split(n)], 0)
 
 
-def make_scan_encoder(kind: str, beams: int) -> nn.Module:
-    """a scan encoder of `kind` (SCAN_ENCODERS) for `beams` beams, 256 out"""
+def make_scan_encoder(kind: str, beams: int, scan_in: Optional[dict] = None) -> nn.Module:
+    """a scan encoder of `kind` (SCAN_ENCODERS) for `beams` beams, 256 out; RIMG: the range-image encoder of the grid
+    `scan_in` describes (`scan3d.scan_input_spec`; `beams` is then not read)"""
     if kind == "conv":
         return ScanEncoder(beams)
     if kind == "res":
         return ResScanEncoder(beams)
-    raise ValueError(f"scan encoder: one of {SCAN_ENCODERS}, got {kind!r}")
+    if kind == RIMG:
+        if not scan_in or "grid" not in scan_in:
+            raise ValueError("scan encoder rimg: needs scan_in (the range image's grid, scan3d.scan_input_spec)")
+        return S3.RangeImageEncoder(S3.RangeGrid.from_dict(scan_in["grid"]), int(scan_in.get("frames", N_SCANS)))
+    raise ValueError(f"scan encoder: one of {SCAN_ENCODERS + (RIMG,)}, got {kind!r}")
 
 
 def scan_encoder_of(sd: dict, prefix: str = "enc.") -> str:
-    """the kind of scan encoder a saved state dict holds under `prefix` (a residual block sits at conv.1)"""
+    """the kind of scan encoder a saved state dict holds under `prefix` (a residual block sits at conv.1; a range-image
+    encoder keeps its grid in `grid_spec`)"""
+    if f"{prefix}grid_spec" in sd:
+        return RIMG
     return "res" if f"{prefix}conv.1.a.weight" in sd else "conv"
 
 
 def set_enc_chunk(module: nn.Module, n: int) -> int:
-    """every `ResScanEncoder` inside `module` runs its batches in chunks of `n` (0 = whole); returns how many it set"""
+    """every `ResScanEncoder` (and range-image encoder) inside `module` runs its batches in chunks of `n` (0 = whole);
+    returns how many it set"""
     k = 0
     for m in module.modules():
-        if isinstance(m, ResScanEncoder):
+        if isinstance(m, ResScanEncoder) or getattr(m, "CHUNKABLE", False):
             m.chunk = int(n); k += 1
     return k
 
@@ -205,11 +219,15 @@ class Critic(nn.Module):
     critic of every run before (the same modules made in the same order)"""
 
     def __init__(self, beams: int, priv_dim: int, hidden: int = 256, state_dim: int = STATE_DIM, enc: str = "conv",
-                 head: str = "mlp", head_width: int = 1024, head_blocks: int = 4):
+                 head: str = "mlp", head_width: int = 1024, head_blocks: int = 4, scan_in: Optional[dict] = None):
         super().__init__()
         if head not in CRITIC_HEADS:
             raise ValueError(f"critic head: one of {CRITIC_HEADS}, got {head!r}")
-        self.enc = make_scan_encoder(enc, beams)
+        if scan_in is not None:                    # (2026-11-29, `scan3d`) a range image: its own encoder
+            if enc not in ("conv", RIMG):
+                raise ValueError("critic: a range-image input (scan_in) takes the range-image encoder, not " + repr(enc))
+            enc = RIMG
+        self.enc = make_scan_encoder(enc, beams, scan_in)
         self.norm = RunningNorm(state_dim + priv_dim)
         self.head_kind = head
         if head == "mlp":
@@ -228,6 +246,8 @@ def critic_kwargs(sd: dict) -> dict:
     kw = {}
     if scan_encoder_of(sd) != "conv":
         kw["enc"] = scan_encoder_of(sd)
+    if scan_encoder_of(sd) == RIMG:                            # (2026-11-29) the range image's grid, from the encoder's buffer
+        kw["scan_in"] = S3.scan_input_of(sd)
     if "head.inp.weight" in sd:
         kw.update(head="res", head_width=int(sd["head.inp.weight"].shape[0]),
                   head_blocks=len({k.split(".")[2] for k in sd if k.startswith("head.blocks.")}))
@@ -258,28 +278,42 @@ class PlanObs:
         self.beams = int(env.sim.lidar.angles.numel())
         self.range = float(env.sim.cfg.lidar.range_max)
         dev = env.device
+        # (2026-11-29, `scan3d`) where the frames come from: None = the 2D scan (B_l, N_SCANS, beams), every run before;
+        # `use_scan_input` = a range image (B_l, N_SCANS, 2, H, W)
+        self.scan_src = None
         self.scans = torch.zeros(Bl, N_SCANS, self.beams, device=dev)
         # the last plan, in the world: its 10 points and speeds (B_l, 10, 2) / (B_l, 10)
         self.plan_xy = torch.zeros(Bl, PS.N_STEP, 2, device=dev)
         self.plan_v = torch.zeros(Bl, PS.N_STEP, device=dev)
         self.reset_rows(torch.arange(Bl, device=dev))
 
+    def use_scan_input(self, src) -> None:
+        """(2026-11-29) read the frames from `src` (`scan3d.RangeImageInput`: a range image, (B_l, *src.frame_shape) a frame)
+        instead of the 2D scan; every frame of the stack is the one now"""
+        self.scan_src = src
+        f = self._scan()
+        self.scans = f[:, None].expand(-1, N_SCANS, *f.shape[1:]).clone()
+
     def _scan(self) -> torch.Tensor:
+        src = getattr(self, "scan_src", None)          # (an observation made without __init__ reads the 2D scan, as before)
+        if src is not None:
+            return src.frame(self.env, self.lid)
         return (self.env.last_result.scan[self.lid].float() / self.range).clamp(0.0, 1.0)
 
     def reset_rows(self, rows: torch.Tensor) -> None:
         """rows (into the learner rows) just started: every scan is the one now, the plan is the car standing where it is"""
         if rows.numel() == 0:
             return
-        self.scans[rows] = self._scan()[rows][:, None, :].expand(-1, N_SCANS, -1)
+        f = self._scan()[rows]
+        self.scans[rows] = f[:, None].expand(-1, N_SCANS, *f.shape[1:])
         st = self.env.sim.state[self.lid][rows]
         self.plan_xy[rows] = st[:, None, :2].expand(-1, PS.N_STEP, -1)
         self.plan_v[rows] = 0.0
 
     def push_scan(self, rows: Optional[torch.Tensor] = None) -> None:
         """once a decision (every SCAN_DT): the newest scan in front (`rows` (B_l,) bool: only those)"""
-        new = torch.cat([self._scan()[:, None, :], self.scans[:, :-1]], 1)
-        self.scans = new if rows is None else torch.where(rows[:, None, None], new, self.scans)
+        new = torch.cat([self._scan()[:, None], self.scans[:, :-1]], 1)
+        self.scans = new if rows is None else torch.where(rows.view(-1, *([1] * (new.dim() - 1))), new, self.scans)
 
     def set_plan(self, xy: torch.Tensor, v: torch.Tensor, rows: Optional[torch.Tensor] = None) -> None:
         if rows is None:
@@ -825,10 +859,10 @@ class OppPredictor(nn.Module):
     Kept in the checkpoint (`kin_v`, `kin_k`)."""
 
     def __init__(self, beams: int, state_dim: int, memory: int, hidden: int = 256, smooth: bool = False, kin=None,
-                 scan_enc: str = "conv"):
+                 scan_enc: str = "conv", scan_in: Optional[dict] = None):
         super().__init__()
         self.smooth = bool(smooth)
-        self.enc = make_scan_encoder(scan_enc, beams)      # the policy's kind (it starts as a copy of the policy's)
+        self.enc = make_scan_encoder(scan_enc, beams, scan_in)      # the policy's kind (it starts as a copy of the policy's)
         self.mlp = nn.Sequential(nn.Linear(256 + state_dim + memory, hidden), nn.Tanh(), nn.Linear(hidden, hidden), nn.Tanh(),
                                  nn.Linear(hidden, PRED_KIN_OUT if self.smooth else PRED_OUT))
         # (11-25) the smooth head's heading at each predicted point (n, PRED_N) [rad, our frame at the decision], from its last
@@ -1012,15 +1046,24 @@ class Actor2(nn.Module):
                  pace_caps: str = "", pace_hold: int = 10, pace_floor: float = 0.05, line_shifts: str = "",
                  pred_opp: bool = False, pred_smooth: bool = False, pred_kin=None, pred_clear: bool = False, pc_geom=None,
                  intent: str = "", intent_trunk: bool = False, prev_plan_in: bool = False, std_param: str = "max",
-                 mean_bound: float = 0.0, plan_start: str = "estimate", scan_enc: str = "conv"):
+                 mean_bound: float = 0.0, plan_start: str = "estimate", scan_enc: str = "conv",
+                 scan_in: Optional[dict] = None):
         super().__init__()
         self.branches = int(branches)
         # (2026-11-29, architecture review) the scan encoder's kind (SCAN_ENCODERS): "conv" every run before, "res" the light
         # residual 1-D CNN -- same input and 256 outputs, so nothing after it changes; a checkpoint says which by its keys
         # (`scan_encoder_of`), an older loader refuses a "res" one (unexpected keys)
-        if scan_enc not in SCAN_ENCODERS:
-            raise ValueError(f"scan_enc: one of {SCAN_ENCODERS}")
+        # (2026-11-29, `scan3d`) `scan_in` (`scan3d.scan_input_spec`): a 3D LiDAR's range image (B, N_SCANS, 2, H, W) instead
+        # of the 2D scan, read by the range-image encoder (RIMG) -- again 256 outputs, nothing after it changes; the grid
+        # sits in the encoder's `grid_spec` buffer (`scan3d.scan_input_of`), so a checkpoint says what it reads
+        if scan_in is not None:
+            if scan_enc not in ("conv", RIMG):
+                raise ValueError("scan_in: a range image takes the range-image encoder, not " + repr(scan_enc))
+            scan_enc = RIMG
+        if scan_enc not in SCAN_ENCODERS + ((RIMG,) if scan_in is not None else ()):
+            raise ValueError(f"scan_enc: one of {SCAN_ENCODERS}" + (" (rimg needs scan_in)" if scan_enc == RIMG else ""))
         self.scan_enc = str(scan_enc)
+        self.scan_in = None if scan_in is None else {k: scan_in[k] for k in ("kind", "grid", "frames") if k in scan_in}
         # (P1/P3, 2026-11-29; `plan_rl --exec response` turns these on, every older checkpoint has them off)
         #   prev_plan_in: the state also reads the previous plan as it was output (`PlanObs2.pp`, PP_DIM numbers, before
         #     `cond`); a persistent `pp_flag` buffer marks such a checkpoint, so a loader tells it apart (and an older loader
@@ -1068,7 +1111,7 @@ class Actor2(nn.Module):
               + (PP_DIM if self.prev_plan_in else 0)
               if state_dim is None else int(state_dim))
         self.mem_front = bool(mem_front) and int(memory) > 0
-        self.enc = make_scan_encoder(self.scan_enc, beams)
+        self.enc = make_scan_encoder(self.scan_enc, beams, self.scan_in)
         self.norm = RunningNorm(sd)
         self.box_memory = int(box_memory) if self.mem_front else 0
         if int(box_memory) and not self.mem_front:
@@ -1104,7 +1147,7 @@ class Actor2(nn.Module):
         self.pred_out = None
         if self.pred_opp:
             self.pred = OppPredictor(beams, sd, int(memory) + self.box_memory, hidden, smooth=self.pred_smooth, kin=pred_kin,
-                                     scan_enc=self.scan_enc)
+                                     scan_enc=self.scan_enc, scan_in=self.scan_in)
             with torch.no_grad():
                 self.trunk[0].weight[:, -(n_pr + n_pc):] = 0.0      # the prediction's columns (and the clearances' after them)
                 self.pred.enc.load_state_dict(self.enc.state_dict())
@@ -1594,6 +1637,10 @@ def p1_actor_kwargs(ck: dict) -> dict:
         kw["plan_start"] = str(a["plan_start"])
     if scan_encoder_of(ck["actor"]) != "conv":                 # (2026-11-29) the residual scan encoder
         kw["scan_enc"] = scan_encoder_of(ck["actor"])
+    if scan_encoder_of(ck["actor"]) == RIMG:                   # (2026-11-29, `scan3d`) a range image: its grid, from the weights
+        kw["scan_in"] = S3.scan_input_of(ck["actor"])
+        if ck.get("scan_input") and not S3.same_input(ck["scan_input"], kw["scan_in"]):
+            raise ValueError("checkpoint: its scan_input record and its encoder's grid differ")
     return kw
 
 
