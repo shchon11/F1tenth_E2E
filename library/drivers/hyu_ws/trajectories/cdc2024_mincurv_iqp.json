@@ -1,0 +1,15 @@
+{
+ "course": "cdc2024",
+ "track": "real:cdc2024",
+ "safety_width_m": 0.9,
+ "team_safety_width_m": 0.9,
+ "failed_widths": [],
+ "optimizer": "TUM mincurv_iqp",
+ "waypoints": 294,
+ "length_m": 29.22621948224035,
+ "estimated_lap_s": 7.1059035723151815,
+ "vx_min": 2.8526991767090566,
+ "vx_max": 6.986923992372679,
+ "kappa_abs_max": 0.8595101720312628,
+ "min_bound_m": 0.38750000577419996
+}

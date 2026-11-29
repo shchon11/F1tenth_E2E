@@ -1,0 +1,183 @@
+# # ============================================================
+# # HEAD-TO-HEAD STRATEGY - ALLRIGHT MAP (426 waypoints, IDs 0..425)
+# #
+# # Active candidate: the provided STABLE scale in each sector is multiplied by
+# # [0.8, 0.9, 1.0].  RACE- and ATTACK-based complete replacement candidates are
+# # kept commented at the end of this file.
+# #
+# # speed_change_laps: [3, 7]
+# #   profile 0: STABLE x 0.8 -> laps 1-2
+# #   profile 1: STABLE x 0.9 -> laps 3-6
+# #   profile 2: STABLE x 1.0 -> lap 7+
+# #
+# # Sector boundaries blend linearly over +/-10 waypoints.  The Sector20 ->
+# # Sector0 transition is blended cyclically across the CSV seam.
+# #
+# # Requested physical limits are documentation only:
+# #   max longitudinal acceleration:  8.0 m/s^2
+# #   max longitudinal deceleration:  8.5 m/s^2
+# #   max lateral acceleration:       7.0 m/s^2
+# # sector_tuner_node does not enforce these limits; it publishes raw CSV vx
+# # multiplied by the interpolated sector scale and recomputes ax for output.
+# # ============================================================
+# sector_tuner_node:
+#   ros__parameters:
+#     n_lap_speed_profiles: 3
+#     speed_change_laps: [3, 7]
+#     lap_transition_length_m: 5.0
+
+#     Initial:
+#       global_limit: 1.55
+#       n_sectors: 21
+#       # scalings: [STABLE x 0.8, STABLE x 0.9, STABLE x 1.0]
+#       Sector0:  {start: 0,   end: 19,  scaling: 1.0, scalings: [0.890728, 1.002069, 1.113410]}
+#       Sector1:  {start: 20,  end: 39,  scaling: 1.0, scalings: [0.898253, 1.010534, 1.122816]}
+#       Sector2:  {start: 40,  end: 59,  scaling: 1.0, scalings: [0.850932, 0.957299, 1.063665]}
+#       Sector3:  {start: 60,  end: 79,  scaling: 1.0, scalings: [0.807905, 0.908893, 1.009881]}
+#       Sector4:  {start: 80,  end: 99,  scaling: 1.0, scalings: [0.868860, 0.977468, 1.086075]}
+#       Sector5:  {start: 100, end: 119, scaling: 1.0, scalings: [0.844418, 0.949970, 1.055522]}
+#       Sector6:  {start: 120, end: 139, scaling: 1.0, scalings: [0.844493, 0.950054, 1.055616]}
+#       Sector7:  {start: 140, end: 159, scaling: 1.0, scalings: [0.833719, 0.937934, 1.042149]}
+#       Sector8:  {start: 160, end: 184, scaling: 1.0, scalings: [0.970020, 1.091273, 1.212525]}
+#       Sector9:  {start: 185, end: 204, scaling: 1.0, scalings: [0.822323, 0.925114, 1.027904]}
+#       Sector10: {start: 205, end: 224, scaling: 1.0, scalings: [0.967702, 1.088665, 1.209628]}
+#       Sector11: {start: 225, end: 244, scaling: 1.0, scalings: [0.955896, 1.075383, 1.194870]}
+#       Sector12: {start: 245, end: 264, scaling: 1.0, scalings: [0.990444, 1.114250, 1.238055]}
+#       Sector13: {start: 265, end: 284, scaling: 1.0, scalings: [0.980060, 1.102568, 1.225075]}
+#       Sector14: {start: 285, end: 304, scaling: 1.0, scalings: [0.906336, 1.019628, 1.132920]}
+#       Sector15: {start: 305, end: 324, scaling: 1.0, scalings: [0.870294, 0.979081, 1.087868]}
+#       Sector16: {start: 325, end: 345, scaling: 1.0, scalings: [0.952954, 1.072073, 1.191192]}
+#       Sector17: {start: 346, end: 365, scaling: 1.0, scalings: [0.971706, 1.093169, 1.214632]}
+#       Sector18: {start: 366, end: 385, scaling: 1.0, scalings: [0.999531, 1.124473, 1.249414]}
+#       Sector19: {start: 386, end: 405, scaling: 1.0, scalings: [0.935484, 1.052420, 1.169355]}
+#       Sector20: {start: 406, end: -1,  scaling: 1.0, scalings: [0.736561, 0.828631, 0.920701]}
+
+#     # Preserved for compatibility.  switch_csv_path is currently empty, so this
+#     # profile is inactive during the normal allright H2H launch.
+#     Switch:
+#       global_limit: 1.2
+#       n_sectors: 4
+#       Sector0: {start: 0,   end: 130, scaling: 0.95, scalings: [0.95, 0.95, 0.95]}
+#       Sector1: {start: 131, end: 240, scaling: 1.05, scalings: [1.05, 1.05, 1.05]}
+#       Sector2: {start: 241, end: 350, scaling: 0.95, scalings: [0.95, 0.95, 0.95]}
+#       Sector3: {start: 351, end: -1,  scaling: 0.9,  scalings: [0.9, 0.9, 0.9]}
+
+#     publish_rate_hz: 10.0
+#     use_transient_local_qos: true
+#     publish_debug_markers: true
+#     scaled_markers_topic: "/global_waypoints_scaled/markers"
+#     sector_markers_topic: "/sector_markers"
+#     marker_frame_id: "map"
+#     debug_marker_rate_hz: 1.0
+#     marker_line_width: 0.06
+#     handover_projection_max_distance_m: 1.0
+
+# =============================================================================
+# ACTIVE PROFILE - NEW ALLRIGHT TRAJECTORY (423 waypoints, IDs 0..422)
+#
+# The final profile is the supplied QUALIFY_OPTIMIZED profile. The first and
+# middle profiles are QUALIFY_OPTIMIZED x 0.85 and x 0.90, respectively.
+# =============================================================================
+sector_tuner_node:
+  ros__parameters:
+    n_lap_speed_profiles: 3
+    speed_change_laps: [2, 7]
+    lap_transition_length_m: 2.5
+
+    Initial:
+      global_limit: 1.55
+      n_sectors: 21
+      Sector0:  {start: 0,   end: 19,  scaling: 1.0, scalings: [0.894240, 0.946842, 1.052047]}
+      Sector1:  {start: 20,  end: 39,  scaling: 1.0, scalings: [0.869012, 0.920130, 1.022367]}
+      Sector2:  {start: 40,  end: 59,  scaling: 1.0, scalings: [0.848170, 0.898062, 0.997847]}
+      Sector3:  {start: 60,  end: 79,  scaling: 1.0, scalings: [0.833207, 0.882219, 0.980243]}
+      Sector4:  {start: 80,  end: 99,  scaling: 1.0, scalings: [0.885879, 0.937990, 1.042211]}
+      Sector5:  {start: 100, end: 119, scaling: 1.0, scalings: [0.867518, 0.918549, 1.020610]}
+      Sector6:  {start: 120, end: 139, scaling: 1.0, scalings: [0.867404, 0.918428, 1.020475]}
+      Sector7:  {start: 140, end: 159, scaling: 1.0, scalings: [0.873082, 0.924440, 1.027155]}
+      Sector8:  {start: 160, end: 182, scaling: 1.0, scalings: [0.914085, 1.073737, 1.193041]}
+      Sector9:  {start: 183, end: 202, scaling: 1.0, scalings: [0.867444, 0.918470, 1.020522]}
+      Sector10: {start: 203, end: 222, scaling: 1.0, scalings: [0.907639, 1.066912, 1.185458]}
+      Sector11: {start: 223, end: 242, scaling: 1.0, scalings: [0.902487, 1.050869, 1.167632]}
+      Sector12: {start: 243, end: 262, scaling: 1.0, scalings: [0.900453, 1.048715, 1.165239]}
+      Sector13: {start: 263, end: 282, scaling: 1.0, scalings: [0.909260, 1.005098, 1.116776]}
+      Sector14: {start: 283, end: 302, scaling: 1.0, scalings: [0.907504, 0.960887, 1.067652]}
+      Sector15: {start: 303, end: 322, scaling: 1.0, scalings: [0.908355, 0.946114, 1.051238]}
+      Sector16: {start: 323, end: 342, scaling: 1.0, scalings: [0.908527, 1.036087, 1.151208]}
+      Sector17: {start: 343, end: 362, scaling: 1.0, scalings: [0.908822, 1.057576, 1.175085]}
+      Sector18: {start: 363, end: 382, scaling: 1.0, scalings: [0.929978, 1.090565, 1.211739]}
+      Sector19: {start: 383, end: 402, scaling: 1.0, scalings: [0.867484, 1.024394, 1.138216]}
+      Sector20: {start: 403, end: -1,  scaling: 1.0, scalings: [0.760260, 0.804982, 0.894424]}
+
+    Switch:
+      global_limit: 1.2
+      n_sectors: 4
+      Sector0: {start: 0,   end: 130, scaling: 0.95, scalings: [0.95, 0.95, 0.95]}
+      Sector1: {start: 131, end: 240, scaling: 1.05, scalings: [1.05, 1.05, 1.05]}
+      Sector2: {start: 241, end: 350, scaling: 0.95, scalings: [0.95, 0.95, 0.95]}
+      Sector3: {start: 351, end: -1,  scaling: 0.9,  scalings: [0.9, 0.9, 0.9]}
+
+    publish_rate_hz: 10.0
+    use_transient_local_qos: true
+    publish_debug_markers: true
+    scaled_markers_topic: "/global_waypoints_scaled/markers"
+    sector_markers_topic: "/sector_markers"
+    marker_frame_id: "map"
+    debug_marker_rate_hz: 1.0
+    marker_line_width: 0.06
+    handover_projection_max_distance_m: 1.0
+
+# =============================================================================
+# ATTACK-BASED CANDIDATE (COMMENTED, NO RUNTIME EFFECT)
+#
+# To activate, comment the complete active sector_tuner_node block above and
+# uncomment this complete block.  Profiles are [ATTACK x 0.8, x 0.9, x 1.0].
+# =============================================================================
+# sector_tuner_node:
+#   ros__parameters:
+#     n_lap_speed_profiles: 3
+#     speed_change_laps: [3, 7]
+#     lap_transition_length_m: 5.0
+#
+#     Initial:
+#       global_limit: 1.55
+#       n_sectors: 21
+#       Sector0:  {start: 0,   end: 19,  scaling: 1.0, scalings: [1.008149, 1.134167, 1.260186]}
+#       Sector1:  {start: 20,  end: 39,  scaling: 1.0, scalings: [1.023074, 1.150958, 1.278842]}
+#       Sector2:  {start: 40,  end: 59,  scaling: 1.0, scalings: [0.963490, 1.083927, 1.204363]}
+#       Sector3:  {start: 60,  end: 79,  scaling: 1.0, scalings: [0.914772, 1.029119, 1.143465]}
+#       Sector4:  {start: 80,  end: 99,  scaling: 1.0, scalings: [0.983790, 1.106764, 1.229738]}
+#       Sector5:  {start: 100, end: 119, scaling: 1.0, scalings: [0.965755, 1.086475, 1.207194]}
+#       Sector6:  {start: 120, end: 139, scaling: 1.0, scalings: [0.953790, 1.073013, 1.192237]}
+#       Sector7:  {start: 140, end: 159, scaling: 1.0, scalings: [0.951887, 1.070873, 1.189859]}
+#       Sector8:  {start: 160, end: 184, scaling: 1.0, scalings: [1.097413, 1.234589, 1.371766]}
+#       Sector9:  {start: 185, end: 204, scaling: 1.0, scalings: [0.931260, 1.047668, 1.164075]}
+#       Sector10: {start: 205, end: 224, scaling: 1.0, scalings: [1.094662, 1.231494, 1.368327]}
+#       Sector11: {start: 225, end: 244, scaling: 1.0, scalings: [1.082787, 1.218136, 1.353484]}
+#       Sector12: {start: 245, end: 264, scaling: 1.0, scalings: [1.129208, 1.270359, 1.411510]}
+#       Sector13: {start: 265, end: 284, scaling: 1.0, scalings: [1.120957, 1.261076, 1.401196]}
+#       Sector14: {start: 285, end: 304, scaling: 1.0, scalings: [1.067642, 1.201097, 1.334552]}
+#       Sector15: {start: 305, end: 324, scaling: 1.0, scalings: [1.036693, 1.166279, 1.295866]}
+#       Sector16: {start: 325, end: 345, scaling: 1.0, scalings: [1.085530, 1.221222, 1.356913]}
+#       Sector17: {start: 346, end: 365, scaling: 1.0, scalings: [1.103743, 1.241711, 1.379679]}
+#       Sector18: {start: 366, end: 385, scaling: 1.0, scalings: [1.130632, 1.271961, 1.413290]}
+#       Sector19: {start: 386, end: 405, scaling: 1.0, scalings: [1.058460, 1.190768, 1.323075]}
+#       Sector20: {start: 406, end: -1,  scaling: 1.0, scalings: [0.834928, 0.939294, 1.043660]}
+#
+#     Switch:
+#       global_limit: 1.2
+#       n_sectors: 4
+#       Sector0: {start: 0,   end: 130, scaling: 0.95, scalings: [0.95, 0.95, 0.95]}
+#       Sector1: {start: 131, end: 240, scaling: 1.05, scalings: [1.05, 1.05, 1.05]}
+#       Sector2: {start: 241, end: 350, scaling: 0.95, scalings: [0.95, 0.95, 0.95]}
+#       Sector3: {start: 351, end: -1,  scaling: 0.9,  scalings: [0.9, 0.9, 0.9]}
+#
+#     publish_rate_hz: 10.0
+#     use_transient_local_qos: true
+#     publish_debug_markers: true
+#     scaled_markers_topic: "/global_waypoints_scaled/markers"
+#     sector_markers_topic: "/sector_markers"
+#     marker_frame_id: "map"
+#     debug_marker_rate_hz: 1.0
+#     marker_line_width: 0.06
+#     handover_projection_max_distance_m: 1.0

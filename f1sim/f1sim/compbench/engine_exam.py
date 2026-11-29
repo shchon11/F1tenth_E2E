@@ -170,6 +170,10 @@ def build_ego(env, spec, track_name):
         return SplitDriver(ms, spec.get("n_lay", 64))
     if kind in C.EGO_PLANNER_KINDS:
         return build_planner(env, spec, track_name)
+    if kind == "hyu_ws":
+        # the team's real-car stack (f1sim/drivers/hyu_ws): its own perception on the scan, MCL stand-in for its pose
+        from f1sim.drivers.hyu_ws.driver import build_ego as build_hyu
+        return build_hyu(env, spec, track_name)
     if kind == "aurorus":
         # its own line follower + LiDAR avoidance on a min-time line (default: the env's opponent line, limits 7 / 6.5 / 4)
         from f1sim.raceline import Raceline

@@ -59,8 +59,29 @@ def _baseline_setting(kind: str, setting: str, solo: bool) -> dict:
     raise ValueError(f"unknown baseline setting {setting!r}")
 
 
+#: HYU_WS (the team's real-car stack, f1sim/drivers/hyu_ws) settings: `hyu_ws` = `hyu_ws@race`
+HYU_SETTINGS = {
+    "race": ({"race_mode": "head_to_head", "line": "race_day", "localization": "model"},
+             "race configuration 08-27 (head_to_head sectors, race-day line), MCL stand-in"),
+    "truepose": ({"race_mode": "head_to_head", "line": "race_day", "localization": "true"},
+                 "race configuration, TRUE pose (no localization error)"),
+    "timetrials": ({"race_mode": "timetrials", "line": "head", "localization": "model"},
+                   "the 08-26 evening configuration: timetrials sectors on the 428-point line (state machine still "
+                   "head_to_head, as race_bringup launches it)"),
+    "head": ({"race_mode": "head_to_head", "line": "head", "localization": "model"},
+             "commit 5398fba's own CSV (428 points, the 08-26 evening line)"),
+}
+
+
 def resolve(driver: str, solo: bool = True) -> dict:
     """{"id", "engine": "exam" | "v2", "label", and "ckpt" or "ego" (the baseline spec engine_exam builds)}"""
+    if driver.split("@")[0] == "hyu_ws":
+        setting = driver.split("@", 1)[1] if "@" in driver else "race"
+        opts, note = HYU_SETTINGS[setting]
+        # its per-car stack is CPU (numpy); the sessions' cars are spread over worker processes (same result per car)
+        opts = dict(opts, workers=int(os.environ.get("HYU_WS_WORKERS", "3")))
+        return dict(id=f"hyu_ws_5398fba_{setting}", engine="exam", ego={"kind": "hyu_ws", "options": opts},
+                    setting_source=note, label=f"HYU_WS 5398fba [{setting}]")
     if "@" in driver and driver.split("@")[0].replace("_gt", "") in BASELINE_KINDS:
         kind, setting = driver.split("@", 1)
         gt = kind.endswith("_gt")                  # the planner on ground truth: what an opponent slot of that kind runs

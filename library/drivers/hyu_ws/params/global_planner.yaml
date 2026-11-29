@@ -1,0 +1,102 @@
+global_trajectory_publisher_node:
+  ros__parameters:
+    csv_path: "src/planning/planner_pkg/trajectories/global_trajectory.csv"
+    switch_csv_path: ""
+    switch_after_laps: 5
+    cartesian_odom_topic: "/car_state/odom"
+    lap_reference_warn_distance_m: 1.0
+    lap_min_speed_mps: 0.5
+    lap_arm_distance_m: 2.0
+    # After the lap threshold, switch only when both paths agree over the full
+    # controller/local-planner preview. CSV indices and s=0 locations may differ.
+    switch_common_path_length_m: 3.0
+    switch_common_sample_interval_m: 0.1
+    switch_position_tolerance_m: 0.1
+    switch_heading_tolerance_rad: 0.3
+    switch_curvature_tolerance_radpm: 1.0
+    switch_projection_max_distance_m: 1.0
+    switch_common_hold_s: 0.1
+    avoidance_topic: "/planner/avoidance/otwpnts"
+    switch_avoidance_timeout_s: 0.5
+    switch_avoidance_clear_hold_s: 0.2
+    # Deliberate fail-open policy: missing/stale avoidance status logs a warning
+    # but does not prevent a geometrically safe CSV handover.
+    switch_allow_on_avoidance_stale: true
+    switch_speed_transition_length_m: 5.0
+    publish_rate_hz: 10.0
+    frame_id: "map"
+    use_transient_local_qos: true
+    publish_debug_markers: true
+    global_markers_topic: "/global_waypoints/markers"
+    marker_frame_id: "map"
+    marker_line_width: 0.06
+
+    # ============================================================
+    # LEARNED PATH (head-to-head only)
+    #
+    #   Lap 1      DISCOVERY : original global, SQP avoidance, nothing learned
+    #   Lap 2      LEARNING  : original global stays active; one stable/last-good
+    #                          SQP representative is committed per avoidance episode.
+    #                          Later failure/TRAILING/RECOVERY cannot erase an
+    #                          already committed independent episode.
+    #   Lap 3-10   RACE      : the finalized learned path becomes /global_waypoints
+    #                          once a common corridor with the original is found
+    #   Lap 11+    CLEAR_ATTACK: obstacles are gone, so the same corridor check
+    #                          hands the race back to the original raceline and
+    #                          latches it there for good
+    #
+    # The feature needs BOTH learned_path_enabled AND race_mode == head_to_head.
+    # Any other race mode (timetrials included) leaves this node's behaviour
+    # completely unchanged: no extra subscriptions and no extra publishers.
+    # It is also mutually exclusive with switch_csv_path.
+    # ============================================================
+    race_mode: "legacy"
+    learned_path_enabled: false
+    learned_path_source_lap: 2
+    learned_path_activate_lap: 3
+    # Lap 11 == the CLEAR_ATTACK profile in the head-to-head sector tuner: the
+    # obstacles are removed, so the learned detour is only lost lap time.
+    # Must be greater than learned_path_activate_lap; the revert is armed on the
+    # lap-10 completion event and takes effect at the first safe corridor of lap
+    # 11. Once reverted the learned path can never take over again.
+    learned_path_revert_enabled: true
+    learned_path_revert_lap: 6
+    # false은 STATIC_AVOIDANCE를 벗어나기만 하면 저장 (디버깅용, 권장하지 않음)
+    learned_path_commit_only_successful_sqp: true
+    # 디버깅용 export. 실패해도 주행/activation을 막지 않는다.
+    learned_path_export_csv: true
+    learned_path_export_csv_path: "/tmp/learned_global_trajectory.csv"
+    learned_state_topic: "/state"
+    learned_preview_topic: "/planner/learned_waypoints_preview"
+    learned_local_path_topic: "/local_waypoints"
+    learned_obstacles_topic: "/perception/obstacles"
+
+    # Exit은 state machine fusion을 유지하고, entry는 full-lap learned 경로용
+    # backward Frenet connector로 별도 처리한다.
+    learned_path_merge:
+      terminal_duplicate_tolerance_m: 0.01
+      max_ot_forward_gap_m: 0.5
+      max_fused_segment_length_m: 0.75
+      max_fused_lateral_jump_m: 0.5
+      # PathSelector config compatibility; learned entry geometry does not use it.
+      ot_entry_blend_length_m: 0.75
+      ot_exit_blend_length_m: 0.75
+      ot_min_unblended_span_m: 0.5
+      ot_max_endpoint_lateral_offset_m: 1.0
+      # h2h4의 약 0.57 m entry offset을 C2로 연결하면서 connector 곡률을
+      # 1 rad/m 아래로 남기는 독립 전이 길이. live OT 0.75 m와 공유하지 않는다.
+      entry_transition_length_m: 3.0
+      # 같은 episode의 연속 valid SQP가 이 범위로 일치하면 newer path를
+      # stable representative로 보존한다. 실패/empty는 last-good을 지우지 않는다.
+      episode_stable_lateral_tolerance_m: 0.08
+      episode_stable_heading_tolerance_rad: 0.12
+      # finalize()는 x/y에서 s/psi/kappa를 다시 계산한 뒤 짧은 artifact만
+      # local Frenet C2 repair하고 아래 quality gate를 적용한다.
+      max_waypoint_spacing_m: 1.0
+      closure_gap_tolerance_m: 0.5
+      max_abs_curvature_radpm: 5.0
+      max_heading_jump_rad: 0.25
+      max_curvature_jump_radpm: 1.0
+      artifact_window_length_m: 1.2
+      max_local_curvature_variation_radpm: 1.0
+      minimum_track_clearance_m: 0.20

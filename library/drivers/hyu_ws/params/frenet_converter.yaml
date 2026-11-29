@@ -1,0 +1,31 @@
+frenet_converter_node:
+  ros__parameters:
+    odom_topic: "/car_state/odom"
+    global_waypoints_topic: "/global_waypoints"
+    frenet_odom_topic: "/car_state/frenet/odom"
+    synchronized_frenet_odom_topic: "/car_state/frenet/odom_path_synchronized"
+    frame_id: "frenet"
+    child_frame_id: "base_link_frenet"
+    waypoint_distance_m: 0.1
+    iter_max: 3
+    closed_loop: true
+    initial_s_mode: "eth_index_distance"
+    twist_frame: "body_eth"
+    # odom_driven publishes once per newly received odometry sample. "timer" is
+    # retained only as a compatibility mode and uses publish_rate_hz below.
+    publish_mode: "odom_driven"
+    publish_rate_hz: 50.0
+    drop_duplicate_odom_stamp: true
+    enable_waypoint_geometry_cache: true
+    retain_last_valid_model: true
+    debug_log: false
+    publish_speed_marker: false
+    speed_marker_topic: "/planning_debug/ego_speed"
+    speed_overlay_topic: "/planning_debug/ego_speed_overlay"
+    speed_marker_frame_id: "map"
+    speed_text_height_m: 0.45
+    speed_text_z_offset_m: 0.8
+    speed_marker_rate_hz: 2.0
+    diagnostics_topic: "/diagnostics"
+    diagnostics_rate_hz: 1.0
+    odom_stale_timeout_s: 0.15

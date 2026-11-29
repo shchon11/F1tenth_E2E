@@ -1,0 +1,20 @@
+{
+ "course": "german2022",
+ "track": "real:german_open2022",
+ "safety_width_m": 0.8,
+ "team_safety_width_m": 0.9,
+ "failed_widths": [
+  {
+   "safety_width_m": 0.9,
+   "error": "RuntimeError: Problem not solvable, track might be too small to run with current safety distance!"
+  }
+ ],
+ "optimizer": "TUM mincurv_iqp",
+ "waypoints": 282,
+ "length_m": 28.049897660460335,
+ "estimated_lap_s": 6.70806846016972,
+ "vx_min": 2.576778101827978,
+ "vx_max": 7.576377254174208,
+ "kappa_abs_max": 1.0534372840695871,
+ "min_bound_m": 0.00625
+}

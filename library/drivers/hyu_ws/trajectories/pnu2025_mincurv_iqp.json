@@ -1,0 +1,15 @@
+{
+ "course": "pnu2025",
+ "track": "real:pnu2025",
+ "safety_width_m": 0.9,
+ "team_safety_width_m": 0.9,
+ "failed_widths": [],
+ "optimizer": "TUM mincurv_iqp",
+ "waypoints": 400,
+ "length_m": 39.85858878908744,
+ "estimated_lap_s": 8.744622545751996,
+ "vx_min": 2.6541754522712826,
+ "vx_max": 8.161452818700255,
+ "kappa_abs_max": 0.9928947642179451,
+ "min_bound_m": 0.36875
+}

@@ -1,0 +1,63 @@
+# v_mps,ax_max_machines_mps2
+# Powertrain acceleration limit, identified from rosbags/fast2 and
+# rosbags/기본파라미터magicsector (2026-08-21), the two fastest runs the car has done.
+# See analysis/accel_decel_20260822/.
+#
+# SUPERSEDES the 38 A / 3.7 m/s2 identification.  The VESC current limits were raised
+# since: the drive clamp now sits at ~60 A (p99.9 = 61.5 A in fast2, hard cutoff above
+# 62 A), not 38 A.
+#
+# 11 current-saturated acceleration episodes across both bags, I_motor 55.8-59.8 A,
+# duty 0.17-0.47, commanded speed 2.4 m/s above actual throughout -- genuine actuator
+# saturation, not a demand limit.  Per-episode machine limit (measured ax, with aero
+# drag added back and the cornering-drag term 0.108*|ay| removed) spans 5.54-5.98,
+# median 5.78 m/s2.
+#
+# HELD CONSTANT WITH SPEED, unlike the ramp this file used to carry.  That ramp
+# (3.82 at rest rising to 4.54) contradicted its own stated formula, which is
+# F/m - c_drag*v^2/m and therefore falls with speed.  The data show no trend either
+# way inside the measured range: the one low-speed episode (v = 1.9 m/s) gives 5.75,
+# the ten high-speed ones (v = 7.5-7.8 m/s) give 5.79.  fast2 t = 15.0-15.5 s holds
+# 59-60 A continuously from 6.4 to 9.0 m/s while battery current climbs to 23.8 A and
+# duty to 0.47, so nothing binds below ~9 m/s; the current only drops at 15.54 s
+# because the car reached the commanded speed.
+#
+# Force model behind the number: F = 0.4194*I_motor - 3.84 N, the 3.84 N being rolling
+# plus driveline resistance (1.09 m/s2), which tph does not model -- it is folded in
+# here with the sign that applies on the drive side.  Aero is NOT folded in; tph adds
+# c_drag*v^2 itself (c_drag = 0.0136, m = 3.518, racecar_f110.ini).
+#
+# Measured range is 1.9-9.0 m/s.  Above that the flat line is extrapolation: duty
+# reaches 1.0 only near 25 m/s (duty*V_in = 0.556*v + 0.0292*I, R2 = 0.97), but the
+# battery current needed to hold 60 A grows with duty and was never tested past 23.8 A.
+0.00,5.78
+0.50,5.78
+1.00,5.78
+1.50,5.78
+2.00,5.78
+2.50,5.78
+3.00,5.78
+3.50,5.78
+4.00,5.78
+4.50,5.78
+5.00,5.78
+5.50,5.78
+6.00,5.78
+6.50,5.78
+7.00,5.78
+7.50,5.78
+8.00,5.78
+8.50,5.78
+9.00,5.78
+9.50,5.78
+10.00,5.78
+10.50,5.78
+11.00,5.78
+11.50,5.78
+12.00,5.78
+12.50,5.78
+13.00,5.78
+13.50,5.78
+14.00,5.78
+14.50,5.78
+15.00,5.78
