@@ -107,7 +107,7 @@ def main():
                                                for b in boxes), flush=True)
     elif a.boxes.startswith("exam3:"):
         from f1sim.server import layouts as LY
-        boxes = LY.bank_layout("/data/compbench/banks/exam3_k26scan", int(a.boxes[6:]))
+        boxes = LY.describe(LY.bank_layout("/data/compbench/banks/exam3_k26scan", int(a.boxes[6:])))
     prof = a.profile if a.profile != "none" else None
     ego = {"kind": "hyu_ws", "options": {"race_mode": a.mode, "line": a.line, "localization": a.loc, "seed": a.seed,
                                          "record": True}}

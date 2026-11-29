@@ -70,7 +70,9 @@ class HyuWsCar:
         self.sector = SectorTuner(sector_params, self.line)
         self.det = Detector(ov.get("detect"))
         self.trk = Tracker(ov.get("tracking"))
-        sm_ov = {"mode": "timetrials" if race_mode == "timetrials" else "head_to_head"}
+        # race_bringup.launch.py fixes state_machine_mode=head_to_head whatever race_mode is (race_mode only picks the
+        # sector file): avoidance and trailing run in timetrials too (survey 1.2; the 08-26 evening bags show it)
+        sm_ov = {"mode": "head_to_head"}
         sm_ov.update(ov.get("state_machine", {}))
         self.sm = StateMachine(overrides=sm_ov)
         self.sqp = SqpAvoidance(overrides=ov.get("sqp"))
@@ -253,7 +255,7 @@ class HyuWsEgoDriver:
         self.course_id = course_id or course_of_track(track_name)
         if self.course_id is None:
             raise ValueError(f"HYU_WS: no course for map {track_name!r}")
-        self.wpnts, self.sector_params, self.prov = line_for(self.course_id, line)
+        self.wpnts, self.sector_params, self.prov = line_for(self.course_id, line, race_mode)
         self.race_mode, self.line_version, self.localization = race_mode, line, localization
         self.seed = int(seed)
         self.rows = None

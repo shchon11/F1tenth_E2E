@@ -36,10 +36,12 @@ STAGE_MEDIANS = (0.889, 0.960, 1.066)       # medians of the race-day scaled / r
 
 ORIGINAL = {
     "kr26-hall": {
-        "race_day": ("allright_global_trajectory_20260827_423pt.csv", "sector_tuner_head_to_head.yaml"),
-        "head": ("allright_global_trajectory.csv", "sector_tuner_head_to_head.yaml"),
+        "race_day": "allright_global_trajectory_20260827_423pt.csv",
+        "head": "allright_global_trajectory.csv",
     },
 }
+#: race_mode -> the sector file `sqp_planning.launch.py` loads (config/race_strategy/<race_mode>/sector_tuner.yaml)
+SECTOR_FILES = {"head_to_head": "sector_tuner_head_to_head.yaml", "timetrials": "sector_tuner_timetrials.yaml"}
 
 
 def transform(w: C.Wpnts, yaw_deg: float, tx: float, ty: float) -> C.Wpnts:
@@ -63,10 +65,13 @@ def uniform_sector_params(n_wpnts: int, medians=STAGE_MEDIANS, base: Optional[di
     return p
 
 
-def line_for(course_id: str, version: str = "race_day"):
-    """(Wpnts in the simulator frame, sector-tuner params, provenance dict) for a course"""
+def line_for(course_id: str, version: str = "race_day", race_mode: str = "head_to_head"):
+    """(Wpnts in the simulator frame, sector-tuner params, provenance dict) for a course. On the team's own lines the
+    sector file is the race mode's (the timetrials file was written for the 428-point line: on the 423-point race-day
+    line its last sector is shorter than the node's 20-waypoint minimum and the node publishes nothing)"""
     if course_id in ORIGINAL:
-        csv, sec = ORIGINAL[course_id][version]
+        csv = ORIGINAL[course_id][version]
+        sec = SECTOR_FILES[race_mode]
         w = transform(C.read_wpnt_csv(csv), **ALLRIGHT_TO_KR26)
         return w, C.load_ros_params(sec), {"line": csv, "sectors": sec, "frame": "allright_map -> korea26_scan",
                                             "transform": dict(ALLRIGHT_TO_KR26), "source": "team"}

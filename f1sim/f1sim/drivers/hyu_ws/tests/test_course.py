@@ -54,7 +54,18 @@ def test_scaled_profiles_reproduce_race_day():
         assert np.allclose(out.vx_mps, z[f"stage{stage}_vx"], atol=1e-9)
 
 
-@pytest.mark.parametrize("cid", ["kr25-iccas", "icra2026-classic", "icra2022", "iv2026", "pnu2025"])
+def test_timetrials_on_the_head_line():
+    """race_mode timetrials (the 08-26 evening configuration) = the timetrials file on the 428-point line: it scales"""
+    from f1sim.drivers.hyu_ws.planner import SectorTuner, LapInfo
+    w, sp, prov = CO.line_for("kr26-hall", "head", "timetrials")
+    assert prov["sectors"] == "sector_tuner_timetrials.yaml" and sp["speed_change_laps"] == [2, 12]
+    out = SectorTuner(sp, w).scaled(LapInfo(current_lap=1, wpnts=w, lap_tracking_valid=True, lap_progress_m=5.0))
+    assert len(out) == len(w)
+    r = out.vx_mps / w.vx_mps
+    assert 0.84 < r.min() and r.max() < 1.01          # stage 1 of timetrials: 0.845..1.004
+
+
+@pytest.mark.parametrize("cid",["kr25-iccas", "icra2026-classic", "icra2022", "iv2026", "pnu2025"])
 def test_generated_lines_exist(cid):
     w, sp, prov = CO.line_for(cid)
     assert prov["source"].startswith("generated")

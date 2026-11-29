@@ -65,8 +65,9 @@ HYU_SETTINGS = {
              "race configuration 08-27 (head_to_head sectors, race-day line), MCL stand-in"),
     "truepose": ({"race_mode": "head_to_head", "line": "race_day", "localization": "true"},
                  "race configuration, TRUE pose (no localization error)"),
-    "timetrials": ({"race_mode": "timetrials", "line": "race_day", "localization": "model"},
-                   "timetrials sectors + state machine timetrials mode (GB_TRACK only)"),
+    "timetrials": ({"race_mode": "timetrials", "line": "head", "localization": "model"},
+                   "the 08-26 evening configuration: timetrials sectors on the 428-point line (state machine still "
+                   "head_to_head, as race_bringup launches it)"),
     "head": ({"race_mode": "head_to_head", "line": "head", "localization": "model"},
              "commit 5398fba's own CSV (428 points, the 08-26 evening line)"),
 }

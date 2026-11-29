@@ -30,6 +30,7 @@ def main():
     rep = 4
     S = S[-T * rep:]
     dec_state = S[rep - 1::rep][:T]                    # state at the end of each decision
+    cnt = np.diff(np.concatenate([np.zeros_like(cnt[:1]), cnt], 0), axis=0).clip(0)   # cumulative per session -> new per decision
     hard = cnt[..., 3] + cnt[..., 4]
     soft = cnt[..., 0] + cnt[..., 1]
     rm_t = float(z["rm_t"])
