@@ -1,7 +1,0 @@
-S_hold2 --driver scan31b-u475 --n 2 --dur 10 --iv hold2 --plan
-S_blend3g --driver scan31b-u475 --n 2 --dur 10 --iv blend3g --plan
-S_splice --driver scan31b-u475 --n 2 --dur 10 --iv splice --plan
-S_dcomp --driver scan31b-u475 --n 2 --dur 10 --mapover {"delay_comp":0.073,"tw_speed_lead":0.24} --plan
-S_ideal_hold3 --driver scan31b-u475 --n 2 --dur 10 --exec ideal --iv hold3 --plan
-S_box --driver scan31b-u475 --n 2 --dur 10 --boxes 0 --plan
-S_calib --driver scan31b-u475 --n 2 --dur 10 --table calib

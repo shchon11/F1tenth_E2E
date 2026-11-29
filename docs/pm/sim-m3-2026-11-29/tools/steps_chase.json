@@ -1,9 +1,0 @@
-[
- {"wait_screen": "main"}, {"sleep": 2},
- {"press": "달리기", "then": 2.0}, {"wait_screen": "setup"}, {"spec": {"duration_s": 60}, "then": 0.5},
- {"action": "ui_primary", "then": 1.0},
- {"wait_screen": "live"}, {"wait_status": "running"},
- {"camera": "chase", "then": 4.0},
- {"burst": [10.0, 0.1, 480, "chase"], "then": 10.6},
- {"quit": true}
-]

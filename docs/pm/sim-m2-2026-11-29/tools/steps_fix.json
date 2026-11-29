@@ -1,7 +1,0 @@
-[{"wait_screen": "main"}, {"sleep": 3}, {"press": "달리기", "then": 3.0}, {"shot": "setup"},
- {"press_row": "exec", "n": 1, "then": 1.0}, {"shot": "setup_ideal"},
- {"press_row_prev": "exec", "n": 1, "then": 0.5},
- {"action": "ui_primary", "then": 1.0}, {"wait_screen": "live"}, {"wait_status": "running"}, {"sleep": 8},
- {"action": "race_toggle", "then": 1.0}, {"shot": "pause_rate"},
- {"press": "나가기", "then": 1.0}, {"wait_screen": "result"}, {"sleep": 2.5}, {"shot": "result_exec"},
- {"quit": true}]

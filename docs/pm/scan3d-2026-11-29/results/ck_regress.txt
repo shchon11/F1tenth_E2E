@@ -1,3 +1,0 @@
-hs43b/plan_u900.pt (conv encoder, 2D) and p1a3cr/plan_u400.pt (conv actor, res 1024x4 critic): actor + critic on 64 fixed inputs, code 75b3396 vs this branch
-{'mean': True, 'log_std': True, 'v_hat': True, 'value': True, 'enc': True, 'h_out': True} BIT_EXACT  <- hs43b u900
-{'mean': True, 'log_std': True, 'v_hat': True, 'value': True, 'enc': True, 'h_out': True} BIT_EXACT  <- p1a3cr u400

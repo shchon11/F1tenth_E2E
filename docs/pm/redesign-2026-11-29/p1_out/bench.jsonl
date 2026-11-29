@@ -1,4 +1,0 @@
-{"mode": "ideal", "envs": 256, "learners": 256, "decisions": 100, "s": 12.21, "decisions_per_s": 2096.3, "build_s": 6.3, "peak_gpu_gb": 0.94, "gpu": "NVIDIA GeForce RTX 4070 SUPER"}
-{"mode": "ideal", "envs": 512, "learners": 512, "decisions": 100, "s": 16.11, "decisions_per_s": 3177.5, "build_s": 7.0, "peak_gpu_gb": 1.78, "gpu": "NVIDIA GeForce RTX 4070 SUPER"}
-{"mode": "response", "envs": 256, "learners": 256, "decisions": 100, "s": 13.34, "decisions_per_s": 1918.6, "build_s": 7.0, "peak_gpu_gb": 0.94, "gpu": "NVIDIA GeForce RTX 4070 SUPER"}
-{"mode": "response", "envs": 512, "learners": 512, "decisions": 100, "s": 17.17, "decisions_per_s": 2981.9, "build_s": 6.4, "peak_gpu_gb": 1.78, "gpu": "NVIDIA GeForce RTX 4070 SUPER"}

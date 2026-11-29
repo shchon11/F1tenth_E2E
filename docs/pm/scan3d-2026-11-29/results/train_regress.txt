@@ -1,6 +1,0 @@
-plan_u1.pt actor 28 tensors, 729459 numbers: same
-plan_u1.pt critic 43 tensors, 9184630 numbers: same
-plan_u2.pt actor 28 tensors, 729459 numbers: same
-plan_u2.pt critic 43 tensors, 9184630 numbers: same
-progress: 2 / 2 rows, 71 fields compared, 6 differ [(1, 'min', 0.135996675491333, 0.13004311720530193), (1, 't_roll', 5.638898849487305, 5.327594757080078), (1, 't_upd', 2.510662317276001, 2.4673385620117188), (2, 'min', 0.277758793036143, 0.25753737688064576), (2, 't_roll', 5.814438343048096, 5.1830995082855225), (2, 't_upd', 2.61629056930542, 2.394195318222046)]
-BIT_EXACT
