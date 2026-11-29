@@ -3,6 +3,8 @@
 # 생기면 IFAC 2026 대회 형식 시험(exam3 줄 위 상자 3개, 120 s, 60 s에 치움, 시드 20261112)을 두 조건으로:
 #   real      실차 방식 = MAP 추종기 + 동역학 (exam_record mode map)
 #   response  이상 실행 + 차의 응답(+ 속도 앞섬 0.141 s, 배율 1: exec_response_la.json; p1_exam.py)
+#   real_sensors (11-30) 실차 방식 + 실차 센서(p1_a7의 sensors: 가린 빔 실측 구간 고정, 누락 0.5 %, 거리·입사각 잡음, IMU 진동;
+#             p1_exam_sensors.py). 조건 목록은 CONDS로 바꿈
 # scores.tsv 열은 ACE 채점기(ace_scorer.sh)와 같고 끝에 cars(차 수) 열. 기준선 줄(scan31b u475, hs43b u900 실차 방식)은
 # p1_out/baseline_scores.jsonl에서(같은 채점기·같은 시험, ACE에서 128세션). 채점마다 대표 세션 그림 <run>/scenes/u<N>.png
 # (실차 방식), u<N>_response.png (차의 응답).
@@ -65,6 +67,10 @@ exam() {  # u cond ck
     wait_room; echo "$(date +%T) u$u $cond ($CARS cars) on the 5060"
     systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 nice -n 19 timeout 7200 \
       $PY -u -W ignore $T/exam_record.py $ck $f map $CARS line3 120 60 > ${f%.npz}.log 2>&1
+  elif [ $cond = real_sensors ]; then                 # (11-30) 실차 방식 + 실차 센서(p1_a7의 sensors, 가린 구간 고정)
+    wait_room; echo "$(date +%T) u$u $cond ($CARS cars) on the 5060"
+    systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 nice -n 19 timeout 7200 \
+      $PY -u -W ignore $S/p1_exam_sensors.py $ck $f map $CARS line3 120 60 > ${f%.npz}.log 2>&1
   else
     wait_room; echo "$(date +%T) u$u $cond ($CARS cars) on the 5060"
     systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 env P1_RESP=$RESP_CFG nice -n 19 timeout 7200 \
@@ -84,7 +90,7 @@ while true; do
   for ck in $(ls $R/plan_u*.pt 2>/dev/null | sort -V); do
     u=$(basename $ck .pt); u=${u#plan_u}
     [ $((u % EVERY)) -eq 0 ] || continue
-    for cond in real response; do exam $u $cond $ck; done
+    for cond in ${CONDS:-real response real_sensors}; do exam $u $cond $ck; done
   done
   sleep 300
 done

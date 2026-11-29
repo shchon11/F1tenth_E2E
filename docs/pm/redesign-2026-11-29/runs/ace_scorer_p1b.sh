@@ -14,7 +14,7 @@ C=$B/pm/p1env_b/F1tenth_E2E
 D=$B/pm/p1b_data
 export PYTHONPATH=$C/f1sim CUDA_DEVICE_ORDER=PCI_BUS_ID F1SIM_RACELINE_CACHE_ONLY=1 F1SIM_EXAM_ALL_BOXES=1 F1SIM_EXAM_SAVE_BOXVIS=1
 NAME=${NAME:-p1b}; EVERY=${EVERY:-100}; TRAIN_GPUS=${TRAIN_GPUS:-"0 2"}; FALLBACK_GPU=${FALLBACK_GPU:-2}; ENVS=${ENVS:-256}
-MAPS=${MAPS:-"ifac iccas25 icra26c"}
+MAPS=${MAPS:-"ifac iccas25 icra26c ifac+sensors"}
 BASELINES=${BASELINES:-"hs43b_u900:$B/runs/hs43b/plan_u900.pt scan31b_u475:$D/base_ckpt/scan31b_u475.pt"}
 # the baselines on IFAC 2026 are in p1_out/baseline_scores.jsonl (this scorer, this exam): only the other maps here
 BASELINE_MAPS=${BASELINE_MAPS:-"iccas25 icra26c"}
@@ -60,8 +60,10 @@ exam() {  # label ckpt map
   read g pr <<< "$(pick_gpu)"
   echo "$(date +%T) $u $m on GPU $g (nice $pr)"
   f=$O/${u}_${m}.npz
-  CUDA_VISIBLE_DEVICES=$g nice -n $pr env F1SIM_SRC=$C/f1sim F1SIM_EXAM_WORLD=$(world_of_map $m) timeout 7200 \
-    python -u -W ignore $T/exam_record.py $ck $f map $(envs_of_map $m) line3 120 60 > $O/${u}_${m}.log 2>&1
+  local m0=${m%+sensors} tool=$T/exam_record.py
+  [ "$m0" != "$m" ] && tool=$S/p1_exam_sensors.py          # (11-30) "<지도>+sensors" = 그 지도, 실차 방식 + 실차 센서
+  CUDA_VISIBLE_DEVICES=$g nice -n $pr env F1SIM_SRC=$C/f1sim F1SIM_EXAM_WORLD=$(world_of_map $m0) timeout 7200 \
+    python -u -W ignore $tool $ck $f map $(envs_of_map $m0) line3 120 60 > $O/${u}_${m}.log 2>&1
   if [ -s $f ]; then row $u $m $f; else printf "$u\t$m\tFAILED (see %s)\n" "${f%.npz}.log" >> $TSV; fi
 }
 [ -s $TSV ] || printf "update\tmap\tclean_streak_laps\tno_hard_session_share\trehit_ratio\tbest_lap_s\tv_empty_mps\tlap_empty_s\tlap_after_removal_s\tdnf_share\twall_hard_per_session\tbox_hard_per_session\tsessions\n" > $TSV

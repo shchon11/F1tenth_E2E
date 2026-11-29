@@ -1,0 +1,96 @@
+{
+ "hs43b_u900_real_sensors": {
+  "sessions": 128,
+  "streak": 9.0390625,
+  "clean": 0.3828125,
+  "rehit": 16.27172782647452,
+  "best": 7.985684827173358,
+  "dnf": 0.265625,
+  "wall_hard": 0.765625,
+  "box_hard": 1.1015625
+ },
+ "scan31b_u475_real_sensors": {
+  "sessions": 128,
+  "streak": 8.203125,
+  "clean": 0.2421875,
+  "rehit": 9.227285921625544,
+  "best": 8.273025048367472,
+  "dnf": 0.3046875,
+  "wall_hard": 2.65625,
+  "box_hard": 1.34375
+ },
+ "t7_u200_part_imu": {
+  "sessions": 64,
+  "streak": 11.0,
+  "clean": 0.84375,
+  "rehit": 89.0,
+  "best": 8.690547896079664,
+  "dnf": 0.046875,
+  "wall_hard": 0.015625,
+  "box_hard": 0.25
+ },
+ "t7_u200_part_lidar": {
+  "sessions": 64,
+  "streak": 11.015625,
+  "clean": 0.875,
+  "rehit": 37.083333333333336,
+  "best": 8.689993039589496,
+  "dnf": 0.03125,
+  "wall_hard": 0.015625,
+  "box_hard": 0.234375
+ },
+ "t7_u200_part_scan": {
+  "sessions": 64,
+  "streak": 5.984375,
+  "clean": 0.03125,
+  "rehit": 43.11111111111111,
+  "best": 9.383277303964547,
+  "dnf": 0.109375,
+  "wall_hard": 3.328125,
+  "box_hard": 0.453125
+ },
+ "t7_u200_part_scan_noise": {
+  "sessions": 64,
+  "streak": 10.84375,
+  "clean": 0.84375,
+  "rehit": 0.0,
+  "best": 8.702648281088763,
+  "dnf": 0.046875,
+  "wall_hard": 0.015625,
+  "box_hard": 0.234375
+ },
+ "t7_u200_part_scan_sectors": {
+  "sessions": 64,
+  "streak": 7.734375,
+  "clean": 0.171875,
+  "rehit": 27.0,
+  "best": 9.183022303388718,
+  "dnf": 0.078125,
+  "wall_hard": 2.0625,
+  "box_hard": 0.359375
+ },
+ "t7_u200_real_sensors": {
+  "sessions": 128,
+  "streak": 5.8359375,
+  "clean": 0.0390625,
+  "rehit": 15.535353535353535,
+  "best": 9.314092827971962,
+  "dnf": 0.1484375,
+  "wall_hard": 3.53125,
+  "box_hard": 0.5546875
+ },
+ "_real_reference": {
+  "scan31b_u475": "p1_out/baseline_scores.jsonl (ACE, 128 sessions)",
+  "hs43b_u900": "same",
+  "t7_u200": {
+   "streak": 10.71,
+   "clean": 0.781,
+   "rehit": 12.0,
+   "best": 8.656,
+   "dnf": 0.047,
+   "wall_hard": 0.008,
+   "box_hard": 0.414,
+   "src": "ACE p1runs/t7_next_full/scores.tsv"
+  }
+ }
+}

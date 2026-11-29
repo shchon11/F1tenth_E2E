@@ -44,16 +44,18 @@ while true; do
   for ck in $(ls $R/plan_u*.pt 2>/dev/null | sort -V); do
     u=$(basename $ck .pt); u=${u#plan_u}
     [ $((u % EVERY)) -eq 0 ] || continue
-    for cond in real response; do
+    for cond in ${CONDS:-real response real_sensors}; do
       grep -q "^$u	$cond	" $TSV && continue
       read g pr <<< "$(pick_gpu)"
       echo "$(date +%T) u$u $cond on GPU $g (nice $pr)"
       if [ $cond = real ]; then
         CUDA_VISIBLE_DEVICES=$g nice -n $pr env F1SIM_SRC=$C/f1sim timeout 7200 python -u -W ignore $T/exam_record.py $ck $O/u${u}_real.npz map $ENVS line3 120 60 > $O/u${u}_real.log 2>&1
+      elif [ $cond = real_sensors ]; then           # (11-30) 실차 방식 + 실차 센서
+        CUDA_VISIBLE_DEVICES=$g nice -n $pr env F1SIM_SRC=$C/f1sim timeout 7200 python -u -W ignore $S/p1_exam_sensors.py $ck $O/u${u}_real_sensors.npz map $ENVS line3 120 60 > $O/u${u}_real_sensors.log 2>&1
       else
         CUDA_VISIBLE_DEVICES=$g nice -n $pr env F1SIM_SRC=$C/f1sim timeout 7200 python -u -W ignore $S/p1_exam.py $ck $O/u${u}_resp.npz $ENVS line3 120 60 > $O/u${u}_resp.log 2>&1
       fi
-      f=$O/u${u}_$([ $cond = real ] && echo real || echo resp).npz
+      f=$O/u${u}_$(case $cond in real) echo real;; real_sensors) echo real_sensors;; *) echo resp;; esac).npz
       if [ -s $f ]; then row $u $cond $f; else printf "$u\t$cond\tFAILED (see %s)\n" "${f%.npz}.log" >> $TSV; fi
     done
   done
