@@ -25,6 +25,16 @@ INIT_RE = re.compile(r"([^/]+)/plan_u(\d+)\.pt$")
 GPU_RE = re.compile(r"\bgpus?:\s*([0-9]+)")
 #: 목록·추이·비교가 쓰는 채점 열(채점 표 전체는 실행 자세히에)
 SCORE_KEYS = ("update", "map", "condition", "clean_streak_laps", "no_hard_session_share", "rehit_ratio", "best_lap_s", "sessions")
+#: (IFAC 2026 규칙 시험) 원격 규칙 채점기가 쓰는 표(`<실행>/rules.tsv`, 한 번 돌린 판은 `rq_<실행>/rules.tsv`; 기준선은 update 칸이
+#: 이름인 줄): update sessions full_autonomy_pct q1_pass_pct q1_time_med_s q2_pass_pct q2_time_med_s
+#: q2_box_contacts_per_session q3_best_lap_med_s q3_best_lap_min_s stages_3/2/1/0_pct unfinished. 값의 "93 [87-98]"은 앞 수만
+RULES_TSV = "rules.tsv"
+#: 재접촉 판정(1,024세션 = 씨앗 8 x 128세션 합산): `<실행>.rehit/<update>.json` = rehit_rate.py --json의 마지막 줄
+#: {rate, lo, hi, pairs, rehits, sessions, clean_rate, ratio}
+REHIT_DIR = ".rehit"
+#: 120 s 채점의 덧붙임(가벼운 것 포함 상자 접촉, 5초 넘게 멈춘 세션): `<실행>/scores_extra.tsv`
+#: update map box_contacts_per_session stall5_session_pct
+EXTRA_TSV = "scores_extra.tsv"
 
 
 def _tail_line(path, max_bytes=65536):
@@ -137,6 +147,106 @@ def scores(d):
     return {"columns": head, "rows": out}
 
 
+def _lead_float(v):
+    """'93 [87-98]' -> 93.0, '7.72' -> 7.72, 빈 값·'-'·글 -> None"""
+    try:
+        return float(str(v).strip().split()[0])
+    except (ValueError, IndexError):
+        return None
+
+
+def _tsv(path):
+    try:
+        rows = [ln.rstrip("\n").split("\t") for ln in open(path, encoding="utf-8") if ln.strip()]
+    except OSError:
+        return []
+    if not rows:
+        return []
+    head = rows[0]
+    return [dict(zip(head, r)) for r in rows[1:]]
+
+
+def rules_rows(root, name):
+    """규칙 시험 표(그 실행 폴더 + 한 번 돌린 rq_<실행>): [{update(수 또는 이름), sessions, autonomy_pct, q2_pass_pct,
+    q2_box_contacts, q3_best_lap_med_s, q3_best_lap_min_s}]. 같은 update는 실행 폴더의 것. 실패 줄은 뺌"""
+    out = {}
+    for d in (os.path.join(root, "rq_" + name), os.path.join(root, name)):
+        for r in _tsv(os.path.join(d, RULES_TSV)):
+            u = r.get("update", "")
+            if r.get("sessions", "").startswith("FAILED"):
+                continue
+            uu = _lead_float(u)
+            out[u] = {"update": uu if uu is not None else u, "sessions": _lead_float(r.get("sessions")),
+                      "autonomy_pct": _lead_float(r.get("full_autonomy_pct")), "q2_pass_pct": _lead_float(r.get("q2_pass_pct")),
+                      "q2_box_contacts": _lead_float(r.get("q2_box_contacts_per_session")),
+                      "q3_best_lap_med_s": _lead_float(r.get("q3_best_lap_med_s")),
+                      "q3_best_lap_min_s": _lead_float(r.get("q3_best_lap_min_s"))}
+    return list(out.values())
+
+
+def rules_baselines(root):
+    """실행 폴더의 rq_*/rules.tsv 가운데 update 칸이 이름인 줄(기준선: scan31b_u475 ...)"""
+    out = []
+    for p in sorted(glob.glob(os.path.join(root, "rq_*", RULES_TSV))):
+        for r in rules_rows(root, os.path.basename(os.path.dirname(p))[3:]):
+            if isinstance(r["update"], str):
+                out.append(r)
+    return out
+
+
+def rehits(root, name):
+    """{update: rehit_rate.py --json 줄} -- 1,024세션 합산 판(<실행>.rehit/<update>.json)"""
+    out = {}
+    for p in glob.glob(os.path.join(root, name + REHIT_DIR, "*.json")):
+        u = os.path.splitext(os.path.basename(p))[0]
+        if not u.isdigit():
+            continue
+        try:
+            d = json.load(open(p))
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict):
+            out[u] = {k: d.get(k) for k in ("rate", "lo", "hi", "pairs", "rehits", "sessions")}
+    return out
+
+
+def extra_rows(root, name):
+    """120 s 채점의 덧붙임 표: [{update, map, box_contacts, stall5_pct}]"""
+    out = []
+    for r in _tsv(os.path.join(root, name, EXTRA_TSV)):
+        out.append({"update": _lead_float(r.get("update")), "map": r.get("map", ""),
+                    "box_contacts": _lead_float(r.get("box_contacts_per_session")),
+                    "stall5_pct": _lead_float(r.get("stall5_session_pct"))})
+    return out
+
+
+def lpm_trend(prog, n_avg=5, max_pts=60):
+    """분당 바퀴의 추이(목록의 작은 그림): n_avg 업데이트 평균을 많아야 max_pts 점으로 [[update, 값], ...]"""
+    ups, vals = [], []
+    try:
+        with open(prog, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    e = json.loads(ln)
+                except ValueError:
+                    continue
+                v = e.get("laps_per_min")
+                if isinstance(v, (int, float)):
+                    ups.append(int(e.get("update", 0) or 0))
+                    vals.append(float(v))
+    except OSError:
+        return []
+    out = []
+    step = max(1, -(-len(ups) // max_pts))
+    for i in range(0, len(ups), step):
+        w = vals[max(0, i - n_avg + 1):i + 1]
+        out.append([ups[i], round(sum(w) / len(w), 3)])
+    if ups and (not out or out[-1][0] != ups[-1]):
+        w = vals[-n_avg:]
+        out.append([ups[-1], round(sum(w) / len(w), 3)])
+    return out
+
+
 def summary(root, name, now=None):
     now = time.time() if now is None else now
     d = os.path.join(root, name)
@@ -183,6 +293,8 @@ def summary(root, name, now=None):
             "laps_per_min_5": rc["laps_per_min_5"], "speed_5": rc["speed_5"], "sec_per_update": rc["sec_per_update"],
             "eta_s": eta, "gpu": gpu, "parent": {"name": pm.group(1), "update": int(pm.group(2))} if pm else None,
             "score_rows": [{k: r[k] for k in SCORE_KEYS if k in r} for r in sc["rows"]],
+            "rules_rows": rules_rows(root, name), "rehit": rehits(root, name), "extra_rows": extra_rows(root, name),
+            "lpm_trend": lpm_trend(prog),
             "recipe": a.get("recipe", ""), "world": a.get("world", ""), "tracks": _world_tracks(a.get("world", "")),
             "init": a.get("init", ""), "envs": a.get("envs"), "save_every": a.get("save_every"),
             "minutes": last.get("min"),
@@ -253,7 +365,8 @@ def gpus():
 
 def main(argv):
     if len(argv) >= 2 and argv[0] == "list":
-        print(json.dumps({"runs": runs(argv[1]), "gpus": gpus(), "now": time.time()}, ensure_ascii=False))
+        print(json.dumps({"runs": runs(argv[1]), "gpus": gpus(), "rules_baselines": rules_baselines(argv[1]), "now": time.time()},
+                         ensure_ascii=False))
     elif len(argv) >= 3 and argv[0] == "run":
         print(json.dumps({"run": detail(argv[1], argv[2]), "now": time.time()}, ensure_ascii=False))
     else:

@@ -535,7 +535,17 @@ def test_stop_local_only_the_runs_own_training(tmp_path, monkeypatch):
         p.wait()
     fake = tmp_path / "plan_rl.py"
     fake.write_text("import time\ntime.sleep(30)\n")
-    q = subprocess.Popen([sys.executable, str(fake), "--name", "p9s"])
+    other = subprocess.Popen([sys.executable, str(fake), "--name", "p9s", "--runs", str(tmp_path / "elsewhere")])
+    try:                                              # 같은 이름이라도 다른 실행 폴더의 학습은 끝내지 않음
+        time.sleep(0.3)
+        open(os.path.join(root, "p9s.pid"), "w").write(str(other.pid))
+        with pytest.raises(LIB.LibraryError):
+            t.stop_local("p9s")
+        assert other.poll() is None
+    finally:
+        other.kill()
+        other.wait()
+    q = subprocess.Popen([sys.executable, str(fake), "--name", "p9s", "--runs", root])
     try:
         time.sleep(0.3)
         open(os.path.join(root, "p9s.pid"), "w").write(str(q.pid))
@@ -545,3 +555,43 @@ def test_stop_local_only_the_runs_own_training(tmp_path, monkeypatch):
     finally:
         if q.poll() is None:
             q.kill()
+
+
+def test_rules_rehit_extra_and_lpm_trend_read_as_written(tmp_path, monkeypatch):
+    """(11-30 PM, 대회 규칙 기준 점수) 원격 채점기가 쓰는 형식 그대로: <실행>/rules.tsv와 rq_<실행>/rules.tsv(같은 update는 실행
+    폴더의 것, 실패 줄은 뺌), 기준선 = rq_*/rules.tsv의 이름 줄, 재접촉 = <실행>.rehit/<u>.json, 120 s 덧붙임 = scores_extra.tsv,
+    분당 바퀴 추이 = 진행 기록 5 업데이트 평균."""
+    root = str(tmp_path / "runs")
+    _fake_runs(root, "p9r", upd=30)
+    head = ("update\tsessions\tfull_autonomy_pct\tq1_pass_pct\tq1_time_med_s\tq2_pass_pct\tq2_time_med_s\t"
+            "q2_box_contacts_per_session\tq3_best_lap_med_s\tq3_best_lap_min_s\tstages_3/2/1/0_pct\tunfinished\n")
+    os.makedirs(os.path.join(root, "rq_p9r"))
+    open(os.path.join(root, "rq_p9r", "rules.tsv"), "w").write(
+        head + "300\t128\t91 [85-96]\t100 [100-100]\t28.0\t86 [79-92]\t27.3\t2.41\t8.54 [8.49-8.59]\t8.11\t86/0/14/0\t0\n")
+    open(os.path.join(root, "p9r", "rules.tsv"), "w").write(
+        head + "400\t128\t95 [90-99]\t100 [100-100]\t27.0\t90 [84-95]\t26.0\t1.20\t8.40 [8.35-8.45]\t8.00\t90/0/10/0\t0\n"
+        "500\tFAILED (see x.log)\n")
+    os.makedirs(os.path.join(root, "rq_scan31b"))
+    open(os.path.join(root, "rq_scan31b", "rules.tsv"), "w").write(
+        head + "scan31b_u475\t128\t98 [96-100]\t100 [100-100]\t23.3\t89 [84-94]\t24.6\t4.56\t7.72 [7.70-7.80]\t7.28\t89/0/11/0\t0\n")
+    os.makedirs(os.path.join(root, "p9r.rehit"))
+    json.dump({"rate": 0.227, "lo": 0.17, "hi": 0.29, "pairs": 203, "rehits": 46, "sessions": 1024, "clean_rate": 0.01,
+               "ratio": 20.0}, open(os.path.join(root, "p9r.rehit", "400.json"), "w"))
+    open(os.path.join(root, "p9r", "scores_extra.tsv"), "w").write(
+        "update\tmap\tbox_contacts_per_session\tstall5_session_pct\n50\tifac\t0.84\t10.2\n")
+    s = TS.summary(root, "p9r")
+    rr = sorted(s["rules_rows"], key=lambda r: r["update"])
+    assert [r["update"] for r in rr] == [300.0, 400.0]
+    assert rr[0]["autonomy_pct"] == 91.0 and rr[0]["q2_box_contacts"] == 2.41 and rr[0]["q3_best_lap_med_s"] == 8.54
+    assert s["rehit"]["400"]["sessions"] == 1024 and s["rehit"]["400"]["pairs"] == 203
+    assert s["extra_rows"] == [{"update": 50.0, "map": "ifac", "box_contacts": 0.84, "stall5_pct": 10.2}]
+    assert s["lpm_trend"][0][0] == 1 and s["lpm_trend"][-1][0] == 30 and len(s["lpm_trend"]) <= 61
+    assert abs(s["lpm_trend"][-1][1] - sum(u / 50 for u in range(26, 31)) / 5) < 1e-3
+    b = TS.rules_baselines(root)
+    assert [x["update"] for x in b] == ["scan31b_u475"]
+    monkeypatch.setattr(TR, "CACHE", str(tmp_path / "cache"))
+    srv = _Srv()
+    t = TR.Training(srv, _cfg(tmp_path, root))
+    rb = [x for x in t.baselines(None) if x["condition"] == "rules"]
+    assert rb == [{"name": "scan31b u475", "condition": "rules", "map": "kr26-hall", "box": 4.56, "stall": 2.0, "best": 7.72,
+                   "sessions": 128.0}]

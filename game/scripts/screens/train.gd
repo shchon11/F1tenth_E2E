@@ -1,12 +1,14 @@
 ## 훈련(4차 설계 05~10, docs/pm/sim-design-2026-11-30/SPEC.md §2~§5): 학습 실행 목록 -> 실행 하나 -> 비교.
 ## 한눈에 보여야 하는 것: 무엇이 돌고 있고, 어디까지 왔고, 가장 최근 점수가 얼마인가. 값은 서버가 읽은 실행 기록 그대로
 ## (progress.jsonl·scores.tsv·args.json·<실행>.log, f1sim/server/train_scan.py) — 지어낸 값 없음.
-## - 목록(05): 묶음(ACE / 이 PC)마다 실행 줄(이름 + 최근 채점의 무충돌 연속 + 지금 / 목표 업데이트). 고른 줄 아래에 값 넷
+## - 목록(05): 묶음(ACE / 이 PC)마다 실행 줄(이름 + 최근 채점의 상자 접촉 + 지금 / 목표 업데이트). 고른 줄 아래에 값 넷
 ##   (분당 바퀴 · 속도 = 최근 5 업데이트 평균, 최고 랩 = 최근 채점, 남은 시간 = 남은 업데이트 × 최근 20 업데이트 평균 시간).
-##   오른쪽 위 코스 · 구성 · 자리 · 차, 오른쪽 아래 무충돌 연속의 작은 추이(갈라져 나온 실행은 부모 점을 45 %로). 장면 = 고른
+##   오른쪽 위 코스 · 구성 · 자리 · 차, 오른쪽 아래 분당 바퀴의 작은 추이(갈라져 나온 실행은 부모 구간을 45 %로). 장면 = 고른
 ##   실행의 학습 차 전부(도는 실행만, 닿지 않거나 멈춘 실행은 코스만). 주 버튼 없음: Enter·두 번 누름 = 실행 하나.
-## - 실행 하나(06): 지점 · 조건 · 점수 넷 · 달려 보기 · 차 보기 / 비교 / 질문 / 멈춤(이 PC의 도는 실행) / 뒤로. 그래프 셋(무충돌 연속 ·
-##   최고 랩 · 분당 바퀴), 기준선 가로선, 고른 지점 세로선. 달려 보기 = 체크포인트를 드라이버로 등록(원격은 받은 뒤) -> 곧바로 달리기 준비.
+## - 실행 하나(06): 지점 · 조건(규칙 시험 / 실차 방식 / + 센서) · 점수 넷(IFAC 2026 규칙 차례: 상자 접촉 · 닿은 뒤 다음 만남에 또 닿음 ·
+##   5초 넘게 멈춘 세션 · 최고 랩) · 달려 보기 · 차 보기 / 비교 / 질문 / 멈춤(이 PC의 도는 실행, 이름을 보인 뒤 한 번 더) / 뒤로.
+##   그래프 셋(상자 접촉 · 멈춘 세션 · 최고 랩, 모두 위가 좋음), 기준선 가로선, 고른 지점 세로선. 달려 보기 = 체크포인트를 드라이버로
+##   등록(원격은 받은 뒤) -> 곧바로 달리기 준비.
 ## - 받는 중(09): 주 버튼이 그 자리에서 '받는 중  3.2 / 5.1 MB' + 아래 변의 흰 선(서버 단계 메시지 download의 받은 바이트).
 ##   Esc = 받기를 그만둠(앱이 기다리지 않음), 실패 = '받지 못함' 2 s.
 ## - 비교(07): 장면 없이 바탕색. 조건 · 기준 · 실행마다 켬 / 끔(같은 코스만, 여섯까지). 그림 셋, 선 끝 이름표.
@@ -29,7 +31,11 @@ const RIGHT_STREAK := 410.0           # 줄 안에서 무충돌 연속 값의 �
 const RIGHT_UPD := 600.0              # 업데이트 값의 오른쪽 끝(화면 x 660)
 const T4 := Color(0.957, 0.957, 0.945, 0.30)
 const STATUS := {"running": "도는 중", "finished": "끝남", "stopped": "멈춤"}
-const CONDS := {"real": "실차 방식", "real+sensors": "실차 방식 + 센서"}
+## 채점 조건: 규칙 시험 = IFAC 2026 예선 규칙 그대로의 시험(원격 규칙 채점기의 rules.tsv: Q1 -> Q2 -> Q3), 실차 방식 = 120 s 채점
+const CONDS := {"rules": "규칙 시험(Q1→Q2→Q3)", "real": "실차 방식", "real+sensors": "실차 방식 + 센서"}
+## 재접촉: 1,024세션을 합친 값만 보이고, 쌍이 이보다 적으면 흐리게
+const REHIT_SESSIONS := 1024
+const REHIT_FEW_PAIRS := 100
 const BASE_CHOICES := ["scan31b u475", "hs43b u900", ""]
 const COMPARE_MAX := 6
 const REREAD_S := 30.0
@@ -48,7 +54,7 @@ var run_stale := false
 var parents := {}                    # "원천:이름" -> 부모 실행 자세히(분당 바퀴 곡선의 앞부분)
 var ck_idx := -1
 var _ck_user := false
-var cond := "real"
+var cond := "rules"
 var base_name := "scan31b u475"
 var busy := ""                       # 등록 중이면 그 드라이버 이름
 var fetch := {}                      # 받는 중: {name, update, got, total, ratio, note}
@@ -173,7 +179,9 @@ func _build() -> void:
 		return
 	_built = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cond = String(Prefs.get_value("train_condition", "real"))
+	cond = String(Prefs.get_value("train_condition", "rules"))
+	if not CONDS.has(cond):
+		cond = "rules"
 	base_name = String(Prefs.get_value("train_baseline", "scan31b u475"))
 	# 비교: 장면 없이 바탕색(ink). 실행 <-> 비교 = 0.3 s에 나타남 / 사라짐
 	_ink = ColorRect.new()
@@ -267,7 +275,9 @@ func _build_run() -> void:
 		rc.add_child(r)
 		_run_rows[kv[0]] = r
 	# 점수 넷: 낮은 줄(72), 바꿀 수 없음(값은 기둥 안쪽 오른쪽 선에)
-	for kv in [["streak", "무충돌 연속"], ["clean", "세게 안 닿은 세션"], ["rehit", "재접촉 비"], ["best", "최고 랩"]]:
+	# 점수 넷(IFAC 2026 규칙의 판정 차례에 맞춤): 상자 접촉(세션당, 가볍게 닿은 것 포함) · 닿은 뒤 다음 만남에 또 닿음 % ·
+	# 5초 넘게 멈춘 세션 % · 최고 랩
+	for kv in [["box", "상자 접촉"], ["rehit", "닿은 뒤 다음 만남에 또 닿음"], ["stall", "5초 넘게 멈춘 세션"], ["best", "최고 랩"]]:
 		var ir := InfoRow.make(String(kv[0]), String(kv[1]), ROW_LOW)
 		rc.add_child(ir)
 		_run_rows[kv[0]] = ir
@@ -567,21 +577,46 @@ static func cond_name(c: String) -> String:
 	return String(CONDS.get(c, c))
 
 
-## 실행의 채점(그 조건, 업데이트 순): [{u, streak, clean, rehit, best, sessions}]. 숫자 업데이트만(기준선 줄은 뺌)
+## 실행의 채점(그 조건, 업데이트 순): [{u, box, stall, best, sessions, rehit, rehit_pairs, rehit_sessions}]. 숫자 업데이트만
+## (기준선 줄은 뺌). 규칙 시험 = rules.tsv(상자 접촉 = Q2 세션당, 멈춘 세션 = 100 - 완전 자율 %, 최고 랩 = Q3 최고 랩 중앙값),
+## 실차 방식 = 120 s 채점(scores.tsv의 최고 랩 + scores_extra.tsv의 가벼운 것 포함 상자 접촉·5초 넘게 멈춘 세션).
+## 재접촉은 조건과 상관없이 그 지점의 1,024세션 합산 판(<실행>.rehit/<u>.json)
 static func scores_of(r: Dictionary, c: String) -> Array:
-	var rows: Array = r.get("score_rows", [])
-	if rows.is_empty() and r.get("scores") is Dictionary:
-		rows = (r.scores as Dictionary).get("rows", [])
-	if rows.is_empty() and r.get("last_score") is Dictionary:
-		rows = [r.last_score]                     # 옛 캐시(채점 줄 이전): 마지막 채점 하나
 	var out: Array = []
-	for x in rows:
-		var d: Dictionary = x
-		var u = d.get("update")
-		if not (u is float or u is int) or cond_key(d) != c:
-			continue
-		out.append({"u": int(u), "streak": d.get("clean_streak_laps"), "clean": d.get("no_hard_session_share"),
-			"rehit": d.get("rehit_ratio"), "best": d.get("best_lap_s"), "sessions": d.get("sessions")})
+	var rh: Dictionary = r.get("rehit", {}) if r.get("rehit") is Dictionary else {}
+	if c == "rules":
+		for x in r.get("rules_rows", []):
+			var d: Dictionary = x
+			var u = d.get("update")
+			if not (u is float or u is int):
+				continue
+			var a = d.get("autonomy_pct")
+			out.append({"u": int(u), "box": d.get("q2_box_contacts"), "stall": (100.0 - float(a)) if a != null else null,
+				"best": d.get("q3_best_lap_med_s"), "sessions": d.get("sessions")})
+	else:
+		var rows: Array = r.get("score_rows", [])
+		if rows.is_empty() and r.get("scores") is Dictionary:
+			rows = (r.scores as Dictionary).get("rows", [])
+		if rows.is_empty() and r.get("last_score") is Dictionary:
+			rows = [r.last_score]                     # 옛 캐시(채점 줄 이전): 마지막 채점 하나
+		var extra := {}
+		for x in r.get("extra_rows", []):
+			var e: Dictionary = x
+			if e.get("update") != null and cond_key(e) == c:
+				extra[int(e.update)] = e
+		for x in rows:
+			var d: Dictionary = x
+			var u = d.get("update")
+			if not (u is float or u is int) or cond_key(d) != c:
+				continue
+			var e: Dictionary = extra.get(int(u), {})
+			out.append({"u": int(u), "box": e.get("box_contacts"), "stall": e.get("stall5_pct"), "best": d.get("best_lap_s"),
+				"sessions": d.get("sessions")})
+	for o in out:
+		var k := str(int(o.u))
+		if rh.has(k) and rh[k] is Dictionary and float((rh[k] as Dictionary).get("sessions", 0) if (rh[k] as Dictionary).get("sessions") != null else 0) >= REHIT_SESSIONS:
+			o["rehit"] = (rh[k] as Dictionary).get("rate")
+			o["rehit_pairs"] = (rh[k] as Dictionary).get("pairs")
 	out.sort_custom(func(a, b): return int(a.u) < int(b.u))
 	return out
 
@@ -637,11 +672,11 @@ func _course_text(r: Dictionary) -> String:
 
 ## 기준선(코스·조건이 맞는 것, 고른 이름). 없음이면 {}
 func _baseline_for(courses: Array, c: String, from: Array = []) -> Dictionary:
-	if base_name == "" or c != "real":
+	if base_name == "":
 		return {}
 	var list: Array = from if not from.is_empty() else baselines
 	for b in list:
-		if String(b.get("name", "")) != base_name:
+		if String(b.get("name", "")) != base_name or String(b.get("condition", "real")) != c:
 			continue
 		var bc := String(b.get("map", ""))
 		if bc != "" and not courses.is_empty() and not courses.has(bc):
@@ -745,7 +780,7 @@ func _group_row(s: Dictionary, first: bool) -> Control:
 		st.position = Vector2(Kit.TEXT_X - Kit.COL_X + w + 14, y)
 		c.add_child(st)
 	if first:
-		for kv in [["무충돌 연속", RIGHT_STREAK], ["업데이트", RIGHT_UPD]]:
+		for kv in [["상자 접촉", RIGHT_STREAK], ["업데이트", RIGHT_UPD]]:
 			var l := Kit.label(String(kv[0]), &"Label22")
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			l.position = Vector2(float(kv[1]) - 200, y)
@@ -851,7 +886,7 @@ func _row(src: String, r: Dictionary) -> Button:
 		b.add_theme_color_override("font_color", T4)
 	var col := T4 if off else Look.DIM
 	var ls := latest(r, cond)
-	var st := _cell(_num(ls.get("streak"), "%.1f"), RIGHT_STREAK, col)
+	var st := _cell(_num(ls.get("box"), "%.2f"), RIGHT_STREAK, col)
 	st.name = "Streak"
 	b.add_child(st)
 	var u := _cell("%d / %d" % [int(r.get("update", 0)), int(r.get("updates", 0))] if int(r.get("updates", 0)) > 0 else
@@ -983,12 +1018,19 @@ func _fill_empty() -> void:
 		_empty_new.grab_focus()
 
 
-## 작은 추이(05): 고른 실행의 무충돌 연속 채점값(업데이트 1 ~ 목표), 기준 가로선, 마지막 점만 채움 + 값, 부모 점 45 %
+## 작은 추이(05): 고른 실행의 분당 바퀴(진행 기록, 5 업데이트 평균; 업데이트 1 ~ 목표). 마지막 점만 채움 + 값,
+## 갈라져 나온 실행은 부모의 갈라진 지점까지를 45 %로
 func _draw_trend() -> void:
-	var r := _find(String(focused.get("source", "")), String(focused.get("name", "")))
-	var own := scores_of(r, cond)
-	var par := _parent_scores(String(focused.get("source", "")), r)
-	if own.is_empty() and par.is_empty():
+	var src := String(focused.get("source", ""))
+	var r := _find(src, String(focused.get("name", "")))
+	var own: Array = (r.get("lpm_trend", []) as Array).map(func(q): return {"u": int(q[0]), "lpm": float(q[1])})
+	var par: Array = []
+	var p = r.get("parent")
+	if p is Dictionary:
+		for q in _find(src, String(p.get("name", ""))).get("lpm_trend", []):
+			if int(q[0]) <= int(p.get("update", 0)) and (own.is_empty() or int(q[0]) < int(own[0].u)):
+				par.append({"u": int(q[0]), "lpm": float(q[1])})
+	if own.is_empty():
 		return
 	var c := _trend
 	var font := Look.font(500)
@@ -997,36 +1039,20 @@ func _draw_trend() -> void:
 	var x1 := 420.0
 	var y0 := 60.0
 	var y1 := 180.0
-	var umax := maxf(float(r.get("updates", 0)), 1.0)
-	var bl := _baseline_for(r.get("courses", []), cond)
-	var vals: Array = []
-	for p in own + par:
-		if p.streak != null:
-			vals.append(float(p.streak))
-	if bl.get("clean_streak_laps") != null:
-		vals.append(float(bl.clean_streak_laps))
-	if vals.is_empty():
-		return
-	var lo: float = vals.min()
-	var hi: float = vals.max()
-	var pad := maxf((hi - lo) * 0.1, 0.5)
-	lo -= pad
-	hi += pad
+	var umax := maxf(float(r.get("updates", 0)), float(own[own.size() - 1].u))
+	var hi := 1.0
+	for q in own + par:
+		hi = maxf(hi, float(q.lpm) * 1.1)
 	var xf := func(u: float) -> float: return x0 + (x1 - x0) * clampf((u - 1.0) / maxf(umax - 1.0, 1.0), 0.0, 1.0)
-	var yf := func(v: float) -> float: return y1 - (y1 - y0) * (v - lo) / maxf(hi - lo, 1e-6)
-	c.draw_string(font, Vector2(0, 34), "무충돌 연속", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
-	if not bl.is_empty() and bl.get("clean_streak_laps") != null:
-		var yb: float = yf.call(float(bl.clean_streak_laps))
-		c.draw_line(Vector2(x0, yb), Vector2(x1, yb), Color(Look.WHITE, 0.30), 2.0)
-		c.draw_string(font, Vector2(x1 + 16, yb + 8), "%s  %.1f" % [String(bl.name), float(bl.clean_streak_laps)],
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Look.WHITE, 0.60))
-	_plot_points(c, par, xf, yf, "streak", 0.45, false, Look.WHITE, 2.0, 5.0)
-	_plot_points(c, own, xf, yf, "streak", 1.0, true, Look.WHITE, 2.5, 5.0, par)
-	if not own.is_empty():
-		var lp: Dictionary = own[own.size() - 1]
-		if lp.streak != null:
-			var p := Vector2(xf.call(float(lp.u)), yf.call(float(lp.streak)))
-			c.draw_string(fb, p + Vector2(18, 44), "%.1f" % float(lp.streak), HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Look.WHITE)
+	var yf := func(v: float) -> float: return y1 - (y1 - y0) * clampf(v / hi, 0.0, 1.0)
+	c.draw_string(font, Vector2(0, 34), "분당 바퀴", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+	var tr := func(arr: Array) -> Array: return arr.map(func(q): return {"u": q.u, "v": q.lpm})
+	_line_series(c, tr.call(par), xf, yf, 0.45, 1.0)
+	_line_series(c, tr.call((par.slice(par.size() - 1) if not par.is_empty() else []) + own), xf, yf, 1.0, 1.0)
+	var lp: Dictionary = own[own.size() - 1]
+	var pt := Vector2(xf.call(float(lp.u)), yf.call(float(lp.lpm)))
+	c.draw_circle(pt, 7.0, Look.WHITE)
+	c.draw_string(fb, pt + Vector2(18, 44), "%.2f" % float(lp.lpm), HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Look.WHITE)
 	c.draw_string(font, Vector2(x0, y1 + 46), "u1", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Look.WHITE, 0.60))
 	c.draw_string(font, Vector2(x1 - 160, y1 + 46), "u%d" % int(umax), HORIZONTAL_ALIGNMENT_RIGHT, 160, 22, Color(Look.WHITE, 0.60))
 
@@ -1160,7 +1186,7 @@ func _run_step(k: String, d: int) -> void:
 
 
 func _conds() -> Array:
-	var out: Array = ["real", "real+sensors"]
+	var out: Array = ["rules", "real", "real+sensors"]
 	for s in sources:
 		for r in s.get("runs", []):
 			for x in r.get("score_rows", []):
@@ -1199,9 +1225,10 @@ func _refresh_run() -> void:
 	_run_rows.ck.set_value(("u%d" % u) if u >= 0 else "—", cks.size() > 1)
 	_run_rows.cond.set_value(cond_name(cond), _conds().size() > 1)
 	var sc := _score_at(u) if u >= 0 else {}
-	_run_rows.streak.set_value(_num(sc.get("streak"), "%.1f"), false)
-	_run_rows.clean.set_value(_num(sc.get("clean"), "%.0f %%", 100.0), false)
-	_run_rows.rehit.set_value(_num(sc.get("rehit"), "%.0f"), false)
+	_run_rows.box.set_value(_num(sc.get("box"), "%.2f"), false)
+	_run_rows.rehit.set_value(_num(sc.get("rehit"), "%.1f %%", 100.0), false)
+	(_run_rows.rehit as InfoRow).set_faint(sc.get("rehit") != null and float(sc.get("rehit_pairs", 0) if sc.get("rehit_pairs") != null else 0) < REHIT_FEW_PAIRS)
+	_run_rows.stall.set_value(_num(sc.get("stall"), "%.0f %%"), false)
 	_run_rows.best.set_value(_num(sc.get("best"), "%.2f s"), false)
 	var running := String(run.get("status", "")) == "running"
 	Kit.word_button(_run_words, "멈춤").visible = run_src == "local" and running
@@ -1288,7 +1315,7 @@ func _on_stop() -> void:
 	var b := Kit.word_button(_run_words, "멈춤")
 	if not _stop_armed:
 		_stop_armed = true
-		b.text = "한 번 더 눌러 멈춤"
+		b.text = "%s 학습을 멈춤: 한 번 더" % String(run.get("name", ""))      # 확인: 실행 이름을 보이고 한 번 더 눌러야 멈춘다
 		return
 	_stop_armed = false
 	b.text = "멈춤"
@@ -1311,8 +1338,10 @@ func _draw_run_graphs() -> void:
 	var own := scores_of(run, cond)
 	var par := _parent_scores(run_src, run)
 	var bl := _baseline_for(run.get("courses", []), cond, run_baselines)
-	var specs := [["streak", "무충돌 연속", 206.0, 250.0, 340.0, false, "%.1f", "clean_streak_laps"],
-		["best", "최고 랩", 392.0, 436.0, 526.0, true, "%.2f", "best_lap_s"]]
+	# 그래프 셋 = 점수 ① ③ ④(모두 작을수록 좋음 -> 위가 좋음). 분당 바퀴는 목록의 작은 추이
+	var specs := [["box", "상자 접촉", 206.0, 250.0, 340.0, true, "%.2f", "box"],
+		["stall", "5초 넘게 멈춘 세션", 392.0, 436.0, 526.0, true, "%.0f %%", "stall"],
+		["best", "최고 랩", 578.0, 600.0, 690.0, true, "%.2f", "best"]]
 	for sp in specs:
 		var key := String(sp[0])
 		c.draw_string(font, Vector2(X0, float(sp[2])), String(sp[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
@@ -1327,7 +1356,7 @@ func _draw_run_graphs() -> void:
 			continue
 		var lo: float = vals.min()
 		var hi: float = vals.max()
-		var pad := maxf((hi - lo) * 0.1, 0.05 if key == "best" else 0.3)
+		var pad := maxf((hi - lo) * 0.1, 0.05 if key == "best" else (2.0 if key == "stall" else 0.2))
 		lo -= pad
 		hi += pad
 		var ya := float(sp[3])
@@ -1339,7 +1368,9 @@ func _draw_run_graphs() -> void:
 		if bv != null:
 			var y: float = yf.call(float(bv))
 			c.draw_line(Vector2(X0, y), Vector2(X1, y), Color(Look.WHITE, 0.30), 2.0)
-			c.draw_string(font, Vector2(X0, y - 10), "%s  %s" % [String(bl.name), String(sp[6]) % float(bv)],
+			# 기준 이름·값: 선 위 왼쪽 끝. 선이 그림 맨 위에 붙으면(위가 좋음 = 기준이 가장 좋을 때) 그림 이름과 겹치지 않게 선 아래에
+			var ty := y - 10.0 if y - ya > 30.0 else y + 26.0
+			c.draw_string(font, Vector2(X0, ty), "%s  %s" % [String(bl.name), String(sp[6]) % float(bv)],
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Look.WHITE, 0.60))
 		_plot_points(c, par, xf, yf, key, 0.45, false, Look.WHITE, 3.5, 6.0, [], frac)
 		_plot_points(c, own, xf, yf, key, 1.0, false, Look.WHITE, 3.5, 6.0, par, frac)
@@ -1349,32 +1380,6 @@ func _draw_run_graphs() -> void:
 		if not own.is_empty() and own[own.size() - 1].get(key) != null:
 			var lv := float(own[own.size() - 1][key])
 			c.draw_string(fb, Vector2(X1 + 18, yf.call(lv) + 10), String(sp[6]) % lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Look.WHITE)
-	# 분당 바퀴: 진행 기록, 5 업데이트 평균. 갈라져 나온 실행은 부모 구간을 45 %로
-	c.draw_string(font, Vector2(X0, 578), "분당 바퀴", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
-	var ser: Dictionary = run.get("series", {})
-	var p = run.get("parent")
-	var pser: Dictionary = {}
-	if p is Dictionary:
-		pser = (parents.get(run_src + ":" + String(p.get("name", "")), {}) as Dictionary).get("series", {})
-	var mine := _smooth(ser, 5)
-	var pre: Array = []
-	if p is Dictionary:
-		for q in _smooth(pser, 5):
-			if int(q.u) <= int(p.get("update", 0)) and (mine.is_empty() or int(q.u) < int(mine[0].u)):
-				pre.append(q)
-	var allv: Array = (mine + pre).map(func(q): return float(q.v))
-	if not allv.is_empty():
-		var lo2 := 0.0
-		var hi2: float = maxf(allv.max() * 1.1, 1.0)
-		var yf2 := func(v: float) -> float: return 690.0 - 90.0 * clampf(v / hi2, 0.0, 1.2)
-		_line_series(c, pre, xf, yf2, 0.45, frac)
-		_line_series(c, (pre.slice(pre.size() - 1) if not pre.is_empty() else []) + mine, xf, yf2, 1.0, frac)
-		if not mine.is_empty():
-			var lv2 := float(mine[mine.size() - 1].v)
-			c.draw_string(fb, Vector2(X1 + 18, yf2.call(lv2) + 10), "%.2f" % lv2, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Look.WHITE)
-			for q in mine:
-				if int(q.u) == int(sel) and frac >= 1.0:
-					c.draw_circle(Vector2(xf.call(sel), yf2.call(float(q.v))), 9.0, Look.WHITE)
 	# 고른 지점: 세로선(2px, 45 %, y 222~700) + 위의 u번호(28/700), 0.15 s에 따라감
 	if sel >= 1.0:
 		var want: float = xf.call(sel)
@@ -1542,7 +1547,7 @@ func _cmp_step(k: String, d: int) -> void:
 	_fill_compare()
 
 
-## 그림 셋(07): x 800~1540, 무충돌 연속 · 세게 안 닿은 세션 · 최고 랩. 색 없음: 초점 실행만 흰색 4px + 채운 점, 나머지 50 %
+## 그림 셋(07): x 800~1540, 상자 접촉 · 5초 넘게 멈춘 세션 · 최고 랩(모두 위가 좋음). 색 없음: 초점 실행만 흰색 4px + 채운 점, 나머지 50 %
 ## 2.5px + 빈 점. 선 끝 이름표(x 1568~1824): 실행 이름 + 마지막 값, 값 순서대로, 겹치면 30씩 밀어 냄. 기준도 같은 열에
 func _draw_compare() -> void:
 	if page != "compare":
@@ -1567,13 +1572,13 @@ func _draw_compare() -> void:
 	umax = ceilf(umax / 50.0) * 50.0
 	var xf := func(u: float) -> float: return X0 + (X1 - X0) * clampf((u - 1.0) / maxf(umax - 1.0, 1.0), 0.0, 1.0)
 	var bl := _baseline_for(_compare_course(), cond)
-	var specs := [["streak", "무충돌 연속", 168.0, 200.0, 440.0, false, "%.1f", "clean_streak_laps"],
-		["clean", "세게 안 닿은 세션", 488.0, 520.0, 730.0, false, "%.0f %%", "no_hard_session_share"],
-		["best", "최고 랩", 778.0, 810.0, 1040.0, true, "%.2f s", "best_lap_s"]]
+	var specs := [["box", "상자 접촉", 168.0, 200.0, 440.0, true, "%.2f", "box"],
+		["stall", "5초 넘게 멈춘 세션", 488.0, 520.0, 730.0, true, "%.0f %%", "stall"],
+		["best", "최고 랩", 778.0, 810.0, 1040.0, true, "%.2f s", "best"]]
 	for sp in specs:
 		var key := String(sp[0])
 		c.draw_string(font, Vector2(X0, float(sp[2])), String(sp[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
-		var scale := 100.0 if key == "clean" else 1.0
+		var scale := 1.0
 		var vals: Array = []
 		for ln in lines:
 			for q in ln.pts:

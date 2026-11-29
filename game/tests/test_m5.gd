@@ -18,7 +18,10 @@ func _list_msg() -> Dictionary:
 			 "speed_5": 0.7, "laps_per_min_5": 0.12, "eta_s": 4.0 * 3600 + 20 * 60, "envs": 768, "recipe": "p1_a3", "gpu": 0,
 			 "courses": ["kr26-hall"], "course_names": ["IFAC 2026"], "checkpoints": [50],
 			 "score_rows": [{"update": "scan31b_u475", "condition": "real", "clean_streak_laps": 11.09},
-				{"update": 50.0, "condition": "real", "clean_streak_laps": 1.5, "best_lap_s": 9.5}]},
+				{"update": 50.0, "condition": "real", "clean_streak_laps": 1.5, "best_lap_s": 9.5}],
+			 "rules_rows": [{"update": "scan31b_u475", "q2_box_contacts": 4.56},
+				{"update": 50.0, "sessions": 128.0, "autonomy_pct": 92.0, "q2_box_contacts": 1.58, "q3_best_lap_med_s": 8.63}],
+			 "rehit": {"50": {"rate": 0.227, "pairs": 203, "sessions": 1024}}, "lpm_trend": [[1, 0.1], [60, 0.12]]},
 			{"name": "p1old", "status": "finished", "update": 100, "updates": 100, "courses": [], "course_names": [], "checkpoints": []}]},
 		{"id": "ACE", "name": "ACE", "kind": "remote", "reachable": false, "read_at": 1795983724.0, "runs": [
 			{"name": "p1a3", "status": "running", "update": 300, "updates": 1000, "courses": ["kr26-hall"], "course_names": ["IFAC 2026"],
@@ -36,7 +39,7 @@ func test_list_rows_values_and_unreachable_group() -> void:
 	eq(t._btns.size(), 3, "실행 세 줄(이 PC 둘 + ACE 마지막 값 하나)")
 	eq(String(t._btns[0].text), "p1a3cr", "실행 이름 그대로")
 	eq(String((t._btns[0].get_node("Upd") as Label).text), "60 / 1000", "지금 / 목표 업데이트")
-	eq(String((t._btns[0].get_node("Streak") as Label).text), "1.5", "최근 채점의 무충돌 연속(기준선 줄은 뺌)")
+	eq(String((t._btns[0].get_node("Streak") as Label).text), "1.58", "최근 규칙 시험의 상자 접촉(기준선 줄은 뺌)")
 	eq(String((t._btns[1].get_node("Streak") as Label).text), "—", "채점 없음")
 	var group: Control = t._list.get_node("Group_ACE")
 	eq(String((group.get_node("State") as Label).text), "닿지 않음", "닿지 않는 원격: 묶음 이름 옆")
@@ -47,7 +50,7 @@ func test_list_rows_values_and_unreachable_group() -> void:
 	eq(t._vals.cars.text, "768", "차(학습 차 수)")
 	eq(t._detail_vals.lpm.text, "0.12", "분당 바퀴 = 최근 5 업데이트 평균")
 	eq(t._detail_vals.speed.text, "0.70 m/s", "속도")
-	eq(t._detail_vals.best.text, "9.50 s", "최고 랩 = 최근 채점")
+	eq(t._detail_vals.best.text, "8.63 s", "최고 랩 = 최근 채점(규칙 시험: Q3 최고 랩 중앙값)")
 	eq(t._detail_vals.eta.text, "4시간 20분", "남은 시간")
 	eq(t._detail.get_parent(), t._list, "값 넷은 고른 줄 바로 아래")
 	eq(t._detail.get_index(), t._btns[0].get_index() + 1, "고른 줄 다음")
@@ -112,12 +115,15 @@ func test_eta_format() -> void:
 	eq(T.fmt_eta(null), "—", "모름")
 	eq(T.cond_key({"map": "ifac"}), "real", "ifac = 실차 방식")
 	eq(T.cond_key({"map": "ifac+sensors"}), "real+sensors", "ifac+sensors = 실차 방식 + 센서")
+	eq(T.CONDS.keys()[0], "rules", "조건 첫째 = 규칙 시험")
 
 
-## 4차 설계 06: 지점·조건·점수 넷(그 조건의 채점, 없으면 —), 달려 보기 = 등록 요청, 받는 중(09)
+## 4차 설계 06 + 규칙 기준(11-30 PM): 지점·조건·점수 넷(상자 접촉 · 닿은 뒤 다음 만남에 또 닿음 · 5초 넘게 멈춘 세션 · 최고 랩;
+## 채점이 없으면 —), 달려 보기 = 등록 요청, 받는 중(09)
 func test_run_page_checkpoint_scores_and_fetch() -> void:
 	var t := _mount()
 	t.visible = true
+	t.cond = "rules"
 	t._on_data("train_list", _list_msg())
 	t._open_run("local", "p1a3cr")
 	eq(t.page, "run", "실행 하나")
@@ -127,23 +133,33 @@ func test_run_page_checkpoint_scores_and_fetch() -> void:
 	t._on_data("train_run", {"source": "local", "run": {"name": "p1a3cr", "question": "질문: 덜 박는가", "update": 120,
 		"updates": 1000, "status": "running", "series": ser, "checkpoint_files": [{"update": 50}, {"update": 100}],
 		"scores": {"columns": ["update", "condition", "clean_streak_laps"], "rows": [
-			{"update": 100.0, "condition": "real", "clean_streak_laps": 4.25, "no_hard_session_share": 0.844, "rehit_ratio": 26.6,
-			 "best_lap_s": 7.91}]}}, "baselines": [{"name": "scan31b u475", "condition": "real", "clean_streak_laps": 11.1}]})
+			{"update": 100.0, "condition": "real", "clean_streak_laps": 4.25, "best_lap_s": 7.91}]},
+		"rules_rows": [{"update": 100.0, "sessions": 128.0, "autonomy_pct": 91.0, "q2_box_contacts": 2.41, "q3_best_lap_med_s": 8.54}],
+		"rehit": {"100": {"rate": 0.283, "pairs": 53, "sessions": 1024}, "50": {"rate": 0.3, "pairs": 400, "sessions": 128}},
+		"extra_rows": [{"update": 100.0, "map": "ifac", "box_contacts": 0.84, "stall5_pct": 10.2}]},
+		"baselines": [{"name": "scan31b u475", "condition": "rules", "box": 4.56, "stall": 2.0, "best": 7.72}]})
 	eq(t._q.text, "덜 박는가", "질문(로그 첫 줄)")
 	eq(t._run_rows.ck.value_text(), "u100", "지점 = 가장 최근 체크포인트")
-	eq(t._run_rows.cond.value_text(), "실차 방식", "조건")
-	eq(t._run_rows.streak.value_text(), "4.2", "그 지점의 무충돌 연속")
-	eq(t._run_rows.clean.value_text(), "84 %", "세게 안 닿은 세션")
-	eq(t._run_rows.rehit.value_text(), "27", "재접촉 비")
-	eq(t._run_rows.best.value_text(), "7.91 s", "최고 랩")
+	eq(t._run_rows.cond.value_text(), "규칙 시험(Q1→Q2→Q3)", "조건 = 규칙 시험")
+	eq(t._run_rows.box.value_text(), "2.41", "상자 접촉 = Q2 세션당")
+	eq(t._run_rows.rehit.value_text(), "28.3 %", "재접촉 = 1,024세션 합산 판")
+	check(t._run_rows.rehit._value.has_theme_color_override("font_color"), "쌍이 적으면(53) 흐리게")
+	eq(t._run_rows.stall.value_text(), "9 %", "5초 넘게 멈춘 세션 = 100 - 완전 자율")
+	eq(t._run_rows.best.value_text(), "8.54 s", "최고 랩 = Q3 최고 랩 중앙값")
+	t._run_step("cond", 1)
+	eq(t._run_rows.cond.value_text(), "실차 방식", "조건 바꿈")
+	eq(t._run_rows.box.value_text(), "0.84", "120 s: 덧붙임 표의 상자 접촉")
+	eq(t._run_rows.stall.value_text(), "10 %", "120 s: 5초 넘게 멈춘 세션")
+	eq(t._run_rows.best.value_text(), "7.91 s", "120 s: 최고 랩")
 	t._step_ck(-1)
 	eq(t._run_rows.ck.value_text(), "u50", "지점 옮기기")
-	eq(t._run_rows.streak.value_text(), "—", "채점 없는 지점")
+	eq(t._run_rows.box.value_text(), "—", "채점 없는 지점")
+	eq(t._run_rows.rehit.value_text(), "—", "1,024세션이 아닌 재접촉은 보이지 않음")
 	check(not t._go.disabled, "채점 없는 지점도 달려 보기")
-	t._run_step("cond", 1)
-	eq(t._run_rows.cond.value_text(), "실차 방식 + 센서", "조건 바꿈")
 	t._run_step("cond", -1)
 	check(Kit.word_button(t._run_words, "멈춤").visible, "이 PC의 도는 실행: 멈춤")
+	t._on_stop()
+	check(Kit.word_button(t._run_words, "멈춤").text.contains("p1a3cr"), "멈춤 확인: 실행 이름을 보임")
 	# 원격(닿지 않음): 받아 둔 지점만 달려 보기
 	t._open_run("ACE", "p1a3")
 	check(t._go.disabled, "닿지 않고 받아 둔 것 없음: 꺼짐")
@@ -164,6 +180,7 @@ func test_compare_rows_and_toggle() -> void:
 	var t := _mount()
 	t.visible = true
 	t._on_data("train_list", _list_msg())
+	t.cond = "real"
 	t._open_compare("ACE", "p1a3")
 	eq(t.page, "compare", "비교")
 	check(t.compare_on.has("ACE:p1a3") and t.compare_on.has("local:p1a3cr"), "온 실행과 그 부모가 켜짐")

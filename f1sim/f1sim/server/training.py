@@ -943,7 +943,8 @@ class Training:
         return True
 
     def stop_local(self, name: str) -> int:
-        """이 PC의 도는 실행을 멈춘다: <실행 폴더>/<이름>.pid의 프로세스가 그 실행의 학습(plan_rl, --name <이름>)이면 SIGTERM."""
+        """이 PC의 도는 실행을 멈춘다: <실행 폴더>/<이름>.pid의 프로세스가 그 실행의 학습(plan_rl, --name <이름>, --runs <이 실행
+        폴더>)이면 그 PID 하나에만 SIGTERM. 원격은 멈추지 않는다(요청이 거절됨)."""
         import signal
         root = self._local_root(name)
         if not root:
@@ -959,6 +960,10 @@ class Training:
         args = [a.decode("utf-8", "replace") for a in argv]
         if not any("plan_rl" in a for a in args) or name not in args:
             raise LibraryError(f"{name}의 프로세스 번호가 그 실행의 학습이 아닙니다(pid {pid})")
+        # 우리 실행 폴더의 학습만: 명령줄의 --runs가 이 실행 폴더여야 한다(이름 맞추기로 다른 프로세스를 끝내지 않음, PID 하나만)
+        runs = args[args.index("--runs") + 1] if "--runs" in args and args.index("--runs") + 1 < len(args) else ""
+        if not runs or os.path.realpath(os.path.expanduser(runs)) != os.path.realpath(root):
+            raise LibraryError(f"{name}의 프로세스(pid {pid})가 이 실행 폴더({root})의 학습이 아닙니다")
         os.kill(pid, signal.SIGTERM)
         print(f"TENTH_TRAIN_STOP {name} pid {pid}", flush=True)
         return pid
@@ -993,8 +998,30 @@ class Training:
         srv.send(P.msg(P.K_CATALOG, **srv.catalog, device=srv.device), cid)
         srv.send(P.msg("train_registered", driver=d["id"], name=d["name"]), cid)
 
+    def rules_baselines(self) -> List[dict]:
+        """(IFAC 2026 규칙 시험) 기준선: 실행 폴더들(이 PC + 원격에서 읽어 둔 것)의 rq_*/rules.tsv에서 update 칸이 이름인 줄.
+        점수 = Q2 상자 접촉(세션당), 5초 넘게 멈춘 세션 %(= 100 - 완전 자율 %), Q3 최고 랩 중앙값."""
+        rows = []
+        for loc in self.cfg["local"]:
+            root = os.path.expanduser(str((loc or {}).get("path") or ""))
+            if root and os.path.isdir(root):
+                rows += TS.rules_baselines(root)
+        for rem in self.cfg["remote"]:
+            rows += list(self.remote_state.get(rem["name"], {}).get("rules_baselines") or [])
+        out, seen = [], set()
+        for r in rows:
+            name = str(r.get("update", "")).replace("_u", " u")
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            a = r.get("autonomy_pct")
+            out.append({"name": name, "condition": "rules", "map": "kr26-hall", "box": r.get("q2_box_contacts"),
+                        "stall": (100.0 - float(a)) if a is not None else None, "best": r.get("q3_best_lap_med_s"),
+                        "sessions": r.get("sessions")})
+        return out
+
     def baselines(self, run: Optional[dict]) -> List[dict]:
-        """그 실행의 코스에 맞는 기준선 줄(같은 채점기, 실차 방식)."""
+        """그 실행의 코스에 맞는 기준선 줄(같은 채점기: 120 s 실차 방식 + 규칙 시험)."""
         out = []
         cs = set((run or {}).get("courses") or [])            # run이 None이면 모든 코스의 기준선(목록·비교)
         for b in self.cfg.get("baselines", []):
@@ -1012,9 +1039,13 @@ class Training:
                 name = (b.get("names") or {}).get(lab.split()[0], lab.split()[0] if lab else "기준선")
                 out.append({"name": name, "condition": b.get("condition", "real"), "map": b.get("course", ""),
                             "clean_streak_laps": r.get("streak"), "no_hard_session_share": r.get("clean"),
-                            "rehit_ratio": r.get("rehit"), "best_lap_s": r.get("best"), "v_empty_mps": r.get("v_empty"),
+                            "rehit_ratio": r.get("rehit"), "best_lap_s": r.get("best"), "best": r.get("best"),
+                            "v_empty_mps": r.get("v_empty"),
                             "lap_empty_s": r.get("lap_empty"), "lap_after_removal_s": r.get("lap_after_rm"),
                             "dnf_share": r.get("dnf"), "sessions": r.get("sessions")})
+        for b in self.rules_baselines():
+            if not cs or b["map"] in cs:
+                out.append(b)
         return out
 
     def new_options(self) -> dict:
@@ -1071,8 +1102,9 @@ class Training:
                     st = self.remote_state.setdefault(j["source"], {"runs": [], "gpus": []})
                     if j["err"] is None:
                         st.update(reachable=True, read_at=time.time(), error="", runs=j["out"].get("runs", []),
-                                  gpus=j["out"].get("gpus", []))
-                        self._cache_write(j["source"], {"runs": st["runs"], "gpus": st["gpus"], "read_at": st["read_at"]})
+                                  gpus=j["out"].get("gpus", []), rules_baselines=j["out"].get("rules_baselines", []))
+                        self._cache_write(j["source"], {"runs": st["runs"], "gpus": st["gpus"], "read_at": st["read_at"],
+                                                        "rules_baselines": st["rules_baselines"]})
                     else:
                         st.update(reachable=False, error=j["err"])
                     srv.send(self.list_message(), j["cid"])
