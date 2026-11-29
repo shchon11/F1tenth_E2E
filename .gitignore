@@ -22,3 +22,6 @@ docs/pm/sim-m5-2026-11-29/flow_*/burst_*/
 
 # Editor-local settings; the tree carries none and the toolchain reads none.
 .vscode/
+
+# README 미리 보기(로컬 확인용, 커밋 안 함)
+docs/media/readme/_preview_*.png

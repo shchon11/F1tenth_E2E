@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" width="1200" height="470" role="img" aria-label="TENTH system overview" font-family="Inter, 'Segoe UI', -apple-system, 'Helvetica Neue', Arial, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif">
+<title>TENTH system overview</title>
+<rect x="40" y="36" width="380" height="398" rx="18" fill="#1d1f24" stroke="#f2e9b8" stroke-width="1.8"/>
+<text x="68" y="80" font-size="23" font-weight="700" fill="#f0f0ec" text-anchor="start">TENTH 앱</text>
+<text x="68" y="106" font-size="14.5" font-weight="400" fill="#9aa0a8" text-anchor="start">Godot 4 · 3D 화면과 모든 조작</text>
+<rect x="68" y="134" width="324" height="44" rx="10" fill="#2a2d33" stroke="#2a2d33" stroke-width="1.5"/>
+<text x="88" y="162" font-size="16" font-weight="600" fill="#f0f0ec" text-anchor="start">달리기</text>
+<rect x="68" y="190" width="324" height="44" rx="10" fill="#2a2d33" stroke="#2a2d33" stroke-width="1.5"/>
+<text x="88" y="218" font-size="16" font-weight="600" fill="#f0f0ec" text-anchor="start">차고</text>
+<rect x="68" y="246" width="324" height="44" rx="10" fill="#2a2d33" stroke="#2a2d33" stroke-width="1.5"/>
+<text x="88" y="274" font-size="16" font-weight="600" fill="#f0f0ec" text-anchor="start">코스</text>
+<rect x="68" y="302" width="324" height="44" rx="10" fill="#2a2d33" stroke="#2a2d33" stroke-width="1.5"/>
+<text x="88" y="330" font-size="16" font-weight="600" fill="#f0f0ec" text-anchor="start">훈련</text>
+<rect x="68" y="358" width="324" height="44" rx="10" fill="#2a2d33" stroke="#2a2d33" stroke-width="1.5"/>
+<text x="88" y="386" font-size="16" font-weight="600" fill="#f0f0ec" text-anchor="start">기록</text>
+<line x1="424" y1="130" x2="596" y2="130" stroke="#6b7078" stroke-width="1.8" stroke-linecap="round"/>
+<path d="M587.9 133.9 L596 130 L587.9 126.1" fill="none" stroke="#6b7078" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="596" y1="156" x2="424" y2="156" stroke="#6b7078" stroke-width="1.8" stroke-linecap="round"/>
+<path d="M432.1 152.1 L424 156 L432.1 159.9" fill="none" stroke="#6b7078" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="510" y="114" font-size="14" font-weight="400" fill="#9aa0a8" text-anchor="middle">TCP · MessagePack</text>
+<rect x="600" y="36" width="560" height="214" rx="18" fill="#16181c" stroke="#3a3e45" stroke-width="1.5"/>
+<text x="628" y="80" font-size="23" font-weight="700" fill="#f0f0ec" text-anchor="start">시뮬레이션 서버</text>
+<text x="628" y="106" font-size="14.5" font-weight="400" fill="#9aa0a8" text-anchor="start">Python · PyTorch · GPU</text>
+<rect x="628.0" y="134" width="92.8" height="88" rx="10" fill="#2a2d33" stroke="#2a2d33" stroke-width="1.5"/>
+<text x="674.4" y="172" font-size="14" font-weight="600" fill="#f0f0ec" text-anchor="middle">차량</text>
+<text x="674.4" y="192" font-size="14" font-weight="600" fill="#f0f0ec" text-anchor="middle">동역학</text>
+<rect x="730.8" y="134" width="92.8" height="88" rx="10" fill="#2a2d33" stroke="#2a2d33" stroke-width="1.5"/>
+<text x="777.1999999999999" y="172" font-size="14" font-weight="600" fill="#f0f0ec" text-anchor="middle">LiDAR · IMU</text>
+<text x="777.1999999999999" y="192" font-size="14" font-weight="600" fill="#f0f0ec" text-anchor="middle">모델</text>
+<rect x="833.6" y="134" width="92.8" height="88" rx="10" fill="#2a2d33" stroke="#2a2d33" stroke-width="1.5"/>
+<text x="880.0" y="183" font-size="14.5" font-weight="600" fill="#f0f0ec" text-anchor="middle">접촉</text>
+<rect x="936.4" y="134" width="92.8" height="88" rx="10" fill="#2a2d33" stroke="#2a2d33" stroke-width="1.5"/>
+<text x="982.8" y="172" font-size="14" font-weight="600" fill="#f0f0ec" text-anchor="middle">규칙</text>
+<text x="982.8" y="192" font-size="14" font-weight="600" fill="#f0f0ec" text-anchor="middle">채점</text>
+<rect x="1039.2" y="134" width="92.8" height="88" rx="10" fill="#2a2d33" stroke="#2a2d33" stroke-width="1.5"/>
+<text x="1085.6000000000001" y="183" font-size="14.5" font-weight="600" fill="#f0f0ec" text-anchor="middle">드라이버</text>
+<rect x="600" y="318" width="270" height="116" rx="14" fill="#16181c" stroke="#3a3e45" stroke-width="1.5"/>
+<text x="624" y="356" font-size="20" font-weight="700" fill="#f0f0ec" text-anchor="start">라이브러리</text>
+<text x="624" y="386" font-size="14" font-weight="400" fill="#9aa0a8" text-anchor="start">코스 · 차 · 센서 부품</text>
+<text x="624" y="408" font-size="14" font-weight="400" fill="#9aa0a8" text-anchor="start">드라이버 · 규칙</text>
+<rect x="890" y="318" width="270" height="116" rx="14" fill="#16181c" stroke="#3a3e45" stroke-width="1.5"/>
+<text x="914" y="356" font-size="20" font-weight="700" fill="#f0f0ec" text-anchor="start">훈련 실행</text>
+<text x="914" y="386" font-size="14" font-weight="400" fill="#9aa0a8" text-anchor="start">차 1536대 동시</text>
+<text x="914" y="408" font-size="14" font-weight="400" fill="#9aa0a8" text-anchor="start">이 PC 또는 원격 서버</text>
+<line x1="720" y1="316" x2="720" y2="254" stroke="#6b7078" stroke-width="1.8" stroke-linecap="round"/>
+<path d="M723.9 262.1 L720 254 L716.1 262.1" fill="none" stroke="#6b7078" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="750" y1="254" x2="750" y2="316" stroke="#6b7078" stroke-width="1.8" stroke-linecap="round"/>
+<path d="M746.1 307.9 L750 316 L753.9 307.9" fill="none" stroke="#6b7078" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="1025" y1="316" x2="1025" y2="254" stroke="#6b7078" stroke-width="1.8" stroke-linecap="round"/>
+<path d="M1028.9 262.1 L1025 254 L1021.1 262.1" fill="none" stroke="#6b7078" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="888" y1="346" x2="872" y2="346" stroke="#f2e9b8" stroke-width="1.8" stroke-linecap="round"/>
+<path d="M880.1 342.1 L872 346 L880.1 349.9" fill="none" stroke="#f2e9b8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="880" y="296" font-size="13.5" font-weight="500" fill="#f2e9b8" text-anchor="middle">체크포인트 → 드라이버</text>
+<line x1="880" y1="304" x2="880" y2="338" stroke="#f2e9b8" stroke-width="1" stroke-dasharray="3 3"/>
+</svg>
