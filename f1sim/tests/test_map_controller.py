@@ -212,3 +212,38 @@ def test_the_switches_move_what_they_name():
     _s0, v0 = c0(**base)
     _s1, v1 = c1(**base)
     assert abs(float(v1) / float(v0) - (1 - 0.6 * 0.4)) < 1e-4   # 0.4 m off the path: x 0.76
+
+
+def test_low_speed_kinematic_steering():
+    """(11-30) `MAPParams.low_speed_kin`: near a standstill MAP's table steering is ~0 (a_lat = 2 v^2 sin(eta) / L1); below the
+    threshold the path's own kinematic steering atan(kappa L) is blended in by 1 - |v| / threshold. Off (0) is MAP; at or above
+    the threshold the command is MAP's to the bit."""
+    steers = torch.linspace(0, 0.4, 41)
+    vels = torch.linspace(0.5, 10.0, 20)
+    table = (vels[None, :] ** 2 * torch.tan(steers)[:, None] / 0.33)[None]
+    lut = M.SteerLUT(steers, vels, table)
+    R_ = 1.0 / 1.2                                                                   # a right turn of radius 0.83 m
+    th = torch.arange(200) * 0.1 / R_
+    path = torch.stack([R_ * torch.sin(th), -R_ * (1 - torch.cos(th))], 1)[None]
+    kap = torch.full((1, 200), -1.2)
+    base = dict(pos=torch.tensor([[0.0, 0.0]]), yaw=torch.tensor([0.0]), path_xy=path, path_v=torch.full((1, 200), 0.5),
+                path_kappa=kap, spacing=torch.tensor([0.1]), d_global=torch.tensor([0.0]), grip=torch.zeros(1, dtype=torch.long))
+
+    def cmd(v, thr):
+        # steer_speed "measured" as our policy's MAP (POLICY_MAP) and HYU_WS: a_lat from the measured speed
+        c = M.MAPController(lut, M.MAPParams(steer_rate_limit=10.0, steer_speed="measured", low_speed_kin=thr), 1, "cpu", 0.4189,
+                            wheelbase=0.3302)
+        return c(v_now=torch.tensor([v]), **base)
+
+    s_off, v_off = cmd(0.02, 0.0)
+    s_on, v_on = cmd(0.02, 1.0)
+    want = math.atan(-1.2 * 0.3302)
+    assert abs(float(s_off)) < 0.01                                                  # MAP at a standstill: no steering
+    assert abs(float(s_on) - (0.98 * want + 0.02 * float(s_off))) < 1e-5            # the path's kinematic steering
+    assert torch.equal(v_on, v_off)                                                  # the speed command untouched
+    for v in (1.0, 3.0):
+        a, va = cmd(v, 0.0)
+        b, vb = cmd(v, 1.0)
+        assert torch.equal(a, b) and torch.equal(va, vb)
+    with pytest.raises(ValueError):
+        M.MAPParams(low_speed_kin=-1.0)

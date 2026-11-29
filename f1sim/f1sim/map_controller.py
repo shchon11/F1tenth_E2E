@@ -113,6 +113,13 @@ class MAPParams:
     #: a_lat) comes out short and the car drifts outward (11-12: 9-15 cm outside the plan after 0.3 s). Needs the slip angle
     #: (`MAPController.__call__`'s `beta`).
     eta_ref: str = "heading"
+    #: [m/s] not in MAP (2026-11-30): below this measured speed the steering is blended toward the plan's own kinematic
+    #: steering, atan(kappa L) of the path's mean curvature over the 0.3 m from the nearest waypoint, with weight
+    #: clamp(1 - |v| / low_speed_kin, 0, 1). MAP reads its steering from the lateral acceleration 2 v^2 sin(eta) / L1, so near a
+    #: standstill it steers ~0 whatever the path's curvature: in the exam a car nose-on to a box whose plan said -0.36 rad got
+    #: -0.015 and stayed pinned (p1a9 u300, 5 stops >5 s: escaped 1/5 as is, 3/5 with this at 0.5 / 1.0 / 1.5 m/s;
+    #: docs/pm/redesign-2026-11-29/scripts/stuck_xcheck/). HYU_WS's controller has the same formula. 0 = off (race_stack).
+    low_speed_kin: float = 0.0
 
     @classmethod
     def from_dict(cls, d: Optional[dict]) -> "MAPParams":
@@ -128,6 +135,8 @@ class MAPParams:
                          ("eta_ref", ("heading", "velocity"))):
             if getattr(self, name) not in ok:
                 raise ValueError(f"MAPParams.{name} must be one of {ok}, not {getattr(self, name)!r}")
+        if not self.low_speed_kin >= 0.0:
+            raise ValueError(f"MAPParams.low_speed_kin must be >= 0 (0 = off), not {self.low_speed_kin!r}")
 
 
 #: `race_stack/stack_master/config/SIM/l1_params.yaml`, the simulator setting, the other published
@@ -351,8 +360,9 @@ class MAPController:
 
     ACC_BUFFER = 10
 
-    def __init__(self, lut: SteerLUT, params: MAPParams, rows: int, device, s_max: float):
+    def __init__(self, lut: SteerLUT, params: MAPParams, rows: int, device, s_max: float, wheelbase: float = 0.3302):
         self.lut, self.p, self.s_max = lut, params, float(s_max)
+        self.wheelbase = float(wheelbase)                 # for `MAPParams.low_speed_kin` only
         self.curr_steer = torch.zeros(rows, device=device)
         self.i_gap = torch.zeros(rows, device=device)
         self.acc_now = torch.zeros(rows, self.ACC_BUFFER, device=device)
@@ -485,6 +495,14 @@ class MAPController:
         steer = steer * (1 - ((v_lu - p.start_scale_speed) / span).clamp(0.0, 1.0) * p.downscale_factor)
         steer = steer * (1 + v_now / 10).clamp(1.0, max(1.0, p.v_steer_gain_max))
         steer = torch.minimum(torch.maximum(steer, self.curr_steer - p.steer_rate_limit), self.curr_steer + p.steer_rate_limit)
+        if p.low_speed_kin > 0:
+            # (11-30) near a standstill a_lat -> 0 and so the table's steering -> 0: the path's own kinematic steering instead,
+            # blended in below `low_speed_kin` (the change limit above is MAP's; this blend is outside it, as tested)
+            m_ = torch.clamp((0.3 / spacing.reshape(-1).expand(R).clamp_min(1e-3)).round().long(), min=1)
+            win = (k_ >= idx_near[:, None]) & (k_ < (idx_near + m_)[:, None])
+            kap_ = (path_kappa * win).sum(1) / win.sum(1).clamp_min(1)
+            w_ = (1.0 - v_now.abs() / p.low_speed_kin).clamp(0.0, 1.0)
+            steer = (w_ * torch.atan(kap_ * self.wheelbase) + (1.0 - w_) * steer).clamp(-self.s_max, self.s_max)
         self.curr_steer = steer
         self.last = {"l1_point": l1_pt, "l1": L1, "idx_near": idx_near, "lat_acc": lat_acc, "path_xy": path_xy,
                      "path_v": path_v}
@@ -580,7 +598,8 @@ class MAPPlanTracker:
 
     def __init__(self, inner, lut: SteerLUT, params: MAPParams, nominal: dict):
         self._inner = inner
-        self.map = MAPController(lut, params, inner.B, inner.device, inner.s_max)
+        self.map = MAPController(lut, params, inner.B, inner.device, inner.s_max,
+                                 wheelbase=float(nominal.get("lf", 0.15875)) + float(nominal.get("lr", 0.17145)))
         self.nominal = nominal
         self.map_rows = torch.zeros(inner.B, dtype=torch.bool, device=inner.device)
         #: set by the env each step: its parameter dict (the grip level) and new IMU samples

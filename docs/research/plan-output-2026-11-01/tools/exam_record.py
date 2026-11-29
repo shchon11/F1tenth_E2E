@@ -88,6 +88,9 @@ OPP_RESTART_S = 2.0
 SLIP = os.environ.get("F1SIM_EXAM_SLIP_FRAME", "")
 assert SLIP in ("", "oracle", "table"), SLIP
 LEAD = float(os.environ.get("F1SIM_EXAM_SPEED_LEAD") or 0.0)
+# (11-30) F1SIM_EXAM_MAP_LOWV=문턱[m/s] (mode map만): MAP 추종기가 문턱 아래 속도에서 계획 곡률의 기구학 조향 atan(kappa L)으로 섞음
+# (`map_controller.MAPParams.low_speed_kin`; 정지 근처에서 MAP 조향이 0이 되는 것 대신). 기록의 exam 이름에 "+lowv<문턱>"이 붙음. 0/없음 = 끔
+MAP_LOWV = float(os.environ.get("F1SIM_EXAM_MAP_LOWV") or 0.0)
 SAVE_MEM = os.environ.get("F1SIM_EXAM_SAVE_MEM", "") == "1"
 SAVE_SCAN = os.environ.get("F1SIM_EXAM_SAVE_SCAN", "") == "1"   # the newest scan the policy read + what each beam hit
 SAVE_VALUE = os.environ.get("F1SIM_EXAM_SAVE_VALUE", "") == "1"  # the critic's privileged input and its value
@@ -286,6 +289,10 @@ elif RACE4:
 if LEAD > 0:
     assert mode == "map", mode
     env.tracker.tw_speed_lead = LEAD
+if MAP_LOWV > 0:
+    assert mode == "map", f"F1SIM_EXAM_MAP_LOWV: mode map only, not {mode}"
+    env.tracker.map.p.low_speed_kin = MAP_LOWV
+    print(f"MAP 저속 조향: |v| < {MAP_LOWV:g} m/s에서 계획 곡률의 기구학 조향을 섞음 (map_controller.MAPParams.low_speed_kin)", flush=True)
 if HALF:
     h = 0.5 * float(env.sim.track.length.min())                 # the real map only: one lap length
     env.ecfg.spawn_gap = (h, h)                                 # read when the reset lays the race out
@@ -1160,7 +1167,8 @@ D.update(edt=trk.edt.float().cpu().numpy(), t_off=trk.t_off.cpu().numpy(), t_H=t
          car=np.array([float(env.cfg.vehicle.length), float(env.cfg.vehicle.width)]), dt=np.array(PS.DT),
          kinds=np.array(KN), cols=np.array(COLS), name=np.array(f"{os.path.basename(os.path.dirname(ck_path))}/{os.path.basename(ck_path)}"),
          ep_s=np.array(secs + 5.0), level=env.level_seed[lid].cpu().numpy(), lapL=pr.goal.lap.float().cpu().numpy(),
-         exam=np.array(EXAM + ("+mpc" if TRACK_MPC else "") + ("+slip_" + SLIP if SLIP else "") + (f"+lead{LEAD:.2f}" if LEAD > 0 else "")), speed_lead=np.array(float(getattr(env.tracker, "tw_speed_lead", 0.0) or 0.0) if mode == "map" else LEAD), mode=np.array(mode), count=np.array(count), rm_t=np.array(rm_t), seed=np.array(SEED),
+         exam=np.array(EXAM + ("+mpc" if TRACK_MPC else "") + ("+slip_" + SLIP if SLIP else "") + (f"+lead{LEAD:.2f}" if LEAD > 0 else "")
+                       + (f"+lowv{MAP_LOWV:g}" if MAP_LOWV > 0 else "")), speed_lead=np.array(float(getattr(env.tracker, "tw_speed_lead", 0.0) or 0.0) if mode == "map" else LEAD), mode=np.array(mode), count=np.array(count), rm_t=np.array(rm_t), seed=np.array(SEED),
          map=np.array(map_name(WORLD)), bank=np.array(f"{BANK} ({', '.join(_bank)}; sha256 {_sha})"), opp_restart_s=np.array(OPP_RESTART_S),
          lidar_mount_x=np.array(_mx), lat_margin=np.array(float(_mg) if _mg is not None else 1.0), opp_slot=np.array(OPP_SLOT), start_rest=np.array(REST), half_lap=np.array(HALF))
 if RACE4:
