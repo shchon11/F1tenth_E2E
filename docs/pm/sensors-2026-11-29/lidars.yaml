@@ -1,0 +1,1774 @@
+# Values only from manufacturer documents (or labelled mirrors thereof); null = not found, see `unverified` and SOURCES.md. Units in key names. Collected 2026-11-29.
+- manufacturer: Hokuyo Automatic Co., Ltd.
+  model: UST-10LX
+  variant_note: Smart-URG mini; mounted on the current car. Part code UUST003.
+  type_2d_or_3d: 2D
+  ranging_principle: ToF (the spec says "laser source ... positions calculated with step angle and distance"; the word ToF
+    itself is not in the spec sheet - null-grade)
+  fov_deg: 270
+  angular_resolution_deg: 0.25
+  points_per_scan: 1081
+  scan_rate_hz:
+    min: 40
+    default: 40
+    max: 40
+  sample_rate_hz: null
+  range_min_m: 0.06
+  range_max_m: 10
+  range_condition: 10 m on white Kent sheet; 4 m at 10 % diffuse reflectance; max detection distance 30 m
+  range_max_by_reflectivity:
+  - reflectance: white Kent sheet
+    range_max_m: 10
+  - reflectance: 10 % diffuse
+    range_max_m: 4
+  accuracy_raw: +-40 mm (factory standard test conditions, white Kent sheet; no per-distance table in the spec sheet)
+  repeatability_raw: sigma < 30 mm (2014-06-12 spec C-42-04077; same test conditions); the 2025 product-page table lists the
+    repeated-accuracy value only as 'sigma'
+  accuracy_mm: 40
+  angular_accuracy_deg: null
+  wavelength_nm: 905
+  laser_class: Class 1 (IEC60825-1:2007)
+  ambient_light_limit_lux: 80000
+  weight_g: 130
+  weight_note: excluding cable
+  size_mm:
+  - 50
+  - 50
+  - 70
+  supply_voltage_v:
+    min: 10
+    typ: 12 / 24
+    max: 30
+    note: ripple within 10 %
+  supply_current_ma:
+    value: 150
+    condition: 150 mA or less running; 450 mA needed at start-up
+  interface: Ethernet 100BASE-TX; IP reset input and synchronous output (photo-coupler)
+  rotating_sequential_scan: true
+  rotation_note: 'Mechanical scanner (spec structure diagram: emitter/receiver + motor; scan time 25 ms at 2400 rpm), so a
+    scan is sequential over 25 ms (derived: a car at 4 m/s moves 10 cm during one scan).'
+  rotation_direction: null
+  ip_rating: IP65
+  operating_temp_c:
+  - -10
+  - 50
+  source:
+  - https://www.hokuyo-aut.jp/search/single.php?serial=167
+  - https://www.ai.uni-bremen.de/wiki/_media/software/ust-10lx_specification.pdf
+  doc:
+  - Hokuyo product page 'UST-10LX / -H01 / -20LX / -20LX-H01' spec table (retrieved 2026-11-29; download list shows Specifications_UST-10LX
+    dated 2025-03-06; PDF itself requires member login)
+  - Specification UST-10LX (UUST003), drawing C-42-04077, dated 2014-06-12 (mirror at University of Bremen)
+  condition: accuracy and repeatability under factory standard test conditions with white Kent sheet
+  notes: 'DISCREPANCY: ambient light limit is ''Less than 15,000 lx'' in the 2014 spec sheet but ''Less than 80,000 lx (UST-10/20LX)''
+    on the current product page, where 15,000 lx now applies to the -H01 variants. Value stored = current manufacturer page.
+    Scan direction arrow exists only as a figure; step 0 at the right-hand edge of the arc is not stated numerically in the
+    spec sheet (SCIP protocol doc C-42-04076 defines step numbering).'
+  unverified:
+  - rotation_direction
+  - sample_rate_hz
+  - angular_accuracy_deg
+  - repeatability_numeric_current_page
+- manufacturer: Hokuyo Automatic Co., Ltd.
+  model: UST-10LX-H01
+  variant_note: Higher angular resolution variant (0.125 deg, 2161 steps); lower ambient light tolerance
+  type_2d_or_3d: 2D
+  ranging_principle: same as UST-10LX
+  fov_deg: 270
+  angular_resolution_deg: 0.125
+  points_per_scan: 2161
+  scan_rate_hz:
+    min: 40
+    default: 40
+    max: 40
+  sample_rate_hz: null
+  range_min_m: 0.06
+  range_max_m: 10
+  range_condition: 10 m white Kent sheet; 4 m at 10 % diffuse; max detection distance 30 m
+  accuracy_raw: +-40 mm (white Kent sheet, factory conditions)
+  repeatability_raw: sigma < 30 mm (spec C-42-04213, 2016-06-30)
+  accuracy_mm: 40
+  wavelength_nm: 905
+  laser_class: Class 1 (IEC60825-1:2007)
+  ambient_light_limit_lux: 15000
+  weight_g: 130
+  weight_note: excluding cable
+  size_mm:
+  - 50
+  - 50
+  - 70
+  supply_voltage_v:
+    min: 10
+    typ: 12 / 24
+    max: 30
+  supply_current_ma:
+    value: 150
+    condition: 150 mA or less at DC24V; 450 mA at start-up
+  interface: Ethernet 100BASE-TX
+  rotating_sequential_scan: true
+  rotation_direction: null
+  ip_rating: IP65
+  operating_temp_c:
+  - -10
+  - 50
+  source:
+  - https://www.hokuyo-aut.jp/search/single.php?serial=167
+  - https://sousarbarb.github.io/inesctec_mrdt_hangfa_discovery_q2/assets/sensors/lidar2d/hokuyo_ust-10lx/hokuyo_ust-10lx-h01_datasheet.pdf
+  doc:
+  - Hokuyo product page spec table (retrieved 2026-11-29)
+  - Specification UST-10LX-H01, drawing C-42-04213, dated 2016-06-30 (mirror at INESC TEC project site)
+  notes: Scan rate in the spec is '25 ms (motor speed 2400 rpm)'.
+  unverified:
+  - rotation_direction
+  - sample_rate_hz
+  - angular_accuracy_deg
+- model: RPLIDAR A1M8
+  manufacturer: SLAMTEC
+  variant_note: A1M8 product page lists R5 variant 12 m; older R4-and-below variants 6 m (Farnell A1 doc). Official datasheet
+    A1M8 v3.0 (bucket-download) returned 403, so values are from the slamtec.com A1 spec page (manufacturer product page).
+  type_2d_or_3d: 2D
+  ranging_principle: triangulation (laser triangulation measurement system, per Farnell/Slamtec A1 doc)
+  fov_deg: 360
+  angular_resolution_deg: '<=1 (product page: ''Angular Resolution <=1deg'')'
+  points_per_scan:
+  - condition: 5.5 Hz typical
+    value: 1450
+    note: 'Farnell A1 doc: scanning frequency reached 5.5 Hz when sampling 1450 points each round'
+  scan_rate_hz:
+    min: 2
+    default: 5.5
+    max: 10
+  sample_rate_hz: 8000
+  range_min_m: 0.15
+  range_max_m: 12
+  range_condition: 'product page ''Measuring Range 0.15m - 12m''; Farnell doc: 12 m for A1M8 (R5), 6 m for A1M8-R4 and below;
+    reflectivity not stated'
+  range_max_by_reflectivity: null
+  accuracy_raw: 'Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m); 2.5% of the range (5-25m)  [product page rows,
+    verbatim]. Range Resolution: <=1% of the range (<=12m); <=2% of the range (12m-16m) [product page verbatim]. Farnell/Slamtec
+    A1 product-page printout: ''Distance Res. 0.2 cm'' (marketing; ''resolution is 0.2% percent of the actual distance'' at
+    5.5 Hz scan rate).'
+  repeatability_raw: null
+  accuracy_mm: null
+  angular_accuracy_deg: null
+  wavelength_nm: null
+  laser_class: null
+  ambient_light_limit_lux: null
+  weight_g: 170
+  weight_note: product page 'Weight:170g'
+  size_mm:
+  - 96.8
+  - 70.3
+  - 55
+  supply_voltage_v:
+    min: null
+    typ: 5
+    max: null
+  power_w: 0.5
+  supply_current_ma: 100 mA (product page 'System Current 100mA'; 'Power Consumption 0.5W')
+  interface: 'UART Serial (3.3 voltage level); USB via adapter (product page A1 overview: micro USB cable)'
+  rotating_sequential_scan: true
+  rotation_direction: not read (datasheet not accessible; A2-A3/S/C series datasheets state clockwise, left-handed coordinate
+    system)
+  ip_rating: null
+  operating_temp_c:
+    min: 0
+    max: 40
+  source:
+  - http://www.slamtec.com/en/lidar/a1spec
+  - http://www.slamtec.com/en/lidar/a1
+  - https://www.farnell.com/datasheets/3161941.pdf (mirror, product-page printout; table images not readable)
+  doc: slamtec.com A1 spec page (read via WebFetch 2026-11-29); Farnell 3161941.pdf 'RPLIDAR A1' intro (note 'newest Model
+    A1M8 2018/5/15')
+  condition: ranges per product page, no reflectivity stated
+  notes: 'Official A1M8 datasheets (v2.1 cn, v3.0 cn on bucket-download.slamtec.com) were blocked (HTTP 403 / block page).
+    Triangulation: resolution/accuracy degrade with distance (percent-of-range rows above).'
+  unverified:
+  - wavelength_nm
+  - laser_class
+  - ambient_light_limit_lux
+  - repeatability_raw
+  - angular_accuracy_deg
+  - rotation_direction
+  - supply_voltage_v_range
+  - ip_rating
+  - range_max_by_reflectivity
+  - accuracy_mm
+- model: RPLIDAR A2M8
+  manufacturer: SLAMTEC
+  variant_note: 'A2M8 rev 2.6 (8K). Older rev 1.0/2.5 documents are the 4K-sample generation (rev 1.0 covers A2M7/A2M8: 0.15-8
+    m, 4000 Hz).'
+  type_2d_or_3d: 2D
+  ranging_principle: triangulation (laser triangulation measurement system)
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 10
+    resolution_deg: 0.45
+    note: 'rev 2.6 introduction text: ''typical scanning frequency 10hz (600rpm), resolution will be 0.45 deg'''
+  points_per_scan:
+  - condition: typical, 10 Hz
+    value: 800
+    note: 'rev 2.6 table comment: typical value measured when RPLIDAR takes 800 samples per scan'
+  scan_rate_hz:
+    min: 5
+    default: 10
+    max: 15
+  sample_rate_hz: 8000
+  range_min_m: 0.2
+  range_max_m: 12
+  range_condition: 'rev 2.6: ''Based on white objects with 70% reflectivity'''
+  range_max_by_reflectivity:
+  - reflectivity: white, 70%
+    max_m: 12
+  accuracy_raw: 'rev 2.6 Fig 2-1: Distance Resolution: typ <0.5 mm (<1.5 meters), <1% of the distance (all distance range*);
+    Angular Resolution: min 0.45, typ 0.9, max 1.35 deg (10Hz scan rate); Sample Duration 0.125 ms; Scan Field Flatness -1.5
+    to 1.5 deg; Note: the triangulation range system resolution changes along with distance. Product page (A2M8/A2M12, not
+    labelled by model): Range Resolution <=1% of the range (<=12m), <=2% of the range (12m-16m); Accuracy 1% of the range
+    (<=3 m), 2% (3-5 m), 2.5% (5-25m).'
+  repeatability_raw: null
+  accuracy_mm: null
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 775
+    typ: 785
+    max: 795
+  laser_class: FDA Class I (rev 2.6); laser power 3 mW typ / 5 mW max peak; pulse length 60/87/90 us
+  ambient_light_limit_lux: null
+  weight_g: 190
+  weight_note: datasheet typical (min/max TBD); product page 190 g
+  size_mm:
+  - null
+  - 76
+  - 41
+  size_note: 'product page: Height 41 mm, Width 76 mm only (length not given)'
+  supply_voltage_v:
+    min: 4.9
+    typ: 5
+    max: 5.2
+  power_w: 2.25-3 (product page)
+  supply_current_ma: '5V power off: 200 typ/220 max; power on: 450 typ/600 max; startup 1500 max; inrush 2500 max (rev 2.6)'
+  interface: TTL UART 3.3V; 115200 bps (product page; datasheet rev 2.6 figure not text-readable); motor via MOTOCTL PWM 25
+    kHz (typ 60% duty at 10 Hz)
+  rotating_sequential_scan: true
+  rotation_direction: clockwise; left-hand coordinate system, x axis dead ahead, origin at rotating center, angle increases
+    clockwise, theta in [0,360)
+  ip_rating: null
+  operating_temp_c:
+    min: 0
+    typ: 20
+    max: 40
+  source:
+  - https://www.generationrobots.com/media/ld208_slamtec_rplidar_datasheet_a2m8_en.pdf (mirror)
+  - http://www.slamtec.com/en/lidar/a2spec
+  - https://www.farnell.com/datasheets/3178291.pdf (mirror, rev 2.5)
+  - sparkfun mirror rev 1.0 (local)
+  doc: 'RPLIDAR A2 Introduction and Datasheet, Model A2M8, 2021-04-02 rev.2.6 (mirror generationrobots; local RPLIDAR-A2M8_v2.6_en_mirror-generationrobots.pdf;
+    tables read as images); older: rev 2.5 2019-10-25 (Farnell), rev 1.0 2017-05-15 (sparkfun)'
+  condition: scan rate 10 Hz; 70% reflectivity white target
+  notes: 'Rev 2.6 table lists typ angular resolution 0.9 deg at 10 Hz but intro says 0.45 deg: internal inconsistency kept
+    verbatim; 0.45 deg = 8000/10Hz/800 pts. Sample-rate/scan-rate/res combos: min 2000 Hz, typ 8000, max 8010 Hz. Rev 1.0
+    (A2M7/A2M8): 0.15-8 m, 4000 Hz typ, 0.9 deg. Product page: size 41 x 76 mm shared with A2M12; 0-40 C.'
+  unverified:
+  - ambient_light_limit_lux
+  - repeatability_raw
+  - accuracy_mm
+  - angular_accuracy_deg
+  - ip_rating
+  - size_mm_length
+- model: RPLIDAR A2M12
+  manufacturer: SLAMTEC
+  variant_note: A2M12 (16K), 'Enhanced Mode' only
+  type_2d_or_3d: 2D
+  ranging_principle: triangulation (laser triangulation ranging principle)
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 10
+    resolution_deg: 0.225
+    note: with 10 Hz scan, 16 kHz sample rate (1600 pts/rev, derived)
+  points_per_scan:
+  - condition: 10 Hz, 16 kHz
+    value: 1600
+    note: derived 16000/10; datasheet states only 0.225 deg
+  scan_rate_hz:
+    min: 5
+    default: 10
+    max: 15
+  sample_rate_hz: 16000
+  range_min_m: 0.2
+  range_max_m: 12
+  range_condition: White object 12 m; Black object 10 m (datasheet Fig 2-1, Enhanced Mode)
+  range_max_by_reflectivity:
+  - reflectivity: white object
+    max_m: 12
+  - reflectivity: black object
+    max_m: 10
+  accuracy_raw: 'datasheet: ''the triangulation range system resolution changes along with distance''; no numeric table. Scan
+    Field Flatness +-1.5. Product page (A2 series, not labelled by model): Range Resolution <=1% of the range (<=12m), <=2%
+    (12m-16m); Accuracy 1% of the range (<=3 m), 2% (3-5 m), 2.5% (5-25m).'
+  repeatability_raw: null
+  accuracy_mm: null
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 775
+    typ: 785
+    max: 795
+  laser_class: IEC-60825 Class 1; laser power 10 mW typ / 12 mW max peak; pulse 60/87/90 us
+  ambient_light_limit_lux: null
+  weight_g: 190
+  weight_note: datasheet typical (min/max TBD)
+  size_mm:
+  - null
+  - 76
+  - 41
+  size_note: product page height 41, width 76; mechanical drawing not text-readable
+  supply_voltage_v:
+    min: 4.9
+    typ: 5
+    max: 5.2
+  power_w: 2.25-3 (product page)
+  supply_current_ma: 5V power off 200 typ/220 max; power on 450 typ/600 max; startup 1500 max; inrush 2500 max
+  interface: TTL UART 3.3V, 256000 bps, 8N1; MOTOCTL PWM 25 kHz, typ 60% duty at 10 Hz
+  rotating_sequential_scan: true
+  rotation_direction: clockwise; left-hand coordinate system, x dead ahead, origin at rotating center, angle increases clockwise,
+    theta [0,360)
+  ip_rating: null
+  operating_temp_c:
+    min: 0
+    typ: 20
+    max: 40
+  source:
+  - https://cdn.robotshop.com/media/r/rpk/rb-rpk-22/pdf/rplidar-a2m12-360-laser-range-scanner-datasheet.pdf (mirror)
+  - http://www.slamtec.com/en/lidar/a2spec
+  doc: RPLIDAR A2 Introduction and Datasheet, Model A2M12, 2022-04-08 rev.1.0 (mirror robotshop; local RPLIDAR-A2M12_v1.0_en_mirror-robotshop.pdf)
+  condition: Enhanced mode, 10 Hz
+  notes: Only revision (initial) is 1.0. Same 5-15 Hz range as A2M8.
+  unverified:
+  - ambient_light_limit_lux
+  - repeatability_raw
+  - accuracy_mm
+  - angular_accuracy_deg
+  - ip_rating
+  - size_mm_length
+  - numeric_resolution_table
+- model: RPLIDAR A3M1
+  manufacturer: SLAMTEC
+  variant_note: 'two modes: Enhanced and Outdoor'
+  type_2d_or_3d: 2D
+  ranging_principle: triangulation (not explicitly named in text; 'triangulation range system resolution changes along with
+    distance'; 785 nm laser, same optics family as A2)
+  fov_deg: 360
+  angular_resolution_deg:
+  - condition: Enhanced mode, 16 kHz
+    resolution_deg: 0.225
+  - condition: Outdoor mode, 16 kHz or 10 kHz
+    resolution_deg: 0.225 or 0.36
+  points_per_scan: null
+  scan_rate_hz:
+    min: 5
+    default: 10
+    max: 20
+  sample_rate_hz: Enhanced 16000; Outdoor 16000 or 10000
+  range_min_m: null
+  range_max_m: 25
+  range_condition: 'Enhanced mode: white 25 m, black 10 m; Outdoor mode: white 25 m, black 8 m (datasheet Fig 2-1)'
+  range_max_by_reflectivity:
+  - mode: enhanced
+    reflectivity: white
+    max_m: 25
+  - mode: enhanced
+    reflectivity: black
+    max_m: 10
+  - mode: outdoor
+    reflectivity: white
+    max_m: 25
+  - mode: outdoor
+    reflectivity: black
+    max_m: 8
+  accuracy_raw: 'datasheet: ''the triangulation range system resolution changes along with distance''; no numeric table. Product
+    page (A3, slamtec.com/en/lidar/a3spec): Range Resolution <=1% of the range (<=12m), <=2% (12m-25m); Accuracy 1% of the
+    range (<=3 m), 2% (3-5 m), 2.5% (5-25m); Min operating range 0.2 m.'
+  repeatability_raw: null
+  accuracy_mm: null
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 775
+    typ: 785
+    max: 795
+  laser_class: IEC-60825 Class 1; 10 mW typ/12 mW max peak; pulse 60/87/90 us
+  ambient_light_limit_lux: null
+  weight_g: 190
+  weight_note: datasheet typical
+  size_mm:
+  - null
+  - 76
+  - 41
+  size_note: product page Height 41, Width 76
+  supply_voltage_v:
+    min: 4.9
+    typ: 5
+    max: 5.5
+  power_w: 2.25-3 (product page)
+  supply_current_ma: 5V power off 200 typ/220 max; on 450 typ/600 max; startup 1200 typ/1500 max
+  interface: TTL UART 3.3V, 256000 bps; MOTOCTL PWM
+  rotating_sequential_scan: true
+  rotation_direction: clockwise; left-hand coordinate system, x dead ahead, angle increases clockwise
+  ip_rating: null
+  operating_temp_c:
+    min: 0
+    typ: 20
+    max: 45
+  source:
+  - https://storage.mtender.gov.md/get/03b3f9bc-513c-49a8-9a58-fbd1faf44999-1560931127164 (mirror)
+  - http://www.slamtec.com/en/lidar/a3spec
+  doc: RPLIDAR A3 Introduction and Datasheet, Model A3M1, 2018-01-24 rev.1.0 (mirror mtender.gov.md; local RPLIDAR-A3M1_v1.0_en_mirror-mtender.pdf)
+  condition: mode-dependent
+  notes: 'Conflict: datasheet Fig 2-1 says typical scan rate 15 Hz (5-20); datasheet intro text and product page say typical
+    10 Hz (product page: 5-15 Hz; intro: 5-20 Hz). Product page temperature 0-40 C vs datasheet 0-45 C (datasheet kept as
+    source doc; product page is newer web value: min 0, max 40). Product page sample rate Outdoor 10000/s, Enhanced 16000/s.
+    Official Chinese v1.0 PDF on bucket-download not readable (403).'
+  unverified:
+  - range_min_m_in_datasheet
+  - ambient_light_limit_lux
+  - repeatability_raw
+  - accuracy_mm
+  - angular_accuracy_deg
+  - ip_rating
+  - size_mm_length
+  - points_per_scan
+- model: RPLIDAR S1
+  manufacturer: SLAMTEC
+  variant_note: 'S1M1-R2 family (datasheet ''Model: S1'')'
+  type_2d_or_3d: 2D
+  ranging_principle: ToF (laser flight-of-time)
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 10
+    resolution_deg: 0.391
+    note: typical
+  - scan_rate_hz: 8-15
+    resolution_deg: 0.313-0.587
+    note: depends on scan rate; sample rate fixed 9.2 kHz
+  points_per_scan:
+  - condition: 10 Hz, 9.2 kHz
+    value: 920
+    note: derived 9200/10 (=360/0.391)
+  scan_rate_hz:
+    min: 8
+    default: 10
+    max: 15
+  sample_rate_hz: 9200
+  range_min_m: 0.001
+  range_min_note: datasheet Blind Range value printed '0.1cm' (sic, likely typo)
+  range_max_m: 40
+  range_condition: 'White object 40 m; black object 10 m; accuracy note: full range under white diffuse surface'
+  range_max_by_reflectivity:
+  - reflectivity: white object
+    max_m: 40
+  - reflectivity: black object
+    max_m: 10
+  accuracy_raw: 'Accuracy +-5cm (note: accuracy of the full range under white diffuse surface); Resolution 3cm'
+  repeatability_raw: null
+  accuracy_mm: 50
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 895
+    typ: 905
+    max: 915
+  laser_class: IEC-60825 Class 1; peak 28 W; pulse 10 ns
+  ambient_light_limit_lux: null
+  weight_g: 105
+  weight_note: typ (min/max TBD)
+  size_mm: null
+  supply_voltage_v:
+    min: 4.8
+    typ: 5
+    max: 5.5
+  power_w: null
+  supply_current_ma: '5V power on: 350 typ / 500 max; power off 40 typ/50 max; start 1400 typ/1500 max; ripple 20 typ/50 max
+    mV'
+  interface: TTL UART 3.3V, 256000 bps
+  rotating_sequential_scan: true
+  rotation_direction: clockwise; left-hand coordinate system, x dead ahead, origin at rotating center, angle increases clockwise
+    [0,360)
+  ip_rating: null
+  operating_temp_c:
+    min: -10
+    typ: 25
+    max: 50
+  source:
+  - https://cdn.sparkfun.com/assets/c/3/5/8/8/LD601_SLAMTEC_rplidar_datasheet_S1_v1.3_en.pdf (mirror)
+  doc: RPLIDAR S1 Introduction and Datasheet, 2019-5-29 rev.1.3 (mirror sparkfun; local RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf)
+  condition: white diffuse target for accuracy
+  notes: Intro text says works in direct sunlight but no lux number. Size only in drawing (not text).
+  unverified:
+  - size_mm
+  - ambient_light_limit_lux
+  - repeatability_raw
+  - ip_rating
+  - power_w
+- model: RPLIDAR S2 (S2M1-R2)
+  manufacturer: SLAMTEC
+  variant_note: S2M1-R2 datasheet rev 2.3. Product page lists S2L 18 m, S2 30 m, S2P 50 m, S2E 30 m.
+  type_2d_or_3d: 2D
+  ranging_principle: ToF (laser flight-of-time, DTOF)
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 10
+    resolution_deg: 0.1125
+    note: rev 2.3 ('Update angular resolution'); rev 2.0 per search-snippet said 0.12
+  points_per_scan:
+  - condition: 10 Hz, 32 kHz
+    value: 3200
+    note: derived 32000/10
+  scan_rate_hz:
+    min: null
+    default: 10
+    max: null
+  sample_rate_hz: 32000
+  range_min_m: 0.05
+  range_max_m: 30
+  range_condition: White object 0.05-30 m under 90% reflection; black object 0.05-10 m under 10% reflection
+  range_max_by_reflectivity:
+  - reflectivity: 90%
+    max_m: 30
+  - reflectivity: 10%
+    max_m: 10
+  accuracy_raw: Accuracy +-30mm*; Resolution 13mm* (*typical value under 90% reflection; actual depends on environment). Scan
+    field flatness 0-1.5 deg (product page +-1.5).
+  repeatability_raw: null
+  accuracy_mm: 30
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 895
+    typ: 905
+    max: 915
+  laser_class: IEC-60825 Class 1; 25 W peak; pulse 5 ns
+  ambient_light_limit_lux: null
+  weight_g: 185
+  weight_note: datasheet rev 2.3 typ; slamtec.com product page 190 g
+  size_mm:
+  - 77
+  - 77
+  - 38.85
+  supply_voltage_v:
+    min: 4.9
+    typ: 5
+    max: 5.2
+  power_w: '> 2 (product page); 5V/12V system voltage listed for the S2 family'
+  supply_current_ma: '5V, 10 Hz: 500 typ/600 max; start 1500 typ; ripple 150 mV max'
+  interface: TTL UART 3.3V, 1 Mbaud 8N1
+  rotating_sequential_scan: true
+  rotation_direction: clockwise; left-hand coordinate system, x dead ahead, angle increases clockwise
+  ip_rating: IP65 (product page)
+  operating_temp_c:
+    min: -10
+    typ: 25
+    max: 50
+  source:
+  - https://gargantua.ai/wp-content/uploads/2025/01/SLAMTEC_rplidar_datasheet_S2M1_v2.3_en.pdf (mirror)
+  - http://www.slamtec.com/en/s2/spec
+  doc: 'RPLIDAR S2 Introduction and Datasheet, Model S2M1-R2, 2024-05-17 rev.2.3 (mirror gargantua.ai; local RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf);
+    history: v2.0 2023-05-04, 2.1 2024-03-12, 2.2 2024-04-12'
+  condition: 90% reflection for accuracy
+  notes: Official v2.0 PDF on bucket-download blocked. Product page weight 190 g vs datasheet 185 g.
+  unverified:
+  - scan_rate_hz_min_max
+  - ambient_light_limit_lux
+  - repeatability_raw
+  - angular_accuracy_deg
+- model: RPLIDAR S3 (S3M1-R2)
+  manufacturer: SLAMTEC
+  variant_note: S3M1-R2
+  type_2d_or_3d: 2D
+  ranging_principle: ToF (laser flight-of-time)
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 10
+    resolution_deg: 0.1125
+    note: typical
+  - scan_rate_hz: 10-20
+    resolution_deg: 0.1125-0.225
+  points_per_scan:
+  - condition: 10 Hz, 32 kHz
+    value: 3200
+    note: derived
+  scan_rate_hz:
+    min: 10
+    default: 10
+    max: 20
+  sample_rate_hz: 32000
+  range_min_m: 0.05
+  range_max_m: 40
+  range_condition: 0.05-40 m under 70% reflection; 0.05-15 m under 10%; 0.05-5 m under 2%
+  range_max_by_reflectivity:
+  - reflectivity: 70%
+    max_m: 40
+  - reflectivity: 10%
+    max_m: 15
+  - reflectivity: 2%
+    max_m: 5
+  accuracy_raw: Accuracy +-30mm (tested at 25 C, target reflection 10-90%; outside that, accuracy may decrease slightly);
+    Resolution 10mm; Scan field flatness 0-1.5 deg
+  repeatability_raw: null
+  accuracy_mm: 30
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 895
+    typ: 905
+    max: 915
+  laser_class: IEC-60825 Class 1; 25 W peak; pulse 5 ns
+  ambient_light_limit_lux: 80000
+  ambient_light_note: '>=80Klux daylight resistance'
+  weight_g: 115
+  size_mm:
+  - 55.6
+  - 55.6
+  - 41.3
+  supply_voltage_v:
+    min: 4.9
+    typ: 5
+    max: 5.2
+  power_w: null
+  supply_current_ma: '5V, 10 Hz: 450 typ/550 max; start 1200 typ; ripple 150 mV max'
+  interface: TTL UART 3.3V, 1 Mbaud 8N1
+  rotating_sequential_scan: true
+  rotation_direction: clockwise; left-hand coordinate system, x dead ahead, angle increases clockwise
+  ip_rating: null
+  operating_temp_c:
+    min: -10
+    typ: 25
+    max: 50
+  source:
+  - https://openzeka.com/wp-content/uploads/2023/10/SLAMTEC_rplidar_datasheet_S3_v1.0_en.pdf (mirror)
+  - http://www.slamtec.com/en/s3/spec
+  doc: RPLIDAR S3 Introduction and Datasheet, Model S3M1-R2, 2023-07-26 rev.1.0 (mirror openzeka; local RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf);
+    size from product page
+  condition: 70% reflection for max range
+  notes: 32K mode needs DenseBoost protocol; compatibility mode with older protocols limits range.
+  unverified:
+  - ip_rating
+  - repeatability_raw
+  - angular_accuracy_deg
+  - power_w
+- model: RPLIDAR C1 (C1M1)
+  manufacturer: SLAMTEC
+  variant_note: C1M1; 'Fusion Technology'
+  type_2d_or_3d: 2D
+  ranging_principle: ToF (laser flight-of-time)
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 10
+    resolution_deg: 0.72
+    note: typical
+  points_per_scan:
+  - condition: 10 Hz, 5 kHz
+    value: 500
+    note: derived 5000/10 (=360/0.72)
+  scan_rate_hz:
+    min: 8
+    default: 10
+    max: 12
+  sample_rate_hz: 5000
+  range_min_m: 0.05
+  range_max_m: 12
+  range_condition: White 0.05-12 m (70% reflection); black 0.05-6 m (10% reflection)
+  range_max_by_reflectivity:
+  - reflectivity: 70%
+    max_m: 12
+  - reflectivity: 10%
+    max_m: 6
+  accuracy_raw: Accuracy +-30mm (25 C, target reflection 10-90%); Resolution 15mm; scan field flatness 0-1.5 deg
+  repeatability_raw: null
+  accuracy_mm: 30
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 895
+    typ: 905
+    max: 915
+  laser_class: IEC-60825 Class 1; 20 W peak; pulse 1.4 ns
+  ambient_light_limit_lux: 40000
+  weight_g: 110
+  size_mm:
+  - 55.6
+  - 55.6
+  - 41.3
+  supply_voltage_v:
+    min: 4.8
+    typ: 5
+    max: 5.2
+  power_w: null
+  supply_current_ma: '5V, 10 Hz: 230 typ/260 max; start 800 typ; ripple 150 mV max'
+  interface: TTL UART 3.3V, 460800 bps
+  rotating_sequential_scan: true
+  rotation_direction: clockwise; left-hand coordinate system, x dead ahead, angle increases clockwise
+  ip_rating: IP54
+  operating_temp_c:
+    min: -10
+    typ: 25
+    max: 40
+  switch_on_temp_c_min: 0
+  source:
+  - https://cdn.shopify.com/s/files/1/0058/3145/8904/files/SLAMTEC_rplidar_datasheet_C1_v1.1_en.pdf (mirror)
+  - https://files.waveshare.com/wiki/RPLIDAR-C1/SLAMTEC_rplidar_datasheet_C1_v1.0_en.pdf (mirror)
+  - http://www.slamtec.com/en/c1/spec
+  doc: RPLIDAR C1 datasheet, Model C1M1, rev 1.1 2024-03-12 (v1.0 2023-10-13; v1.1 adds switch-on temperature); local RPLIDAR-C1_v1.1_en_mirror-shopify.pdf
+  condition: 70% reflection for max range
+  notes: Product page size 55.6x55.6x41.3 mm, weight 110 g, matches datasheet.
+  unverified:
+  - repeatability_raw
+  - angular_accuracy_deg
+  - power_w
+- model: YDLIDAR X4
+  manufacturer: YDLIDAR (Shenzhen EAI Technology)
+  variant_note: DOC#01.13.000000 Data sheet V2.0 (2021-07-22). Older V1.0 copy (Copyright 2015-2017 EAI Team, elecrow mirror)
+    differs in some values, see notes
+  type_2d_or_3d: 2D
+  ranging_principle: triangulation
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 6
+    resolution_deg: 0.43
+  - scan_rate_hz: 7
+    resolution_deg: 0.5
+  - scan_rate_hz: 12
+    resolution_deg: 0.86
+  points_per_scan: null
+  scan_rate_hz:
+    min: 6
+    default: null
+    max: 12
+  sample_rate_hz: 5000
+  range_min_m: 0.12
+  range_max_m: 10
+  range_condition: Indoor environment, 80% reflectivity; datasheet states '>10 m' as max, factory values
+  range_max_by_reflectivity: null
+  accuracy_raw: Systematic error 2 cm typ (range <=1 m); Statistical error 3.5% typ (1 m < range <= 6 m)
+  repeatability_raw: null
+  accuracy_mm: 20
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 775
+    typ: 793
+    max: 800
+  laser_class: FDA Class I
+  ambient_light_limit_lux: 2000
+  ambient_light_note: Lighting environment 0 / 550 typ / 2000 max Lux, 'for reference only' (V2.0). V1.0 same
+  weight_g: 180
+  weight_note: N.W. (V2.0 and V1.0)
+  size_mm: null
+  supply_voltage_v:
+    min: 4.8
+    typ: 5
+    max: 5.2
+  power_w: null
+  supply_current_ma:
+    startup_peak_min: 1000
+    working_typ: 350
+    working_max: 500
+    condition: V2.0, motor 7 Hz
+  interface: UART 3.3 V, 128000 bps (V2.0), PH2.0-8P female connector
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: mechanical rotation of the whole ranging core; points of one scan are taken sequentially
+    (ranging 5000/s), motion distortion within a scan
+  rotation_direction: angle positive clockwise; zero angle directly in front of the motor, individual deviation +/-3 deg
+  ip_rating: null
+  operating_temp_c:
+    min: 0
+    typ: 20
+    max: 40
+  source:
+  - https://download.kamami.pl/p1178202-YDLIDAR%20X4%20Data%20sheet%20V2.0.pdf
+  - https://www.elecrow.com/download/X4_Lidar_Datasheet.pdf
+  doc: YDLIDAR X4 DATA SHEET DOC#01.13.000000 V2.0 2021-07-22 (kamami mirror); older Copyright 2015-2017 EAI Team datasheet
+    (elecrow mirror)
+  condition: factory FQC values; angular resolution depends on motor frequency
+  notes: 'ranging_principle stated in V2.0 section 1: ''Based on the principle of Triangulation''. Conflict V2.0 vs V1.0:
+    V1.0 gives angle resolution 0.48/0.50/0.52 deg at 7 Hz, starting current 400-480 mA, working current 330-350-380 mA, sleep
+    current 280-340 mA; V2.0 (newest) used here. V2.0 supply table has no ripple row. Motor 6-12 Hz is speed range; ''suggested
+    speed 6~12 Hz''. No default speed stated (7 Hz typical column used in angle-resolution row). Service life 1500 h (V1.0).'
+  unverified:
+  - points_per_scan
+  - scan_rate_hz.default
+  - size_mm
+  - ip_rating
+  - repeatability_raw
+  - angular_accuracy_deg
+  - power_w
+- model: YDLIDAR X4 Pro
+  manufacturer: YDLIDAR (Shenzhen EAI Technology)
+  variant_note: DOC#01.13.001700 Data sheet V1.1 (2024-01-24); brushed motor, service life 1500 h
+  type_2d_or_3d: 2D
+  ranging_principle: triangulation
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 6
+    resolution_deg: 0.43
+  - scan_rate_hz: 7
+    resolution_deg: 0.5
+  - scan_rate_hz: 12
+    resolution_deg: 0.86
+  points_per_scan: null
+  scan_rate_hz:
+    min: 6
+    default: null
+    max: 12
+  sample_rate_hz: 5000
+  range_min_m: 0.12
+  range_max_m: 10
+  range_condition: Indoor environment with 80% reflectivity (factory FQC value)
+  range_max_by_reflectivity: null
+  accuracy_raw: Absolute error 2 cm typ (distance <=1 m); Relative error 3.5% typ (1 m < distance <= 6 m)
+  repeatability_raw: null
+  accuracy_mm: 20
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 775
+    typ: 793
+    max: 800
+  laser_power_mw:
+    typ: 3
+    max: 5
+    note: average power value
+  laser_class: FDA Class I IEC60825-1
+  ambient_light_limit_lux: 40000
+  ambient_light_note: Lighting environment 0 / 2000 typ / 40000 max Lux, reference only
+  weight_g: 178
+  weight_note: N.W.
+  size_mm: null
+  supply_voltage_v:
+    min: 4.8
+    typ: 5
+    max: 5.2
+  power_w: null
+  supply_current_ma:
+    starting_typ: 800
+    starting_max: 1000
+    working_typ: 330
+    working_max: 380
+  interface: UART 3.3 V, 128000 bps, PH2.0-8P receptacle
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: mechanical rotation, sequential points, motion distortion within a scan
+  rotation_direction: 'angle positive clockwise, zero angle directly in front of the lidar (polar figure; text: ''specified
+    angle is clockwise as positive, zero angle located directly in front of'')'
+  ip_rating: null
+  operating_temp_c:
+    min: 0
+    typ: 20
+    max: 40
+  source:
+  - https://akizukidenshi.com/goodsaffix/YDLIDAR%20X4PRO%20Datasheet%20V1.1(240124).pdf
+  doc: YDLIDAR X4PRO DATA SHEET DOC#01.13.001700 V1.1 2024-01-24 (akizuki mirror)
+  condition: factory FQC values
+  notes: 'Triangulation stated in section 1. Tilt angle 0.25/1/1.75 deg. Not stated: dimensions in text (figure only).'
+  unverified:
+  - points_per_scan
+  - scan_rate_hz.default
+  - size_mm
+  - ip_rating
+  - repeatability_raw
+  - angular_accuracy_deg
+  - power_w
+- model: YDLIDAR G4
+  manufacturer: YDLIDAR (Shenzhen Yuedeng / EAI)
+  variant_note: Datasheet doc code 01.13.000008, V1.0 2017-12-06 (Copyright 2015-2017 YDLIDAR Team); rotating core with optomagnetic
+    power/data link
+  type_2d_or_3d: 2D
+  ranging_principle: triangulation
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 7
+    resolution_deg: 0.28
+    min_deg: 0.26
+    max_deg: 0.3
+  points_per_scan: null
+  scan_rate_hz:
+    min: 5
+    default: 7
+    max: 12
+  sample_rate_hz: 9000
+  sample_rate_hz_range:
+    min: 4000
+    typ: 9000
+    max: 9000
+  range_min_m: 0.1
+  range_max_m: 16
+  range_condition: 'min range depends on ranging frequency: 0.10 m @4 kHz, 0.22 m @8 kHz, 0.26 m @9 kHz; max 16 m (reflectivity
+    not stated in this document)'
+  range_max_by_reflectivity: null
+  accuracy_raw: Distance resolution <0.5 mm (range <2 m); <1% of actual distance (range >2 m)
+  repeatability_raw: null
+  accuracy_mm: null
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 775
+    typ: 785
+    max: 795
+  laser_power_mw:
+    typ: 3
+    max: 5
+    note: peak power
+  laser_class: FDA Class I
+  ambient_light_limit_lux: 2000
+  ambient_light_note: Light environment 0 / 550 typ / 2000 max Lux, for reference only
+  weight_g: 214
+  weight_note: net weight
+  size_mm: null
+  supply_voltage_v:
+    min: 4.8
+    typ: 5.0
+    max: 5.2
+  power_w: null
+  supply_current_ma:
+    start_typ: 500
+    start_max: 550
+    working_min: 400
+    working_typ: 450
+    working_max: 480
+    sleep: <50
+  interface: UART 3.3 V TTL 230400 bps (PH2.0-5P) and USB Type-C
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: rotating core, sequential sampling at 9000/s, motion distortion within a scan
+  rotation_direction: angle clockwise; zero position in the direction of the outlet of the PH2.0-5P interface cable
+  ip_rating: null
+  operating_temp_c:
+    min: 0
+    typ: 20
+    max: 40
+  source:
+  - https://www.generationrobots.com/media/YDLIDAR-G4.pdf
+  doc: YDLIDAR G4 Datasheet 01.13.000008 V1.0 2017-12-06 (generationrobots mirror)
+  condition: angular resolution at 7 Hz; min range vs ranging frequency
+  notes: Triangulation stated in 'Product introduction'. Search-result summary of a Chinese datasheet claimed 0.12-16 m @80%
+    reflectivity and 0-50 C; NOT verified here (that document not read). Angular resolution at other scan rates not tabulated
+    (only 7 Hz row).
+  unverified:
+  - points_per_scan
+  - size_mm
+  - ip_rating
+  - repeatability_raw
+  - accuracy_mm
+  - angular_accuracy_deg
+  - range_max_by_reflectivity
+  - power_w
+- model: YDLIDAR TG15
+  manufacturer: YDLIDAR (Shenzhen EAI Technology)
+  variant_note: DOC#01.13.005200, datasheet revisions up to V1.3 (2021-07-08); body still labelled TG5 in figure captions
+  type_2d_or_3d: 2D
+  ranging_principle: ToF
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 5
+    resolution_deg: 0.09
+  - scan_rate_hz: 7
+    resolution_deg: 0.13
+  - scan_rate_hz: 12
+    resolution_deg: 0.22
+  points_per_scan: null
+  scan_rate_hz:
+    min: 5
+    default: 7
+    max: 12
+  sample_rate_hz: 20000
+  range_min_m: 0.05
+  range_max_m: 15
+  range_condition: 80% reflectivity (factory FQC value)
+  range_max_by_reflectivity: null
+  accuracy_raw: 'Range accuracy mean error: 50-5000 mm <=+/-60 mm; 5000-15000 mm <=+/-40 mm'
+  repeatability_raw: null
+  accuracy_mm:
+    50-5000mm: 60
+    5000-15000mm: 40
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 895
+    typ: 905
+    max: 915
+  laser_power_mw:
+    typ: 1.5
+    note: average power
+  laser_class: FDA Class I
+  ambient_light_limit_lux: 100000
+  ambient_light_note: Lighting environment 0 / 70000 typ / 100000 max Lux, reference only; transceiver must not face the sun
+    directly
+  weight_g: 140
+  weight_note: N.W.
+  size_mm: null
+  supply_voltage_v:
+    min: 4.8
+    typ: 5.0
+    max: 5.2
+  power_w: null
+  supply_current_ma:
+    startup_typ: 840
+    startup_max: 1000
+    working_typ: 340
+    working_max: 480
+    sleep_max: 50
+  interface: UART 3.3 V 512000 bps, PH2.0-5P; Type-C USB (data+power), Micro USB (power only)
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: mechanical rotation, motion distortion within a scan
+  rotation_direction: angle positive clockwise (top view); zero angle in direction of the interface cable outlet
+  ip_rating: IP65
+  operating_temp_c:
+    min: 0
+    typ: 25
+    max: 50
+  source:
+  - https://cdn.soselectronic.com/productdata/db/7b/89b9464a/tg15.pdf
+  doc: YDLIDAR TG15 DATA SHEET DOC#01.13.005200 (revision table 1.0 2019-05-26 ... 1.3 2021-07-08), soselectronic mirror
+  condition: angular resolution at ranging frequency 20 kHz; tilt angle 0-1 deg
+  notes: ToF stated in section 1.
+  unverified:
+  - points_per_scan
+  - size_mm
+  - repeatability_raw
+  - angular_accuracy_deg
+  - range_max_by_reflectivity
+  - power_w
+- model: YDLIDAR TG30
+  manufacturer: YDLIDAR
+  variant_note: DOC#01.13.000007 datasheet, Copyright 2015-2019 YDLIDAR (PDF created 2019-12-27, modified 2020-01-16); other
+    distributor copies differ (interface, min range)
+  type_2d_or_3d: 2D
+  ranging_principle: ToF
+  fov_deg: 360
+  angular_resolution_deg:
+  - scan_rate_hz: 5
+    resolution_deg: 0.09
+    note: min/typ/max columns 0.09/0.13/0.22 map to 5/7/12 Hz by analogy with TG15; datasheet itself only states 'ranging
+      frequency=18k'
+  - scan_rate_hz: 7
+    resolution_deg: 0.13
+  - scan_rate_hz: 12
+    resolution_deg: 0.22
+  points_per_scan: null
+  scan_rate_hz:
+    min: 5
+    default: 7
+    max: 12
+  sample_rate_hz: 10000
+  sample_rate_hz_range:
+    min: 4000
+    typ: 10000
+    max: 20000
+  range_min_m: 0.1
+  range_max_m: 30
+  range_condition: 80% reflectivity
+  range_max_by_reflectivity: null
+  accuracy_raw: Ranging resolution +/-4 cm (typical column)
+  repeatability_raw: null
+  accuracy_mm: 40
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 895
+    typ: 905
+    max: 915
+  laser_power_raw: 'typ 75 W, max 85 W peak power (unit as printed: W)'
+  laser_class: FDA Class I
+  ambient_light_limit_lux: 100000
+  ambient_light_note: Lighting environment 0 / 70000 typ / 100000 max Lux, for reference only
+  weight_g: 214
+  weight_note: N.W.
+  size_mm: null
+  supply_voltage_v:
+    min: 4.8
+    typ: 5.0
+    max: 5.2
+  power_w: null
+  supply_current_ma:
+    start_typ: 500
+    start_max: 550
+    working_min: 400
+    working_typ: 450
+    working_max: 480
+    sleep: <50
+  interface: UART 3.3 V 512000 bps; USB Type-C and PH2.0-5P
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: mechanical rotation, motion distortion within a scan
+  rotation_direction: positive direction clockwise; zero angle = direction of PH2.0-5P cable outlet shifted 180 deg clockwise
+    (top view)
+  ip_rating: null
+  operating_temp_c:
+    min: 0
+    typ: 20
+    max: 50
+  source:
+  - https://cdn.robotshop.com/media/y/ydl/rb-ydl-09/pdf/ydlidar-tg30-360-laser-scanner-30-m-datasheet.pdf
+  doc: YDLIDAR TG30 DATASHEET DOC#01.13.000007 (2015-2019) read via WebFetch-saved copy of robotshop-hosted PDF
+  condition: '''ranging frequency=18k'' for angle resolution'
+  notes: ToF stated in OVERVIEW. Document also prints a stray doc code 01.13.000008. 'ranging resolution +/-4 cm' is the only
+    accuracy figure (labelled resolution). Other distributor copies (not read) list 0.05 m min range; not adopted.
+  unverified:
+  - points_per_scan
+  - size_mm
+  - ip_rating
+  - repeatability_raw
+  - angular_accuracy_deg
+  - range_max_by_reflectivity
+  - power_w
+  - angular_resolution_deg mapping to scan rates
+- model: YDLIDAR T-mini Pro
+  manufacturer: YDLIDAR (Shenzhen EAI Technology)
+  variant_note: T-mini Pro (not T-mini Plus). DATA SHEET BETA V0.2.0 (2022-08-31)
+  type_2d_or_3d: 2D
+  ranging_principle: ToF
+  fov_deg: 360
+  angular_resolution_deg: 0.54
+  angular_resolution_note: single min value 0.54 deg, no scan-rate table in datasheet
+  points_per_scan: null
+  scan_rate_hz:
+    min: 6
+    default: 6
+    max: 12
+  sample_rate_hz: 4000
+  range_min_m: 0.02
+  range_max_m: 12
+  range_condition: 80% reflectivity; 4 m at 10% reflectivity
+  range_max_by_reflectivity:
+  - reflectivity_pct: 80
+    range_max_m: 12
+  - reflectivity_pct: 10
+    range_max_m: 4
+  accuracy_raw: Systematic error 20 mm typ (0.05 m < distance <= 12 m)
+  repeatability_raw: null
+  accuracy_mm: 20
+  angular_accuracy_deg: null
+  wavelength_nm:
+    min: 895
+    typ: 905
+    max: 915
+  laser_power_raw: typ 16 W (unit as printed, no peak/avg given)
+  laser_class: FDA Class I
+  ambient_light_limit_lux: 60000
+  ambient_light_note: Lighting environment max 60000 Lux, laser window must not face the sun directly
+  weight_g: 45
+  weight_note: N.W.
+  size_mm: null
+  supply_voltage_v:
+    min: 4.8
+    typ: 5.0
+    max: 5.2
+  power_w: null
+  supply_current_ma:
+    startup_typ: 840
+    startup_max: 1000
+    working_typ: 340
+    working_max: 480
+    sleep_max: 50
+  interface: UART 3.3 V 230400 bps, GH1.25-4P
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: mechanical rotation, motion distortion within a scan
+  rotation_direction: 0-360 deg, clockwise is positive; zero direction per figure, deviation +/-3 deg
+  ip_rating: null
+  ip_note: '''Dustproof and waterproof'' stated in features, no IP code'
+  operating_temp_c:
+    min: -10
+    typ: 25
+    max: 50
+  source:
+  - https://robu.in/wp-content/uploads/2022/11/YDLIDAR-T-mini-Pro-Data-Sheet_V0.2.0-220831.pdf
+  - https://static.generation-robots.com/media/ydlidar-tmini-pro-datasheet.pdf
+  doc: T-MINI PRO DATA SHEET BETA DOC#01.13.005900 V0.2.0 2022-08-31 (robu mirror + generation-robots copy)
+  condition: range at 80% / 10% reflectivity
+  notes: ToF stated in section 1. Tilt angle 0/0.75/1.5 deg. A later file 'T-mini-Pro-DS_230801' was mentioned by a distributor
+    but not read.
+  unverified:
+  - points_per_scan
+  - size_mm
+  - ip_rating
+  - repeatability_raw
+  - angular_accuracy_deg
+  - power_w
+- model: LDROBOT LD06
+  manufacturer: LDROBOT (Shenzhen LDROBOT)
+  variant_note: Datasheet copyright 2019 LDROBOT; copy read is the distributor inno-maker reprint (header 'Super Mini DTOF
+    Principle Lidar')
+  type_2d_or_3d: 2D
+  ranging_principle: ToF (DTOF, single-photon receiver)
+  fov_deg: 360
+  angular_resolution_deg: 1
+  angular_resolution_note: datasheet 'Angular Resolution' typical 1 deg (as printed, scan-rate-independent)
+  points_per_scan: null
+  scan_rate_hz:
+    min: 5
+    default: 10
+    max: 13
+  sample_rate_hz: 4500
+  range_min_m: 0.02
+  range_max_m: 12
+  range_condition: 70% target reflectivity
+  range_max_by_reflectivity: null
+  accuracy_raw: Ranging accuracy typ 30 mm, max 45 mm; measurement resolution 15 mm
+  repeatability_raw: null
+  accuracy_mm:
+    typ: 30
+    max: 45
+  angular_accuracy_deg:
+    max: 2
+    note: '''Angular Error'' max 2 deg'
+  wavelength_nm:
+    min: 895
+    typ: 905
+    max: 915
+  laser_power_raw: 25 mW peak; actual average much lower
+  laser_class: IEC-60825 Class 1 / FDA Class I
+  ambient_light_limit_lux: 30000
+  weight_g: 42
+  weight_note: typical, without cable
+  size_mm:
+  - 38.59
+  - 38.59
+  - 33.3
+  supply_voltage_v:
+    min: 4.5
+    typ: 5
+    max: 5.5
+  power_w: null
+  supply_current_ma:
+    startup_typ: 300
+    working_typ: 180
+  interface: UART 230400 bps one-way, ZH1.5T-4P; PWM motor input (scan rate ~10 Hz at 40% duty)
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: mechanical rotation, motion distortion within a scan
+  rotation_direction: left-handed coordinate system, front of sensor = x axis (zero), angle increases clockwise
+  ip_rating: IPX4
+  operating_temp_c:
+    min: -10
+    typ: 25
+    max: 40
+  source:
+  - https://enacrobotique.github.io/doc/datasheets/LDROBOT_LD06_Datasheet.pdf
+  doc: LD06 Datasheet (LDROBOT, 2019; inno-maker branded reprint) enacrobotique mirror
+  condition: range at 70% target reflectivity; pitch angle 0/0.5/2 deg
+  notes: Mirror is a reseller (inno-maker) reprint of the LDROBOT datasheet; no revision number printed. 4500 Hz sampling
+    at ~10 Hz implies about 450 points/rev (derived, not stated).
+  unverified:
+  - points_per_scan
+- model: LDROBOT LD19
+  manufacturer: LDROBOT (Shenzhen LDROBOT)
+  variant_note: LD19 Data Sheet V1.0 file name (copyright 2019); a V2.5 exists (botland/core-electronics) but could not be
+    downloaded (Cloudflare 403)
+  type_2d_or_3d: 2D
+  ranging_principle: ToF (DTOF)
+  fov_deg: 360
+  angular_resolution_deg: 1
+  angular_resolution_note: datasheet 'Angular Resolution' typical 1 deg
+  points_per_scan: null
+  scan_rate_hz:
+    min: 5
+    default: 10
+    max: 13
+  sample_rate_hz: 4500
+  range_min_m: 0.02
+  range_max_m: 12
+  range_condition: 70% target reflectivity
+  range_max_by_reflectivity: null
+  accuracy_raw: '<=300 mm: no accuracy requirement (trend consistent); >300 mm to <=12000 mm: -45..+45 mm average of 100 measurements
+    (70% diffuse surface); std dev typ 10 mm; resolution 15 mm'
+  repeatability_raw: ranging standard deviation typ 10 mm (>300 mm, <=12000 mm)
+  accuracy_mm: 45
+  angular_accuracy_deg:
+    max: 2
+    note: '''Angular Error'' max 2 deg'
+  wavelength_nm:
+    min: 895
+    typ: 905
+    max: 915
+  laser_power_raw: 25 mW peak; actual average much lower
+  laser_class: IEC-60825 Class 1 / FDA Class I
+  ambient_light_limit_lux: 30000
+  weight_g: 47
+  weight_note: typical, without cable
+  size_mm:
+  - 38.59
+  - 38.59
+  - 33.5
+  supply_voltage_v:
+    min: 4.5
+    typ: 5
+    max: 5.5
+  power_w: null
+  supply_current_ma:
+    startup_typ: 300
+    working_typ: 180
+  interface: UART 230400 bps one-way, ZH1.5T-4P; PWM speed control (internal 10 Hz default if PWM pin unconnected)
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: mechanical rotation, motion distortion within a scan
+  rotation_direction: left-handed coordinate system, front = x axis (zero), angle increases clockwise
+  ip_rating: null
+  operating_temp_c:
+    min: -10
+    typ: 25
+    max: 40
+  source:
+  - https://github.com/mfkiwl/ld19/raw/master/datasheet/LDROBOT_LD19_Datasheet_V1.0.pdf
+  doc: LDROBOT LD19 Data Sheet V1.0, copyright 2019 (github mfkiwl mirror)
+  condition: 70% reflectivity
+  notes: 'Mirror = third-party GitHub repo copy. Conflict check: STL-19P (different model) lists +/-30 mm; not applied.'
+  unverified:
+  - points_per_scan
+  - ip_rating
+  - power_w
+- model: LDROBOT STL-27L
+  manufacturer: LDROBOT
+  variant_note: STL-27L Datasheet V0.3 (2022-10-12); weight shown as TBD
+  type_2d_or_3d: 2D
+  ranging_principle: ToF (DTOF)
+  fov_deg: 360
+  angular_resolution_deg: 0.167
+  angular_resolution_note: typical 0.167 deg @10 Hz
+  points_per_scan: null
+  scan_rate_hz:
+    min: 6
+    default: 10
+    max: 13
+  sample_rate_hz: 21600
+  range_min_m: 0.03
+  range_max_m: 25
+  range_condition: 25 m on white 80% reflectivity; 10 m on black 4% reflectivity
+  range_max_by_reflectivity:
+  - reflectivity_pct: 80
+    range_max_m: 25
+  - reflectivity_pct: 4
+    range_max_m: 10
+  accuracy_raw: +/-15 mm @0.03-2 m (STD 5 mm); +/-20 mm @2-8 m (STD 15 mm); +/-30 mm @>8 m (STD 25 mm)
+  repeatability_raw: STD 5 / 15 / 25 mm by band as above
+  accuracy_mm:
+    0.03-2m: 15
+    2-8m: 20
+    '>8m': 30
+  angular_accuracy_deg:
+    pitch_error: 0.5 to 2
+    yaw_error: -1 to 1
+  wavelength_nm:
+    min: 895
+    typ: 905
+    max: 915
+  laser_class: IEC-60825 Class 1
+  ambient_light_limit_lux: 60000
+  weight_g: null
+  weight_note: datasheet shows TBD
+  size_mm:
+  - 54.0
+  - 46.29
+  - 34.8
+  supply_voltage_v:
+    min: 4.5
+    typ: 5
+    max: 5.5
+  power_w: null
+  supply_current_ma:
+    startup_typ: 540
+    working_typ: 290
+    condition: marked TBD in datasheet
+  interface: UART 921600 bps, ZH1.5T-4P; PWM speed control; multi-echo glass detection
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: mechanical rotation, motion distortion within a scan
+  rotation_direction: left-hand rule coordinate system, front = x axis (0 deg), angle increases clockwise
+  ip_rating: IP5X
+  operating_temp_c:
+    min: -10
+    typ: 25
+    max: 50
+  source:
+  - https://resources.ampheo.com/static/datasheets/morpheus-tek/stl-27l.pdf
+  doc: LiDAR Sensor STL-27L Datasheet V0.3, 2022-10-12 (morpheusTEK-branded copy hosted on ampheo; mirror)
+  condition: reflectivity per range row
+  notes: 21600 samples/s at 10 Hz implies ~2160 points/rev (derived; angular resolution 0.167 deg stated => 360/0.167 = 2156).
+    Mirror is a distributor copy.
+  unverified:
+  - points_per_scan
+  - weight_g
+  - power_w
+- model: Hokuyo UST-20LX
+  manufacturer: Hokuyo Automatic Co., Ltd.
+  variant_note: 'UST-20LX (standard); shares one table with UST-10LX/-H01/UST-20LX-H01. Angular resolution column order inferred:
+    10LX 0.25, 10LX-H01 0.125, 20LX 0.25, 20LX-H01 0.125'
+  type_2d_or_3d: 2D
+  ranging_principle: not stated on product page (ToF-type, 905 nm laser; principle word not printed)
+  fov_deg: 270
+  angular_resolution_deg: 0.25
+  points_per_scan: null
+  scan_rate_hz:
+    min: null
+    default: 40
+    max: null
+  scan_rate_note: derived from 'Scan speed 25 ms (motor speed 2400 rpm)'
+  sample_rate_hz: null
+  range_min_m: 0.06
+  range_max_m: 20
+  range_condition: 0.06-20 m white Kent sheet; 0.06-8 m diffuse reflectance 10%; max detection distance 60 m
+  range_max_by_reflectivity:
+  - target: white Kent sheet
+    range_max_m: 20
+  - target: diffuse reflectance 10%
+    range_max_m: 8
+  - target: maximum detection distance
+    range_max_m: 60
+  accuracy_raw: +/-40 mm (factory standard testing conditions, white Kent sheet)
+  repeatability_raw: sigma < 30 mm (factory standard conditions, white Kent sheet)
+  accuracy_mm: 40
+  angular_accuracy_deg: null
+  wavelength_nm: 905
+  laser_class: Class 1 (IEC60825-1:2007)
+  ambient_light_limit_lux: 80000
+  ambient_light_note: '''Less than 80,000 lx'' for UST-10/20LX'
+  weight_g: 130
+  weight_note: excluding cable
+  size_mm:
+  - 50
+  - 50
+  - 70
+  size_note: W x D x H, sensor only
+  supply_voltage_v:
+    min: 10
+    nominal: 12 / 24
+    max: 30
+    note: ripple within 10%
+  power_w: null
+  supply_current_ma:
+    working_max: 150
+    startup_needed: 450
+  interface: Ethernet 100BASE-TX; synchronous output; IP reset input
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: rotating mirror/motor 2400 rpm; sequential scan, one scan 25 ms, motion distortion within
+    a scan
+  rotation_direction: null
+  ip_rating: IP65
+  operating_temp_c:
+    min: -10
+    max: 50
+  source:
+  - https://www.hokuyo-aut.jp/search/single.php?serial=167
+  doc: Hokuyo product page (UST-10LX / -H01 / UST-20LX / -H01 spec table, read 2026-11-29); spec PDF requires membership login,
+    not downloaded
+  condition: factory standard testing conditions
+  notes: Start-up time within 10 s. Detection-range cells are merged per series; the 20 m / 8 m / 60 m cell is the second
+    range cell (UST-20LX series).
+  unverified:
+  - rotation_direction
+  - points_per_scan
+  - sample_rate_hz
+  - angular_accuracy_deg
+  - scan_rate_hz.min
+  - scan_rate_hz.max
+- model: Hokuyo UST-20LX-H01
+  manufacturer: Hokuyo Automatic Co., Ltd.
+  variant_note: 'H01 variant: 0.125 deg angular resolution column and lower ambient limit (15000 lx). Column mapping inferred
+    from column order'
+  type_2d_or_3d: 2D
+  ranging_principle: not stated on product page (905 nm laser)
+  fov_deg: 270
+  angular_resolution_deg: 0.125
+  points_per_scan: null
+  scan_rate_hz:
+    min: null
+    default: 40
+    max: null
+  scan_rate_note: derived from 'Scan speed 25 ms (motor speed 2400 rpm)'
+  sample_rate_hz: null
+  range_min_m: 0.06
+  range_max_m: 20
+  range_condition: 0.06-20 m white Kent sheet; 0.06-8 m diffuse reflectance 10%; max detection distance 60 m
+  range_max_by_reflectivity:
+  - target: white Kent sheet
+    range_max_m: 20
+  - target: diffuse reflectance 10%
+    range_max_m: 8
+  - target: maximum detection distance
+    range_max_m: 60
+  accuracy_raw: +/-40 mm (white Kent sheet, factory conditions)
+  repeatability_raw: sigma < 30 mm
+  accuracy_mm: 40
+  angular_accuracy_deg: null
+  wavelength_nm: 905
+  laser_class: Class 1 (IEC60825-1:2007)
+  ambient_light_limit_lux: 15000
+  ambient_light_note: '''UST-10/20LX-H01: less than 15,000 lx'''
+  weight_g: 130
+  weight_note: excluding cable
+  size_mm:
+  - 50
+  - 50
+  - 70
+  supply_voltage_v:
+    min: 10
+    nominal: 12 / 24
+    max: 30
+  power_w: null
+  supply_current_ma:
+    working_max: 150
+    startup_needed: 450
+  interface: Ethernet 100BASE-TX
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: 2400 rpm rotating scan, 25 ms/scan, motion distortion within a scan
+  rotation_direction: null
+  ip_rating: IP65
+  operating_temp_c:
+    min: -10
+    max: 50
+  source:
+  - https://www.hokuyo-aut.jp/search/single.php?serial=167
+  doc: Hokuyo product page spec table (read 2026-11-29); spec PDF behind membership login
+  condition: factory standard test conditions
+  notes: Weight statement on page is a single value for all four models.
+  unverified:
+  - rotation_direction
+  - points_per_scan
+  - sample_rate_hz
+  - angular_accuracy_deg
+  - scan_rate_hz.min
+  - scan_rate_hz.max
+- model: Hokuyo URG-04LX-UG01
+  manufacturer: Hokuyo Automatic Co., Ltd.
+  variant_note: Discontinued; spec PDF C-42-3635 dated 2009-08-20 (mirror). Product page lists newer wording
+  type_2d_or_3d: 2D
+  ranging_principle: phase difference measurement (stated in spec PDF section 1)
+  fov_deg: 240
+  angular_resolution_deg: 0.36
+  angular_resolution_note: 0.3515625 deg (360/1024 steps); angular range 239.765625 deg; max 683 steps
+  points_per_scan: 683
+  scan_rate_hz:
+    min: null
+    default: 10
+    max: null
+  scan_rate_note: 100 ms/scan; angular speed 360 deg/s
+  sample_rate_hz: null
+  range_min_m: 0.02
+  range_max_m: 4
+  range_condition: 20-4000 mm white Kent sheet 70x70 mm (PDF); product page says 20-5600 mm white paper 70x70 mm
+  range_max_by_reflectivity: null
+  accuracy_raw: '20-1000 mm: +/-30 mm; 20-4000 mm: +/-3% of measurement (white Kent sheet 70x70 mm, standard test conditions);
+    resolution 1 mm'
+  repeatability_raw: null
+  accuracy_mm:
+    0.02-1m: 30
+    '>1m': 3% of measurement
+  angular_accuracy_deg: null
+  wavelength_nm: 785
+  laser_class: Class 1 (IEC60825-1)
+  ambient_light_limit_lux: 10000
+  ambient_light_note: 'PDF: ''Ambient light resistance 10000 Lx or less''; product page: halogen/mercury lamp 10,000 lux or
+    less, fluorescent 6000 lux max'
+  weight_g: 160
+  weight_note: approx.
+  size_mm:
+  - 50
+  - 50
+  - 70
+  size_note: W x D x H
+  supply_voltage_v:
+    min: 4.75
+    typ: 5
+    max: 5.25
+    note: 5 V DC +/-5% USB bus power
+  power_w: null
+  supply_current_ma:
+    max: 500
+    inrush: 800
+  interface: USB 2.0 FS (CDC / COM port), SCIP 2.0
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: rotating scan 100 ms/scan, motion distortion within a scan
+  rotation_direction: null
+  ip_rating: optics IP64, case IP40
+  operating_temp_c:
+    min: -10
+    max: 50
+  source:
+  - https://sensotek.ru/images/hokuyo/URG-04LX_UG01_spec_en.pdf
+  - https://www.hokuyo-aut.jp/search/single.php?serial=166
+  doc: Scanning Laser Range Finder URG-04LX-UG01 Specifications, drawing C-42-3635, 2009-08-20 (sensotek mirror); Hokuyo product
+    page serial=166
+  condition: white Kent sheet 70x70 mm
+  notes: 'Conflict: PDF (2009) 20-4000 mm vs product page 20-5600 mm; product page is the newer manufacturer statement ->
+    range_max_m kept at 4 (PDF, the only max with accuracy figures); also list 5.6 as page value. Product page header says
+    specs file dated 2017-04-11 exists (not obtained). Max beam divergence 40 mm at 4000 mm. Weight 160 g < 400 g.'
+  range_max_m_product_page: 5.6
+  unverified:
+  - rotation_direction
+  - sample_rate_hz
+  - angular_accuracy_deg
+  - repeatability_raw
+- model: Hokuyo UTM-30LX
+  manufacturer: Hokuyo Automatic Co., Ltd.
+  variant_note: Plain UTM-30LX (not -EW); product page serial=169
+  type_2d_or_3d: 2D
+  ranging_principle: not stated on product page
+  fov_deg: 270
+  angular_resolution_deg: 0.25
+  angular_resolution_note: 360/1440 steps
+  points_per_scan: null
+  scan_rate_hz:
+    min: null
+    default: 40
+    max: null
+  scan_rate_note: derived from 25 msec/scan
+  sample_rate_hz: null
+  range_min_m: 0.1
+  range_max_m: 30
+  range_condition: 0.1-30 m white square Kent sheet 500 mm or more; max 60 m
+  range_max_by_reflectivity: null
+  accuracy_raw: '0.1-10 m: +/-30 mm; 10-30 m: +/-50 mm (*1 footnote not reproduced on page)'
+  repeatability_raw: null
+  accuracy_mm:
+    0.1-10m: 30
+    10-30m: 50
+  angular_accuracy_deg: null
+  wavelength_nm: 905
+  laser_class: Class 1 (FDA)
+  ambient_light_limit_lux: null
+  weight_g: 370
+  weight_note: approx., with cable attachment (page); below 400 g threshold but includes cable
+  size_mm: null
+  supply_voltage_v:
+    nominal: 12
+    tolerance: +/-10%
+  power_w: null
+  supply_current_ma:
+    max: 1000
+    normal: 700
+  interface: USB 2.0 Full Speed; synchronous output NPN open collector; SCIP 2.0
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: rotating scan 25 ms/scan, motion distortion within a scan
+  rotation_direction: null
+  ip_rating: null
+  operating_temp_c:
+    min: -10
+    max: 50
+  source:
+  - https://www.hokuyo-aut.jp/search/single.php?serial=169
+  doc: Hokuyo UTM-30LX product page spec table (read 2026-11-29); spec PDF (Specifications_UTM-30LX 2018-12-21) behind membership
+  condition: white square Kent sheet >=500 mm
+  notes: Sound level <25 dB. Dimensions and ambient-light limit not on the page table.
+  unverified:
+  - size_mm
+  - ambient_light_limit_lux
+  - ip_rating
+  - rotation_direction
+  - points_per_scan
+  - sample_rate_hz
+  - angular_accuracy_deg
+  - repeatability_raw
+- model: SICK TiM551
+  manufacturer: SICK AG
+  variant_note: TiM551-2050001, part no. 1060445
+  type_2d_or_3d: 2D
+  ranging_principle: 'HDDM (SICK pulse ToF technology; datasheet ''Measurement principle: HDDM'')'
+  fov_deg: 270
+  angular_resolution_deg: 1.0
+  points_per_scan: 271
+  points_per_scan_note: 'operating instructions: 271 measured values per scan in default (TiM55x 1 deg steps)'
+  scan_rate_hz:
+    min: null
+    default: 15
+    max: 15
+  sample_rate_hz: null
+  range_min_m: 0.05
+  range_max_m: 10
+  range_condition: working range 0.05-10 m; 8 m at 10% remission
+  range_max_by_reflectivity:
+  - remission_pct: 10
+    range_max_m: 8
+  accuracy_raw: Systematic error +/-60 mm; statistical error <20 mm (90% remission up to max range, typical); <10 mm at 10%
+    remission up to 6 m (typical)
+  repeatability_raw: statistical error <20 mm (90% remission) / <10 mm (10% remission, up to 6 m)
+  accuracy_mm: 60
+  angular_accuracy_deg: null
+  wavelength_nm: 850
+  laser_class: 1 (IEC 60825-1:2014)
+  ambient_light_limit_lux: 80000
+  weight_g: 250
+  weight_note: without connecting cables
+  size_mm:
+  - 60
+  - 60
+  - 86
+  supply_voltage_v:
+    min: 9
+    max: 28
+  power_w:
+    typ: 4
+  supply_current_ma: null
+  interface: Ethernet TCP/IP (M12 4-pin), Micro USB service, 5-pin M12 power/sync output
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: rotating scanner 15 Hz, sequential scan; response 1 scan typ 67 ms; motion distortion within
+    a scan
+  rotation_direction: scan range -45 deg to 225 deg (operating instructions); rotation sense not stated
+  ip_rating: IP67 (only with Aux-interface cover closed)
+  operating_temp_c:
+    min: -25
+    max: 50
+  source:
+  - https://www.sick.com/media/pdf/5/45/045/dataSheet_TIM551-2050001_1060445_en.pdf
+  - https://www.generationrobots.com/media/Operating_instructions_TiM55x_TiM56x_TiM57x_en_IM0053143.PDF
+  doc: SICK data sheet TiM551-2050001 (print stamp 2026-08-04, 8 pages); Operating instructions TiM55x/56x/57x IM0053143 (8015886/ZP97
+    2017-07-27, generationrobots mirror)
+  condition: systematic error typical at 90% remission
+  notes: Official datasheet read from sick.com directly. Operating instructions list temperature drift 0.5 mm/K. Response
+    time at +45..+225 deg; max 150 ms at -45..+45 deg.
+  unverified:
+  - sample_rate_hz
+  - rotation_direction
+  - angular_accuracy_deg
+  - supply_current_ma
+- model: SICK TiM571
+  manufacturer: SICK AG
+  variant_note: TiM571-2050101, part no. 1075091
+  type_2d_or_3d: 2D
+  ranging_principle: HDDM (SICK pulse ToF technology)
+  fov_deg: 270
+  angular_resolution_deg: 0.33
+  points_per_scan: null
+  points_per_scan_note: 'operating instructions: TiM56x/57x angular resolution 0.33 deg; default 271 values quoted for general
+    TiM, not confirmed for 0.33 deg step'
+  scan_rate_hz:
+    min: null
+    default: 15
+    max: 15
+  sample_rate_hz: null
+  range_min_m: 0.05
+  range_max_m: 25
+  range_condition: working range 0.05-25 m; 8 m at 10% remission
+  range_max_by_reflectivity:
+  - remission_pct: 10
+    range_max_m: 8
+  accuracy_raw: Systematic error +/-60 mm; statistical error <20 mm (90% remission up to max range, typical); <10 mm at 10%
+    remission up to 6 m (typical)
+  repeatability_raw: statistical error <20 mm / <10 mm
+  accuracy_mm: 60
+  angular_accuracy_deg: null
+  wavelength_nm: 850
+  laser_class: 1 (IEC 60825-1:2014)
+  ambient_light_limit_lux: 80000
+  weight_g: 250
+  weight_note: without connecting cables
+  size_mm:
+  - 60
+  - 60
+  - 86
+  supply_voltage_v:
+    min: 9
+    max: 28
+  power_w:
+    typ: 4
+  supply_current_ma: null
+  interface: Ethernet TCP/IP (M12 4-pin), Micro USB service, 5-pin M12 power/sync output
+  rotating_sequential_scan: true
+  rotating_sequential_scan_note: rotating scanner 15 Hz, sequential; motion distortion within a scan
+  rotation_direction: scan range -45 deg to 225 deg (operating instructions); rotation sense not stated
+  ip_rating: IP67 (only with Aux-interface cover closed)
+  operating_temp_c:
+    min: -25
+    max: 50
+  source:
+  - https://www.sick.com/media/pdf/4/44/444/dataSheet_TiM571-2050101_1075091_en.pdf
+  - https://www.generationrobots.com/media/Operating_instructions_TiM55x_TiM56x_TiM57x_en_IM0053143.PDF
+  doc: SICK data sheet TiM571-2050101 (print stamp 2026-08-04, 8 pages); Operating instructions IM0053143 (2017-07-27 mirror)
+  condition: systematic error typical at 90% remission
+  notes: Datasheet itself prints angular resolution 0.33 deg.
+  unverified:
+  - sample_rate_hz
+  - points_per_scan
+  - rotation_direction
+  - angular_accuracy_deg
+  - supply_current_ma
