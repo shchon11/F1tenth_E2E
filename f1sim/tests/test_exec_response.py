@@ -140,6 +140,46 @@ def test_observation_delay_schedule():
     assert int(r.n_obs[:10].max()) == 0
 
 
+def test_speed_lookahead_reads_the_plan_ahead():
+    """(11-29) speed.lookahead: the speed command is the plan's speed that far ahead (linear between control steps) on the plan in
+    effect -- the last plan's during the observation delay; steering untouched; rows without a plan (a plain step command, the
+    VESC step-response tests) untouched; 0 = the old path"""
+    B = 400
+    for la, want in ((0.0, 0.0), (0.05, 2.0), (0.0625, 2.5)):
+        cfg = load_config(None)
+        cfg["speed"]["lookahead"] = la
+        r = CarResponse(cfg, B, "cpu", 0.001, 0.025, seed=3)
+        r.reset(torch.arange(B), torch.zeros(B, dyn.STATE_DIM))
+        mask = torch.ones(B, dtype=torch.bool)
+        step = torch.tensor([[0.1, 1.6]]).expand(B, -1)
+        assert torch.equal(r.on_step(step.clone(), mask), step)          # no plan yet: the command as given
+        a = torch.arange(PLAN_CMDS).float()[None].expand(B, -1)
+        rows = torch.arange(B)
+        r.new_plan(rows, a, a + 1.0)                                     # speeds 1, 2, 3, ... (positive)
+        for j in range(SUB):
+            out = r.on_step(torch.stack([a[:, j], a[:, j] + 1.0], 1), mask)
+            assert torch.equal(out[:, 0], a[:, j])                       # steering as before
+            assert torch.allclose(out[:, 1], a[:, j] + 1.0 + want)
+        r.new_plan(rows, a + 100.0, a + 101.0)
+        n = r.n_obs.clone()
+        for j in range(SUB):
+            out = r.on_step(torch.stack([a[:, j] + 100.0, a[:, j] + 101.0], 1), mask)
+            inside = j < n
+            assert torch.allclose(out[inside, 1], a[inside, SUB + j] + 1.0 + want)   # the last plan's, read ahead
+            assert torch.allclose(out[~inside, 1], a[~inside, j] + 101.0 + want)
+
+
+def test_speed_lookahead_keeps_the_direction():
+    cfg = load_config(None)
+    cfg["speed"]["lookahead"] = 0.1
+    r = CarResponse(cfg, 2, "cpu", 0.001, 0.025, seed=3)
+    r.reset(torch.arange(2), torch.zeros(2, dyn.STATE_DIM))
+    v = torch.tensor([0.5, 0.25, 0.0, -0.25] + [-0.5] * (PLAN_CMDS - 4))[None].expand(2, -1)
+    r.new_plan(torch.arange(2), torch.zeros(2, PLAN_CMDS), v)
+    out = r.on_step(torch.stack([torch.zeros(2), v[:, 0]], 1), torch.ones(2, dtype=torch.bool))
+    assert torch.allclose(out[:, 1], v[:, 0])                            # the lead would reverse: a stop first
+
+
 def test_worst_observation_delay_refused():
     cfg = load_config(None)
     bad = copy.deepcopy(cfg)

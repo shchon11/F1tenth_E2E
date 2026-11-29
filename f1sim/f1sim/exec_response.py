@@ -88,6 +88,18 @@ def check_config(cfg: Dict) -> None:
     c = cfg.get("curriculum", {})
     if not 0.0 <= float(c.get("s0", 1.0)) <= 1.0:
         raise ValueError("exec_response curriculum.s0 in [0, 1]")
+    la = float(cfg["speed"].get("lookahead", 0.0))
+    if not 0.0 <= la <= 0.5:
+        raise ValueError(f"exec_response speed.lookahead {la} s: in [0, 0.5]")
+
+
+def _read_ahead(sched: torch.Tensor, k: torch.Tensor) -> torch.Tensor:
+    """(B,) the schedule (B, PLAN_CMDS) at the fractional index k (B,), linear between control steps, clamped to its ends"""
+    k = k.clamp(0.0, float(sched.shape[1] - 1))
+    i0 = torch.floor(k).long().clamp(max=sched.shape[1] - 1)
+    i1 = (i0 + 1).clamp(max=sched.shape[1] - 1)
+    w = (k - i0.to(k.dtype)).to(sched.dtype)
+    return sched.gather(1, i0[:, None])[:, 0] * (1.0 - w) + sched.gather(1, i1[:, None])[:, 0] * w
 
 
 def curriculum_scale(cfg: Dict, update: int) -> float:
@@ -125,6 +137,9 @@ class CarResponse:
         self.pwm_period = float(cfg["steer"]["pwm_period"])
         self.rx = tuple(float(x) for x in cfg["obs"]["scan_rx"])
         self.obs_fixed = float(cfg["obs"].get("fixed", 0.0))
+        #: (11-29) [s] the speed command is read this far ahead on the plan's speed profile (the controller's fixed, known
+        #: lead -- like MAP's tw_speed_lead 0.141 s -- not a per-car draw); 0 = the profile's own time, as before
+        self.v_la = float(cfg["speed"].get("lookahead", 0.0))
         # 상태 (판마다 reset)
         self.pwm_t = z()                              # 마지막 PWM 주기 시작 뒤 지난 시간 [s]
         self.pwm_hold = z()                           # 서보가 받는 펄스의 조향각 [rad]
@@ -264,6 +279,20 @@ class CarResponse:
         jj = (SUB + self.j).clamp(max=PLAN_CMDS - 1)[:, None]
         alt = torch.stack([self.prev_d.gather(1, jj)[:, 0], self.prev_v.gather(1, jj)[:, 0]], 1).to(cmd.dtype)
         out = torch.where(use[:, None], alt, cmd)
+        if self.v_la > 0:
+            # (11-29) the speed read `v_la` (x the curriculum scale) ahead on the plan in effect -- the previous plan during
+            # the observation delay, this one after -- linear between control steps, the last command past the plan's end;
+            # kept on the command's own value where the lead would change the direction (a change of direction stops first,
+            # as MAP's lead)
+            la = self.v_la * self.scale / self.cdt
+            k_cur = self.j.to(self.cur_v.dtype) + la
+            k_prev = (SUB + self.j).to(self.cur_v.dtype) + la
+            v_cur = _read_ahead(self.cur_v, k_cur)
+            v_prv = _read_ahead(self.prev_v, k_prev)
+            v_la = torch.where(use, v_prv, v_cur).to(out.dtype)
+            v_now = out[:, 1]
+            v_la = torch.where(torch.sign(v_la) == torch.sign(v_now), v_la, v_now)
+            out = torch.stack([out[:, 0], torch.where(mask & self.has_cur, v_la, v_now)], 1)
         self.j += 1
         return out
 
@@ -277,4 +306,5 @@ class CarResponse:
         return (f"조향 순수지연 {f('steer.cmd_delay')} s + PWM {self.pwm_period * 1e3:g} ms 표본-유지 + 서보 {f('steer.servo_tau')} s"
                 f"(속도 {f('steer.servo_rate')} rad/s) + 요 {f('steer.yaw_tau')} s; 속도 순수지연 {f('speed.cmd_delay')} s, 기울기 "
                 f"{f('speed.ramp_up')}/{f('speed.ramp_down')} m/s^2, 루프 {f('speed.loop_tau')} s x2; 관측 수신 {list(self.rx)} + 추론 "
-                f"{f('obs.inference')} + {self.obs_fixed} s" + (" [nominal]" if self.nominal else ""))
+                f"{f('obs.inference')} + {self.obs_fixed} s" + (f"; 속도 명령은 계획에서 {self.v_la:g} s 앞을 읽음" if self.v_la > 0 else "")
+                + (" [nominal]" if self.nominal else ""))

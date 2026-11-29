@@ -391,5 +391,84 @@
       "approach_m": 8.0,
       "time_scale_s": 10.0
     }
+  },
+  "bis3_speed_la": {
+    "_doc": "(2026-11-29 원인 가르기 3차) 속도 앞섬(speed.lookahead 0.141 s)을 넣고 다시 가름. 25 update 시험용. (2026-11-29) 속도 명령을 계획의 속도 프로파일에서 0.141 s 앞에서 읽음(speed.lookahead; 실차 MAP의 tw_speed_lead와 같은 값). 근거 p1_out/accel_lookahead.json: 앞섬 0이면 계획이 5 m/s^2를 요구해도 첫 1 s 1.09 m/s^2(0 -> 1 m/s 925 ms, 3 m/s에서 정지 2.3 s), 0.141이면 2.47 m/s^2(525 ms, 정지 1.23 s; MAP+동역학 2.61 m/s^2, 425 ms, 1.40 s), 넘침 없음. 0.10~0.26 s에서 가속은 같고(설정값 기울기 3 m/s^2가 한계) 제동은 0.141에서 가장 짧음 — 차의 응답 중 속도 쪽만 + 앞섬",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_bis_speed_la.json",
+      "nominal": false
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "bis3_exec_la": {
+    "_doc": "(2026-11-29 원인 가르기 3차) 속도 앞섬(speed.lookahead 0.141 s)을 넣고 다시 가름. 25 update 시험용. (2026-11-29) 속도 명령을 계획의 속도 프로파일에서 0.141 s 앞에서 읽음(speed.lookahead; 실차 MAP의 tw_speed_lead와 같은 값). 근거 p1_out/accel_lookahead.json: 앞섬 0이면 계획이 5 m/s^2를 요구해도 첫 1 s 1.09 m/s^2(0 -> 1 m/s 925 ms, 3 m/s에서 정지 2.3 s), 0.141이면 2.47 m/s^2(525 ms, 정지 1.23 s; MAP+동역학 2.61 m/s^2, 425 ms, 1.40 s), 넘침 없음. 0.10~0.26 s에서 가속은 같고(설정값 기울기 3 m/s^2가 한계) 제동은 0.141에서 가장 짧음 — 차의 응답 전체 + 앞섬",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_la.json",
+      "nominal": false
+    },
+    "box_history": {
+      "critic_input": false,
+      "near_m": 2.0,
+      "approach_m": 8.0,
+      "time_scale_s": 10.0
+    }
+  },
+  "bis3_full_la": {
+    "_doc": "(2026-11-29 원인 가르기 3차) 속도 앞섬(speed.lookahead 0.141 s)을 넣고 다시 가름. 25 update 시험용. (2026-11-29) 속도 명령을 계획의 속도 프로파일에서 0.141 s 앞에서 읽음(speed.lookahead; 실차 MAP의 tw_speed_lead와 같은 값). 근거 p1_out/accel_lookahead.json: 앞섬 0이면 계획이 5 m/s^2를 요구해도 첫 1 s 1.09 m/s^2(0 -> 1 m/s 925 ms, 3 m/s에서 정지 2.3 s), 0.141이면 2.47 m/s^2(525 ms, 정지 1.23 s; MAP+동역학 2.61 m/s^2, 425 ms, 1.40 s), 넘침 없음. 0.10~0.26 s에서 가속은 같고(설정값 기울기 3 m/s^2가 한계) 제동은 0.141에서 가장 짧음 — p1_base_est 전부 + 앞섬",
+    "extends": "p1_base",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_la.json",
+      "nominal": false
+    },
+    "actor": {
+      "prev_plan_in": true,
+      "plan_start": "estimate",
+      "std_param": "softplus",
+      "mean_bound": 1.5,
+      "mem_keep_s": 30.0,
+      "mem_keep_log": true
+    }
+  },
+  "bis3_full_la_nostd": {
+    "_doc": "(2026-11-29 원인 가르기 3차) 속도 앞섬(speed.lookahead 0.141 s)을 넣고 다시 가름. 25 update 시험용. (2026-11-29) 속도 명령을 계획의 속도 프로파일에서 0.141 s 앞에서 읽음(speed.lookahead; 실차 MAP의 tw_speed_lead와 같은 값). 근거 p1_out/accel_lookahead.json: 앞섬 0이면 계획이 5 m/s^2를 요구해도 첫 1 s 1.09 m/s^2(0 -> 1 m/s 925 ms, 3 m/s에서 정지 2.3 s), 0.141이면 2.47 m/s^2(525 ms, 정지 1.23 s; MAP+동역학 2.61 m/s^2, 425 ms, 1.40 s), 넘침 없음. 0.10~0.26 s에서 가속은 같고(설정값 기울기 3 m/s^2가 한계) 제동은 0.141에서 가장 짧음 — bis3_full_la에서 표준편차 방식만 예전 max",
+    "extends": "p1_base",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_la.json",
+      "nominal": false
+    },
+    "actor": {
+      "prev_plan_in": true,
+      "plan_start": "estimate",
+      "std_param": "max",
+      "mean_bound": 1.5,
+      "mem_keep_s": 30.0,
+      "mem_keep_log": true
+    }
+  },
+  "bis3_full_la_noprev": {
+    "_doc": "(2026-11-29 원인 가르기 3차) 속도 앞섬(speed.lookahead 0.141 s)을 넣고 다시 가름. 25 update 시험용. (2026-11-29) 속도 명령을 계획의 속도 프로파일에서 0.141 s 앞에서 읽음(speed.lookahead; 실차 MAP의 tw_speed_lead와 같은 값). 근거 p1_out/accel_lookahead.json: 앞섬 0이면 계획이 5 m/s^2를 요구해도 첫 1 s 1.09 m/s^2(0 -> 1 m/s 925 ms, 3 m/s에서 정지 2.3 s), 0.141이면 2.47 m/s^2(525 ms, 정지 1.23 s; MAP+동역학 2.61 m/s^2, 425 ms, 1.40 s), 넘침 없음. 0.10~0.26 s에서 가속은 같고(설정값 기울기 3 m/s^2가 한계) 제동은 0.141에서 가장 짧음 — bis3_full_la에서 직전 계획 입력만 끔",
+    "extends": "p1_base",
+    "exec": {
+      "mode": "response",
+      "config": "exec_response_la.json",
+      "nominal": false
+    },
+    "actor": {
+      "prev_plan_in": false,
+      "plan_start": "estimate",
+      "std_param": "softplus",
+      "mean_bound": 1.5,
+      "mem_keep_s": 30.0,
+      "mem_keep_log": true
+    }
   }
 }
