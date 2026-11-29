@@ -332,6 +332,17 @@ class LidarParams:
     # and other cars that the map does not contain, and some of that leaks into the grazing bins.
     duct_graze_dropout: float = 0.10  # no-return probability of a duct hit seen edge-on
     duct_graze_cos: float = 0.40   # |cos(angle to the hose normal)| below which duct returns fade
+    # (M6-S, sensor parts) A triangulation scanner's range error grows with the square of the range (the spot moves
+    # less on the detector the farther it is): sigma = noise_std + noise_std_rel * r + noise_std_quad * r^2. 0 = off
+    # (a ToF scanner, the UST-10LX): the noise is then exactly what it was.
+    noise_std_quad: float = 0.0    # [1/m]
+    # Sectors of the scan (sensor frame, rad, (lo, hi) each, -pi..pi) that the car's own body blocks -- a 360 deg
+    # scanner on the deck sees the car behind it. Those beams never return. Empty = nothing blocked.
+    occlusion: tuple = ()
+    # The scanner's own clock. False (default): one scan per control step, as every policy so far was trained --
+    # `rate` is then only a label. True: a frame finishes on the sensor's ticks at `rate` (10 / 20 Hz ...), its beams
+    # are placed along the poses of the whole frame period, and between ticks the last frame is held (`scan_age`).
+    sensor_clock: bool = False
 
 
 @dataclass

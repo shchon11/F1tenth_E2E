@@ -1,0 +1,1229 @@
+schema: tenth.parts/1
+kind: imu
+note: docs/pm/sim-m6-2026-11-29/tools/build_parts.py가 PM 센서 목록(docs/pm/sensors-2026-11-29/imus.yaml, SOURCES.md)과 규격서 대조(docs/pm/sim-m6-2026-11-29/verify_sensors.yaml)에서
+  만듦, 2026-11-29
+parts:
+- name: VESC 6 내장 (BMI160)
+  verdict: verified
+  pdf: BMI160_bosch.pdf
+  note: '칩 이름은 VESC 펌웨어 hwconf(vedderb/bldc 8264240: Mk4~Mk6 = BMI160)에서 -- 규격서 아님. 주기·잡음은 실차 측정, verdict는 BMI160 규격서 대조'
+  values:
+    rate:
+      v: 50.0
+      u: Hz
+      src: measured
+      ref: f1sim/f1sim/params.py ImuParams.imu_rate (VESC 50 Hz 요청)
+    gyro_noise:
+      v: 0.0031
+      u: rad/s
+      src: measured
+      status: measured
+      ref: f1sim/f1sim/params.py ImuParams.gyro_noise (실차 측정)
+      note: 멈춘 구간, 자이로 멀쩡한 bag 12개 (축별 0.0025 / 0.0043 / 0.0021)
+    accel_noise:
+      v: 0.018
+      u: m/s^2
+      src: measured
+      status: measured
+      ref: f1sim/f1sim/params.py ImuParams.accel_noise (실차 측정)
+      note: 멈춘 구간 bag 17개의 std(diff)/√2 (백색 성분)
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: spec
+      ref: f1sim/f1sim/params.py ImuParams.bandwidth (BMI160 ~ODR/2.5)
+      note: BMI160 ODR 100 Hz 자이로 차단 39.9 Hz (BMI160_bosch.pdf p.21)와 같음
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: f1sim/f1sim/params.py ImuParams.accel_range (±16 g)
+    quant_gyro:
+      v: 0.00107
+      u: rad/s
+      src: spec
+      ref: f1sim/f1sim/params.py ImuParams.quant_gyro (±2000 °/s, 16 bit)
+    quant_accel:
+      v: 0.0048
+      u: m/s^2
+      src: spec
+      ref: f1sim/f1sim/params.py ImuParams.quant_accel (±16 g, 16 bit)
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -0.05236
+      - 0.05236
+      ref: 'BMI160_bosch.pdf p.9: "+-3 deg/s (TA=25C, fast offset comp off) p9; +-3 deg/s -40..85C, TCO 0.05 deg/s/K p10"'
+      note: '영점 오프셋 ±3 °/s: 25 °C, 빠른 오프셋 보정 끔. −40~85 °C도 ±3. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.3923
+      - 0.3923
+      ref: 'BMI160_bosch.pdf p.8: "OffA,init +-25, OffA,board +-40, OffA,MSL +-70, OffA,life +-150 mg (gFS8g); TCOA +-1.0
+        mg/K"'
+      note: '영점 오프셋 ±40 mg: 기판에 납땜한 뒤. 부품 ±25, MSL1 뒤 ±70, 수명 ±150 mg. 표시만(시뮬에 아직 없음)'
+- name: Bosch BMI160
+  verdict: verified
+  pdf: BMI160_bosch.pdf
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.0007717
+      u: rad/s
+      src: spec
+      ref: 'BMI160_bosch.pdf p.10: "nG,nD 0.007 deg/s/sqrtHz @10 Hz; nG,rms 0.07 deg/s rms (filter 74.6 Hz, ODR 200 Hz)"'
+      note: 잡음 밀도 0.007 °/s/√Hz × √39.9 Hz = 0.0442 °/s rms
+    accel_noise:
+      v: 0.01115
+      u: m/s^2
+      src: spec
+      ref: 'BMI160_bosch.pdf p.8: "180 typ / 300 max ug/sqrtHz (gFS8g, 25C, normal mode); 1.8 mg-rms (filter 80 Hz, ODR 200
+        Hz)"'
+      note: 잡음 밀도 180 µg/√Hz × √39.9 Hz = 1.14 mg rms (g = 9.80665). typ (최대 300), ±8 g
+    bandwidth:
+      v: 39.9
+      u: Hz
+      src: spec
+      ref: BMI160_bosch.pdf p.21
+      note: 자이로 ODR 100 Hz의 3 dB 차단 (가속 ODR 100 Hz는 40.5 Hz, p.19)
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: BMI160_bosch.pdf p.8
+      note: ±16 g
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: BMI160_bosch.pdf p.2
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: BMI160_bosch.pdf p.9'
+    quant_accel:
+      v: 0.004788
+      u: m/s^2
+      src: spec
+      ref: BMI160_bosch.pdf p.2
+      note: '±16 g, 16비트: 32/65536 g'
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -0.05236
+      - 0.05236
+      ref: 'BMI160_bosch.pdf p.9: "+-3 deg/s (TA=25C, fast offset comp off) p9; +-3 deg/s -40..85C, TCO 0.05 deg/s/K p10"'
+      note: '영점 오프셋 ±3 °/s: 25 °C, 빠른 오프셋 보정 끔. −40~85 °C도 ±3. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.3923
+      - 0.3923
+      ref: 'BMI160_bosch.pdf p.8: "OffA,init +-25, OffA,board +-40, OffA,MSL +-70, OffA,life +-150 mg (gFS8g); TCOA +-1.0
+        mg/K"'
+      note: '영점 오프셋 ±40 mg: 기판에 납땜한 뒤. 부품 ±25, MSL1 뒤 ±70, 수명 ±150 mg. 표시만(시뮬에 아직 없음)'
+- name: Bosch BNO055
+  verdict: verified
+  pdf: BNO055_bosch.pdf
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정. 융합 출력 100 Hz (p.33)'
+    gyro_noise:
+      v: 0.001382
+      u: rad/s
+      src: spec
+      ref: 'BNO055_bosch.pdf p.15: "Output noise rms 0.1 typ / 0.3 max deg/s, BW=47 Hz (@ 0.014 deg/s/sqrtHz)"'
+      note: 잡음 밀도 0.014 °/s/√Hz × √32 Hz = 0.0792 °/s rms. rms 0.1 °/s (47 Hz) 옆 괄호 값
+    accel_noise:
+      v: 0.008321
+      u: m/s^2
+      src: spec
+      ref: 'BNO055_bosch.pdf p.15: "150 typ / 190 max ug/sqrtHz (gFS2g, 25C, normal mode)"'
+      note: 잡음 밀도 150 µg/√Hz × √32 Hz = 0.849 mg rms (g = 9.80665). typ (최대 190), ±2 g
+    bandwidth:
+      v: 32.0
+      u: Hz
+      src: spec
+      ref: BNO055_bosch.pdf p.28
+      note: 융합 모드 자이로 대역 (가속 62.5 Hz)
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: BNO055_bosch.pdf p.14
+      note: ±16 g. 융합 모드는 ±4 g로 고정 (p.28)
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: BNO055_bosch.pdf p.28
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: BNO055_bosch.pdf p.15'
+    quant_accel:
+      v: 0.01915
+      u: m/s^2
+      src: spec
+      ref: BNO055_bosch.pdf p.28
+      note: '±16 g, 14비트: 32/16384 g'
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -0.01745
+      - 0.01745
+      ref: 'BNO055_bosch.pdf p.15: "-3 / +-1 / +3 deg/s (slow+fast cancellation off); TCO +-0.015 typ, +-0.03 max deg/s per
+        K"'
+      note: '영점 오프셋 ±1 °/s: typ, 최소·최대 ∓3 °/s. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.7845
+      - 0.7845
+      ref: 'BNO055_bosch.pdf p.14: "Zero-g offset -150/+-80/+150 mg (gFS2g, over lifetime); TCO +-1 / +-3.5 mg/K"'
+      note: '영점 오프셋 ±80 mg: typ, 수명 동안, 최소·최대 ∓150 mg. 표시만(시뮬에 아직 없음)'
+- name: CEVA BNO085
+  verdict: verified
+  pdf: BNO08x_ceva.pdf
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.001545
+      u: rad/s
+      src: assumed
+      status: not_identified
+      ref: '가정: BNO055_bosch.pdf p.15 (BNO055)'
+      note: 규격서에 잡음 없음 -- BNO055 값으로 가정. 잡음 밀도 0.014 °/s/√Hz × √40 Hz = 0.0885 °/s rms
+    accel_noise:
+      v: 0.009303
+      u: m/s^2
+      src: assumed
+      status: not_identified
+      ref: '가정: BNO055_bosch.pdf p.15 (BNO055)'
+      note: 규격서에 잡음 없음 -- BNO055 값으로 가정. 잡음 밀도 150 µg/√Hz × √40 Hz = 0.949 mg rms (g = 9.80665)
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: '규격서에 필터 대역 없음 (지연만: 100 Hz에서 6.6 ms, p.50)'
+    accel_range:
+      v: 78.4532
+      u: m/s^2
+      src: spec
+      ref: BNO08x_ceva.pdf p.48
+      note: ±8 g. SH-2가 ±8 g로 설정 (16 g 없음)
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: BNO08x_ceva.pdf p.7
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: BNO08x_ceva.pdf p.48'
+    quant_accel:
+      v: 0.03831
+      u: m/s^2
+      src: spec
+      ref: BNO08x_ceva.pdf p.7
+      note: '±8 g, 12비트: 16/4096 g'
+    gyro_bias:
+      v: null
+      u: rad/s
+      src: assumed
+      status: not_applied
+      ref: 'BNO08x_ceva.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+    accel_bias:
+      v: null
+      u: m/s^2
+      src: assumed
+      status: not_applied
+      ref: 'BNO08x_ceva.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+- name: CEVA BNO086
+  verdict: verified
+  pdf: BNO08x_ceva.pdf
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.001545
+      u: rad/s
+      src: assumed
+      status: not_identified
+      ref: '가정: BNO055_bosch.pdf p.15 (BNO055)'
+      note: 규격서에 잡음 없음 -- BNO055 값으로 가정. 잡음 밀도 0.014 °/s/√Hz × √40 Hz = 0.0885 °/s rms
+    accel_noise:
+      v: 0.009303
+      u: m/s^2
+      src: assumed
+      status: not_identified
+      ref: '가정: BNO055_bosch.pdf p.15 (BNO055)'
+      note: 규격서에 잡음 없음 -- BNO055 값으로 가정. 잡음 밀도 150 µg/√Hz × √40 Hz = 0.949 mg rms (g = 9.80665)
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: '규격서에 필터 대역 없음 (지연만: 100 Hz에서 6.6 ms, p.50)'
+    accel_range:
+      v: 78.4532
+      u: m/s^2
+      src: spec
+      ref: BNO08x_ceva.pdf p.48
+      note: ±8 g. SH-2가 ±8 g로 설정 (16 g 없음)
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: BNO08x_ceva.pdf p.7
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: BNO08x_ceva.pdf p.48'
+    quant_accel:
+      v: 0.009577
+      u: m/s^2
+      src: spec
+      ref: BNO08x_ceva.pdf p.1
+      note: '±8 g, 14비트: 16/16384 g. ''14-bit accelerometer fusion'' (BNO085는 12비트)'
+    gyro_bias:
+      v: null
+      u: rad/s
+      src: assumed
+      status: not_applied
+      ref: 'BNO08x_ceva.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+    accel_bias:
+      v: null
+      u: m/s^2
+      src: assumed
+      status: not_applied
+      ref: 'BNO08x_ceva.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+- name: Bosch BMI088
+  verdict: verified
+  pdf: BMI088_bosch.pdf
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.001382
+      u: rad/s
+      src: spec
+      ref: 'BMI088_bosch.pdf p.10: "rms 0.1 deg/s, BW=47 Hz (@ 0.014 deg/s/sqrtHz)"'
+      note: 잡음 밀도 0.014 °/s/√Hz × √32 Hz = 0.0792 °/s rms
+    accel_noise:
+      v: 0.008876
+      u: m/s^2
+      src: spec
+      ref: 'BMI088_bosch.pdf p.9: "190 (Z), 160 (X & Y) ug/sqrtHz (gFS3g, 25C, normal mode)"'
+      note: 잡음 밀도 160 µg/√Hz × √32 Hz = 0.905 mg rms (g = 9.80665). X·Y 축 (Z 190), ±3 g
+    bandwidth:
+      v: 32.0
+      u: Hz
+      src: spec
+      ref: BMI088_bosch.pdf p.39
+      note: 자이로 gyro_bw 0x07 (ODR 100 Hz; 0x05면 12 Hz). 가속 ODR 100 Hz 보통 모드는 40 Hz (p.16)
+    accel_range:
+      v: 235.3596
+      u: m/s^2
+      src: spec
+      ref: BMI088_bosch.pdf p.9
+      note: '±24 g. 16 g 단계 없음 (3/6/12/24 g): 최대'
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: BMI088_bosch.pdf p.15
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: BMI088_bosch.pdf p.10'
+    quant_accel:
+      v: 0.007183
+      u: m/s^2
+      src: spec
+      ref: BMI088_bosch.pdf p.15
+      note: '±24 g, 16비트: 48/65536 g'
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -0.01745
+      - 0.01745
+      ref: 'BMI088_bosch.pdf p.10: "+-1 deg/s; TCO +-0.015 deg/s per K; <0.1 deg/s/V"'
+      note: '영점 오프셋 ±1 °/s: typ, 25 °C. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.1961
+      - 0.1961
+      ref: 'BMI088_bosch.pdf p.9: "Zero-g offset 20 mg (gFS6g, 25C); TCO <0.2 mg/K"'
+      note: '영점 오프셋 ±20 mg: typ, ±6 g, 25 °C. 표시만(시뮬에 아직 없음)'
+- name: TDK InvenSense MPU-6050
+  verdict: verified
+  pdf: MPU-6000-6050_rev3.4_mirror-penn.pdf
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.0005519
+      u: rad/s
+      src: spec
+      ref: 'MPU-6000-6050_rev3.4_mirror-penn.pdf p.12: "Rate noise spectral density 0.005 deg/s/sqrtHz at 10 Hz; total RMS
+        0.05 (DLPFCFG=2, 100 Hz); 0.033 (1-10 Hz)"'
+      note: 잡음 밀도 0.005 °/s/√Hz × √40 Hz = 0.0316 °/s rms
+    accel_noise:
+      v: 0.02481
+      u: m/s^2
+      src: spec
+      ref: 'MPU-6000-6050_rev3.4_mirror-penn.pdf p.13: "Power spectral density 400 (u)g/sqrtHz @10 Hz, AFS_SEL=0, ODR 1 kHz
+        (mu lost in extraction)"'
+      note: 잡음 밀도 400 µg/√Hz × √40 Hz = 2.53 mg rms (g = 9.80665)
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: DLPF 표는 레지스터 맵 문서(안 읽음). 규격서는 5~256 Hz 범위만 (p.12)
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: MPU-6000-6050_rev3.4_mirror-penn.pdf p.13
+      note: ±16 g
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: MPU-6000-6050_rev3.4_mirror-penn.pdf p.12
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: MPU-6000-6050_rev3.4_mirror-penn.pdf p.12'
+    quant_accel:
+      v: 0.004788
+      u: m/s^2
+      src: spec
+      ref: MPU-6000-6050_rev3.4_mirror-penn.pdf p.12
+      note: '±16 g, 16비트: 32/65536 g'
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -0.3491
+      - 0.3491
+      ref: 'MPU-6000-6050_rev3.4_mirror-penn.pdf p.12: "Initial ZRO tolerance +-20 deg/s; ZRO variation over temperature +-20
+        deg/s"'
+      note: '영점 오프셋 ±20 °/s: 초기 공차, 온도 변화로 ±20 더. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.4903
+      - 0.4903
+      ref: 'MPU-6000-6050_rev3.4_mirror-penn.pdf p.13: "Zero-g initial calibration tolerance +/-50 mg (X,Y), +/-80 mg (Z);
+        level change vs temperature +/-35 mg (X,Y) / +/-60 mg (Z), 0..70C"'
+      note: '영점 오프셋 ±50 mg: X·Y 초기 공차, Z는 ±80 mg. 표시만(시뮬에 아직 없음)'
+- name: TDK InvenSense MPU-9250
+  verdict: verified
+  pdf: MPU-9250_rev1.1_mirror-xdevs.pdf
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.001104
+      u: rad/s
+      src: spec
+      ref: 'MPU-9250_rev1.1_mirror-xdevs.pdf p.8: "Rate noise spectral density 0.01 deg/s/sqrtHz; total RMS 0.1 deg/s-rms
+        (DLPFCFG=2, 92 Hz)"'
+      note: 잡음 밀도 0.01 °/s/√Hz × √40 Hz = 0.0632 °/s rms
+    accel_noise:
+      v: 0.01861
+      u: m/s^2
+      src: spec
+      ref: 'MPU-9250_rev1.1_mirror-xdevs.pdf p.9: "Noise PSD 300 ug/sqrtHz (low noise mode); total RMS 8 mg-rms (DLPFCFG=2,
+        94 Hz)"'
+      note: 잡음 밀도 300 µg/√Hz × √40 Hz = 1.9 mg rms (g = 9.80665)
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: DLPF 표는 레지스터 맵 문서(안 읽음). 규격서는 5~250 Hz 범위만 (p.8)
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: MPU-9250_rev1.1_mirror-xdevs.pdf p.9
+      note: ±16 g
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: MPU-9250_rev1.1_mirror-xdevs.pdf p.8
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: MPU-9250_rev1.1_mirror-xdevs.pdf p.8'
+    quant_accel:
+      v: 0.004788
+      u: m/s^2
+      src: spec
+      ref: MPU-9250_rev1.1_mirror-xdevs.pdf p.8
+      note: '±16 g, 16비트: 32/65536 g'
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -0.08727
+      - 0.08727
+      ref: 'MPU-9250_rev1.1_mirror-xdevs.pdf p.8: "Initial ZRO +-5 deg/s; ZRO variation -40..85C +-30 deg/s"'
+      note: '영점 오프셋 ±5 °/s: 초기, −40~85 °C에서 ±30. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.5884
+      - 0.5884
+      ref: 'MPU-9250_rev1.1_mirror-xdevs.pdf p.9: "Zero-G initial +-60 (X,Y), +-80 (Z) mg; +-1.5 mg/C"'
+      note: '영점 오프셋 ±60 mg: X·Y 초기, Z는 ±80 mg. 표시만(시뮬에 아직 없음)'
+- name: TDK InvenSense ICM-20948
+  verdict: verified
+  pdf: ICM-20948_v1.3_mirror-sparkfun.pdf
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.001656
+      u: rad/s
+      src: spec
+      ref: 'ICM-20948_v1.3_mirror-sparkfun.pdf p.11: "0.015 dps/sqrtHz, noise bandwidth 10 Hz (characterised, not guaranteed)"'
+      note: 잡음 밀도 0.015 °/s/√Hz × √40 Hz = 0.0949 °/s rms
+    accel_noise:
+      v: 0.01427
+      u: m/s^2
+      src: spec
+      ref: 'ICM-20948_v1.3_mirror-sparkfun.pdf p.12: "230 ug/sqrtHz, noise bandwidth 10 Hz"'
+      note: 잡음 밀도 230 µg/√Hz × √40 Hz = 1.45 mg rms (g = 9.80665)
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: 'DLPF 차단(196.6~5.7 Hz, p.60)이 ODR과 따로 정해짐: ~100 Hz ODR 짝 없음'
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: ICM-20948_v1.3_mirror-sparkfun.pdf p.12
+      note: ±16 g
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: ICM-20948_v1.3_mirror-sparkfun.pdf p.11
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: ICM-20948_v1.3_mirror-sparkfun.pdf p.11'
+    quant_accel:
+      v: 0.004788
+      u: m/s^2
+      src: spec
+      ref: ICM-20948_v1.3_mirror-sparkfun.pdf p.11
+      note: '±16 g, 16비트: 32/65536 g'
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -0.08727
+      - 0.08727
+      ref: 'ICM-20948_v1.3_mirror-sparkfun.pdf p.11: "Initial ZRO +-5 dps (component); +-0.05 dps/C"'
+      note: '영점 오프셋 ±5 °/s: 부품 초기. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.4903
+      - 0.4903
+      ref: 'ICM-20948_v1.3_mirror-sparkfun.pdf p.12: "Zero-g initial tolerance +/-25 mg (component-level), +/-50 mg (board-level);
+        level change vs temperature +/-0.80 mg/C (0..85C)"'
+      note: '영점 오프셋 ±50 mg: 기판, 부품은 ±25 mg. 표시만(시뮬에 아직 없음)'
+- name: TDK InvenSense ICM-42688-P
+  verdict: verified
+  pdf: ICM-42688-P_rev1.2_mirror-chipdip.pdf
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.0003449
+      u: rad/s
+      src: spec
+      ref: 'ICM-42688-P_rev1.2_mirror-chipdip.pdf p.11: "0.0028 deg/s/sqrtHz @10 Hz; 0.028 deg/s-rms at 100 Hz (calculated);
+        cover 2.8 mdps/sqrtHz"'
+      note: 잡음 밀도 0.0028 °/s/√Hz × √49.8 Hz = 0.0198 °/s rms
+    accel_noise:
+      v: 0.004498
+      u: m/s^2
+      src: spec
+      ref: 'ICM-42688-P_rev1.2_mirror-chipdip.pdf p.12: "X,Y 65, Z 70 ug/sqrtHz @10 Hz; 0.65/0.70 mg-rms at 100 Hz"'
+      note: 잡음 밀도 65 µg/√Hz × √49.8 Hz = 0.459 mg rms (g = 9.80665). X·Y (Z 70)
+    bandwidth:
+      v: 49.8
+      u: Hz
+      src: spec
+      ref: ICM-42688-P_rev1.2_mirror-chipdip.pdf p.30
+      note: ODR 100 Hz, UI 필터 1차·FILT_BW 0의 3 dB 대역
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: ICM-42688-P_rev1.2_mirror-chipdip.pdf p.12
+      note: ±16 g
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: ICM-42688-P_rev1.2_mirror-chipdip.pdf p.11
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 16비트 ADC (FIFO 20비트). 범위 ±2000 °/s: ICM-42688-P_rev1.2_mirror-chipdip.pdf p.11'
+    quant_accel:
+      v: 0.004788
+      u: m/s^2
+      src: spec
+      ref: ICM-42688-P_rev1.2_mirror-chipdip.pdf p.11
+      note: '±16 g, 16비트: 32/65536 g'
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -0.008727
+      - 0.008727
+      ref: 'ICM-42688-P_rev1.2_mirror-chipdip.pdf p.11: "Initial ZRO tolerance +/-0.5 deg/s (board-level, 25C); ZRO variation
+        vs temperature +/-0.005 deg/s/C (0..70C)"'
+      note: '영점 오프셋 ±0.5 °/s: 기판. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.1961
+      - 0.1961
+      ref: 'ICM-42688-P_rev1.2_mirror-chipdip.pdf p.12: "Zero-g initial tolerance +/-20 mg (board-level, all axes); level
+        change vs temperature +/-0.15 mg/C (-40..+85C)"'
+      note: '영점 오프셋 ±20 mg: 기판. 표시만(시뮬에 아직 없음)'
+- name: Xsens MTi-3 AHRS
+  verdict: mismatch
+  pdf: MTi-1-series_rev2019A.pdf
+  weight:
+    v: 0.0006
+    u: kg
+    src: spec
+    ref: MTi-1-series_rev2019A.pdf p.32
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.0007727
+      u: rad/s
+      src: spec
+      ref: 'MTi-1-series_rev2019A.pdf p.10: "0.007 deg/s/sqrtHz"'
+      note: 잡음 밀도 0.007 °/s/√Hz × √40 Hz = 0.0443 °/s rms. YAML 0.003 vs PDF 0.007 °/s/√Hz (p.10; 0.003은 2026 제품 페이지)
+    accel_noise:
+      v: 0.007443
+      u: m/s^2
+      src: spec
+      ref: 'MTi-1-series_rev2019A.pdf p.11: "120 ug/sqrtHz"'
+      note: 잡음 밀도 120 µg/√Hz × √40 Hz = 0.759 mg rms (g = 9.80665). YAML 70 vs PDF 120 µg/√Hz (p.11; 70은 2026 제품 페이지)
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: '규격 −3 dB 자이로 255 Hz·가속 324 Hz(Z 262)는 센서 자체 대역 (p.10~11): 100 Hz 출력과 짝 아님'
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: MTi-1-series_rev2019A.pdf p.11
+      note: ±16 g
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: assumed
+      status: not_identified
+      ref: '가정: 16비트'
+      note: '규격서에 비트 수 없음 -- 16비트로 가정. ±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: MTi-1-series_rev2019A.pdf p.10'
+    quant_accel:
+      v: 0.004788
+      u: m/s^2
+      src: assumed
+      status: not_identified
+      ref: '가정: 16비트'
+      note: '규격서에 비트 수 없음 -- 16비트로 가정. ±16 g, 16비트: 32/65536 g'
+    gyro_bias:
+      v: null
+      u: rad/s
+      src: assumed
+      status: not_applied
+      ref: 'MTi-1-series_rev2019A.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+    accel_bias:
+      v: null
+      u: m/s^2
+      src: assumed
+      status: not_applied
+      ref: 'MTi-1-series_rev2019A.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+- name: Xsens MTi-1 IMU
+  verdict: mismatch
+  pdf: MTi-1-series_rev2019A.pdf
+  weight:
+    v: 0.0006
+    u: kg
+    src: spec
+    ref: MTi-1-series_rev2019A.pdf p.32
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.0007727
+      u: rad/s
+      src: spec
+      ref: 'MTi-1-series_rev2019A.pdf p.10: "0.007 deg/s/sqrtHz"'
+      note: 잡음 밀도 0.007 °/s/√Hz × √40 Hz = 0.0443 °/s rms. YAML 0.003 vs PDF 0.007 °/s/√Hz (p.10; 0.003은 2026 제품 페이지)
+    accel_noise:
+      v: 0.007443
+      u: m/s^2
+      src: spec
+      ref: 'MTi-1-series_rev2019A.pdf p.11: "120 ug/sqrtHz"'
+      note: 잡음 밀도 120 µg/√Hz × √40 Hz = 0.759 mg rms (g = 9.80665). YAML 70 vs PDF 120 µg/√Hz (p.11; 70은 2026 제품 페이지)
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: '규격 −3 dB 자이로 255 Hz·가속 324 Hz(Z 262)는 센서 자체 대역 (p.10~11): 100 Hz 출력과 짝 아님'
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: MTi-1-series_rev2019A.pdf p.11
+      note: ±16 g
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: assumed
+      status: not_identified
+      ref: '가정: 16비트'
+      note: '규격서에 비트 수 없음 -- 16비트로 가정. ±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: MTi-1-series_rev2019A.pdf p.10'
+    quant_accel:
+      v: 0.004788
+      u: m/s^2
+      src: assumed
+      status: not_identified
+      ref: '가정: 16비트'
+      note: '규격서에 비트 수 없음 -- 16비트로 가정. ±16 g, 16비트: 32/65536 g'
+    gyro_bias:
+      v: null
+      u: rad/s
+      src: assumed
+      status: not_applied
+      ref: 'MTi-1-series_rev2019A.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+    accel_bias:
+      v: null
+      u: m/s^2
+      src: assumed
+      status: not_applied
+      ref: 'MTi-1-series_rev2019A.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+- name: VectorNav VN-100
+  verdict: verified
+  pdf: VN-100_product-brief.pdf
+  weight:
+    v: 0.0035
+    u: kg
+    src: spec
+    ref: VN-100_product-brief.pdf p.2
+    note: SMD (Rugged 15 g)
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.0003863
+      u: rad/s
+      src: spec
+      ref: 'VN-100_product-brief.pdf p.2: "0.0035 deg/s /sqrtHz"'
+      note: 잡음 밀도 0.0035 °/s/√Hz × √40 Hz = 0.0221 °/s rms
+    accel_noise:
+      v: 0.008683
+      u: m/s^2
+      src: spec
+      ref: 'VN-100_product-brief.pdf p.2: "0.14 mg/sqrtHz"'
+      note: 잡음 밀도 140 µg/√Hz × √40 Hz = 0.885 mg rms (g = 9.80665)
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: '규격 대역 자이로 265 Hz·가속 230 Hz (p.2): 100 Hz 출력과 짝 아님'
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: VN-100_product-brief.pdf p.2
+      note: ±16 g
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: assumed
+      status: not_identified
+      ref: '가정: 16비트'
+      note: '규격서에 비트 수 없음 -- 16비트로 가정. ±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: VN-100_product-brief.pdf p.2'
+    quant_accel:
+      v: 0.004788
+      u: m/s^2
+      src: assumed
+      status: not_identified
+      ref: '가정: 16비트'
+      note: '규격서에 비트 수 없음 -- 16비트로 가정. ±16 g, 16비트: 32/65536 g'
+    gyro_bias:
+      v: null
+      u: rad/s
+      src: assumed
+      status: not_applied
+      ref: 'VN-100_product-brief.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+    accel_bias:
+      v: null
+      u: m/s^2
+      src: assumed
+      status: not_applied
+      ref: 'VN-100_product-brief.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+- name: MicroStrain 3DM-CV7
+  verdict: partial
+  pdf: 3DM-CV7-AR_mirror-metromatics.pdf
+  weight:
+    v: 0.0083
+    u: kg
+    src: spec
+    ref: 3DM-CV7-AR_mirror-metromatics.pdf p.2
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.0002606
+      u: rad/s
+      src: spec
+      ref: '3DM-CV7-AR_mirror-metromatics.pdf p.2: "Noise density 8.5 deg/h/sqrtHz; random walk 0.14 deg/sqrt(h)"'
+      note: 잡음 밀도 0.002361 °/s/√Hz × √40 Hz = 0.0149 °/s rms. 규격 8.5 °/h/√Hz = 0.00236 °/s/√Hz (각 랜덤 워크 0.14 °/√h = 0.00233과
+        맞음). YAML은 비어 있음
+    accel_noise:
+      v: 0.001861
+      u: m/s^2
+      src: spec
+      ref: '3DM-CV7-AR_mirror-metromatics.pdf p.2: "Noise density 30 ug/sqrtHz (random walk also 30 ug/sqrtHz)"'
+      note: 잡음 밀도 30 µg/√Hz × √40 Hz = 0.19 mg rms (g = 9.80665)
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: 규격서에 대역 숫자 없음 ('Low latency'만, p.1)
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: 3DM-CV7-AR_mirror-metromatics.pdf p.2
+      note: ±16 g
+    quant_gyro:
+      v: 0.0005326
+      u: rad/s
+      src: assumed
+      status: not_identified
+      ref: '가정: 16비트'
+      note: '규격서에 비트 수 없음 -- 16비트로 가정. ±1000 °/s, 16비트: 2000/65536 °/s. 범위 ±1000 °/s: 3DM-CV7-AR_mirror-metromatics.pdf p.2
+        (±2000 °/s 없음 (250/500/1000): 최대)'
+    quant_accel:
+      v: 0.004788
+      u: m/s^2
+      src: assumed
+      status: not_identified
+      ref: '가정: 16비트'
+      note: '규격서에 비트 수 없음 -- 16비트로 가정. ±16 g, 16비트: 32/65536 g'
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -6.981e-05
+      - 6.981e-05
+      ref: '3DM-CV7-AR_mirror-metromatics.pdf p.2: "Turn-on to turn-on bias 0.004 deg/s (bias repeatability <24 h footnote);
+        bias error over temperature 0.03 deg/s"'
+      note: '영점 오프셋 ±0.004 °/s: 켤 때마다의 치우침, 온도 범위에서 0.03 °/s. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.0003923
+      - 0.0003923
+      ref: '3DM-CV7-AR_mirror-metromatics.pdf p.2: "Turn-on to turn-on bias 40 ug; bias error over temperature 0.75 mg"'
+      note: '영점 오프셋 ±0.04 mg: 켤 때마다의 치우침 40 µg, 온도 범위에서 0.75 mg. 표시만(시뮬에 아직 없음)'
+- name: WitMotion WT901C-TTL
+  verdict: verified
+  pdf: WT901_amazon-hosted.pdf
+  weight:
+    v: 0.013
+    u: kg
+    src: spec
+    ref: WT901_amazon-hosted.pdf p.11
+    note: ±1 g
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.0007727
+      u: rad/s
+      src: spec
+      ref: 'WT901_amazon-hosted.pdf p.7: "0.028~0.07 deg/s-rms at bandwidth = 100 Hz"'
+      note: '0.07 °/s rms (대역 100 Hz) × √(40/100). 잡음 밀도 없음: rms 0.028~0.07 °/s의 큰 쪽'
+    accel_noise:
+      v: 0.006202
+      u: m/s^2
+      src: spec
+      ref: 'WT901_amazon-hosted.pdf p.7: "0.75~1 mg-rms at bandwidth = 100 Hz"'
+      note: '1 mg rms (대역 100 Hz) × √(40/100). 잡음 밀도 없음: rms 0.75~1 mg의 큰 쪽'
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: '대역 5~256 Hz를 고름 (p.7): ~100 Hz 출력과 짝 없음'
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: WT901_amazon-hosted.pdf p.7
+      note: ±16 g
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: WT901_amazon-hosted.pdf p.7
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 규격 0.061 °/s/LSB. 범위 ±2000 °/s: WT901_amazon-hosted.pdf p.7'
+    quant_accel:
+      v: 0.004788
+      u: m/s^2
+      src: spec
+      ref: WT901_amazon-hosted.pdf p.7
+      note: '±16 g, 16비트: 32/65536 g. 규격 0.0005 g/LSB'
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -0.01745
+      - 0.01745
+      ref: 'WT901_amazon-hosted.pdf p.7: "Static zero drift +-0.5~1 deg/s; temperature drift +-0.005~0.015 (deg/s)/C"'
+      note: '영점 오프셋 ±1 °/s: 정지 영점 ±0.5~1 °/s의 큰 쪽. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.3923
+      - 0.3923
+      ref: 'WT901_amazon-hosted.pdf p.7: "zero drift +-20~40 mg, +-0.15 mg/C (p7); accuracy 0.01g, stability 0.005g (p6)"'
+      note: '영점 오프셋 ±40 mg: 정지 영점 ±20~40 mg의 큰 쪽. 표시만(시뮬에 아직 없음)'
+- name: Intel RealSense D435i 내장 (BMI055)
+  verdict: verified
+  pdf: RealSense-D400_Mar-2026.pdf
+  values:
+    rate:
+      v: 200.0
+      u: Hz
+      src: spec
+      ref: RealSense-D400_Mar-2026.pdf p.94
+      note: '100 Hz 단계 없음: 자이로 200/400 Hz 중 낮은 쪽 (가속 62.5/250 Hz)'
+    gyro_noise:
+      v: 0.002185
+      u: rad/s
+      src: assumed
+      status: not_identified
+      ref: '가정: BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.16 (칩 BMI055 (Intel p.69: K38179-100))'
+      note: '규격서에 잡음 없음 -- 칩 BMI055 (Intel p.69: K38179-100) 값으로 가정. 잡음 밀도 0.014 °/s/√Hz × √80 Hz = 0.125 °/s rms'
+    accel_noise:
+      v: 0.01316
+      u: m/s^2
+      src: assumed
+      status: not_identified
+      ref: '가정: BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.14 (칩 BMI055 (Intel p.69: K38179-100))'
+      note: '규격서에 잡음 없음 -- 칩 BMI055 (Intel p.69: K38179-100) 값으로 가정. 잡음 밀도 150 µg/√Hz × √80 Hz = 1.34 mg rms (g = 9.80665)'
+    bandwidth:
+      v: 80.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: '규격서에 대역 없음: ODR 200 Hz / 2.5'
+    accel_range:
+      v: 39.2266
+      u: m/s^2
+      src: spec
+      ref: RealSense-D400_Mar-2026.pdf p.94
+      note: ±4 g. Intel 설정 ±4 g
+    quant_gyro:
+      v: 0.0005326
+      u: rad/s
+      src: spec
+      ref: BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.3
+      note: '±1000 °/s, 16비트: 2000/65536 °/s. 칩 BMI055 (Intel p.69). 범위 ±1000 °/s: RealSense-D400_Mar-2026.pdf p.94 (Intel
+        설정 ±1000 °/s)'
+    quant_accel:
+      v: 0.01915
+      u: m/s^2
+      src: spec
+      ref: BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.3
+      note: '±4 g, 12비트: 8/4096 g. 칩 BMI055 (Intel p.69)'
+    gyro_bias:
+      v: null
+      u: rad/s
+      src: assumed
+      status: not_applied
+      ref: 'RealSense-D400_Mar-2026.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+    accel_bias:
+      v: null
+      u: m/s^2
+      src: assumed
+      status: not_applied
+      ref: 'RealSense-D400_Mar-2026.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+- name: Intel RealSense D435i 내장 (BMI085)
+  verdict: verified
+  pdf: RealSense-D400_Mar-2026.pdf
+  values:
+    rate:
+      v: 200.0
+      u: Hz
+      src: spec
+      ref: RealSense-D400_Mar-2026.pdf p.95
+      note: '100 Hz 단계 없음: 자이로 200/400 Hz 중 낮은 쪽 (가속 100/200 Hz)'
+    gyro_noise:
+      v: 0.002185
+      u: rad/s
+      src: assumed
+      status: not_identified
+      ref: '가정: BMI088_bosch.pdf p.10 (같은 Bosch 계열 BMI088 (BMI085 규격서 없음))'
+      note: 규격서에 잡음 없음 -- 같은 Bosch 계열 BMI088 (BMI085 규격서 없음) 값으로 가정. 잡음 밀도 0.014 °/s/√Hz × √80 Hz = 0.125 °/s rms
+    accel_noise:
+      v: 0.01403
+      u: m/s^2
+      src: assumed
+      status: not_identified
+      ref: '가정: BMI088_bosch.pdf p.9 (같은 Bosch 계열 BMI088 X·Y (BMI085 규격서 없음))'
+      note: 규격서에 잡음 없음 -- 같은 Bosch 계열 BMI088 X·Y (BMI085 규격서 없음) 값으로 가정. 잡음 밀도 160 µg/√Hz × √80 Hz = 1.43 mg rms (g = 9.80665)
+    bandwidth:
+      v: 80.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: '규격서에 대역 없음: ODR 200 Hz / 2.5'
+    accel_range:
+      v: 39.2266
+      u: m/s^2
+      src: spec
+      ref: RealSense-D400_Mar-2026.pdf p.95
+      note: ±4 g. Intel 설정 ±4 g
+    quant_gyro:
+      v: 0.0005326
+      u: rad/s
+      src: assumed
+      status: not_identified
+      ref: '가정: 16비트'
+      note: '규격서에 비트 수 없음 -- 16비트로 가정. ±1000 °/s, 16비트: 2000/65536 °/s. 범위 ±1000 °/s: RealSense-D400_Mar-2026.pdf p.95 (Intel
+        설정 ±1000 °/s)'
+    quant_accel:
+      v: 0.001197
+      u: m/s^2
+      src: assumed
+      status: not_identified
+      ref: '가정: 16비트'
+      note: '규격서에 비트 수 없음 -- 16비트로 가정. ±4 g, 16비트: 8/65536 g'
+    gyro_bias:
+      v: null
+      u: rad/s
+      src: assumed
+      status: not_applied
+      ref: 'RealSense-D400_Mar-2026.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+    accel_bias:
+      v: null
+      u: m/s^2
+      src: assumed
+      status: not_applied
+      ref: 'RealSense-D400_Mar-2026.pdf: 영점 오프셋 없음'
+      note: 규격서에 없음. 표시만(시뮬에 아직 없음)
+- name: Bosch BMI055
+  verdict: verified
+  pdf: BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf
+  values:
+    rate:
+      v: 100.0
+      u: Hz
+      src: assumed
+      ref: 가정
+      note: '드라이버 출력 주기: 가정'
+    gyro_noise:
+      v: 0.001545
+      u: rad/s
+      src: spec
+      ref: 'BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.16: "n_rms 0.1 deg/s, BW=47 Hz (@ 0.014 deg/s/sqrtHz)"'
+      note: 잡음 밀도 0.014 °/s/√Hz × √40 Hz = 0.0885 °/s rms. rms 0.1 °/s (47 Hz) 옆 괄호 값
+    accel_noise:
+      v: 0.009303
+      u: m/s^2
+      src: spec
+      ref: 'BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.14: "150 ug/sqrtHz (gFS2g, 25C, normal mode)"'
+      note: 잡음 밀도 150 µg/√Hz × √40 Hz = 0.949 mg rms (g = 9.80665). ±2 g
+    bandwidth:
+      v: 40.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: '가정: 출력 주기 / 2.5'
+      note: 자이로 대역(12~230 Hz)과 출력 주기(100~2000 Hz)가 따로 적혀 짝이 없음 (p.17)
+    accel_range:
+      v: 156.9064
+      u: m/s^2
+      src: spec
+      ref: BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.13
+      note: ±16 g
+    quant_gyro:
+      v: 0.001065
+      u: rad/s
+      src: spec
+      ref: BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.3
+      note: '±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.15'
+    quant_accel:
+      v: 0.07661
+      u: m/s^2
+      src: spec
+      ref: BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.3
+      note: '±16 g, 12비트: 32/4096 g'
+    gyro_bias:
+      v: 0.0
+      u: rad/s
+      src: spec
+      status: not_applied
+      range:
+      - -0.01745
+      - 0.01745
+      ref: 'BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.16: "+-1 deg/s (x,y,z, T=25C, offset cancellation off); TCO +-0.015
+        deg/s per K"'
+      note: '영점 오프셋 ±1 °/s: 25 °C, 오프셋 보정 끔. 표시만(시뮬에 아직 없음)'
+    accel_bias:
+      v: 0.0
+      u: m/s^2
+      src: spec
+      status: not_applied
+      range:
+      - -0.6865
+      - 0.6865
+      ref: 'BMI055_BST-BMI055-DS000_mirror-chipsmall.pdf p.14: "Zero-g offset x,z and y +-70 mg (gFS2g, over lifetime); TCO
+        +-1 mg/K"'
+      note: '영점 오프셋 ±70 mg: 수명 동안, ±2 g. 표시만(시뮬에 아직 없음)'

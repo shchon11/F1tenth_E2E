@@ -1,0 +1,16 @@
+{
+ "captures": [
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m6-2026-11-29/flow_s1/01_m6_sensor_default.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m6-2026-11-29/flow_s1/02_m6_lidar_picked.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m6-2026-11-29/flow_s1/03_m6_lidar_picked_lower.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m6-2026-11-29/flow_s1/04_m6_imu_picked.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 13.7,
+ "app_cpu_pct": 24.7,
+ "server_peak_rss_mb": 658,
+ "app_peak_rss_mb": 848,
+ "rt_running": [],
+ "session": null,
+ "result": null
+}

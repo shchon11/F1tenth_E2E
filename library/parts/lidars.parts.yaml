@@ -1,0 +1,1813 @@
+schema: tenth.parts/1
+kind: lidar
+note: docs/pm/sim-m6-2026-11-29/tools/build_parts.py가 PM 센서 목록(docs/pm/sensors-2026-11-29/lidars.yaml, SOURCES.md)과 규격서 대조(docs/pm/sim-m6-2026-11-29/verify_sensors.yaml)에서
+  만듦, 2026-11-29
+parts:
+- name: Hokuyo UST-10LX
+  principle: tof
+  verdict: partial
+  pdf: UST-10LX_mirror-bremen.pdf
+  note: 측정 방식(ToF)은 규격서에 안 적힘
+  weight:
+    v: 0.13
+    u: kg
+    src: spec
+    ref: UST-10LX_mirror-bremen.pdf p.3
+    note: 케이블 빼고
+  values:
+    fov:
+      v: 4.71238898
+      u: rad
+      src: spec
+      ref: Hokuyo UST-10LX 규격 270°
+    beams:
+      v: 1081.0
+      u: '-'
+      src: measured
+      ref: 실차 bag /scan 1081개(270° / 0.25° + 1)
+    rate:
+      v: 40.0
+      u: Hz
+      src: spec
+      ref: Hokuyo UST-10LX 규격 40 Hz
+    range_max:
+      v: 10.0
+      u: m
+      src: assumed
+      ref: f1sim/f1sim/params.py LidarParams.range_max
+      note: 규격 최대 30 m, 쓸 만한 거리 10 m로 둠
+    range_min:
+      v: 0.06
+      u: m
+      src: spec
+      ref: UST-10LX_mirror-bremen.pdf p.3
+      note: 규격 0.06~10 m (흰 켄트지)
+    noise:
+      v: 0.004448
+      u: m
+      src: measured
+      status: measured
+      lo: 0.004077
+      hi: 0.004818
+      ref: f1sim/f1sim/profiles/default_comp_car_pre_place.yaml (1.4826 MAD per beam over genuinely still 1 s blocks, 0-4
+        m, bag_profile per bag)
+    noise_rel:
+      v: 0.001
+      u: '-'
+      src: measured
+      ref: f1sim/f1sim/params.py LidarParams.noise_std_rel (빔마다 MAD의 거리 기울기)
+      note: 빔마다 MAD의 거리 기울기 0.99 mm/m, 95 % 구간 0~2.2
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: assumed
+      status: not_identified
+      ref: f1sim/f1sim/params.py LidarParams.noise_std_quad
+      note: 'ToF: 거리² 잡음 없음 (params.py 기본값 0)'
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      ref: '270° 시야: 뒤 90°는 보지 않음'
+- name: Hokuyo UST-10LX-H01
+  principle: tof
+  verdict: partial
+  pdf: UST-10LX-H01_mirror-inesctec.pdf
+  note: 측정 방식(ToF)은 규격서에 안 적힘
+  weight:
+    v: 0.13
+    u: kg
+    src: spec
+    ref: UST-10LX-H01_mirror-inesctec.pdf p.3
+    note: 케이블 빼고
+  values:
+    fov:
+      v: 4.71238898
+      u: rad
+      src: spec
+      ref: UST-10LX-H01_mirror-inesctec.pdf p.3
+      note: 270°
+    beams:
+      v: 2161.0
+      u: '-'
+      src: spec
+      ref: UST-10LX-H01_mirror-inesctec.pdf p.2
+    rate:
+      v: 40.0
+      u: Hz
+      src: spec
+      ref: UST-10LX-H01_mirror-inesctec.pdf p.3
+    range_max:
+      v: 10.0
+      u: m
+      src: spec
+      ref: UST-10LX-H01_mirror-inesctec.pdf p.3
+      note: 흰 켄트지 10 m · 확산 반사 10 % 4 m · 최대 검출 30 m
+    range_min:
+      v: 0.06
+      u: m
+      src: spec
+      ref: UST-10LX-H01_mirror-inesctec.pdf p.3
+    noise:
+      v: 0.03
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'UST-10LX-H01_mirror-inesctec.pdf p.3: "±40mm (*1); Repeated accuracy σ< 30mm (*1)"'
+      note: 반복 정확도 σ<30 mm를 σ로 그대로, 거리와 무관. 상한값. 정확도 ±40 mm는 계통 오차라 잡음에 안 씀. 같은 계열 UST-10LX 실차 측정 4.4 mm
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'UST-10LX-H01_mirror-inesctec.pdf p.3: "±40mm (*1); Repeated accuracy σ< 30mm (*1)"'
+      note: 반복 정확도 σ<30 mm를 σ로 그대로, 거리와 무관. 상한값. 정확도 ±40 mm는 계통 오차라 잡음에 안 씀. 같은 계열 UST-10LX 실차 측정 4.4 mm
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'UST-10LX-H01_mirror-inesctec.pdf p.3: "±40mm (*1); Repeated accuracy σ< 30mm (*1)"'
+      note: 반복 정확도 σ<30 mm를 σ로 그대로, 거리와 무관. 상한값. 정확도 ±40 mm는 계통 오차라 잡음에 안 씀. 같은 계열 UST-10LX 실차 측정 4.4 mm
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      ref: '270° 시야: 뒤 90°는 보지 않음'
+- name: SLAMTEC RPLIDAR A1M8
+  principle: triangulation
+  verdict: no_pdf
+  pdf: RPLIDAR-A1M8_farnell-3161941_mirror-farnell.pdf
+  weight:
+    v: 0.17
+    u: kg
+    src: spec
+    status: unverified
+    ref: http://www.slamtec.com/en/lidar/a1spec (제품 페이지)
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      status: unverified
+      ref: RPLIDAR-A1M8_farnell-3161941_mirror-farnell.pdf p.1
+      note: 360°
+    beams:
+      v: 1450.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: RPLIDAR-A1M8_farnell-3161941_mirror-farnell.pdf p.1
+    rate:
+      v: 5.5
+      u: Hz
+      src: spec
+      status: unverified
+      ref: RPLIDAR-A1M8_farnell-3161941_mirror-farnell.pdf p.1
+    range_max:
+      v: 12.0
+      u: m
+      src: spec
+      status: unverified
+      ref: RPLIDAR-A1M8_farnell-3161941_mirror-farnell.pdf p.1
+      note: 반사율 안 적힘 · A1M8-R4 이하는 6 m
+    range_min:
+      v: 0.15
+      u: m
+      src: spec
+      status: unverified
+      ref: http://www.slamtec.com/en/lidar/a1spec (제품 페이지)
+    noise:
+      v: 0.0
+      u: m
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a1spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(12 m, 150 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0)'
+    noise_rel:
+      v: 0.006055
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a1spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(12 m, 150 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0)'
+    noise_quad:
+      v: 0.0005411
+      u: 1/m
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a1spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(12 m, 150 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0)'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: unverified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: SLAMTEC RPLIDAR A2M8
+  principle: triangulation
+  verdict: mismatch
+  pdf: RPLIDAR-A2M8_v2.5_en_mirror-farnell.pdf
+  weight:
+    v: 0.19
+    u: kg
+    src: spec
+    ref: RPLIDAR-A2M8_v2.5_en_mirror-farnell.pdf p.14
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: RPLIDAR-A2M8_v2.5_en_mirror-farnell.pdf p.9
+      note: 360°
+    beams:
+      v: 400.0
+      u: '-'
+      src: spec
+      ref: RPLIDAR-A2M8_v2.5_en_mirror-farnell.pdf p.9
+      note: 'YAML 800 vs PDF 400 (p.9 표: 전형 주기는 한 바퀴 400샘플에서 잼, 각 분해능 typ 0.9°). 같은 PDF의 샘플 8000 Hz / 10 Hz와 서문(p.3) 0.45°는
+        800 -- 표를 따름'
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: RPLIDAR-A2M8_v2.5_en_mirror-farnell.pdf p.9
+    range_max:
+      v: 12.0
+      u: m
+      src: spec
+      ref: RPLIDAR-A2M8_v2.5_en_mirror-farnell.pdf p.9
+      note: 흰 물체 반사 70 % (A2M8-R4; R3 이하 8 m)
+    range_min:
+      v: 0.2
+      u: m
+      src: spec
+      ref: RPLIDAR-A2M8_v2.5_en_mirror-farnell.pdf p.9
+    noise:
+      v: 0.0
+      u: m
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a2spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(12 m, 150 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0). 제품 페이지(A2 공통) 정확도 띠. 규격서 p.9는 분해능 ''<0.5 mm (<1.5 m), <1% of the distance''만'
+    noise_rel:
+      v: 0.006055
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a2spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(12 m, 150 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0). 제품 페이지(A2 공통) 정확도 띠. 규격서 p.9는 분해능 ''<0.5 mm (<1.5 m), <1% of the distance''만'
+    noise_quad:
+      v: 0.0005411
+      u: 1/m
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a2spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(12 m, 150 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0). 제품 페이지(A2 공통) 정확도 띠. 규격서 p.9는 분해능 ''<0.5 mm (<1.5 m), <1% of the distance''만'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: SLAMTEC RPLIDAR A2M12
+  principle: triangulation
+  verdict: partial
+  pdf: RPLIDAR-A2M12_v1.0_en_mirror-robotshop.pdf
+  weight:
+    v: 0.19
+    u: kg
+    src: spec
+    ref: RPLIDAR-A2M12_v1.0_en_mirror-robotshop.pdf p.14
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: RPLIDAR-A2M12_v1.0_en_mirror-robotshop.pdf p.3
+      note: 360°
+    beams:
+      v: 1600.0
+      u: '-'
+      src: spec
+      ref: RPLIDAR-A2M12_v1.0_en_mirror-robotshop.pdf p.9
+      note: '계산: 샘플 16000 Hz / 주기 10 Hz'
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: RPLIDAR-A2M12_v1.0_en_mirror-robotshop.pdf p.9
+    range_max:
+      v: 12.0
+      u: m
+      src: spec
+      ref: RPLIDAR-A2M12_v1.0_en_mirror-robotshop.pdf p.9
+      note: 흰 물체 12 m · 검은 물체 10 m
+    range_min:
+      v: 0.2
+      u: m
+      src: spec
+      ref: RPLIDAR-A2M12_v1.0_en_mirror-robotshop.pdf p.9
+    noise:
+      v: 0.0
+      u: m
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a2spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(12 m, 150 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0). 제품 페이지(A2 공통) 정확도 띠. 규격서에 숫자 없음'
+    noise_rel:
+      v: 0.006055
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a2spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(12 m, 150 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0). 제품 페이지(A2 공통) 정확도 띠. 규격서에 숫자 없음'
+    noise_quad:
+      v: 0.0005411
+      u: 1/m
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a2spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(12 m, 150 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0). 제품 페이지(A2 공통) 정확도 띠. 규격서에 숫자 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: SLAMTEC RPLIDAR A3M1
+  principle: triangulation
+  verdict: mismatch
+  pdf: RPLIDAR-A3M1_v1.0_en_mirror-mtender.pdf
+  weight:
+    v: 0.19
+    u: kg
+    src: spec
+    ref: RPLIDAR-A3M1_v1.0_en_mirror-mtender.pdf p.13
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: RPLIDAR-A3M1_v1.0_en_mirror-mtender.pdf p.3
+      note: 360°
+    beams:
+      v: 1067.0
+      u: '-'
+      src: spec
+      ref: RPLIDAR-A3M1_v1.0_en_mirror-mtender.pdf p.9
+      note: '계산: 샘플 16000 Hz / 주기 15 Hz'
+    rate:
+      v: 15.0
+      u: Hz
+      src: spec
+      ref: RPLIDAR-A3M1_v1.0_en_mirror-mtender.pdf p.9
+      note: 'YAML 10 vs PDF 15 (p.9 표 ''Typical value: 15 Hz''). 같은 PDF 서문(p.3)은 10 Hz, 각 분해능 0.225°@16 kHz도 10 Hz에 맞음 --
+        표를 따름'
+    range_max:
+      v: 25.0
+      u: m
+      src: spec
+      ref: RPLIDAR-A3M1_v1.0_en_mirror-mtender.pdf p.9
+      note: 흰 물체 25 m · 검은 물체 10 m (Enhanced 모드)
+    range_min:
+      v: 0.2
+      u: m
+      src: spec
+      status: unverified
+      ref: http://www.slamtec.com/en/lidar/a3spec (제품 페이지)
+      note: 제품 페이지 'Min operating range 0.2 m'
+    noise:
+      v: 0.0
+      u: m
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a3spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(25 m, 312 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0). 제품 페이지(A3) 정확도 띠. 규격서에 숫자 없음'
+    noise_rel:
+      v: 0.007736
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a3spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(25 m, 312 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0). 제품 페이지(A3) 정확도 띠. 규격서에 숫자 없음'
+    noise_quad:
+      v: 0.0001907
+      u: 1/m
+      src: spec
+      status: unverified
+      ref: 'http://www.slamtec.com/en/lidar/a3spec (제품 페이지): "Accuracy: 1% of the range (<=3 m); 2% of the range (3-5 m);
+        2.5% of the range (5-25m)"'
+      note: '가정: ≤3 m 1 %를 2σ로, ≤5 m 2 %를 2σ로, ≤25 m 2.5 %를 2σ로 → 띠 끝점 (3 m, 15 mm)·(5 m, 50 mm)·(25 m, 312 mm)에 σ = a·r +
+        b·r² 최소제곱(a, b ≥ 0). 제품 페이지(A3) 정확도 띠. 규격서에 숫자 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: SLAMTEC RPLIDAR S1
+  principle: tof
+  verdict: verified
+  pdf: RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf
+  weight:
+    v: 0.105
+    u: kg
+    src: spec
+    ref: RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf p.12
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf p.3
+      note: 360°
+    beams:
+      v: 920.0
+      u: '-'
+      src: spec
+      ref: RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf p.8
+      note: '계산: 샘플 9200 Hz / 주기 10 Hz'
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf p.8
+    range_max:
+      v: 40.0
+      u: m
+      src: spec
+      ref: RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf p.8
+      note: 흰 물체 40 m · 검은 물체 10 m
+    range_min:
+      v: 0.001
+      u: m
+      src: spec
+      ref: RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf p.8
+      note: 규격 'Blind Range 0.1cm' 그대로 (10 cm의 오타일 수 있음)
+    noise:
+      v: 0.025
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf p.8: "Accuracy ±5cm; Resolution 3cm; *accuracy of the full range under
+        white diffuse surface"'
+      note: '가정: 정확도 ±5 cm를 2σ로 봄 → σ 25 mm, 거리와 무관. 분해능 3 cm는 안 씀'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf p.8: "Accuracy ±5cm; Resolution 3cm; *accuracy of the full range under
+        white diffuse surface"'
+      note: '가정: 정확도 ±5 cm를 2σ로 봄 → σ 25 mm, 거리와 무관. 분해능 3 cm는 안 씀'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-S1_v1.3_en_mirror-sparkfun.pdf p.8: "Accuracy ±5cm; Resolution 3cm; *accuracy of the full range under
+        white diffuse surface"'
+      note: '가정: 정확도 ±5 cm를 2σ로 봄 → σ 25 mm, 거리와 무관. 분해능 3 cm는 안 씀'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: SLAMTEC RPLIDAR S2
+  principle: tof
+  verdict: verified
+  pdf: RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf
+  weight:
+    v: 0.185
+    u: kg
+    src: spec
+    ref: RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf p.14
+    note: 제품 페이지는 190 g
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf p.1
+      note: 360°
+    beams:
+      v: 3200.0
+      u: '-'
+      src: spec
+      ref: RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf p.9
+      note: '계산: 샘플 32000 Hz / 주기 10 Hz'
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf p.9
+    range_max:
+      v: 30.0
+      u: m
+      src: spec
+      ref: RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf p.9
+      note: 반사 90 % 30 m · 10 % 10 m
+    range_min:
+      v: 0.05
+      u: m
+      src: spec
+      ref: RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf p.9
+    noise:
+      v: 0.015
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf p.9: "Accuracy ±30mm*; Resolution 13mm*; Under 90% reflection, * means
+        the typical value"'
+      note: '가정: 정확도 ±30 mm (typ, 반사 90 %)를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf p.9: "Accuracy ±30mm*; Resolution 13mm*; Under 90% reflection, * means
+        the typical value"'
+      note: '가정: 정확도 ±30 mm (typ, 반사 90 %)를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-S2M1_v2.3_en_mirror-gargantua.pdf p.9: "Accuracy ±30mm*; Resolution 13mm*; Under 90% reflection, * means
+        the typical value"'
+      note: '가정: 정확도 ±30 mm (typ, 반사 90 %)를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: SLAMTEC RPLIDAR S3
+  principle: tof
+  verdict: verified
+  pdf: RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf
+  weight:
+    v: 0.115
+    u: kg
+    src: spec
+    ref: RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf p.15
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf p.3
+      note: 360°
+    beams:
+      v: 3200.0
+      u: '-'
+      src: spec
+      ref: RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf p.9
+      note: '계산: 샘플 32000 Hz / 주기 10 Hz'
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf p.9
+    range_max:
+      v: 40.0
+      u: m
+      src: spec
+      ref: RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf p.9
+      note: 반사 70 % 40 m · 10 % 15 m · 2 % 5 m
+    range_min:
+      v: 0.05
+      u: m
+      src: spec
+      ref: RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf p.9
+    noise:
+      v: 0.015
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf p.9: "Accuracy ±30mm [4]; Resolution 10mm; [4] tested at 25°C, target reflection
+        10~90%"'
+      note: '가정: 정확도 ±30 mm (25 °C, 반사 10~90 %)를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf p.9: "Accuracy ±30mm [4]; Resolution 10mm; [4] tested at 25°C, target reflection
+        10~90%"'
+      note: '가정: 정확도 ±30 mm (25 °C, 반사 10~90 %)를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-S3_v1.0_en_mirror-openzeka.pdf p.9: "Accuracy ±30mm [4]; Resolution 10mm; [4] tested at 25°C, target reflection
+        10~90%"'
+      note: '가정: 정확도 ±30 mm (25 °C, 반사 10~90 %)를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: SLAMTEC RPLIDAR C1
+  principle: tof
+  verdict: verified
+  pdf: RPLIDAR-C1_v1.1_en_mirror-shopify.pdf
+  weight:
+    v: 0.11
+    u: kg
+    src: spec
+    ref: RPLIDAR-C1_v1.1_en_mirror-shopify.pdf p.15
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: RPLIDAR-C1_v1.1_en_mirror-shopify.pdf p.3
+      note: 360°
+    beams:
+      v: 500.0
+      u: '-'
+      src: spec
+      ref: RPLIDAR-C1_v1.1_en_mirror-shopify.pdf p.9
+      note: '계산: 샘플 5000 Hz / 주기 10 Hz'
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: RPLIDAR-C1_v1.1_en_mirror-shopify.pdf p.9
+    range_max:
+      v: 12.0
+      u: m
+      src: spec
+      ref: RPLIDAR-C1_v1.1_en_mirror-shopify.pdf p.9
+      note: 반사 70 % 12 m · 10 % 6 m
+    range_min:
+      v: 0.05
+      u: m
+      src: spec
+      ref: RPLIDAR-C1_v1.1_en_mirror-shopify.pdf p.9
+    noise:
+      v: 0.015
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-C1_v1.1_en_mirror-shopify.pdf p.9: "Accuracy4 ±30mm; Resolution 15mm; [4] 25°C, reflection 10~90%"'
+      note: '가정: 정확도 ±30 mm (25 °C, 반사 10~90 %)를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-C1_v1.1_en_mirror-shopify.pdf p.9: "Accuracy4 ±30mm; Resolution 15mm; [4] 25°C, reflection 10~90%"'
+      note: '가정: 정확도 ±30 mm (25 °C, 반사 10~90 %)를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'RPLIDAR-C1_v1.1_en_mirror-shopify.pdf p.9: "Accuracy4 ±30mm; Resolution 15mm; [4] 25°C, reflection 10~90%"'
+      note: '가정: 정확도 ±30 mm (25 °C, 반사 10~90 %)를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: YDLIDAR X4
+  principle: triangulation
+  verdict: verified
+  pdf: YDLIDAR-X4_V2.0_mirror-kamami.pdf
+  weight:
+    v: 0.18
+    u: kg
+    src: spec
+    ref: YDLIDAR-X4_V2.0_mirror-kamami.pdf p.8
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: YDLIDAR-X4_V2.0_mirror-kamami.pdf p.4
+      note: 360°
+    beams:
+      v: 714.0
+      u: '-'
+      src: spec
+      ref: YDLIDAR-X4_V2.0_mirror-kamami.pdf p.4
+      note: '계산: 샘플 5000 Hz / 주기 7 Hz'
+    rate:
+      v: 7.0
+      u: Hz
+      src: spec
+      ref: YDLIDAR-X4_V2.0_mirror-kamami.pdf p.4
+      note: '기본 주기는 안 적힘: 범위 6~12 Hz, 각 분해능 표 가운데 열 7 Hz를 씀'
+    range_max:
+      v: 10.0
+      u: m
+      src: spec
+      ref: YDLIDAR-X4_V2.0_mirror-kamami.pdf p.4
+      note: 실내, 반사 80 % (규격 '>10 m')
+    range_min:
+      v: 0.12
+      u: m
+      src: spec
+      ref: YDLIDAR-X4_V2.0_mirror-kamami.pdf p.4
+    noise:
+      v: 0.0
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-X4_V2.0_mirror-kamami.pdf p.4: "Systematic Error 2 cm Range≤1m; Statistical Error 3.5% 1m<Range≤6m"'
+      note: '가정: ≤1 m ±20 mm를 2σ로, ≤6 m 3.5 %(1σ) 그대로 → 띠 끝점 (1 m, 10 mm)·(6 m, 210 mm)에 σ = a·r + b·r² 최소제곱(a, b ≥ 0). ''Statistical
+        Error''는 1σ로 그대로'
+    noise_rel:
+      v: 0.005
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-X4_V2.0_mirror-kamami.pdf p.4: "Systematic Error 2 cm Range≤1m; Statistical Error 3.5% 1m<Range≤6m"'
+      note: '가정: ≤1 m ±20 mm를 2σ로, ≤6 m 3.5 %(1σ) 그대로 → 띠 끝점 (1 m, 10 mm)·(6 m, 210 mm)에 σ = a·r + b·r² 최소제곱(a, b ≥ 0). ''Statistical
+        Error''는 1σ로 그대로'
+    noise_quad:
+      v: 0.005
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-X4_V2.0_mirror-kamami.pdf p.4: "Systematic Error 2 cm Range≤1m; Statistical Error 3.5% 1m<Range≤6m"'
+      note: '가정: ≤1 m ±20 mm를 2σ로, ≤6 m 3.5 %(1σ) 그대로 → 띠 끝점 (1 m, 10 mm)·(6 m, 210 mm)에 σ = a·r + b·r² 최소제곱(a, b ≥ 0). ''Statistical
+        Error''는 1σ로 그대로'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: YDLIDAR X4 Pro
+  principle: triangulation
+  verdict: verified
+  pdf: YDLIDAR-X4PRO_mirror-akizuki.pdf
+  weight:
+    v: 0.178
+    u: kg
+    src: spec
+    ref: YDLIDAR-X4PRO_mirror-akizuki.pdf p.7
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: YDLIDAR-X4PRO_mirror-akizuki.pdf p.4
+      note: 360°
+    beams:
+      v: 714.0
+      u: '-'
+      src: spec
+      ref: YDLIDAR-X4PRO_mirror-akizuki.pdf p.4
+      note: '계산: 샘플 5000 Hz / 주기 7 Hz'
+    rate:
+      v: 7.0
+      u: Hz
+      src: spec
+      ref: YDLIDAR-X4PRO_mirror-akizuki.pdf p.4
+      note: '기본 주기는 안 적힘: 범위 6~12 Hz, 각 분해능 표 가운데 열 7 Hz를 씀'
+    range_max:
+      v: 10.0
+      u: m
+      src: spec
+      ref: YDLIDAR-X4PRO_mirror-akizuki.pdf p.4
+      note: 실내, 반사 80 %
+    range_min:
+      v: 0.12
+      u: m
+      src: spec
+      ref: YDLIDAR-X4PRO_mirror-akizuki.pdf p.4
+    noise:
+      v: 0.0
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-X4PRO_mirror-akizuki.pdf p.4: "Absolute error 2 cm Distance≤1m; Relative error 3.5% 1m<Distance≤6m"'
+      note: '가정: ≤1 m ±20 mm를 2σ로, ≤6 m 3.5 %를 2σ로 → 띠 끝점 (1 m, 10 mm)·(6 m, 105 mm)에 σ = a·r + b·r² 최소제곱(a, b ≥ 0). X4는 같은
+        3.5 %를 ''Statistical Error''로 적음(1σ). 여기 ''Relative error''는 2σ로 봄'
+    noise_rel:
+      v: 0.0085
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-X4PRO_mirror-akizuki.pdf p.4: "Absolute error 2 cm Distance≤1m; Relative error 3.5% 1m<Distance≤6m"'
+      note: '가정: ≤1 m ±20 mm를 2σ로, ≤6 m 3.5 %를 2σ로 → 띠 끝점 (1 m, 10 mm)·(6 m, 105 mm)에 σ = a·r + b·r² 최소제곱(a, b ≥ 0). X4는 같은
+        3.5 %를 ''Statistical Error''로 적음(1σ). 여기 ''Relative error''는 2σ로 봄'
+    noise_quad:
+      v: 0.0015
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-X4PRO_mirror-akizuki.pdf p.4: "Absolute error 2 cm Distance≤1m; Relative error 3.5% 1m<Distance≤6m"'
+      note: '가정: ≤1 m ±20 mm를 2σ로, ≤6 m 3.5 %를 2σ로 → 띠 끝점 (1 m, 10 mm)·(6 m, 105 mm)에 σ = a·r + b·r² 최소제곱(a, b ≥ 0). X4는 같은
+        3.5 %를 ''Statistical Error''로 적음(1σ). 여기 ''Relative error''는 2σ로 봄'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: YDLIDAR G4
+  principle: triangulation
+  verdict: mismatch
+  pdf: YDLIDAR-G4_mirror-generationrobots.pdf
+  weight:
+    v: 0.214
+    u: kg
+    src: spec
+    ref: YDLIDAR-G4_mirror-generationrobots.pdf p.7
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: YDLIDAR-G4_mirror-generationrobots.pdf p.4
+      note: 360°
+    beams:
+      v: 1286.0
+      u: '-'
+      src: spec
+      ref: YDLIDAR-G4_mirror-generationrobots.pdf p.4
+      note: '계산: 샘플 9000 Hz / 주기 7 Hz'
+    rate:
+      v: 7.0
+      u: Hz
+      src: spec
+      ref: YDLIDAR-G4_mirror-generationrobots.pdf p.4
+    range_max:
+      v: 16.0
+      u: m
+      src: spec
+      ref: YDLIDAR-G4_mirror-generationrobots.pdf p.4
+      note: 반사율 안 적힘
+    range_min:
+      v: 0.26
+      u: m
+      src: spec
+      ref: YDLIDAR-G4_mirror-generationrobots.pdf p.4
+      note: 'YAML 0.1 vs PDF 0.26 (p.4: 0.10 m @4 kHz, 0.22 m @8 kHz, 0.26 m @9 kHz; 기본 9 kHz)'
+    noise:
+      v: 0.0
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-G4_mirror-generationrobots.pdf p.4: "Distance Resolution <0.5 (Ranging range <2m); < 1% of actual distance
+        (>2m), mm"'
+      note: '가정: 거리 분해능 <1 % (>2 m)를 2σ로 봄 → 거리의 0.5 %, 거리² 항 0. 정확도 표 없음: 분해능 값을 씀. <0.5 mm (<2 m)는 안 씀'
+    noise_rel:
+      v: 0.005
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-G4_mirror-generationrobots.pdf p.4: "Distance Resolution <0.5 (Ranging range <2m); < 1% of actual distance
+        (>2m), mm"'
+      note: '가정: 거리 분해능 <1 % (>2 m)를 2σ로 봄 → 거리의 0.5 %, 거리² 항 0. 정확도 표 없음: 분해능 값을 씀. <0.5 mm (<2 m)는 안 씀'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-G4_mirror-generationrobots.pdf p.4: "Distance Resolution <0.5 (Ranging range <2m); < 1% of actual distance
+        (>2m), mm"'
+      note: '가정: 거리 분해능 <1 % (>2 m)를 2σ로 봄 → 거리의 0.5 %, 거리² 항 0. 정확도 표 없음: 분해능 값을 씀. <0.5 mm (<2 m)는 안 씀'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: YDLIDAR TG15
+  principle: tof
+  verdict: verified
+  pdf: YDLIDAR-TG15_mirror-soselectronic.pdf
+  weight:
+    v: 0.14
+    u: kg
+    src: spec
+    ref: YDLIDAR-TG15_mirror-soselectronic.pdf p.8
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: YDLIDAR-TG15_mirror-soselectronic.pdf p.4
+      note: 360°
+    beams:
+      v: 2857.0
+      u: '-'
+      src: spec
+      ref: YDLIDAR-TG15_mirror-soselectronic.pdf p.4
+      note: '계산: 샘플 20000 Hz / 주기 7 Hz'
+    rate:
+      v: 7.0
+      u: Hz
+      src: spec
+      ref: YDLIDAR-TG15_mirror-soselectronic.pdf p.4
+    range_max:
+      v: 15.0
+      u: m
+      src: spec
+      ref: YDLIDAR-TG15_mirror-soselectronic.pdf p.4
+      note: 반사 80 %
+    range_min:
+      v: 0.05
+      u: m
+      src: spec
+      ref: YDLIDAR-TG15_mirror-soselectronic.pdf p.4
+    noise:
+      v: 0.03
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-TG15_mirror-soselectronic.pdf p.5: "CHART 2 Range accuracy: 50-5000 ≤±60; 5000-15000 ≤±40 (mm)"'
+      note: '가정: 평균 오차 ≤±60 mm (0.05~5 m)를 2σ로 봄 → σ 30 mm, 거리와 무관. 먼 띠(5~15 m) ±40 mm는 더 작아 안 씀'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-TG15_mirror-soselectronic.pdf p.5: "CHART 2 Range accuracy: 50-5000 ≤±60; 5000-15000 ≤±40 (mm)"'
+      note: '가정: 평균 오차 ≤±60 mm (0.05~5 m)를 2σ로 봄 → σ 30 mm, 거리와 무관. 먼 띠(5~15 m) ±40 mm는 더 작아 안 씀'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-TG15_mirror-soselectronic.pdf p.5: "CHART 2 Range accuracy: 50-5000 ≤±60; 5000-15000 ≤±40 (mm)"'
+      note: '가정: 평균 오차 ≤±60 mm (0.05~5 m)를 2σ로 봄 → σ 30 mm, 거리와 무관. 먼 띠(5~15 m) ±40 mm는 더 작아 안 씀'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: YDLIDAR TG30
+  principle: tof
+  verdict: partial
+  pdf: YDLIDAR-TG30_mirror-robotshop.pdf
+  weight:
+    v: 0.214
+    u: kg
+    src: spec
+    ref: YDLIDAR-TG30_mirror-robotshop.pdf p.7
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: YDLIDAR-TG30_mirror-robotshop.pdf p.4
+      note: 360°
+    beams:
+      v: 1429.0
+      u: '-'
+      src: spec
+      ref: YDLIDAR-TG30_mirror-robotshop.pdf p.4
+      note: '계산: 샘플 10000 Hz / 주기 7 Hz'
+    rate:
+      v: 7.0
+      u: Hz
+      src: spec
+      ref: YDLIDAR-TG30_mirror-robotshop.pdf p.4
+    range_max:
+      v: 30.0
+      u: m
+      src: spec
+      ref: YDLIDAR-TG30_mirror-robotshop.pdf p.4
+      note: 반사 80 %
+    range_min:
+      v: 0.1
+      u: m
+      src: spec
+      ref: YDLIDAR-TG30_mirror-robotshop.pdf p.4
+    noise:
+      v: 0.02
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-TG30_mirror-robotshop.pdf p.4: "Ranging resolution ±4 cm (typical column)"'
+      note: '가정: ±4 cm를 2σ로 봄 → σ 20 mm, 거리와 무관. 규격서는 ''Ranging resolution ±4 cm''로 적음: 정확도로 봄'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-TG30_mirror-robotshop.pdf p.4: "Ranging resolution ±4 cm (typical column)"'
+      note: '가정: ±4 cm를 2σ로 봄 → σ 20 mm, 거리와 무관. 규격서는 ''Ranging resolution ±4 cm''로 적음: 정확도로 봄'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-TG30_mirror-robotshop.pdf p.4: "Ranging resolution ±4 cm (typical column)"'
+      note: '가정: ±4 cm를 2σ로 봄 → σ 20 mm, 거리와 무관. 규격서는 ''Ranging resolution ±4 cm''로 적음: 정확도로 봄'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: YDLIDAR T-mini Pro
+  principle: tof
+  verdict: verified
+  pdf: YDLIDAR-T-mini-Pro_V0.2.0_220831_mirror-robu.pdf
+  weight:
+    v: 0.045
+    u: kg
+    src: spec
+    ref: YDLIDAR-T-mini-Pro_V0.2.0_220831_mirror-robu.pdf p.7
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: YDLIDAR-T-mini-Pro_V0.2.0_220831_mirror-robu.pdf p.4
+      note: 360°
+    beams:
+      v: 667.0
+      u: '-'
+      src: spec
+      ref: YDLIDAR-T-mini-Pro_V0.2.0_220831_mirror-robu.pdf p.4
+      note: '계산: 샘플 4000 Hz / 주기 6 Hz'
+    rate:
+      v: 6.0
+      u: Hz
+      src: spec
+      ref: YDLIDAR-T-mini-Pro_V0.2.0_220831_mirror-robu.pdf p.4
+    range_max:
+      v: 12.0
+      u: m
+      src: spec
+      ref: YDLIDAR-T-mini-Pro_V0.2.0_220831_mirror-robu.pdf p.4
+      note: 반사 80 % 12 m · 10 % 4 m
+    range_min:
+      v: 0.02
+      u: m
+      src: spec
+      ref: YDLIDAR-T-mini-Pro_V0.2.0_220831_mirror-robu.pdf p.4
+    noise:
+      v: 0.01
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-T-mini-Pro_V0.2.0_220831_mirror-robu.pdf p.4: "Systematic error 20 mm, 0.05m<Distance≤12m"'
+      note: '가정: 계통 오차 20 mm (typ, 0.05~12 m)를 2σ로 봄 → σ 10 mm, 거리와 무관'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-T-mini-Pro_V0.2.0_220831_mirror-robu.pdf p.4: "Systematic error 20 mm, 0.05m<Distance≤12m"'
+      note: '가정: 계통 오차 20 mm (typ, 0.05~12 m)를 2σ로 봄 → σ 10 mm, 거리와 무관'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'YDLIDAR-T-mini-Pro_V0.2.0_220831_mirror-robu.pdf p.4: "Systematic error 20 mm, 0.05m<Distance≤12m"'
+      note: '가정: 계통 오차 20 mm (typ, 0.05~12 m)를 2σ로 봄 → σ 10 mm, 거리와 무관'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: LDROBOT LD06
+  principle: tof
+  verdict: verified
+  pdf: LDROBOT-LD06_mirror-enacrobotique.pdf
+  weight:
+    v: 0.042
+    u: kg
+    src: spec
+    ref: LDROBOT-LD06_mirror-enacrobotique.pdf p.3
+    note: 케이블 빼고
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: LDROBOT-LD06_mirror-enacrobotique.pdf p.1
+      note: 360°
+    beams:
+      v: 450.0
+      u: '-'
+      src: spec
+      ref: LDROBOT-LD06_mirror-enacrobotique.pdf p.4
+      note: '계산: 샘플 4500 Hz / 주기 10 Hz'
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: LDROBOT-LD06_mirror-enacrobotique.pdf p.4
+    range_max:
+      v: 12.0
+      u: m
+      src: spec
+      ref: LDROBOT-LD06_mirror-enacrobotique.pdf p.4
+      note: 반사 70 %
+    range_min:
+      v: 0.02
+      u: m
+      src: spec
+      ref: LDROBOT-LD06_mirror-enacrobotique.pdf p.4
+    noise:
+      v: 0.015
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'LDROBOT-LD06_mirror-enacrobotique.pdf p.4: "Ranging Accuracy typ 30 / max 45 mm; Measurement resolution 15 mm"'
+      note: '가정: 측거 정확도 typ 30 mm를 2σ로 봄 → σ 15 mm, 거리와 무관. 최대 45 mm, 분해능 15 mm'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'LDROBOT-LD06_mirror-enacrobotique.pdf p.4: "Ranging Accuracy typ 30 / max 45 mm; Measurement resolution 15 mm"'
+      note: '가정: 측거 정확도 typ 30 mm를 2σ로 봄 → σ 15 mm, 거리와 무관. 최대 45 mm, 분해능 15 mm'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'LDROBOT-LD06_mirror-enacrobotique.pdf p.4: "Ranging Accuracy typ 30 / max 45 mm; Measurement resolution 15 mm"'
+      note: '가정: 측거 정확도 typ 30 mm를 2σ로 봄 → σ 15 mm, 거리와 무관. 최대 45 mm, 분해능 15 mm'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: LDROBOT LD19
+  principle: tof
+  verdict: verified
+  pdf: LDROBOT-LD19_Datasheet_V1.0_mirror-github-mfkiwl.pdf
+  weight:
+    v: 0.047
+    u: kg
+    src: spec
+    ref: LDROBOT-LD19_Datasheet_V1.0_mirror-github-mfkiwl.pdf p.3
+    note: 케이블 빼고
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: LDROBOT-LD19_Datasheet_V1.0_mirror-github-mfkiwl.pdf p.1
+      note: 360°
+    beams:
+      v: 450.0
+      u: '-'
+      src: spec
+      ref: LDROBOT-LD19_Datasheet_V1.0_mirror-github-mfkiwl.pdf p.4
+      note: '계산: 샘플 4500 Hz / 주기 10 Hz'
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: LDROBOT-LD19_Datasheet_V1.0_mirror-github-mfkiwl.pdf p.4
+    range_max:
+      v: 12.0
+      u: m
+      src: spec
+      ref: LDROBOT-LD19_Datasheet_V1.0_mirror-github-mfkiwl.pdf p.4
+      note: 반사 70 %
+    range_min:
+      v: 0.02
+      u: m
+      src: spec
+      ref: LDROBOT-LD19_Datasheet_V1.0_mirror-github-mfkiwl.pdf p.4
+    noise:
+      v: 0.01
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'LDROBOT-LD19_Datasheet_V1.0_mirror-github-mfkiwl.pdf p.4: "<=300mm no accuracy requirements; >300mm and <=12000mm:
+        -45 / +45 mm, average of 100 measurements (70% diffuse); Ranging standard deviation typ 10 mm; Measurement resolution
+        15 mm"'
+      note: 측거 표준편차 typ 10 mm를 σ로 그대로, 거리와 무관. −45~+45 mm(100회 평균)는 계통 오차라 안 씀. 0.3 m 안은 정확도 요구 없음
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'LDROBOT-LD19_Datasheet_V1.0_mirror-github-mfkiwl.pdf p.4: "<=300mm no accuracy requirements; >300mm and <=12000mm:
+        -45 / +45 mm, average of 100 measurements (70% diffuse); Ranging standard deviation typ 10 mm; Measurement resolution
+        15 mm"'
+      note: 측거 표준편차 typ 10 mm를 σ로 그대로, 거리와 무관. −45~+45 mm(100회 평균)는 계통 오차라 안 씀. 0.3 m 안은 정확도 요구 없음
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'LDROBOT-LD19_Datasheet_V1.0_mirror-github-mfkiwl.pdf p.4: "<=300mm no accuracy requirements; >300mm and <=12000mm:
+        -45 / +45 mm, average of 100 measurements (70% diffuse); Ranging standard deviation typ 10 mm; Measurement resolution
+        15 mm"'
+      note: 측거 표준편차 typ 10 mm를 σ로 그대로, 거리와 무관. −45~+45 mm(100회 평균)는 계통 오차라 안 씀. 0.3 m 안은 정확도 요구 없음
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: LDROBOT STL-27L
+  principle: tof
+  verdict: verified
+  pdf: LDROBOT-STL-27L_V0.3_mirror-ampheo.pdf
+  weight:
+    v: null
+    u: kg
+    src: spec
+    status: not_identified
+    ref: LDROBOT-STL-27L_V0.3_mirror-ampheo.pdf p.5
+    note: 규격서에 'TBD'
+  values:
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: LDROBOT-STL-27L_V0.3_mirror-ampheo.pdf p.4
+      note: 360°
+    beams:
+      v: 2160.0
+      u: '-'
+      src: spec
+      ref: LDROBOT-STL-27L_V0.3_mirror-ampheo.pdf p.5
+      note: '계산: 샘플 21600 Hz / 주기 10 Hz'
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: LDROBOT-STL-27L_V0.3_mirror-ampheo.pdf p.5
+    range_max:
+      v: 25.0
+      u: m
+      src: spec
+      ref: LDROBOT-STL-27L_V0.3_mirror-ampheo.pdf p.4
+      note: 흰 물체 80 % 25 m · 검은 물체 4 % 10 m
+    range_min:
+      v: 0.03
+      u: m
+      src: spec
+      ref: LDROBOT-STL-27L_V0.3_mirror-ampheo.pdf p.4
+    noise:
+      v: 0.005574
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'LDROBOT-STL-27L_V0.3_mirror-ampheo.pdf p.4: "±15mm@0.03m-2m, STD 5mm; ±20mm@2m-8m, STD 15mm; ±30mm@>8m, STD 25mm"'
+      note: ≤2 m STD 5 mm 그대로, ≤8 m STD 15 mm 그대로, ≤25 m STD 25 mm 그대로 → 띠 끝점 (2 m, 5 mm)·(8 m, 15 mm)·(25 m, 25 mm)에 σ =
+        c + a·r 최소제곱(c, a ≥ 0). ±15/±20/±30 mm는 안 씀. '>8 m' 띠 끝은 최대 거리 25 m
+    noise_rel:
+      v: 0.000808
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'LDROBOT-STL-27L_V0.3_mirror-ampheo.pdf p.4: "±15mm@0.03m-2m, STD 5mm; ±20mm@2m-8m, STD 15mm; ±30mm@>8m, STD 25mm"'
+      note: ≤2 m STD 5 mm 그대로, ≤8 m STD 15 mm 그대로, ≤25 m STD 25 mm 그대로 → 띠 끝점 (2 m, 5 mm)·(8 m, 15 mm)·(25 m, 25 mm)에 σ =
+        c + a·r 최소제곱(c, a ≥ 0). ±15/±20/±30 mm는 안 씀. '>8 m' 띠 끝은 최대 거리 25 m
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'LDROBOT-STL-27L_V0.3_mirror-ampheo.pdf p.4: "±15mm@0.03m-2m, STD 5mm; ±20mm@2m-8m, STD 15mm; ±30mm@>8m, STD 25mm"'
+      note: ≤2 m STD 5 mm 그대로, ≤8 m STD 15 mm 그대로, ≤25 m STD 25 mm 그대로 → 띠 끝점 (2 m, 5 mm)·(8 m, 15 mm)·(25 m, 25 mm)에 σ =
+        c + a·r 최소제곱(c, a ≥ 0). ±15/±20/±30 mm는 안 씀. '>8 m' 띠 끝은 최대 거리 25 m
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.14159
+      - - -3.14159
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: Hokuyo UST-20LX
+  principle: tof
+  verdict: no_pdf
+  pdf: null
+  note: 측정 방식(ToF)은 제품 페이지에 안 적힘
+  weight:
+    v: 0.13
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+    note: 케이블 빼고
+  values:
+    fov:
+      v: 4.71238898
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+      note: 270°
+    beams:
+      v: 1081.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+      note: '계산: 270° / 0.25° + 1 (양 끝 포함)'
+    rate:
+      v: 40.0
+      u: Hz
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+    range_max:
+      v: 20.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+      note: 흰 켄트지 20 m · 확산 반사 10 % 8 m · 최대 검출 60 m
+    range_min:
+      v: 0.06
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+    noise:
+      v: 0.03
+      u: m
+      src: spec
+      status: unverified
+      ref: 'https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용): "Accuracy ±40 mm; Repeated
+        accuracy σ < 30 mm (factory standard testing conditions, white Kent sheet)"'
+      note: 반복 정확도 σ<30 mm를 σ로 그대로, 거리와 무관. 상한값. 정확도 ±40 mm는 계통 오차라 잡음에 안 씀
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용): "Accuracy ±40 mm; Repeated
+        accuracy σ < 30 mm (factory standard testing conditions, white Kent sheet)"'
+      note: 반복 정확도 σ<30 mm를 σ로 그대로, 거리와 무관. 상한값. 정확도 ±40 mm는 계통 오차라 잡음에 안 씀
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: unverified
+      ref: 'https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용): "Accuracy ±40 mm; Repeated
+        accuracy σ < 30 mm (factory standard testing conditions, white Kent sheet)"'
+      note: 반복 정확도 σ<30 mm를 σ로 그대로, 거리와 무관. 상한값. 정확도 ±40 mm는 계통 오차라 잡음에 안 씀
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      status: unverified
+      ref: '270° 시야: 뒤 90°는 보지 않음'
+- name: Hokuyo UST-20LX-H01
+  principle: tof
+  verdict: no_pdf
+  pdf: null
+  note: 측정 방식(ToF)은 제품 페이지에 안 적힘
+  weight:
+    v: 0.13
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+    note: 케이블 빼고
+  values:
+    fov:
+      v: 4.71238898
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+      note: 270°
+    beams:
+      v: 2161.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+      note: '계산: 270° / 0.125° + 1 (양 끝 포함)'
+    rate:
+      v: 40.0
+      u: Hz
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+    range_max:
+      v: 20.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+      note: 흰 켄트지 20 m · 확산 반사 10 % 8 m · 최대 검출 60 m
+    range_min:
+      v: 0.06
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용)
+    noise:
+      v: 0.03
+      u: m
+      src: spec
+      status: unverified
+      ref: 'https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용): "Accuracy ±40 mm; Repeated
+        accuracy σ < 30 mm (factory standard testing conditions, white Kent sheet)"'
+      note: 반복 정확도 σ<30 mm를 σ로 그대로, 거리와 무관. 상한값. 정확도 ±40 mm는 계통 오차라 잡음에 안 씀
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용): "Accuracy ±40 mm; Repeated
+        accuracy σ < 30 mm (factory standard testing conditions, white Kent sheet)"'
+      note: 반복 정확도 σ<30 mm를 σ로 그대로, 거리와 무관. 상한값. 정확도 ±40 mm는 계통 오차라 잡음에 안 씀
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: unverified
+      ref: 'https://www.hokuyo-aut.jp/search/single.php?serial=167 (제품 페이지 표; 규격서 PDF는 회원 전용): "Accuracy ±40 mm; Repeated
+        accuracy σ < 30 mm (factory standard testing conditions, white Kent sheet)"'
+      note: 반복 정확도 σ<30 mm를 σ로 그대로, 거리와 무관. 상한값. 정확도 ±40 mm는 계통 오차라 잡음에 안 씀
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      status: unverified
+      ref: '270° 시야: 뒤 90°는 보지 않음'
+- name: Hokuyo URG-04LX-UG01
+  principle: phase
+  verdict: verified
+  pdf: Hokuyo-URG-04LX-UG01_spec_mirror-sensotek.pdf
+  weight:
+    v: 0.16
+    u: kg
+    src: spec
+    ref: Hokuyo-URG-04LX-UG01_spec_mirror-sensotek.pdf p.3
+    note: 약
+  values:
+    fov:
+      v: 4.1887902
+      u: rad
+      src: spec
+      ref: Hokuyo-URG-04LX-UG01_spec_mirror-sensotek.pdf p.3
+      note: 240°
+    beams:
+      v: 683.0
+      u: '-'
+      src: spec
+      ref: Hokuyo-URG-04LX-UG01_spec_mirror-sensotek.pdf p.2
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: Hokuyo-URG-04LX-UG01_spec_mirror-sensotek.pdf p.3
+    range_max:
+      v: 4.0
+      u: m
+      src: spec
+      ref: Hokuyo-URG-04LX-UG01_spec_mirror-sensotek.pdf p.3
+      note: 흰 켄트지 70×70 mm (제품 페이지는 5.6 m)
+    range_min:
+      v: 0.02
+      u: m
+      src: spec
+      ref: Hokuyo-URG-04LX-UG01_spec_mirror-sensotek.pdf p.3
+    noise:
+      v: 0.0
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'Hokuyo-URG-04LX-UG01_spec_mirror-sensotek.pdf p.3: "Distance 20mm ~ 1000mm : ±30mm*; Distance 20mm ~ 4000mm :
+        ±3% of measurement*; Resolution 1 mm"'
+      note: '가정: ≤1 m ±30 mm를 2σ로, ≤4 m 3 %를 2σ로 → 띠 끝점 (1 m, 15 mm)·(4 m, 60 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0)'
+    noise_rel:
+      v: 0.015
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'Hokuyo-URG-04LX-UG01_spec_mirror-sensotek.pdf p.3: "Distance 20mm ~ 1000mm : ±30mm*; Distance 20mm ~ 4000mm :
+        ±3% of measurement*; Resolution 1 mm"'
+      note: '가정: ≤1 m ±30 mm를 2σ로, ≤4 m 3 %를 2σ로 → 띠 끝점 (1 m, 15 mm)·(4 m, 60 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0)'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'Hokuyo-URG-04LX-UG01_spec_mirror-sensotek.pdf p.3: "Distance 20mm ~ 1000mm : ±30mm*; Distance 20mm ~ 4000mm :
+        ±3% of measurement*; Resolution 1 mm"'
+      note: '가정: ≤1 m ±30 mm를 2σ로, ≤4 m 3 %를 2σ로 → 띠 끝점 (1 m, 15 mm)·(4 m, 60 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0)'
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      ref: '240° 시야: 뒤 120°는 보지 않음'
+- name: Hokuyo UTM-30LX
+  principle: tof
+  verdict: no_pdf
+  pdf: null
+  note: 측정 방식(ToF)은 제품 페이지에 안 적힘
+  weight:
+    v: 0.37
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.hokuyo-aut.jp/search/single.php?serial=169 (제품 페이지 표)
+    note: 케이블 포함
+  values:
+    fov:
+      v: 4.71238898
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=169 (제품 페이지 표)
+      note: 270°
+    beams:
+      v: 1081.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=169 (제품 페이지 표)
+      note: '계산: 270° / 0.25° + 1 (양 끝 포함)'
+    rate:
+      v: 40.0
+      u: Hz
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=169 (제품 페이지 표)
+    range_max:
+      v: 30.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=169 (제품 페이지 표)
+      note: 흰 켄트지 500 mm 이상 · 최대 검출 60 m
+    range_min:
+      v: 0.1
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hokuyo-aut.jp/search/single.php?serial=169 (제품 페이지 표)
+    noise:
+      v: 0.01
+      u: m
+      src: spec
+      status: unverified
+      ref: 'https://www.hokuyo-aut.jp/search/single.php?serial=169 (제품 페이지 표): "0.1-10 m: +/-30 mm; 10-30 m: +/-50 mm (*1
+        footnote not reproduced on page)"'
+      note: '가정: ≤10 m ±30 mm를 2σ로, ≤30 m ±50 mm를 2σ로 → 띠 끝점 (10 m, 15 mm)·(30 m, 25 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0)'
+    noise_rel:
+      v: 0.0005
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'https://www.hokuyo-aut.jp/search/single.php?serial=169 (제품 페이지 표): "0.1-10 m: +/-30 mm; 10-30 m: +/-50 mm (*1
+        footnote not reproduced on page)"'
+      note: '가정: ≤10 m ±30 mm를 2σ로, ≤30 m ±50 mm를 2σ로 → 띠 끝점 (10 m, 15 mm)·(30 m, 25 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0)'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: unverified
+      ref: 'https://www.hokuyo-aut.jp/search/single.php?serial=169 (제품 페이지 표): "0.1-10 m: +/-30 mm; 10-30 m: +/-50 mm (*1
+        footnote not reproduced on page)"'
+      note: '가정: ≤10 m ±30 mm를 2σ로, ≤30 m ±50 mm를 2σ로 → 띠 끝점 (10 m, 15 mm)·(30 m, 25 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0)'
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      status: unverified
+      ref: '270° 시야: 뒤 90°는 보지 않음'
+- name: SICK TiM551
+  principle: tof
+  verdict: partial
+  pdf: SICK-TiM551_datasheet.pdf
+  weight:
+    v: 0.25
+    u: kg
+    src: spec
+    ref: SICK-TiM551_datasheet.pdf p.2
+    note: 연결 케이블 빼고
+  values:
+    fov:
+      v: 4.71238898
+      u: rad
+      src: spec
+      ref: SICK-TiM551_datasheet.pdf p.2
+      note: 270°
+    beams:
+      v: 271.0
+      u: '-'
+      src: spec
+      ref: SICK-TiM551_datasheet.pdf p.2
+      note: '계산: 270° / 1° + 1 (양 끝 포함)'
+    rate:
+      v: 15.0
+      u: Hz
+      src: spec
+      ref: SICK-TiM551_datasheet.pdf p.2
+    range_max:
+      v: 10.0
+      u: m
+      src: spec
+      ref: SICK-TiM551_datasheet.pdf p.2
+      note: 작동 범위 10 m · 반사 10 %에서 8 m
+    range_min:
+      v: 0.05
+      u: m
+      src: spec
+      ref: SICK-TiM551_datasheet.pdf p.2
+    noise:
+      v: 0.02
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'SICK-TiM551_datasheet.pdf p.3: "Systematic error ± 60 mm; Statistical error < 20 mm (typ, 90% remission up to
+        max range)"'
+      note: 통계 오차 <20 mm (typ, 반사 90 %, 최대 거리까지)를 σ로 그대로, 거리와 무관. 계통 오차 ±60 mm는 안 씀. YAML의 '<10 mm (반사 10 %, 6 m)'는 TiM571
+        규격서에만 있어 뺌
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'SICK-TiM551_datasheet.pdf p.3: "Systematic error ± 60 mm; Statistical error < 20 mm (typ, 90% remission up to
+        max range)"'
+      note: 통계 오차 <20 mm (typ, 반사 90 %, 최대 거리까지)를 σ로 그대로, 거리와 무관. 계통 오차 ±60 mm는 안 씀. YAML의 '<10 mm (반사 10 %, 6 m)'는 TiM571
+        규격서에만 있어 뺌
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'SICK-TiM551_datasheet.pdf p.3: "Systematic error ± 60 mm; Statistical error < 20 mm (typ, 90% remission up to
+        max range)"'
+      note: 통계 오차 <20 mm (typ, 반사 90 %, 최대 거리까지)를 σ로 그대로, 거리와 무관. 계통 오차 ±60 mm는 안 씀. YAML의 '<10 mm (반사 10 %, 6 m)'는 TiM571
+        규격서에만 있어 뺌
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      ref: '270° 시야: 뒤 90°는 보지 않음'
+- name: SICK TiM571
+  principle: tof
+  verdict: verified
+  pdf: SICK-TiM571_datasheet.pdf
+  weight:
+    v: 0.25
+    u: kg
+    src: spec
+    ref: SICK-TiM571_datasheet.pdf p.2
+    note: 연결 케이블 빼고
+  values:
+    fov:
+      v: 4.71238898
+      u: rad
+      src: spec
+      ref: SICK-TiM571_datasheet.pdf p.2
+      note: 270°
+    beams:
+      v: 811.0
+      u: '-'
+      src: spec
+      ref: SICK-TiM571_datasheet.pdf p.2
+      note: '계산: 270° / 0.3333° + 1 (양 끝 포함). 규격 0.33°는 1/3°의 반올림으로 봄 (270/0.33은 정수가 아님)'
+    rate:
+      v: 15.0
+      u: Hz
+      src: spec
+      ref: SICK-TiM571_datasheet.pdf p.2
+    range_max:
+      v: 25.0
+      u: m
+      src: spec
+      ref: SICK-TiM571_datasheet.pdf p.2
+      note: 작동 범위 25 m · 반사 10 %에서 8 m
+    range_min:
+      v: 0.05
+      u: m
+      src: spec
+      ref: SICK-TiM571_datasheet.pdf p.2
+    noise:
+      v: 0.02
+      u: m
+      src: spec
+      status: not_identified
+      ref: 'SICK-TiM571_datasheet.pdf p.3: "Systematic error ± 60 mm; Statistical error < 20 mm (2: 90% remission up to max
+        range), < 10 mm (3: 10% remission up to 6 m)"'
+      note: 통계 오차 <20 mm (typ, 반사 90 %, 최대 거리까지)를 σ로 그대로, 거리와 무관. 계통 오차 ±60 mm는 안 씀. 반사 10 %·6 m까지는 <10 mm
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: 'SICK-TiM571_datasheet.pdf p.3: "Systematic error ± 60 mm; Statistical error < 20 mm (2: 90% remission up to max
+        range), < 10 mm (3: 10% remission up to 6 m)"'
+      note: 통계 오차 <20 mm (typ, 반사 90 %, 최대 거리까지)를 σ로 그대로, 거리와 무관. 계통 오차 ±60 mm는 안 씀. 반사 10 %·6 m까지는 <10 mm
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      status: not_identified
+      ref: 'SICK-TiM571_datasheet.pdf p.3: "Systematic error ± 60 mm; Statistical error < 20 mm (2: 90% remission up to max
+        range), < 10 mm (3: 10% remission up to 6 m)"'
+      note: 통계 오차 <20 mm (typ, 반사 90 %, 최대 거리까지)를 σ로 그대로, 거리와 무관. 계통 오차 ±60 mm는 안 씀. 반사 10 %·6 m까지는 <10 mm
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      ref: '270° 시야: 뒤 90°는 보지 않음'

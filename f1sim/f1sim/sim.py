@@ -17,7 +17,7 @@ import torch
 from . import dynamics as dyn
 from .actuators import servo_target, vesc_accel
 from . import imu as imu_model
-from .lidar import Lidar
+from .lidar import Lidar, scan_schedule
 from .prop_math import prism_contacts as prop_contacts
 from .odom import VescOdom
 from .params import Config
@@ -86,6 +86,8 @@ class StepResult:
     contact_impacts: Optional[torch.Tensor] = None  # (B, 3) [m/s] this step's impact per kind: walls and props as
                                                     # `wall_impact` (split by which owned the contact), cars the
                                                     # closing speed (`car_impact`, 0 where not measured)
+    scan_age: Optional[torch.Tensor] = None         # (B,) [s] (M6-S, `LidarParams.sensor_clock` only) how long ago the
+                                                    # held scan's last beam fired. None: a fresh scan every step
 
 
 #: Columns of `Simulator.contact_frame`, one row per car: this step's hardest contact (kind 0 none, 1 wall,
@@ -150,7 +152,8 @@ class Simulator:
         self.params = ParamSet(self.cfg, num_envs, self.device, self.gen)
         self.P = self.params.P
         self.lidar = Lidar(self.track, self.cfg.lidar.n_beams, self.cfg.lidar.fov, self.device, compile=self.cfg.sim.compile,
-                           post_mode=self.cfg.sim.compile_mode)
+                           post_mode=self.cfg.sim.compile_mode, occlusion=tuple(getattr(self.cfg.lidar, "occlusion", ()) or ()))
+        self.lidar.noise_quad = float(getattr(self.cfg.lidar, "noise_std_quad", 0.0)) > 0.0
 
         self.dt = self.cfg.sim.physics_dt
         self.control_dt = 1.0 / self.cfg.sim.control_rate
@@ -221,6 +224,21 @@ class Simulator:
         self._imu_phase = 0
         self.imu_ts = 1.0 / self.cfg.imu.imu_rate
         self._imu_offsets = [torch.tensor(o, device=self.device) for o in self.imu_offsets_sched]
+        # (M6-S) The scanner's own clock (`LidarParams.sensor_clock`). Off: nothing below exists and `step` makes one
+        # scan per control step exactly as before. On: a frame finishes on the sensor's ticks (`scan_schedule`), its
+        # beams are placed along the poses of the frame period (`pose_hist`, newest first: [:, 0] = the end of this
+        # step, [:, j] = j steps earlier), between ticks the last frame is held, `scan_age` = time since its last beam.
+        self.scan_clock = bool(getattr(self.cfg.lidar, "sensor_clock", False))
+        if self.scan_clock:
+            self.scan_sched, self.scan_cycle = scan_schedule(float(self.cfg.lidar.rate), self.control_dt)
+            self._scan_phase = 0
+            self.scan_T = 1.0 / float(self.cfg.lidar.rate)
+            nh = int(math.ceil((self.scan_T + self.control_dt) / self.control_dt)) + 2
+            self.pose_hist = torch.zeros(num_envs, nh, 3, device=self.device)
+            self.att_hist = torch.zeros(num_envs, nh, 2, device=self.device)
+            self.scan_age = torch.zeros(num_envs, device=self.device)
+            self.scan_fresh = torch.ones(num_envs, dtype=torch.bool, device=self.device)
+            self._scan_held = None
         self.cmd = torch.zeros(num_envs, 2, device=self.device)        # last commanded (steer, speed)
         self.odom = VescOdom(num_envs, self.device)
         #: The stamp the previous /odom sample carried, per env. `VescOdom.stamp` needs it for the
@@ -947,6 +965,10 @@ class Simulator:
         self.ax.index_fill_(0, env_ids, 0.0)
         self.ay.index_fill_(0, env_ids, 0.0)
         self.pose_prev[env_ids] = poses
+        if getattr(self, "scan_clock", False):       # (M6-S) a restarted car: its history is where it now stands
+            self.pose_hist[env_ids] = poses[:, None, :].to(self.pose_hist.dtype)
+            self.att_hist[env_ids] = 0.0
+            self.scan_fresh[env_ids] = True
         self.att.index_fill_(0, env_ids, 0.0)
         self.att_prev.index_fill_(0, env_ids, 0.0)
         self.imu_state.index_fill_(0, env_ids, 0.0)
@@ -1016,6 +1038,9 @@ class Simulator:
                                                      "car_touched", "car_impact_roll", "_odom_t_prev")}
         if getattr(self, "ideal_resp", None) is not None:      # (P1) the response's own state too
             keep.update({"_resp_" + k: v.clone() for k, v in self.ideal_resp.state_tensors().items()})
+        if self.scan_clock:                              # (M6-S) the scanner's clock goes back too
+            keep.update({k: getattr(self, k).clone() for k in ("pose_hist", "att_hist", "scan_age", "scan_fresh")})
+            scan_keep = (self._scan_held, self._scan_phase)
         odom, t, phase = self.odom.state.clone(), self.t, self._imu_phase
         # The throw-away steps consume randomness from two places, not one: `self.gen` (spawn draws,
         # command-delay jitter) and the GLOBAL torch generator, which is what imu.sample's
@@ -1036,6 +1061,8 @@ class Simulator:
                 continue
             getattr(self, k).copy_(v)
         self.odom.state.copy_(odom); self.t = t; self._imu_phase = phase
+        if self.scan_clock:
+            self._scan_held, self._scan_phase = scan_keep
         self.gen.set_state(rng_local)
         torch.set_rng_state(rng_cpu)
         if rng_cuda is not None:
@@ -1190,9 +1217,12 @@ class Simulator:
 
         # --- sensors ---
         pose = state[:, :3]
-        scan, scan_true, scan_type = self.lidar.scan(pose, self.pose_prev, P, self.cfg.lidar.motion_distortion,
-                                                     att=att[:, :3:2], att_prev=self.att_prev, tid=self.tid, cars=cars,
-                                                     eid=self.eid)
+        if self.scan_clock:
+            scan, scan_true, scan_type = self._clocked_scan(pose, att[:, :3:2], P, cars)
+        else:
+            scan, scan_true, scan_type = self.lidar.scan(pose, self.pose_prev, P, self.cfg.lidar.motion_distortion,
+                                                         att=att[:, :3:2], att_prev=self.att_prev, tid=self.tid, cars=cars,
+                                                         eid=self.eid)
         imu = imu_samples if self.cfg.imu.enabled else None
         imu_att = imu_state[:, 18:21].clone() if self.cfg.imu.enabled else None
         # The /odom stamp is drawn here, outside `_post`: it is one cheap draw per step and keeping
@@ -1208,7 +1238,41 @@ class Simulator:
                           self.car_collision.clone() if self.M > 1 else None,
                           imu_offsets if self.cfg.imu.enabled else None,
                           odom_t, i_motor if self.wheel_model else None, wall_hit.clone(),
-                          wall_impact, car_impact, contact_onsets, contact_impacts)
+                          wall_impact, car_impact, contact_onsets, contact_impacts,
+                          scan_age=self.scan_age.clone() if self.scan_clock else None)
+
+    def _clocked_scan(self, pose: torch.Tensor, att2: torch.Tensor, P, cars):
+        """(M6-S) One control step of the scanner's own clock: the newest pose goes into the history; when a frame
+        ends inside this step (or a restarted car has none yet) the frame is traced with every beam from the pose
+        and attitude at its own firing time, else the held frame is returned (`scan_age` grows)."""
+        self.pose_hist = torch.cat([pose[:, None, :].to(self.pose_hist.dtype), self.pose_hist[:, :-1]], 1)
+        self.att_hist = torch.cat([att2[:, None, :].to(self.att_hist.dtype), self.att_hist[:, :-1]], 1)
+        end = self.scan_sched[self._scan_phase]
+        self._scan_phase = (self._scan_phase + 1) % self.scan_cycle
+        fresh = self._scan_held is None or bool(self.scan_fresh.any())
+        if end is None and not fresh:
+            self.scan_age = self.scan_age + self.control_dt
+            return tuple(t.clone() for t in self._scan_held)
+        e = 0.0 if end is None else float(end)
+        tf = self.lidar.time_frac if self.cfg.lidar.motion_distortion else torch.zeros_like(self.lidar.time_frac)
+        j = (e + tf * self.scan_T) / self.control_dt                     # (N,) control steps before this step's end
+        j0 = j.floor().long().clamp(0, self.pose_hist.shape[1] - 2)
+        f = (j - j0.to(j.dtype))[None, :, None]
+        p0, p1 = self.pose_hist[:, j0], self.pose_hist[:, j0 + 1]         # (B, N, 3): the later and the earlier pose
+        dyaw = torch.remainder(p1[..., 2] - p0[..., 2] + math.pi, 2 * math.pi) - math.pi
+        pb = torch.cat([p0[..., :2] + f * (p1[..., :2] - p0[..., :2]), (p0[..., 2] + f[..., 0] * dyaw)[..., None]], -1)
+        a0, a1 = self.att_hist[:, j0], self.att_hist[:, j0 + 1]
+        ab = a0 + f * (a1 - a0)
+        out = self.lidar.scan_beams(pb, ab, P, noisy=True, tid=self.tid, cars=cars, eid=self.eid)
+        if self._scan_held is None or end is not None:
+            self._scan_held = out
+            self.scan_age = torch.full_like(self.scan_age, e)
+        else:                    # off a tick: only the restarted cars take this frame, the others keep theirs
+            m = self.scan_fresh[:, None]
+            self._scan_held = tuple(torch.where(m, n_, o_) for n_, o_ in zip(out, self._scan_held))
+            self.scan_age = torch.where(self.scan_fresh, torch.full_like(self.scan_age, e), self.scan_age + self.control_dt)
+        self.scan_fresh = torch.zeros_like(self.scan_fresh)
+        return tuple(t.clone() for t in self._scan_held)
 
     def _record_contact_point(self, pt: torch.Tensor, sev: torch.Tensor, touching: torch.Tensor) -> None:
         """Keep `pt` as this step's contact point where a contact touches at least as hard as the step's hardest
@@ -1952,6 +2016,11 @@ class Simulator:
         here -- only that the published duration matches the poses the beams were traced from.
         """
         lp = self.cfg.lidar
+        if getattr(self, "scan_clock", False):                     # (M6-S) the scanner's own frame period
+            span = float(self.lidar.time_frac.max())
+            return dict(angle_min=float(self.lidar.angles[0]), angle_max=float(self.lidar.angles[-1]),
+                        angle_increment=self.lidar.angle_increment, range_min=lp.range_min, range_max=lp.range_max,
+                        scan_time=self.scan_T, time_increment=span * self.scan_T / max(lp.n_beams - 1, 1))
         sweep = (lp.fov / (2 * math.pi)) * self.control_dt          # what time_frac actually spans
         return dict(angle_min=-lp.fov / 2, angle_max=lp.fov / 2, angle_increment=self.lidar.angle_increment,
                     range_min=lp.range_min, range_max=lp.range_max, scan_time=self.control_dt,

@@ -365,7 +365,7 @@ func _num(r: Dictionary, si: float) -> String:
 func _detail_of(r: Dictionary) -> Array:
 	var key := String(r.key)
 	if pending.has(key):
-		return [["출처", "가정"]]
+		return [["출처", "규격"]] if String(r.kind) == "preset" else [["출처", "가정"]]   # 기종을 고름 = 그 기종의 규격
 	var out: Array = (r.get("detail", []) as Array).duplicate()
 	return out
 

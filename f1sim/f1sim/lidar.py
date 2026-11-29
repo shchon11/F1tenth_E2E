@@ -8,7 +8,8 @@ the track. Ranges are the true 3D beam lengths, as the sensor reports them.
 from __future__ import annotations
 
 import math
-from typing import Dict, Optional, Tuple
+from fractions import Fraction
+from typing import Dict, List, Optional, Tuple
 
 import torch
 
@@ -256,9 +257,28 @@ def ray_box_hits(origin: torch.Tensor, dh: torch.Tensor, k: torch.Tensor, boxes:
     return best, hit
 
 
+def scan_schedule(rate: float, control_dt: float, max_cycle: int = 4000) -> Tuple[List[Optional[float]], int]:
+    """(M6-S) Where a free-running scanner's frames end inside the control steps: `(ends, cycle)`, `ends[p]` = seconds
+    before the end of cycle step `p` at which a frame's last beam fires, None when no frame ends in that step (at most
+    one does: the scanner is not faster than the control loop), and `cycle` = control steps after which the two clocks
+    realign. 10 Hz on 40 Hz: [None, None, None, 0.0], 4. 15 Hz: 8 steps, three frames, ends between steps."""
+    if not math.isfinite(rate) or rate <= 0.0:
+        raise ValueError(f"lidar rate must be a positive, finite frequency; got {rate!r}")
+    if rate * control_dt > 1.0 + 1e-9:
+        raise ValueError(f"lidar rate {rate:g} Hz is faster than the {1 / control_dt:g} Hz control loop")
+    ratio = Fraction(rate * control_dt).limit_denominator(max_cycle)
+    cycle, per = ratio.denominator, ratio.numerator
+    ends: List[Optional[float]] = [None] * cycle
+    for j in range(per):
+        t = (j + 1) * cycle * control_dt / per                       # frame end, cycle-relative (exact in the cycle)
+        p = max(0, math.ceil(t / control_dt - 1e-9) - 1)
+        ends[p] = max(0.0, (p + 1) * control_dt - t)
+    return ends, cycle
+
+
 class Lidar:
     def __init__(self, track: TrackTensors, n_beams: int, fov: float, device, max_iters: int = 64, post_mode: str = "default",
-                 compile: bool = True):
+                 compile: bool = True, occlusion=()):
         self.track = track
         self.n = n_beams
         self.fov = fov
@@ -271,9 +291,25 @@ class Lidar:
                 self._post_fast = torch.compile(self._post, dynamic=False, mode="reduce-overhead")
             except Exception:
                 self._post_fast = self._post
-        self.angles = torch.linspace(-fov / 2, fov / 2, n_beams, device=self.device)   # (N,)
-        # beam i is emitted at fraction time_frac[i] of the scan period before the scan timestamp
-        self.time_frac = (fov / (2 * math.pi)) * (1.0 - torch.arange(n_beams, device=self.device) / (n_beams - 1))
+        # (M6-S) a 360 deg scanner: n beams 2 pi / n apart, the last one short of the first (no direction twice)
+        self.full = fov >= 2 * math.pi - 1e-6
+        if self.full:
+            self.angles = -math.pi + (2 * math.pi / n_beams) * torch.arange(n_beams, device=self.device, dtype=torch.float32)
+            self.time_frac = (n_beams - 1 - torch.arange(n_beams, device=self.device, dtype=torch.float32)) / n_beams
+        else:
+            self.angles = torch.linspace(-fov / 2, fov / 2, n_beams, device=self.device)   # (N,)
+            # beam i is emitted at fraction time_frac[i] of the scan period before the scan timestamp
+            self.time_frac = (fov / (2 * math.pi)) * (1.0 - torch.arange(n_beams, device=self.device) / (n_beams - 1))
+        # (M6-S) triangulation range error (`LidarParams.noise_std_quad`); the simulator sets it when that is not 0
+        self.noise_quad = False
+        # (M6-S) beams the car's own body blocks (`LidarParams.occlusion`): never return
+        self.occl = None
+        if occlusion:
+            a_ = torch.remainder(self.angles + math.pi, 2 * math.pi) - math.pi
+            m = torch.zeros(n_beams, dtype=torch.bool, device=self.device)
+            for lo, hi in occlusion:
+                m |= (a_ >= float(lo)) & (a_ <= float(hi))
+            self.occl = m
         self._rays = self.rays
         # `ray_prisms_hits` walks its prop slots in a Python loop of ~20 elementwise ops over
         # `(B, N, k_pad)`, and eagerly that is a kernel launch and a full round trip to memory for
@@ -305,7 +341,7 @@ class Lidar:
 
     @property
     def angle_increment(self) -> float:
-        return self.fov / (self.n - 1)
+        return 2 * math.pi / self.n if self.full else self.fov / (self.n - 1)
 
     # ------------------------------------------------------------------ ray casting
     def trace(self, origin: torch.Tensor, direction_h: torch.Tensor, k: torch.Tensor, range_max: torch.Tensor,
@@ -446,6 +482,17 @@ class Lidar:
         else:
             # partial resets call this with varying batch sizes: use the eager path (no recompiles)
             origin, dh, k = (self._rays if compiled else self.rays)(pose, att, P, per_beam=False)
+        return self._finish(origin, dh, k, P, noisy, tid, compiled, cars, eid, pose)
+
+    def scan_beams(self, pb: torch.Tensor, ab: torch.Tensor, P: Dict[str, torch.Tensor], noisy: bool = True,
+                   tid: Optional[torch.Tensor] = None, cars=None, eid: Optional[torch.Tensor] = None):
+        """(M6-S, the scanner's own clock) beams already placed in time: pb (B,N,3) the pose each beam left from,
+        ab (B,N,2) the body roll/pitch then -> what `scan` returns. Eager: it runs once per sensor frame."""
+        origin, dh, k = self.rays(pb, ab, P, per_beam=True)
+        return self._finish(origin, dh, k, P, noisy, tid, False, cars, eid, pb)
+
+    def _finish(self, origin, dh, k, P, noisy, tid, compiled, cars, eid, pose):
+        B = pose.shape[0]
         rmax = P["range_max"]
         r_true, typ = self.trace(origin, dh, k, rmax, tid, P.get("duct_scale"), eid)
         car_poro = None
@@ -462,6 +509,10 @@ class Lidar:
                 r_true = torch.where(closer, r_car, r_true)
                 typ = torch.where(closer, torch.full_like(typ, HIT_CAR), typ)
                 car_poro = torch.where(closer, poro[:, None].expand_as(car_poro), car_poro)
+        if self.occl is not None:                 # (M6-S) the car's own body: nothing comes back from there
+            o = self.occl[None, :]
+            r_true = torch.where(o, rmax[:, None].to(r_true.dtype).expand_as(r_true), r_true)
+            typ = torch.where(o, torch.zeros_like(typ), typ)
         if not noisy:
             return r_true, r_true, typ
         tid_ = torch.zeros(B, dtype=torch.long, device=pose.device) if tid is None else tid
@@ -477,7 +528,11 @@ class Lidar:
         """Noise, spikes, dropouts, incidence-dependent returns -> (ranges, ranges_true, types)."""
         B = r_true.shape[0]
         rm = P["range_max"][:, None]
-        r = r_true + torch.randn_like(r_true) * (P["noise_std"][:, None] + P["noise_std_rel"][:, None] * r_true)
+        if self.noise_quad:                       # (M6-S) triangulation: + noise_std_quad * r^2
+            r = r_true + torch.randn_like(r_true) * (P["noise_std"][:, None] + P["noise_std_rel"][:, None] * r_true
+                                                     + P["noise_std_quad"][:, None] * r_true * r_true)
+        else:
+            r = r_true + torch.randn_like(r_true) * (P["noise_std"][:, None] + P["noise_std_rel"][:, None] * r_true)
         u = torch.rand_like(r)
         spike = u < P["spike_prob"][:, None]
         r = torch.where(spike, torch.rand_like(r) * rm, r)
