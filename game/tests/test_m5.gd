@@ -108,16 +108,33 @@ func test_fleet_view_instances_and_styles() -> void:
 	var x := PackedFloat32Array([0.0, 1.0, 2.0])
 	var y := PackedFloat32Array([0.0, 0.0, 0.0])
 	var yaw := PackedFloat32Array([0.0, 0.5, 1.0])
-	f.push(x, y, yaw, PackedInt32Array([0, 1, 2]), 0.1)
+	var ids := PackedInt32Array([0, 1, 2])
+	f.push(x, y, yaw, ids, 0.1)
 	eq(f.count, 3, "차 셋")
 	eq(f._mmi.multimesh.instance_count, 3, "인스턴스 셋(한 번에 그림)")
-	f._process(0.016)
 	eq(f._mmi.multimesh.buffer.size(), 3 * 16, "변환 12 + 값 4")
-	f.set_style("trail")
-	f.push(PackedFloat32Array([0.1, 1.1, 2.1]), y, yaw, PackedInt32Array([0, 1, 2]), 0.1)
-	f.push(PackedFloat32Array([0.2, 1.2, 2.2]), y, yaw, PackedInt32Array([0, 1, 2]), 0.1)
-	check(f._trail.visible and f._trail.multimesh.instance_count == 3, "잔상: 지난 묶음의 차")
-	# 판이 새로 시작해 크게 뛴 차는 이어 그리지 않고 바로 옮김
-	f.push(PackedFloat32Array([0.3, 9.0, 2.3]), y, yaw, PackedInt32Array([0, 1, 2]), 0.1)
-	eq(f._px[1], 9.0, "1.5 m 넘게 뛴 차는 바로 그 자리")
+	eq(f._trail.multimesh.instance_count, 3 * FleetView.SEGS, "꼬리 토막: 차마다 SEGS개")
+	f._t_cur -= 10.0                      # 묶음 사이 시간이 다 지난 것으로(이어 그리기 끝 = 다음 묶음의 출발)
+	f.push(PackedFloat32Array([0.1, 1.1, 2.1]), y, yaw, ids, 0.1, 1)
+	var b := f._mmi.multimesh.buffer
+	check(absf(b[12] - 0.1) < 1e-5 and absf(b[13]) < 1e-5, "차 0: 다음 묶음까지 앞으로 0.1 m(차 틀)")
+	eq(b[16 + 15], 0.0, "대표 차(1)는 실루엣을 그리지 않음(진짜 모형)")
+	check(absf(b[15] - FleetView.ALPHA_CAR) < 1e-6, "다른 차는 아주 옅게")
+	f._t_cur -= 10.0
+	f.push(PackedFloat32Array([0.2, 1.2, 2.2]), y, yaw, ids, 0.1)
+	var tb := f._trail.multimesh.buffer
+	eq(tb[16 * 0 + 13], 1.0, "꼬리 0(이번 구간) 켬")
+	eq(tb[16 * 1 + 13], 1.0, "꼬리 1(지난 구간) 켬")
+	eq(tb[16 * 3 + 13], 0.0, "아직 없는 구간은 끔")
+	# 판이 새로 시작해 크게 뛴 차는 이어 그리지 않고 바로 옮기고 꼬리를 지움
+	f._t_cur -= 10.0
+	f.push(PackedFloat32Array([0.3, 9.0, 2.3]), y, yaw, ids, 0.1)
+	eq((f._sx[0] as PackedFloat32Array)[1], 9.0, "1.5 m 넘게 뛴 차는 바로 그 자리")
+	tb = f._trail.multimesh.buffer
+	var off := 0
+	for k in FleetView.SEGS:
+		off += int(tb[16 * (FleetView.SEGS + k) + 13])
+	eq(off, 0, "뛴 차의 꼬리는 모두 끔")
+	f.set_style("cars")
+	check(not f._trail.visible, "실루엣만")
 	f.queue_free()

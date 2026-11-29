@@ -12,7 +12,7 @@ GPU_ENV=""
 [ "${DEVICE:-cuda}" = "cuda" ] && GPU_ENV="CUDA_VISIBLE_DEVICES=${GPU:-1}" || GPU_ENV="CUDA_VISIBLE_DEVICES="
 # 메모리(3 GB 상한): 지도를 몇 개로 줄여 상자 은행을 덜 읽음(TRACKS, 기본 바탕 + 변형 둘)
 TR=${TRACKS:-real:korea26_scan+duct+smooth,real:korea26_scan+duct+smooth+warp0,real:korea26_scan+duct+smooth+warp1}
-exec systemd-run --user --scope -q -p MemoryMax=${MEM:-3G} -p MemorySwapMax=0 env PYTHONPATH=f1sim $GPU_ENV OMP_NUM_THREADS=${THREADS:-4} F1SIM_WORLD_TRACKS=$TR \
+exec systemd-run --user --scope -q -p MemoryMax=${MEM:-3G} -p MemorySwapMax=0 env PYTHONPATH=${PYROOT:-f1sim} $GPU_ENV OMP_NUM_THREADS=${THREADS:-4} F1SIM_WORLD_TRACKS=$TR \
   .venv/bin/python -u -W ignore -m f1sim.learn.plan_rl --name $NAME --runs $R --recipe ${RECIPE:-p1_a3_critic} --world $W \
   --envs ${ENVS:-256} --updates ${UPDATES:-6} --save-every ${SAVE_EVERY:-2} --seed ${SEED:-1} --horizon ${HORIZON:-32} \
   --device ${DEVICE:-cuda} --memory 128 --mem-front --mem-value 0.15 --mem-prev 80 --mem-chunk-rollout --tail-consistency 1.0 \

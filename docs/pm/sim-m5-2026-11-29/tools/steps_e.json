@@ -1,0 +1,76 @@
+[
+ {
+  "wait_screen": "main"
+ },
+ {
+  "sleep": 3
+ },
+ {
+  "press": "훈련",
+  "then": 2.0
+ },
+ {
+  "wait_screen": "train"
+ },
+ {
+  "sleep": 8
+ },
+ {
+  "press": "hs43b_demo",
+  "then": 1.0
+ },
+ {
+  "wait_data": "train_run",
+  "then": 2.0
+ },
+ {
+  "press": "보기",
+  "then": 1.0
+ },
+ {
+  "wait_data": "train_fleet",
+  "then": 6.0
+ },
+ {
+  "shot": "e1_overview"
+ },
+ {
+  "burst": [
+   4.0,
+   0.05,
+   1280,
+   "burst_overview"
+  ],
+  "then": 6.0
+ },
+ {
+  "key": "C",
+  "then": 4.0
+ },
+ {
+  "shot": "e2_follow"
+ },
+ {
+  "burst": [
+   4.0,
+   0.05,
+   1280,
+   "burst_follow"
+  ],
+  "then": 6.0
+ },
+ {
+  "key": "C",
+  "then": 3.0
+ },
+ {
+  "shot": "e3_overview_again"
+ },
+ {
+  "action": "ui_cancel",
+  "then": 2.5
+ },
+ {
+  "quit": true
+ }
+]

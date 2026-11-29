@@ -96,18 +96,26 @@ _f("steering.gain", "steering", "조향 이득", "", 1, 3, 0.005, 0.5, 1.5, ["ac
 _f("steering.pwm_wait", "steering", "PWM 대기", "ms", 1000, 0, kind="range",
    ro="평균(약 10 ms)이 명령 지연 0.033 s 안에 들어 있음. 따로 흔들림으로 넣으면 두 번 셈")
 
-_f("lidar.model", "sensors", "센서", kind="text", ro="센서 기종은 아래 값들로 시뮬에 들어감")
+_f("lidar.model", "sensors", "LiDAR", kind="preset")
 _f("lidar.fov", "sensors", "시야", "°", 180 / math.pi, 0, 5.0, 90.0, 360.0, ["lidar.fov"])
-_f("lidar.beams", "sensors", "빔", "", 1, 0, ro="빔 수는 드라이버 저장 파일의 관측 규격으로 정해짐(세션이 덮어씀)")
-_f("lidar.rate", "sensors", "주기", "Hz", 1, 0, ro="스캔은 제어 주기(40 Hz)마다 한 번 만들어짐")
+_f("lidar.beams", "sensors", "빔", "", 1, 0, cfg=["lidar.n_beams"], ro="LiDAR 기종이 정함")
+_f("lidar.rate", "sensors", "주기", "Hz", 1, 1, cfg=["lidar.rate"], ro="LiDAR 기종이 정함")
 _f("lidar.range_max", "sensors", "거리", "m", 1, 1, 0.5, 2.0, 30.0, ["lidar.range_max"])
+_f("lidar.range_min", "sensors", "최소 거리", "m", 1, 2, 0.01, 0.0, 1.0, ["lidar.range_min"])
 _f("lidar.mount_x", "sensors", "장착 위치", "m", 1, 3, 0.005, -0.3, 0.35, ["lidar.mount_x"])
 _f("lidar.mount_z", "sensors", "장착 높이", "m", 1, 3, 0.005, 0.03, 0.4, ["lidar.mount_z"])
 _f("lidar.mount_pitch", "sensors", "장착 기울기", "°", 180 / math.pi, 1, 0.5, -15.0, 15.0, ["lidar.mount_pitch"])
 _f("lidar.mount_yaw", "sensors", "장착 방향", "°", 180 / math.pi, 1, 0.5, -15.0, 15.0, ["lidar.mount_yaw"])
 _f("lidar.noise", "sensors", "거리 잡음", "mm", 1000, 1, 0.5, 0.0, 50.0, ["lidar.noise_std"])
+_f("lidar.noise_rel", "sensors", "거리 비례 잡음", "mm/m", 1000, 2, 0.1, 0.0, 50.0, ["lidar.noise_std_rel"])
+_f("lidar.noise_quad", "sensors", "거리² 잡음", "mm/m²", 1000, 2, 0.1, 0.0, 50.0, ["lidar.noise_std_quad"])
+_f("lidar.occlusion", "sensors", "차체 가림", kind="text", ro="LiDAR 기종이 정함")
 _f("lidar.dropout", "sensors", "누락", "%", 100, 3, 0.005, 0.0, 10.0, ["lidar.dropout_prob"])
+_f("imu.model", "sensors", "IMU", kind="preset")
 _f("imu.rate", "sensors", "IMU 주기", "Hz", 1, 0, 10.0, 10.0, 400.0, ["imu.imu_rate"])
+_f("imu.gyro_noise", "sensors", "자이로 잡음", "°/s", 180 / math.pi, 3, 0.01, 0.0, 5.0, ["imu.gyro_noise"])
+_f("imu.accel_noise", "sensors", "가속도 잡음", "m/s²", 1, 3, 0.005, 0.0, 2.0, ["imu.accel_noise"])
+_f("imu.bandwidth", "sensors", "IMU 대역폭", "Hz", 1, 0, 5.0, 5.0, 500.0, ["imu.bandwidth"])
 _f("odom.speed_noise", "sensors", "바퀴 속도 잡음", "m/s", 1, 3, 0.005, 0.0, 0.5, ["odom.speed_noise_std"])
 
 _f("compute.model", "compute", "기종", kind="preset")
@@ -121,7 +129,34 @@ FIELDS = {f["key"]: f for f in F}
 
 # 화면에 없고 파일·시뮬에만 있는 모델 구조 값(프로필에서 옮김): 시뮬 설정 필드 -> 파일 경로
 STRUCT = {"vehicle.E_f": "model.front_curve", "vehicle.E_r": "model.rear_curve",
-          "vehicle.contact_z_end": "model.contact_z_end", "vehicle.contact_z_side": "model.contact_z_side"}
+          "vehicle.contact_z_end": "model.contact_z_end", "vehicle.contact_z_side": "model.contact_z_side",
+          "imu.accel_range": "imu.accel_range", "imu.quant_gyro": "imu.quant_gyro", "imu.quant_accel": "imu.quant_accel"}
+
+# (M6-S) 센서 부품 목록: library/parts/<lidars|imus>.parts.yaml (docs/pm/sim-m6-2026-11-29/tools/build_parts.py가 PM 센서 목록과
+# 규격서 PDF 대조 결과에서 만듦). 부품 = 이름 + values(차 문서 lidar.<키> / imu.<키>의 양 사전, 출처·상태째로)
+PART_FILES = {"lidar.model": "lidars.parts.yaml", "imu.model": "imus.parts.yaml"}
+_PARTS_CACHE: Dict[str, tuple] = {}
+
+
+def parts(key: str) -> List[dict]:
+    fn = os.path.join(LIBRARY, "parts", PART_FILES[key])
+    try:
+        m = os.stat(fn).st_mtime
+    except OSError:
+        return []
+    c = _PARTS_CACHE.get(fn)
+    if c is None or c[0] != m:
+        with open(fn, encoding="utf-8") as f:
+            d = yaml.safe_load(f) or {}
+        _PARTS_CACHE[fn] = c = (m, list(d.get("parts") or []))
+    return c[1]
+
+
+def occlusion_text(v) -> str:
+    if not v:
+        return "없음"
+    deg = sum(abs(float(b) - float(a)) for a, b in v) * 180 / math.pi
+    return f"뒤 {deg:.0f}°"
 
 
 # ------------------------------------------------------------------ 기본 차(대회 차 설정 프로필에서)
@@ -233,8 +268,20 @@ def default_car_doc() -> dict:
                             note="학습 무작위 범위 ±0.015 rad"),
             "noise": p("lidar", "noise_std", "m"),
             "dropout": d("lidar", "dropout_prob", "-", "measured", f"{par} LidarParams.dropout_prob (bag 22개의 외톨이 누락 비율)"),
+            "range_min": _q(0.06, "m", "spec", "Hokuyo UST-10LX 규격 0.06 m (UST-10LX_mirror-bremen.pdf)",
+                            note="시뮬은 이보다 가까운 값을 이 값으로 붙임(params.py range_min 0.02 대신 규격)"),
+            "noise_rel": d("lidar", "noise_std_rel", "-", "measured", f"{par} LidarParams.noise_std_rel (빔마다 MAD의 거리 기울기)"),
+            "noise_quad": _q(0.0, "1/m", "spec", "ToF 측정(삼각측량 아님): 거리² 잡음 없음"),
+            "occlusion": {"v": [], "u": "rad", "src": "spec", "ref": "270° 시야: 뒤 90°는 보지 않음"},
         },
-        "imu": {"rate": d("imu", "imu_rate", "Hz", "measured", f"{par} ImuParams.imu_rate (VESC 50 Hz 요청)")},
+        "imu": {"model": {"v": "VESC 6 내장 (BMI160)", "src": "spec", "ref": "VESC 펌웨어 hw_60 계열 IMU_DEV_BMI160 (docs/pm/sensors-2026-11-29/SOURCES.md)"},
+                "rate": d("imu", "imu_rate", "Hz", "measured", f"{par} ImuParams.imu_rate (VESC 50 Hz 요청)"),
+                "gyro_noise": d("imu", "gyro_noise", "rad/s", "measured", f"{par} ImuParams.gyro_noise (멈춘 구간 bag)"),
+                "accel_noise": d("imu", "accel_noise", "m/s^2", "measured", f"{par} ImuParams.accel_noise (멈춘 구간 bag)"),
+                "bandwidth": d("imu", "bandwidth", "Hz", "spec", f"{par} ImuParams.bandwidth (BMI160 ~ODR/2.5)"),
+                "accel_range": d("imu", "accel_range", "m/s^2", "spec", f"{par} ImuParams.accel_range (±16 g)"),
+                "quant_gyro": d("imu", "quant_gyro", "rad/s", "spec", f"{par} ImuParams.quant_gyro (±2000 °/s, 16 bit)"),
+                "quant_accel": d("imu", "quant_accel", "m/s^2", "spec", f"{par} ImuParams.quant_accel (±16 g, 16 bit)")},
         "odom": {"speed_noise": d("odom", "speed_noise_std", "m/s", "assumed", f"{par} OdomParams.speed_noise_std")},
         "compute": {
             "model": {"v": "Jetson AGX Orin", "src": "spec", "ref": "실차 컴퓨터(메모: real-car-compute-agx-orin)"},
@@ -299,6 +346,7 @@ def load_all(root: Optional[str] = None) -> List[dict]:
     for fn in sorted(glob.glob(os.path.join(cars_dir(root), "*.car.yaml"))):
         with open(fn, encoding="utf-8") as f:
             doc = yaml.safe_load(f) or {}
+        fill_missing(doc)
         validate(doc, os.path.basename(fn))
         doc["_file"] = fn
         out.append(doc)
@@ -378,6 +426,20 @@ def apply_edits(base: dict, values: Dict[str, Any], name: str) -> Tuple[dict, Li
         if f["ro"]:
             raise LibraryError(f"{f['label']}는 읽기 전용입니다")
         old = _get(doc, key) or {}
+        if f["kind"] == "preset" and key in PART_FILES:
+            part = next((p for p in parts(key) if p["name"] == str(val)), None)
+            if part is None:
+                raise LibraryError(f"모르는 기종 {val!r}")
+            if old.get("v") == part["name"]:
+                continue
+            sec = key.split(".")[0]
+            _set(doc, key, {"v": part["name"], "src": "spec", "ref": "차고에서 고름" + (f" (규격서 {part['pdf']})" if part.get("pdf") else "")})
+            for k, q in (part.get("values") or {}).items():
+                _set(doc, f"{sec}.{k}", dict(q))
+                changed.append(f"{sec}.{k}")
+            doc.setdefault("parts", {})[sec] = part["name"]
+            changed.append(key)
+            continue
         if f["kind"] == "preset":
             preset = next((p for p in COMPUTE_PRESETS if p["name"] == str(val)), None)
             if preset is None:
@@ -488,7 +550,7 @@ def compose(doc: dict) -> Tuple[Dict[str, dict], dict]:
     base = Config()
     out: Dict[str, dict] = {}
     for key, f in FIELDS.items():
-        if f["ro"] or not f["cfg"]:
+        if not f["cfg"]:                 # 읽기 전용이라도 시뮬 값이 있으면 넣음(M6-S: 빔·주기는 기종이 정함)
             continue
         q = _get(doc, key) or {}
         v = q.get("v")
@@ -503,6 +565,14 @@ def compose(doc: dict) -> Tuple[Dict[str, dict], dict]:
         if q is not None and q.get("v") is not None:
             grp, k = cfgk.split(".")
             out.setdefault(grp, {})[k] = float(q["v"])
+    # (M6-S) 차체 가림(구간 목록)과 센서 시계: LiDAR 주기가 제어 주기와 다르면 시뮬이 센서 박자로 스캔을 만들고 그 사이는 유지
+    occ = (_get(doc, "lidar.occlusion") or {}).get("v")
+    if occ:
+        out.setdefault("lidar", {})["occlusion"] = tuple((float(a), float(b)) for a, b in occ)
+    rate = (_get(doc, "lidar.rate") or {}).get("v")
+    ctl = (_get(doc, "compute.control_rate") or {}).get("v") or base.sim.control_rate
+    if rate is not None and abs(float(rate) - float(ctl)) > 1e-6:
+        out.setdefault("lidar", {})["sensor_clock"] = True
     rt = {}
     for key, f in FIELDS.items():
         if f["runtime"]:
@@ -514,6 +584,18 @@ def compose(doc: dict) -> Tuple[Dict[str, dict], dict]:
             else:
                 rt[f["runtime"]] = (0.0, 0.0)
     return out, {"obs_delay": rt}
+
+
+def fill_missing(doc: dict) -> dict:
+    """(M6-S) 이 판에서 생긴 줄이 없는 옛 차 파일: 그 줄을 기본 차의 값(출처째)으로 채움 -- 시뮬 값은 그대로(기본값)."""
+    dflt = None
+    for key in FIELDS:
+        if _get(doc, key) is None:
+            dflt = dflt or default_car_doc()
+            q = _get(dflt, key)
+            if q is not None:
+                _set(doc, key, dict(q))
+    return doc
 
 
 def apply_config(cfg, overrides: Dict[str, dict]):
@@ -532,6 +614,8 @@ def applied_check(sim, overrides: Dict[str, dict]) -> dict:
         for k, v in kv.items():
             if k in P_:
                 got = float(P_[k][0])
+            elif not isinstance(v, (int, float)) or isinstance(v, bool):
+                continue                                 # 가림 구간·센서 시계: 숫자 비교 대상 아님
             else:
                 got = float(getattr(getattr(sim.cfg, g), k))
             out["checked"] += 1
@@ -557,6 +641,8 @@ def _detail(f: dict, q: dict) -> List[list]:
         rows.append(["출처", "하한만"])
     elif src:
         rows.append(["출처", SOURCES.get(src, src)])
+    if q.get("status") == "unverified":
+        rows.append(["상태", "미확인"])
     if f["ro"]:
         rows.append(["시뮬", "읽기 전용"])
     return rows
@@ -564,6 +650,8 @@ def _detail(f: dict, q: dict) -> List[list]:
 
 def value_text(f: dict, q: dict) -> str:
     v = q.get("v")
+    if f["key"] == "lidar.occlusion":
+        return occlusion_text(v)
     if f["kind"] in ("text", "preset"):
         return str(v)
     if v is None and q.get("range"):
@@ -592,7 +680,29 @@ def view(doc: dict) -> dict:
         branches.append({"id": bid, "label": blabel, "rows": rows})
     return {"id": doc["id"], "name": doc["name"], "builtin": bool(doc.get("builtin")), "parts": doc.get("parts", {}),
             "based_on": doc.get("based_on", ""), "branches": branches,
-            "presets": [{"name": p["name"], "range": p["range"]} for p in COMPUTE_PRESETS]}
+            "presets": presets_view()}
+
+
+def presets_view() -> Dict[str, list]:
+    """기종 고르기 줄마다 고를 것들: {name, rows: {딸린 줄 키: {v, range, text, detail}}} -- 앱은 고른 것의 딸린 줄을 그대로 보여 줌."""
+    def rows_of(sec: str, values: dict) -> dict:
+        out = {}
+        for k, q in values.items():
+            f = FIELDS.get(f"{sec}.{k}")
+            if f is None:
+                continue
+            v = q.get("v")
+            out[f["key"]] = {"v": (float(v) if isinstance(v, (int, float)) else v), "range": q.get("range"),
+                             "text": value_text(f, q), "detail": _detail(f, q)}
+        return out
+    comp = [{"name": p["name"], "range": p["range"],
+             "rows": rows_of("compute", {"inference": _q(None, "s", "assumed", p["ref"], status="not_identified", rng=p["range"])})}
+            for p in COMPUTE_PRESETS]
+    out = {"compute.model": comp}
+    for key in PART_FILES:
+        sec = key.split(".")[0]
+        out[key] = [{"name": p["name"], "rows": rows_of(sec, p.get("values") or {})} for p in parts(key)]
+    return out
 
 
 # ------------------------------------------------------------------ 드라이버 호환(설계서 §3.4)

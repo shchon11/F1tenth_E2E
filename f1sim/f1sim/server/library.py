@@ -27,7 +27,8 @@ LIBRARY = os.environ.get("TENTH_LIBRARY", os.path.join(REPO, "library"))
 DATA_ROOT = os.environ.get("TENTH_DATA", "/data/tenth")
 
 SOURCES = {"measured": "실측", "estimated": "추정", "spec": "규격", "assumed": "가정", "lower_bound": "하한만"}
-STATUSES = {"measured": "측정됨", "lower_bound": "하한만", "not_identified": "식별 안 됨", "not_applied": "시뮬에 없음"}
+STATUSES = {"measured": "측정됨", "lower_bound": "하한만", "not_identified": "식별 안 됨", "not_applied": "시뮬에 없음",
+            "unverified": "미확인"}       # 미확인(M6-S): 규격서 PDF와 대조하지 못한 규격 값
 KINDS = {"course": "tenth.course/1", "rules": "tenth.rules/1", "driver": "tenth.driver/1", "physics": "tenth.physics/1"}
 FOLDERS = {"course": "courses", "rules": "rules", "driver": "drivers", "physics": "physics"}
 REQUIRED = {

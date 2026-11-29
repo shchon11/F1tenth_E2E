@@ -377,7 +377,11 @@ func step(key: String, d: int) -> void:
 		return
 	var kind := String(r.kind)
 	if kind == "preset":
-		var ps: Array = car.get("presets", [])
+		# 기종 고르기(컴퓨터·LiDAR·IMU, M6-S): 서버가 보낸 고를 것들 중 다음 것. 딸린 줄(추론 시간, 시야·빔·잡음 ...)은 그 기종의 값·출처로
+		var allp = car.get("presets", {})
+		var ps: Array = (allp.get(key, []) if allp is Dictionary else allp) as Array
+		if ps.is_empty():
+			return
 		var cur := String(value_of(key))
 		var i := 0
 		for k in ps.size():
@@ -385,13 +389,21 @@ func step(key: String, d: int) -> void:
 				i = k
 		var nxt: Dictionary = ps[(i + d + ps.size()) % ps.size()]
 		_put(key, String(nxt.name))
-		pending.erase("compute.inference")
-		var inf := _row_data("compute.inference")
-		if not inf.is_empty():
-			inf["range"] = nxt.range
-			inf["v"] = null
-			inf["text"] = _fmt(inf, nxt.range)
-			inf["detail"] = [["출처", "가정"]]
+		var rows: Dictionary = nxt.get("rows", {})
+		if rows.is_empty() and nxt.has("range"):          # 옛 형식(컴퓨터 기종: 이름 + 추론 시간 가정 범위)
+			var inf0 := _row_data("compute.inference")
+			if not inf0.is_empty():
+				rows = {"compute.inference": {"v": null, "range": nxt.range, "text": _fmt(inf0, nxt.range), "detail": [["출처", "가정"]]}}
+		for dk in rows:
+			pending.erase(String(dk))
+			var rr := _row_data(String(dk))
+			if rr.is_empty():
+				continue
+			var nv: Dictionary = rows[dk]
+			rr["v"] = nv.get("v")
+			rr["range"] = nv.get("range")
+			rr["text"] = String(nv.get("text", ""))
+			rr["detail"] = nv.get("detail", [])
 		_refresh_rows()
 		_changed(key)
 		return

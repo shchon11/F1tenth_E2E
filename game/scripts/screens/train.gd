@@ -58,7 +58,8 @@ var world: Node3D
 var _veil: Control
 var _band: Control
 var fleet: FleetView
-var fleet_style := "cars"
+var fleet_style := "trail"
+var watch_cam := "full"                # 보기의 카메라: full = 코스 전체, follow = 대표 차 따라가기 (C로 바꿈)
 var watch := {}                      # {source, name, course, rep}
 var fleet_last: Dictionary = {}
 var _watch_alive := 0.0
@@ -228,7 +229,9 @@ func _show(p: String) -> void:
 	for k in _pages:
 		(_pages[k] as Control).visible = (k == p) or (k == "run" and p == "scores")
 	_curves.visible = p == "run"
-	camera.emit("full" if p == "watch" else ("low" if p in ["run", "scores"] else "overview"))
+	camera.emit(watch_cam if p == "watch" else ("low" if p in ["run", "scores"] else "overview"))
+	if p == "watch":
+		_quiet_fx()
 	match p:
 		"list":
 			_title.text = "훈련"
@@ -806,6 +809,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_step_course(-1 if ev.is_action_pressed("ui_up") else 1)
 			get_viewport().set_input_as_handled()
 			return
+		if ev.is_action_pressed("camera_next"):     # 레이스의 카메라 순환과 같은 키: 전체 <-> 대표 차 따라가기
+			set_watch_camera("follow" if watch_cam == "full" else "full")
+			get_viewport().set_input_as_handled()
+			return
 	if ev.is_action_pressed("ui_cancel"):
 		_back()
 		get_viewport().set_input_as_handled()
@@ -827,6 +834,19 @@ func _open_watch() -> void:
 	_rep_boxes_key = ""
 	_show("watch")
 	_send_watch()
+
+
+func set_watch_camera(m: String) -> void:
+	watch_cam = m if m in ["full", "follow"] else "full"
+	if page == "watch":
+		camera.emit(watch_cam)
+		_quiet_fx()
+
+
+## 보기에서는 빛 번짐(글로우)을 끈다: 옅은 실루엣이 겹친 곳이 번져 덩어리로 보였다(11-29 PM). 다른 쪽으로 가면 set_camera가 되돌림
+func _quiet_fx() -> void:
+	if world != null and world.has_node("WorldEnvironment"):
+		(world.get_node("WorldEnvironment") as WorldEnvironment).environment.glow_enabled = false
 
 
 func set_fleet_style(st: String) -> void:
@@ -875,8 +895,8 @@ func _on_fleet(m: Dictionary) -> void:
 	var idx: PackedInt32Array = m.get("idx", PackedInt32Array())
 	fleet.car_len = float((m.get("car", [0.58, 0.31]) as Array)[0])
 	fleet.car_wid = float((m.get("car", [0.58, 0.31]) as Array)[1])
-	fleet.push(x, m.get("y"), m.get("yaw"), idx, 1.0 / rate)
 	var r = m.get("rep")
+	fleet.push(x, m.get("y"), m.get("yaw"), idx, 1.0 / rate, int(r.i) if r is Dictionary else -1)
 	if r is Dictionary:
 		_rep_prev = _rep_now() if not _rep_cur.is_empty() and int(_rep_cur.get("i", -1)) == int(r.i) else r
 		_rep_cur = r
