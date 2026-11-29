@@ -1,7 +1,8 @@
 """훈련 화면(M5, 목업 16·17)의 서버 쪽: 학습 실행 읽기(이 PC + ssh로 원격), 체크포인트를 드라이버로 등록, 새 실행 명령 만들기.
 
-읽는 곳은 `library/training.yaml`(또는 환경 변수 TENTH_TRAINING의 파일): 이 PC의 실행 폴더, 원격(ssh 경유 대상, 실행 폴더, 띄우는
-스크립트), 기준선 채점 파일. 실행 폴더는 읽기만 한다(`train_scan.py`; 원격에는 그 파일을 ssh 표준 입력으로 보내 돌림).
+읽는 곳은 `library/training.yaml`(또는 환경 변수 TENTH_TRAINING의 파일: PC와 상관없는 것 -- 세계 파일 이름, 학습 인자, 기준선
+채점 파일) + 사용자 설정 `~/.config/tenth/training.yaml`(접근 경로: 이 PC의 실행 폴더, 원격의 ssh 경유 대상·실행 폴더·환경·띄우는
+스크립트, 원격 세계 파일. 형식은 `library/training.example.yaml`, 설치가 예전 값을 옮김). 실행 폴더는 읽기만 한다(`train_scan.py`; 원격에는 그 파일을 ssh 표준 입력으로 보내 돌림).
 
 원격은 느리고 닿지 않을 수 있다(11-29: 연구실 침수로 ACE 접속 불가). 읽기는 뒤 스레드에서 하고(ssh 연결 제한 6 s), 다 읽으면
 `tick`이 앱에 다시 보낸다. 닿지 않으면 그 사실과 마지막으로 읽은 값(`DATA_ROOT/cache/training/<이름>.json`)을 보낸다.
@@ -139,8 +140,10 @@ def load_config(path: Optional[str] = None, pc: Optional[str] = None) -> dict:
     pc_path = pc if pc is not None else (pc_config_path() if path is None else "")
     if pc_path:
         c = merge_pc(c, _read_yaml(pc_path))
-    c["local"] = list(c.get("local") or [])
-    c["remote"] = list(c.get("remote") or [])
+    # 빈 값(예시 파일 library/training.example.yaml을 그대로 복사한 것)은 읽지 않는다: 경로 없는 폴더, 이름·실행 폴더 없는 원격
+    c["local"] = [x for x in (c.get("local") or []) if isinstance(x, dict) and str(x.get("path") or "").strip()]
+    c["remote"] = [r for r in (c.get("remote") or []) if isinstance(r, dict) and str(r.get("name") or "").strip()
+                   and str(r.get("runs") or "").strip()]
     c["baselines"] = list(c.get("baselines") or [])
     return c
 
@@ -395,6 +398,8 @@ def world_for(cfg: dict, where_kind: str, course_ids: List[str], lib) -> dict:
     for w in cfg.get("worlds", []):
         if ",".join(sorted(w.get("courses", []))) == key:
             path = (w.get("remote") if where_kind == "remote" else w.get("local")) or w.get("local")
+            if path and not os.path.isabs(str(path)) and where_kind != "remote":
+                path = os.path.join(CONFIGS, str(path))            # 저장소의 세계 파일 이름(f1sim/learn/configs 안)
             return {"path": path, "new": None}
     tmpl = os.path.join(CONFIGS, str(cfg.get("world_template", "plan_world_p1b_base8.json")))
     try:
@@ -444,7 +449,10 @@ def command(cfg: dict, spec: dict, lib) -> dict:
         env = {"NAME": nm, "RECIPE": recipe, "WORLD": world, "GPU": str(where.get("gpu", "")), "QUESTION": q}
         if init:
             env["INIT"] = str(init.get("path", ""))
-        launch = str(rem.get("launch", "docs/pm/redesign-2026-11-29/runs/ace_p1a.sh"))
+        launch = str(rem.get("launch") or "")                   # 사용자 설정의 띄우기 스크립트(저장소에는 없음)
+        if not launch:
+            problems.append("띄우기 스크립트")
+            launch = "<띄우기 스크립트>"
         inner = " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()) + " bash -s"
         cmd = " ".join(shlex.quote(a) for a in remote_argv(rem, inner)) + " < " + launch
         if wl["new"] is not None:

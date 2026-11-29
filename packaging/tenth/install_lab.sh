@@ -19,6 +19,12 @@ say "연구실 PC 확인"
 $SSH "$H" 'mkdir -p ~/Applications/TENTH/run ~/F1tenth/tenth/data && flock -n ~/Applications/TENTH/run/launcher.lock true' \
   || { echo "연구실 PC의 TENTH가 실행 중입니다(또는 접속 실패). 닫고 다시 돌리십시오." >&2; exit 1; }
 
+# 훈련 화면의 접근 경로: 연구실 PC의 예전 설치본 library/training.yaml -> 그 PC의 ~/.config/tenth/training.yaml(설치본을 바꾸기 전에;
+# 그 PC의 원격 덮어쓰기 hops: ["ACE"]는 그대로 이김)
+say "훈련 설정 옮기기(연구실 PC)"
+$SSH "$H" 'f=~/Applications/TENTH/library/training.yaml; [ -f "$f" ] && ~/F1tenth/.venv/bin/python - "$f" ~/.config/tenth/training.yaml || true' \
+  < "$HERE/migrate_training.py"
+
 say "설치본 보내기($(du -sh "$DIST" | cut -f1))"
 retry rsync -a --delete --partial --exclude /logs/ --exclude /run/ --exclude /data/ -e "$SSH" "$DIST/" "$H:Applications/TENTH/"
 

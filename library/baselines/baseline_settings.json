@@ -1,0 +1,126 @@
+{
+ "version": 1,
+ "_note": "~/f1sim_runs/baseline_settings.json에서 library 드라이버가 쓰는 기준선(ftg)만 옮김(2026-11-30). 서버는 이 파일을 먼저 읽는다(quali.py·race.py).",
+ "maps": {
+  "korea_2025_iccas": {
+   "ftg": {
+    "race": {
+     "options": {
+      "max_speed": 5.125416133252679,
+      "safety_radius": 32,
+      "max_lidar_dist": 5.431545099257753,
+      "track_width": 2.7861211595773727,
+      "radius_mode": "passable",
+      "r_min": 1.1575541746638098,
+      "r_max": 2.978638550323506,
+      "t_react": 0.5723103219336595,
+      "a_brake": 3.3505502664248747,
+      "scan_quantile": 0.7478994165471009,
+      "scan_gain": 0.30090490832661687,
+      "gap_margin": 0.4193445070145013,
+      "target": "deepest"
+     },
+     "source": "6b차 튜닝 race #23"
+    },
+    "solo": {
+     "options": {
+      "max_speed": 8.252765680996736,
+      "safety_radius": 13,
+      "max_lidar_dist": 7.144348567259172,
+      "track_width": 3.486599603774592,
+      "radius_mode": "passable",
+      "r_min": 0.5161773100366907,
+      "r_max": 2.8445494259396087,
+      "t_react": 0.02839519904160409,
+      "a_brake": 2.4205856072315868,
+      "scan_quantile": 0.7111546253234168,
+      "scan_gain": 0.8568609417120855,
+      "gap_margin": 0.4119921709781379,
+      "target": "deepest"
+     },
+     "source": "6b차 튜닝 solo #9"
+    }
+   }
+  },
+  "korea_2026_competition": {
+   "ftg": {
+    "race": {
+     "options": {
+      "max_speed": 7.210195504919446,
+      "safety_radius": 17,
+      "max_lidar_dist": 8.086843513821734,
+      "track_width": 1.691335212526323,
+      "radius_mode": "stopping_passable",
+      "r_min": 0.7126292306388392,
+      "r_max": 4.532010673481452,
+      "t_react": 0.39939999594014036,
+      "a_brake": 7.091946230811433,
+      "scan_quantile": 0.6041039357596871,
+      "scan_gain": 0.4625910516959505,
+      "gap_margin": 0.23808984327171676,
+      "target": "middle"
+     },
+     "source": "6b차 튜닝 race #21"
+    },
+    "solo": {
+     "options": {
+      "max_speed": 7.872069177228438,
+      "safety_radius": 30,
+      "max_lidar_dist": 3.1382778164984515,
+      "track_width": 3.1266716823009553,
+      "radius_mode": "stopping_passable",
+      "r_min": 0.7072088638255614,
+      "r_max": 3.786320984608612,
+      "t_react": 0.3991316926001904,
+      "a_brake": 5.1081613419600975,
+      "scan_quantile": 0.6216506678147443,
+      "scan_gain": 0.7155824352490094,
+      "gap_margin": 0.4489814980562741,
+      "target": "weighted"
+     },
+     "source": "6b차 튜닝 solo #15"
+    }
+   }
+  },
+  "icra2022": {
+   "ftg": {
+    "race": {
+     "options": {
+      "max_speed": 5.2101675879598295,
+      "safety_radius": 73,
+      "max_lidar_dist": 8.339956428178224,
+      "track_width": 1.7112246137270009,
+      "radius_mode": "stopping",
+      "r_min": 1.3867761460861545,
+      "r_max": 8.529497659365255,
+      "t_react": 0.03511994558890295,
+      "a_brake": 4.536092677707946,
+      "scan_quantile": 0.7916395483345267,
+      "scan_gain": 1.0867363802522452,
+      "gap_margin": 0.509651692974182,
+      "target": "deepest"
+     },
+     "source": "6b차 튜닝 race #19"
+    },
+    "solo": {
+     "options": {
+      "max_speed": 10.375822059706154,
+      "safety_radius": 30,
+      "max_lidar_dist": 5.751396846253094,
+      "track_width": 2.3625614478476407,
+      "radius_mode": "passable",
+      "r_min": 0.7681793140440479,
+      "r_max": 6.987678372942029,
+      "t_react": 0.4449759090967993,
+      "a_brake": 5.495541147480167,
+      "scan_quantile": 0.21309124227528203,
+      "scan_gain": 0.46512187396176263,
+      "gap_margin": 0.08543217106518985,
+      "target": "weighted"
+     },
+     "source": "6b차 튜닝 solo #15"
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,18 @@
+schema: tenth.training.pc/1
+# 훈련 화면의 접근 경로 예(값은 비어 있음). ~/.config/tenth/training.yaml로 복사해 채운다. library/training.yaml 위에 덮어쓴다:
+# remote는 이름이 같은 항목의 준 키만 바꾸고(drop: true면 뺌), 다른 최상위 키(local, worlds)는 통째로 바꾼다.
+# 이름(name)이나 실행 폴더(runs)가 빈 원격, 경로(path)가 빈 이 PC 폴더는 읽지 않는다.
+local:
+  - path: ""           # 이 PC의 학습 실행 폴더(<폴더>/<실행>/progress.jsonl)
+    envs: 768          # 새 실행 명령의 차 수(이 PC 한 장)
+remote:
+  - name: ""           # 목록의 묶음 이름(예: 원격 서버 이름)
+    hops: []           # ssh 경유 대상 차례(예: ["사용자@경유PC", "원격별칭"]). 첫 칸이 이 PC 자신이면 건너뜀
+    runs: ""           # 원격의 실행 폴더
+    prefix: ""         # 원격에서 먼저 돌릴 셸 명령(환경 불러오기)
+    python: python3
+    launch: ""         # 새 실행 명령이 원격에 보낼 띄우기 스크립트(이 PC의 파일 경로)
+worlds:
+  - courses: [kr26-hall]
+    local: plan_world_korea26scan_qual.json   # f1sim/learn/configs 안의 이름 또는 절대 경로
+    remote: ""                                # 원격의 세계 파일 경로

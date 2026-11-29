@@ -91,7 +91,19 @@ func focus_default() -> void:
 		if t != null and t.is_visible_in_tree():
 			t.grab_focus()
 		return
+	if %Go.disabled:
+		_blocking_row().grab_focus()
+		return
 	%Go.grab_focus()
+
+
+## 출발을 막은 줄(초점을 둘 곳): 내 드라이버, 1v1의 상대, 그 밖에는 코스 줄
+func _blocking_row() -> Control:
+	if pick.driver != "" and not (driver_runnable(String(pick.driver)) and driver_has_file(String(pick.driver))):
+		return rows.driver
+	if is_race() and rows.has("driver_b"):
+		return rows.driver_b
+	return rows.course
 
 
 # ------------------------------------------------------------------ 세션 준비(4차 SPEC §1.2)
@@ -235,8 +247,15 @@ func driver_level(did: String) -> String:
 	return String((c.get("compat", {}) as Dictionary).get(did, "ok"))
 
 
+## 고를 수 있는 드라이버: 센서가 맞는 드라이버 전부. 저장 파일이 없는 학습된 드라이버도 목록에 남고 값 뒤에 "체크포인트 없음"
+## (새 저장소: 받지 않은 드라이버가 있다는 것을 보이고 출발은 막음 -- "센서 다름"과 같은 '달릴 수 없음' 표시)
 func _runnable_drivers() -> Array:
-	return _ids(catalog.get("drivers", []), true).filter(func(i): return driver_runnable(String(i)))
+	return _ids(catalog.get("drivers", [])).filter(func(i): return driver_runnable(String(i)))
+
+
+## 그 드라이버의 저장 파일이 이 PC에 있나(기준선은 늘 있음: 서버가 바탕 파일을 만든다)
+func driver_has_file(did: String) -> bool:
+	return bool(_driver(did).get("available", true))
 
 
 ## 차 목록이 바뀌면(차고에서 저장·지움) 목록만 바꿔 넣는다
@@ -272,7 +291,7 @@ func opp_runnable(did: String) -> bool:
 
 
 func _opp_drivers() -> Array:
-	return _ids(catalog.get("drivers", []), true).filter(func(i): return opp_runnable(String(i)))
+	return _ids(catalog.get("drivers", [])).filter(func(i): return opp_runnable(String(i)))
 
 
 ## 본선의 상대를 맞춘다: 비었거나 못 고르는 값이면 내 드라이버(같은 드라이버끼리는 늘 됨)·내 차
@@ -281,7 +300,7 @@ func _fix_opp() -> void:
 	if String(pick.car_b) == "" or _find(cars, String(pick.car_b)).is_empty():
 		pick.car_b = String(pick.car)
 	if String(pick.driver_b) == "" or _driver(String(pick.driver_b)).is_empty() or not opp_runnable(String(pick.driver_b)):
-		var ds := _opp_drivers()
+		var ds := _opp_drivers().filter(func(i): return driver_has_file(String(i)))
 		pick.driver_b = String(pick.driver) if opp_runnable(String(pick.driver)) else (String(ds[0]) if not ds.is_empty() else "")
 
 
@@ -459,7 +478,8 @@ func _layout_text() -> String:
 					return String(it.name) + (" · 막힘" if String(it.get("status", "ok")) == "blocked" else "")
 			return "—"
 		"random":
-			return "무작위 #%d" % int(b.get("seed", 1))
+			# (새 저장소) 저장된 배치 은행이 없는 PC: 같은 번호도 은행 배치가 아니라 무작위로 놓인다
+			return "무작위 #%d" % int(b.get("seed", 1)) + (" · 저장 배치 없음" if bool(_course().get("saved_missing", false)) else "")
 	return "없음"
 
 
@@ -479,10 +499,13 @@ func _refresh() -> void:
 	var name_of := func(items: Array, ident: String) -> String:
 		return String(_find(items, ident).get("name", "—"))
 	rows.course.set_value(name_of.call(catalog.get("courses", []), pick.course))
-	var car_ok := driver_runnable(String(pick.driver))
-	var suffix := "" if car_ok else " · 센서 다름"
+	var has_file := driver_has_file(String(pick.driver))
+	var car_ok := driver_runnable(String(pick.driver)) and has_file
+	var suffix := "" if driver_runnable(String(pick.driver)) else " · 센서 다름"
 	if driver_level(String(pick.driver)) == "adapt":
 		suffix = " · 3D 단면"                 # (M6-S 3단계) 3D 차: 수평 단면을 2D 부채꼴로 읽어 달림
+	if not has_file:
+		suffix = " · 체크포인트 없음"
 	rows.driver.set_value(name_of.call(catalog.get("drivers", []), pick.driver) + suffix)
 	rows.driver.set_value_color(null if car_ok else Color(Look.WHITE, 0.3))
 	rows.car.set_value(name_of.call(catalog.get("cars", []), pick.car), catalog.get("cars", []).size() > 1)
@@ -502,9 +525,11 @@ func _refresh() -> void:
 	if race:
 		_fix_opp()
 		_request_race_check()
-		opp_ok = String(pick.driver_b) != "" and opp_runnable(String(pick.driver_b))
+		var b_file := driver_has_file(String(pick.driver_b))
+		opp_ok = String(pick.driver_b) != "" and opp_runnable(String(pick.driver_b)) and b_file
 		var pair_no := " · 함께 못 달림"
-		rows.driver_b.set_value(name_of.call(catalog.get("drivers", []), pick.driver_b) + ("" if opp_ok else " · 센서 다름")
+		rows.driver_b.set_value(name_of.call(catalog.get("drivers", []), pick.driver_b) + ("" if opp_ok else
+			(" · 체크포인트 없음" if not b_file else " · 센서 다름"))
 			+ (pair_no if opp_ok and _race_row_blocked("driver_b") else ""), _opp_drivers().size() > 1)
 		rows.car_b.set_value(name_of.call(catalog.get("cars", []), pick.car_b) + (pair_no if _race_row_blocked("car_b") else ""),
 			catalog.get("cars", []).size() > 1)
@@ -532,6 +557,9 @@ func _refresh() -> void:
 	rows.remove.set_value(("%d초" % int(rm)) if rm_ok else "치우지 않음", boxes_on)
 	%Go.disabled = pick.course == "" or pick.driver == "" or not connected or not car_ok or not opp_ok or race_blocked()
 	%Go.text = "그래도 출발" if _confirm_blocked else "출발"
+	# 막힌 출발에 초점이 있으면 초점 띠(흰 채움)가 막힘 모양을 덮어 빈 흰 단추로 보였다 -> 막은 줄로 초점을 옮김
+	if %Go.disabled and %Go.has_focus():
+		_blocking_row().grab_focus()
 	_request_preview()
 	pick_changed.emit(pick)
 

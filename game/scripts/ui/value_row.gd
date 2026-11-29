@@ -42,7 +42,38 @@ func set_value(text: String, p_can_change: bool = true) -> void:
 		(get_node("H/Value") as Label).text = text
 	if not can_change and armed:
 		armed = false
+	_fit()
 	_arrows()
+
+
+## 값 글이 줄 너비를 넘으면 글 크기를 줄여 맞춘다(넘치면 줄이 넓어져 이름표·화살표가 밀렸다 -- 새 저장소의
+## "scan31b u475 · 체크포인트 없음"). 줄일 자리: 줄 너비 - 좌우 여백 - 화살표 둘 - 사이 셋 - 고른 줄의 흰 바탕 여백 - 이름표.
+## 바깥에서 넣은 글 크기(예: 훈련 화면의 28)는 그대로 두고 그 크기에서 줄인다.
+const FIT_MIN_PX := 22
+func _fit() -> void:
+	var val := get_node("H/Value") as Label
+	var nm := get_node("H/Name") as Label
+	if val.has_meta("fit_px"):                 # 지난번 맞춤으로 넣은 크기는 거둠
+		if val.has_theme_font_size_override("font_size") and val.get_theme_font_size("font_size") == int(val.get_meta("fit_px")):
+			val.remove_theme_font_size_override("font_size")
+		val.remove_meta("fit_px")
+	var name_w := nm.get_theme_font("font", nm.theme_type_variation).get_string_size(nm.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _px(nm)).x
+	var room := maxf(size.x, custom_minimum_size.x) - 36.0 - 22.0 - 2.0 * 56.0 - 3.0 * 12.0 - 28.0 - name_w
+	var font := val.get_theme_font("font", val.theme_type_variation)
+	var fs0 := _px(val)
+	var fs := fs0
+	while fs > FIT_MIN_PX and font.get_string_size(val.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+		fs -= 1
+	if fs != fs0:
+		val.add_theme_font_size_override("font_size", fs)
+		val.set_meta("fit_px", fs)
+
+
+## 글 크기: 바깥에서 넣은 크기, 없으면 테마에서 그 형(theme_type_variation)의 크기
+static func _px(l: Label) -> int:
+	if l.has_theme_font_size_override("font_size"):
+		return l.get_theme_font_size("font_size")
+	return l.get_theme_font_size("font_size", l.theme_type_variation if l.theme_type_variation != &"" else &"Label")
 
 
 ## 펼친 줄: 초점이 있을 때 값 줄 아래에 이름표(22) + 값(28) 짝들을 한 줄로(항목 사이 56). 빈 배열이면 펼치지 않음.

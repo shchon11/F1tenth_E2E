@@ -1,0 +1,18 @@
+# 대회 지도 출처(2026-11-30 기록). 이 폴더의 파일은 하위 모듈 사본과 같은 바이트(고치지 않음).
+# 서버는 하위 모듈(external/) 대신 이 사본을 읽는다(f1sim/server/data_paths.py): 하위 모듈을 받지 않은 저장소에서도 ICRA 2022가 달린다.
+maps:
+- id: icra2022
+  event: ICRA 2022 F1TENTH Grand Prix (Philadelphia)
+  course_name: ICRA 2022
+  source:
+    repo: https://github.com/zzjun725/f1tenth-racing-stack-ICRA22
+    submodule: external/f1tenth-racing-stack-ICRA22 (저장소가 고정한 커밋 4d2c64a873ae8a961be09f88b581c7071466cd8b)
+    path: maps/icra_2.yaml, maps/icra_2.png
+    last_commit: de680fb52c522bdc08515ef4c78e3d4885b38857
+    commit_date: '2023-10-02'
+    license: >-
+      maps/ 폴더에는 라이선스 파일이 없다. 같은 저장소의 패키지(pure_pursuit, lane_follow, dummy_car, trajectory_generator)는
+      MIT License(Copyright (c) 2021 xLab for Safe Autonomous Systems). 지도에 따로 적힌 조건은 확인하지 못함.
+  files:
+  - {file: icra_2.yaml, sha256_16: d8ae9c2fc3bdff10}
+  - {file: icra_2.png, sha256_16: 4d6202d604478730}

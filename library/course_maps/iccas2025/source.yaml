@@ -1,0 +1,18 @@
+# 대회 지도 출처(2026-11-30 기록). 이 폴더의 파일은 하위 모듈 사본과 같은 바이트(고치지 않음).
+# 서버는 하위 모듈(external/) 대신 이 사본을 읽는다(f1sim/server/data_paths.py): 하위 모듈을 받지 않은 저장소에서도 ICCAS 2025가 달린다.
+maps:
+- id: korea_2025_iccas
+  event: 4th F1TENTH Korea Championship 2025 (ICCAS)
+  course_name: ICCAS 2025
+  source:
+    repo: https://github.com/hajaemingood/KORA_K3
+    submodule: external/korea_teams/KORA_K3 (저장소가 고정한 커밋 6ce9e169137b98fbaed7eb8c731e449f2f1ad2f1)
+    path: src/kora_k3/maps/real.yaml, src/kora_k3/maps/real.pgm
+    last_commit: 207b73e706dfcd9b71a3c242aceb8df8acf7e562
+    commit_date: '2025-11-04'
+    license: >-
+      저장소에 최상위 라이선스 파일이 없고, 지도가 든 패키지 kora_k3의 package.xml은 <license>TODO</license>(정하지 않음).
+      같은 저장소의 다른 패키지(robot_localization BSD, slam_toolbox)는 그 패키지의 라이선스. 지도의 사용 조건은 확인하지 못함.
+  files:
+  - {file: real.yaml, sha256_16: b72458c617482108}
+  - {file: real.pgm, sha256_16: feb242477a861db7}

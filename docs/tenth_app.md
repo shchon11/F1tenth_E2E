@@ -151,6 +151,23 @@ packaging/tenth/update.sh --worktree # 커밋 안 한 변경까지 넣음(시험
 | `min_free_gb` | 시작 전에 필요한 가용 메모리 |
 | `port` | 서버 포트. 쓰이고 있으면 다음 빈 번호를 쓴다 |
 
+훈련 화면의 접근 경로는 `~/.config/tenth/training.yaml`에 둔다(형식: `library/training.example.yaml`).
+- 이 PC의 실행 폴더, 원격의 ssh 경유·실행 폴더·환경·띄우기 스크립트, 원격 세계 파일이 여기에 들어간다.
+- 저장소의 `library/training.yaml`에는 이 값들이 없다.
+- 설치(`install_local.sh`, `install_lab.sh`)는 예전 설치본에 있던 값을 이 파일로 옮긴다. 그 PC에 이미 있던 값이 이긴다.
+
+## 새로 받은 저장소
+
+체크포인트, `~/.f1sim/maps`, 하위 모듈, `/data/compbench`가 없어도 다음이 된다.
+- **기준선(Follow-the-Gap, HYU_WS)**: 바탕 저장 파일이 없으면 서버가 `library/baselines/host_contract.json`(가중치 없는 계약)으로 만든다(`<data>/cache/host/`).
+  - 기준선은 정책을 돌리지 않으므로 결과는 바탕 파일의 가중치와 상관없다.
+  - Follow-the-Gap의 코스별 튜닝 설정은 `library/baselines/baseline_settings.json`을 먼저 읽는다.
+- **학습된 드라이버**: 저장 파일이 없으면 준비 화면의 드라이버 값 뒤에 '체크포인트 없음'이 붙고 출발이 막힌다.
+- **코스 지도**: `library/course_maps`를 먼저 읽는다.
+  - IFAC 2026은 `ifac2026_scan/`(등록부 꼴).
+  - ICRA 2022·ICCAS 2025는 하위 모듈 대신 같은 바이트의 사본을 읽는다. 출처·라이선스는 폴더의 `source.yaml`에 있다.
+- **IFAC 2026의 저장된 상자 배치**(`/data/compbench/banks`)가 없으면 '무작위 #번호'가 무작위로 놓이고, 값 뒤에 '저장 배치 없음'이 붙는다.
+
 ## 로그
 
 `~/Applications/TENTH/logs/`에 쌓인다.

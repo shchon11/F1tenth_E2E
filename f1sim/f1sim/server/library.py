@@ -225,6 +225,8 @@ class Library:
                 "user": bool(c.get("user")), "hoses": bool(c.get("hose_doc")), "based_on": c.get("based_on", ""),
                 "walls": c.get("walls", "smooth"), "sectors": int(c.get("sectors", 3)),
                 "saved_layouts": n_saved, "saved_name": (saved or {}).get("name", ""),
+                # (새 저장소) 저장된 배치 은행이 이 PC에 없음: 무작위 #번호가 은행 배치 대신 무작위로 놓인다(화면이 알림)
+                "saved_missing": bool(saved) and n_saved == 0,
                 "saved_note": (saved or {}).get("note", ""),
                 "random_layouts": bool(lay.get("random")), "random_note": (lay.get("random") or {}).get("note", ""),
                 "no_boxes_reason": lay.get("none_reason", ""),
@@ -235,14 +237,15 @@ class Library:
         for d in self.drivers:
             ck = d.get("checkpoint") or {}
             path = os.path.expanduser(ck.get("path") or d.get("host_checkpoint") or "")
-            ok = os.path.isfile(path) if path else False
+            # (새 저장소) 기준선은 저장 파일이 없어도 달린다(바탕 파일은 계약으로 만듦, host.py). 학습된 드라이버만 파일이 있어야 함
+            ok = (os.path.isfile(path) if path else False) if d["kind"] == "learned" else True
             drivers.append({
                 "id": d["id"], "name": d["name"], "kind": d["kind"],
                 "kind_label": "학습된 드라이버" if d["kind"] == "learned" else "기준선",
                 "summary": d.get("summary", ""), "note": d.get("note", ""),
                 "output": (d.get("output") or {}).get("kind", "direct"),
                 "trained_on": list(d.get("trained_on") or []),
-                "available": ok, "why_not": "" if ok else "저장 파일이 이 PC에 없습니다",
+                "available": ok, "why_not": "" if ok else "체크포인트 없음",
                 "detail": {"run": ck.get("run", ""), "update": ck.get("update"), "path": path,
                            "sha256": ck.get("sha256", ""), "file": d["_file"],
                            "baseline": d.get("baseline")},

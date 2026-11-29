@@ -35,8 +35,8 @@ import numpy as np
 
 from . import race_rules as RR
 from .library import Library, LibraryError
-from .quali import (Gate, Progress, QualiSession, RESULTS, SpecError, _json_default, gate_ok, lane_half_widths,
-                    resolve_boxes, resolve_spec, session_seed)
+from .quali import (Gate, Progress, QualiSession, RESULTS, SpecError, _baseline_settings_path, _json_default, gate_ok,
+                    lane_half_widths, resolve_boxes, resolve_spec, session_seed)
 from .rules import QualiScorer, describe_rules
 
 FORMAT = "head_to_head"
@@ -197,7 +197,8 @@ def baseline_ego(driver: dict, seed: int = 0) -> dict:
     opts = dict(bl.get("options") or {})
     if st.get("from") == "baseline_settings":
         from ..learn import baseline_settings as BS
-        found = BS.lookup(st.get("track", ""), bl.get("kind", "ftg"), solo=bool(st.get("solo", True)))
+        found = BS.lookup(st.get("track", ""), bl.get("kind", "ftg"), solo=bool(st.get("solo", True)),
+                          path=_baseline_settings_path())
         opts = dict((found or {}).get("options") or {})
     if bl.get("kind") == "hyu_ws":
         opts.setdefault("seed", int(seed))
@@ -344,7 +345,8 @@ class RaceSession(QualiSession):
         if self.policy_rows:
             ckpt = os.path.expanduser(self.drivers[self.policy_rows[0]]["checkpoint"]["path"])
         else:
-            ckpt = os.path.expanduser(self.drivers[0].get("host_checkpoint") or "")
+            from . import host as HOST                 # (새 저장소) 기준선끼리: 바탕 저장 파일이 없으면 계약으로 만든 파일
+            ckpt = HOST.resolve(self.drivers[0].get("host_checkpoint"))
         if not os.path.isfile(ckpt):
             from . import stages as ST
             ST.step("driver_file")           # (4차 설계) 실패를 드라이버 줄에(준비 화면)

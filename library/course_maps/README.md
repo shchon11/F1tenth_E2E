@@ -8,6 +8,10 @@
 | `icra2022/` | ICRA 2022 | `external/f1tenth-racing-stack-ICRA22/maps/icra_2.yaml` |
 | `iccas2025/` | ICCAS 2025 | `external/korea_teams/KORA_K3/src/kora_k3/maps/real.yaml` |
 
+TENTH 서버는 이 세 사본을 먼저 읽는다(`f1sim/server/data_paths.py`): `ifac2026_scan/`은 지도 등록부 꼴(`map.json` + `korea26_scan.yaml`)로
+`real:korea26_scan`, 나머지 둘은 하위 모듈 자리 대신 `real:icra2022`, `real:korea_2025_iccas`. 그래서 `~/.f1sim/maps`가 없거나 하위
+모듈을 받지 않은 저장소에서도 이 코스들이 달린다. 출처·커밋·라이선스는 폴더마다 `source.yaml`.
+
 ## 공개 저장소에서 모은 대회 지도 (2026-11-29 등록)
 
 폴더마다 정리본(`<id>.yaml`·`.pgm`, 0.05 m: 차로 254, 호스 띠 0, 나머지 205), 주행 방향 순서의 중심선 `<id>_centerline.csv`,

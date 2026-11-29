@@ -164,3 +164,46 @@ func test_world_preview_shows_opponent_start() -> void:
 	check(not w.opp_view.visible, "예선 미리 보기: 상대 차 숨김")
 	check(w.track_view.get_node_or_null("start_line_b") == null, "상대 출발선 지움")
 	w.free()
+
+
+## 새로 받은 저장소: 저장 파일이 없는 학습된 드라이버는 값 뒤 "체크포인트 없음"(흐림) + 출발 막힘. 긴 값은 글을 줄여 줄 안에
+## 맞추고(줄이 넓어져 이름표가 밀리지 않게), 막힌 출발 대신 그 드라이버 줄에 초점(초점 띠가 막힌 단추를 빈 흰 단추로 덮었다).
+## 저장된 배치 은행이 없는 코스는 "무작위 #1 · 저장 배치 없음".
+func test_setup_fresh_clone_missing_files() -> void:
+	var cat := _catalog()
+	for d in cat.get("drivers", []):
+		if String(d.get("id", "")) == "scan31b-u475":
+			d["available"] = false
+			d["why_not"] = "체크포인트 없음"
+	for c in cat.get("courses", []):
+		if String(c.get("id", "")) == "kr26-hall":
+			c["saved_layouts"] = 0
+			c["saved_missing"] = true
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var keep_theme := root.theme
+	root.theme = Look.theme()                  # 앱처럼(main.gd) 뿌리에 테마: 글 크기가 있어야 줄 너비 맞춤을 잰다
+	var s := _mount("res://scenes/screens/setup.tscn")
+	s.bind_catalog(cat)
+	s.set_connected(true)
+	s.layouts["kr26-hall"] = {"course": "kr26-hall", "items": [], "random": true, "random_n": 999}
+	s.apply_spec({"rules": "kr-event-quali", "course": "kr26-hall", "driver": "scan31b-u475",
+		"boxes": {"source": "random", "seed": 1, "count": 3}})
+	eq(String(s.rows.driver.value_text()), "scan31b u475 · 체크포인트 없음", "학습된 드라이버: 체크포인트 없음")
+	check((s.get_node("%Go") as Button).disabled, "출발 막힘")
+	var val := s.rows.driver.get_node("H/Value") as Label
+	var fs := val.get_theme_font_size("font_size")
+	check(fs < 34 and fs >= 22, "긴 값은 글을 줄임(%d)" % fs)
+	var nm := s.rows.driver.get_node("H/Name") as Label
+	var name_w := nm.get_theme_font("font", &"RowName").get_string_size(nm.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
+	var room: float = 636.0 - 36.0 - 22.0 - 112.0 - 36.0 - 28.0 - name_w
+	check(val.get_theme_font("font", &"RowValue").get_string_size(val.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= room + 0.5,
+		"줄인 글이 줄 안에 들어감")
+	eq(s._blocking_row(), s.rows.driver, "막힌 출발 대신 초점을 둘 줄 = 드라이버 줄")
+	s.focus_default()
+	check(not (s.get_node("%Go") as Button).has_focus(), "막힌 출발에는 초점을 두지 않음")
+	eq(String(s.rows.layout.value_text()), "무작위 #1 · 저장 배치 없음", "은행 없는 코스: 무작위 + 알림")
+	s.apply_spec({"driver": "ftg"})
+	check(not (s.get_node("%Go") as Button).disabled, "기준선은 출발 가능")
+	check(not val.has_theme_font_size_override("font_size"), "짧은 값은 원래 크기(맞춤 크기를 거둠)")
+	s.queue_free()
+	root.theme = keep_theme

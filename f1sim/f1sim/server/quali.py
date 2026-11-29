@@ -21,12 +21,18 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 
 from . import layouts as LY
-from .library import DATA_ROOT, Library, LibraryError
+from .library import DATA_ROOT, LIBRARY as LIBRARY_DIR, Library, LibraryError
 from .rules import QualiScorer, describe_rules
 
 RESULTS = os.path.join(DATA_ROOT, "results")
 #: (11-30) 세션 씨앗을 정하는 환경 변수(캡처·시험 도구가 서버에 줌: `tenth.py flow --seed`, `tenth.py test`)
 SEED_ENV = "TENTH_SEED"
+
+
+def _baseline_settings_path():
+    """(새 저장소) 기준선의 코스별 튜닝 설정: library/baselines/baseline_settings.json을 먼저(없으면 학습 쪽 기본 자리)."""
+    p = os.path.join(LIBRARY_DIR, "baselines", "baseline_settings.json")
+    return p if os.path.isfile(p) else None
 
 
 class SpecError(ValueError):
@@ -301,13 +307,16 @@ class QualiSession:
             ckpt = os.path.expanduser(driver["checkpoint"]["path"])
             ego = None
         else:
-            ckpt = os.path.expanduser(driver.get("host_checkpoint") or "")
+            # (새 저장소) 기준선의 바탕 저장 파일: 있으면 그것, 없으면 계약으로 만든 파일(`host.py`, 정책은 돌리지 않음)
+            from . import host as HOST
+            ckpt = HOST.resolve(driver.get("host_checkpoint"))
             bl = driver.get("baseline") or {}
             st = bl.get("setting") or {}
             opts = dict(bl.get("options") or {})          # 드라이버 파일에 적힌 설정(예: HYU_WS의 레이스 모드)
             if st.get("from") == "baseline_settings":
                 from ..learn import baseline_settings as BS
-                found = BS.lookup(st.get("track", ""), bl.get("kind", "ftg"), solo=bool(st.get("solo", True)))
+                found = BS.lookup(st.get("track", ""), bl.get("kind", "ftg"), solo=bool(st.get("solo", True)),
+                                  path=_baseline_settings_path())
                 opts = dict((found or {}).get("options") or {})
             if bl.get("kind") == "hyu_ws":
                 opts.setdefault("seed", self.seed)           # 위치 추정 오차 모형의 씨앗(본선 `race.baseline_ego`와 같음)

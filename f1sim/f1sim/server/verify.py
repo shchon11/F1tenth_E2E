@@ -188,4 +188,6 @@ def compare(result_json: str) -> dict:
 
 
 if __name__ == "__main__":
+    from . import data_paths                    # 서버와 같은 지도 자리(library 먼저): 새로 받은 저장소에서도 코스 지도를 찾게
+    data_paths.setup()
     print(json.dumps(compare(sys.argv[1]), ensure_ascii=False, indent=1))

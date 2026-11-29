@@ -716,11 +716,15 @@ def _public(doc: dict) -> dict:
 
 def LY_bank_count(lay: dict) -> int:
     from . import layouts as LY
+    n = 0
     if lay.get("saved"):
         try:
-            return LY.bank_count(lay["saved"]["bank"])
+            n = LY.bank_count(lay["saved"]["bank"])
         except Exception:
-            return 0
+            n = 0
+        if n > 0:
+            return n
+    # (새 저장소) 저장된 배치 은행이 이 PC에 없으면 무작위 배치(번호 = 씨앗, 화면은 '저장 배치 없음'을 붙임)
     return 999 if lay.get("random") else 0
 
 
@@ -901,6 +905,9 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.spike:
         return main_spike(a)
+    # (새 저장소) 코스 지도는 library에서 먼저(등록부 지도·하위 모듈 지도의 사본). 지도 모듈을 쓰는 무엇보다 먼저
+    from . import data_paths
+    data_paths.setup()
     import torch
     torch.set_num_threads(max(1, int(a.threads)))
     if a.device.startswith("cuda") and not torch.cuda.is_available():
