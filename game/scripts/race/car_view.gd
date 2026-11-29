@@ -71,6 +71,43 @@ func _ready() -> void:
 		holder.add_child(mi)
 
 
+## 차 모형의 바닥 위 외곽(위에서 본 사각형): 시뮬 차 틀(무게중심 원점, x 앞, y 왼쪽) [m]. glb의 메시 전부(차체 + 곧은
+## 바퀴)의 AABB를 이 노드가 모형을 놓는 변환(holder: ROS -> Godot, 뒤 차축 -> 무게중심)으로 옮겨 잰다. 한 번 재고 기억.
+## 11-29 측정: x −0.242 ~ +0.314 (길이 0.556, 가운데가 무게중심보다 0.036 앞), y ±0.170 (폭 0.341, 바퀴 허브까지).
+## 학습 묶음 머리의 차 크기(0.58 × 0.31, 시뮬 충돌 상자)와 다르다: 학습 화면의 실루엣(FleetView)은 이 값을 쓴다.
+static var _foot := Rect2()
+
+
+static func model_footprint() -> Rect2:
+	if _foot.has_area():
+		return _foot
+	var packed: PackedScene = load(CAR_SCENE)
+	if packed == null:
+		_foot = Rect2(-0.29, -0.155, 0.58, 0.31)          # 모형이 없으면 임시 상자와 같은 크기
+		return _foot
+	var inst := packed.instantiate()
+	var holder := Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(-LR, 0, 0))
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	var stack: Array = [[inst, holder]]
+	while not stack.is_empty():
+		var it: Array = stack.pop_back()
+		var n: Node = it[0]
+		var tf: Transform3D = it[1]
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			var a := (n as MeshInstance3D).mesh.get_aabb()
+			for i in 8:
+				var p := tf * a.get_endpoint(i)            # Godot 차 틀: x 앞, z 오른쪽
+				var q := Vector2(p.x, -p.z)
+				lo = lo.min(q)
+				hi = hi.max(q)
+		for c in n.get_children():
+			stack.append([c, tf * (c as Node3D).transform if c is Node3D else tf])
+	inst.free()
+	_foot = Rect2(lo, hi - lo) if hi.x > lo.x else Rect2(-0.29, -0.155, 0.58, 0.31)
+	return _foot
+
+
 ## 빨리 도는 바퀴의 흐림: 바퀴 메시의 반투명 사본 BLUR_N개를 바퀴 노드 아래에 두고, 이 화면 주기에 돈 각(Δ)을
 ## 나눠 그 앞 자리들에 놓는다(셔터가 열린 동안 쓸고 지나간 자리). 한 주기에 BLUR_FROM rad보다 덜 돌면 숨긴다.
 ## 없으면 휠 살(5쌍)·타이어 돌기(26개)가 화면 주기와 맞물려 거꾸로 천천히 도는 것처럼 보인다(수레바퀴 착시, 11-29 연속 캡처).

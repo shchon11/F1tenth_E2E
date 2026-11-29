@@ -29,7 +29,7 @@ G = 9.80665
 D2R = math.pi / 180
 SRCS = ("measured", "estimated", "spec", "assumed")
 STATUSES = ("measured", "lower_bound", "not_identified", "not_applied", "unverified")
-REAR_90 = [[2.35619, 3.14159], [-3.14159, -2.35619]]
+REAR_90 = [[2.35619, math.pi], [-math.pi, -2.35619]]   # 끝은 π 그대로(3.14159면 정확히 180° 빔 하나가 안 가려짐)
 REAR_90_REF = "가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음"
 LIDAR_KEYS = ("fov", "beams", "rate", "range_max", "range_min", "noise", "noise_rel", "noise_quad", "occlusion")
 IMU_KEYS = ("rate", "gyro_noise", "accel_noise", "bandwidth", "accel_range", "quant_gyro", "quant_accel",
@@ -622,6 +622,315 @@ def build_vesc(bmi_e, bmi_ver, car, ip):
             "values": {k: vals[k] for k in IMU_KEYS}}
 
 
+# ---------------------------------------------------------------------------------------------- 3D LiDAR (2단계)
+# 키 = PM 목록(lidars3d.yaml)의 model. 값 하나 = (값, 대조 파일 fields의 키 | None = 가정, note). 가정 값은 src assumed + not_identified.
+# pattern: rotating(채널 x 방위 칸, 고도는 세로 시야에 고르게) | livox(비반복, 프레임마다 다른 표) | mirror(Unitree 거울 주사).
+#   rotating -> ch(채널), cols(방위 칸 = 360 / 수평 분해능) / livox·mirror -> lasers(레이저 수), lines(한 프레임 세로 주사 횟수).
+# v = (아래, 위) °. rate가 None인 기종(규격에 없음)은 10 Hz 가정. noise = 2D와 같은 규칙(half: ±x = 2σ, sigma, fit_lin 띠).
+# blind: 최소 거리 안은 '안 나옴'(3D 센서의 사각) -- 모든 3D 기종. imu: 내장 IMU(이름·주기·위치 [m], LiDAR 좌표). chip = IMU 목록의
+# 칩이면 그 규격서 값(잡음 등)을 씀. 없는 값은 차의 IMU 그대로(cars._apply_builtin_imu).
+# 빼는 것: PM 목록에서 excluded(Velodyne Puck 셋: 담당자 '장착 불가').
+NOREF = "가정"
+LIDARS3D = {
+    "Livox Mid-360": dict(
+        name="Livox Mid-360", pdf="Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf",
+        pattern=("livox", "scan_pattern", "비반복(설명서 p.5). 경로 모양은 근사(lidar.PathPattern): 기구가 설명서에 없음"),
+        lasers=(4, None, "레이저 수는 설명서에 없음: 가정"),
+        lines=(60, None, "가정: 0.5° 칸 덮임 0.1 s 25 %·0.5 s 67 %·1 s 93 % -- 설명서 p.5 '0.1 s 32선급, 0.5 s 약 70 %'에 맞춤"),
+        fov=(360, "fov_h_deg", None), v=((-7, 52), "fov_v_range_deg", None),
+        pps=(200000, "points_per_s", None), rate=(10, "frame_rate_hz", "10 Hz (전형값)"),
+        range_max=(40, "range_max", "반사 10 % 40 m · 80 % 70 m (@100 klx)"),
+        range_min=(0.1, "range_min", "근처 사각 0.1 m (0.1~0.2 m는 정밀도 보장 없음)"),
+        noise=dict(kind="fit_lin", bands=[(0.2, 30, "mm1"), (10, 20, "mm1")], key="precision",
+                   extra="거리 무작위 오차(1σ) ≤3 cm @0.2 m, ≤2 cm @10 m. 각도 오차 0.15°는 안 넣음"),
+        imu=dict(name="Livox Mid-360 내장 (ICM40609)", rate=(200.0, "imu_builtin", "기본 200 Hz 보냄"),
+                 mount=((0.011, 0.02329, -0.04412), "imu_builtin", "점 구름 좌표에서 IMU 칩 위치 (p.16)"))),
+    "Livox Avia": dict(
+        name="Livox Avia", pdf=None,
+        pattern=("livox", None, "비반복(사본 설명서: 0.3 s 약 70 %, 0.8 s 100 % 근처). 경로는 근사"),
+        lasers=(6, None, "레이저 수 가정"), lines=(60, None, "가정(Mid-360과 같은 값)"),
+        fov=(70.4, "fov", None), v=((-38.6, 38.6), "fov", "세로 77.2°를 수평 기준 위아래 같게 가정"),
+        pps=(240000, "points_per_s", "첫·가장 센 반환"), rate=(None, None, None),
+        range_max=(190, "range_max", "반사 10 % 190 m (@100 klx)"), range_min=(1.0, "range_min", "1 m 안 측정 안 됨"),
+        noise=dict(kind="sigma", x=20, word="거리 정밀도 2 cm (1σ @20 m)", key="precision"),
+        imu=dict(name="Livox Avia 내장 (BMI088)", chip="BMI088", rate=(200.0, "imu_builtin", "보냄 200 Hz")), too_heavy=False),
+    "Livox Mid-40": dict(
+        name="Livox Mid-40", pdf="Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf",
+        pattern=("livox", "scan_pattern", "비반복(꽃잎). 원형 시야를 네모로 근사"),
+        lasers=(1, None, "레이저 수 가정"), lines=(60, None, "가정"),
+        fov=(38.4, "fov", "원형 38.4° -- 네모(38.4 x 38.4)로 근사"), v=((-19.2, 19.2), "fov", None),
+        pps=(100000, "points_per_s", None), rate=(None, None, None),
+        range_max=(90, "range_max", "반사 10 % 90 m · 20 % 130 m · 80 % 260 m"), range_min=(1.0, "range_min", "1 m 안 측정 안 됨"),
+        noise=dict(kind="sigma", x=20, word="거리 정밀도 2 cm (1σ @20 m)", key="precision"), too_heavy=True),
+    "Livox Mid-70": dict(
+        name="Livox Mid-70", pdf=None,
+        pattern=("livox", None, "비반복(사본 설명서). 원형 시야를 네모로 근사"),
+        lasers=(1, None, "레이저 수 가정"), lines=(60, None, "가정"),
+        fov=(70.4, "fov", "원형 70.4° -- 네모로 근사"), v=((-35.2, 35.2), "fov", None),
+        pps=(100000, "points_per_s", None), rate=(None, None, None),
+        range_max=(90, "range_max", "반사 10 % 90 m"), range_min=(0.05, "range_min", None),
+        noise=dict(kind="fit_lin", bands=[(1, 30, "mm1"), (20, 20, "mm1")], key="precision",
+                   extra="≤3 cm @0.2~1 m, ≤2 cm @20 m (1σ)"), too_heavy=True),
+    "Unitree 4D LiDAR L1 (L1 PM / L1 RM)": dict(
+        name="Unitree 4D LiDAR L1", pdf="Unitree-L1_UserManual_v1.1.pdf",
+        pattern=("mirror", "scan_pattern", "거울 주사: 수평 11 Hz, 세로 180 Hz (p.16)"),
+        lasers=(1, None, "레이저 수 가정"), lines=(round(180 / 11, 3), "scan_pattern", "계산: 세로 180 Hz / 수평 11 Hz"),
+        fov=(360, "fov", None), v=((0, 90), "fov", "세로 90°(반구)의 아래 끝을 수평으로 가정 (p.8 그림, 숫자 없음)"),
+        pps=(21600, "points_per_s", "유효 점(샘플 43,200)"), rate=(11, "frame_rate_hz", None),
+        range_max=(10, "range_max", "L1 PM 반사 10 % 10 m (RM 15 m)"), range_min=(0.05, "range_min", "근처 사각 0.05 m (참고값)"),
+        noise=dict(kind="half", x=20, word="측정 정확도 ±2.0 cm (25 °C, 90 %, 15 m)", key="accuracy"),
+        imu=dict(name="Unitree L1 내장", rate=(250.0, "imu_builtin", "보고 250 Hz (샘플 1 kHz)"))),
+    "Unitree 4D LiDAR L2": dict(
+        name="Unitree 4D LiDAR L2", pdf="Unitree-L2_UserManual_EN.pdf",
+        pattern=("mirror", "scan_pattern", "거울 주사: 수평 5.55 Hz, 세로 216 Hz (p.17)"),
+        lasers=(1, None, "레이저 수 가정"), lines=(round(216 / 5.55, 3), "scan_pattern", "계산: 세로 216 Hz / 수평 5.55 Hz"),
+        fov=(360, "fov", None), v=((0, 90), "fov", "보통 모드 90°(NEGA 96°)의 아래 끝을 수평으로 가정"),
+        pps=(64000, "points_per_s", "유효 점(샘플 128,000)"), rate=(5.55, "frame_rate_hz", None),
+        range_max=(15, "range_max", "반사 10 % 15 m · 90 % 30 m"), range_min=(0.05, "range_min", "근처 사각 0.05 m (참고값)"),
+        noise=dict(kind="half", x=20, word="측정 정확도 ≤2.0 cm (25 °C, 90 %, 15 m)", key="accuracy"),
+        imu=dict(name="Unitree L2 내장", rate=(500.0, "imu_builtin", "보고 500 Hz (샘플 1 kHz)"))),
+    "RoboSense Airy": dict(
+        name="RoboSense Airy", pdf=None, pattern=("rotating", None, "반구형 96채널(제품 페이지 '192/96'): 회전형 표로 근사"),
+        ch=(96, None, "96채널(제품 페이지)"), cols=(1792, None, "계산: 1,720,000점/s / 10 Hz / 96 ≈ 1792"),
+        fov=(360, "fov", None), v=((0, 90), "fov", "세로 90°(반구)의 아래 끝을 수평으로 가정"),
+        rate=(None, None, None), range_max=(30, "range_max", "반사 10 % 30 m"), range_min=(None, None, None),
+        noise=dict(kind="sigma", x=10, word="1 cm @1σ", key="precision")),
+    "RoboSense Airy Lite": dict(
+        name="RoboSense Airy Lite", pdf="RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf",
+        pattern=("rotating", "channels", "24채널 회전형. 10장에 한 장꼴 약 30° 빈 구간은 안 넣음"),
+        ch=(24, "channels", "세로 분해능 1.96° = 45° / 23"), cols=(600, "angular_resolution", "계산: 360° / 수평 0.6°"),
+        fov=(360, "fov_h_deg", None), v=((-11.5, 33.5), "fov_v_range_deg", None),
+        rate=(10, "frame_rate_hz", None), range_max=(30, "range_max", "반사 10 % 위·아래 시야 30 m (가운데 -0.25~22.25° 40 m)"),
+        range_min=(0.1, "range_min", "사각 <0.1 m"),
+        noise=dict(kind="half", x=10, word="정확도(전형) 0.5~1.5 cm (채널·거리별)", key="accuracy",
+                   extra="가운데 띠 10~40 m 1 cm를 씀"),
+        imu=dict(name="RoboSense Airy Lite 내장", rate=(200.0, "imu_builtin", "6축, ODR 기본 200 Hz (p.34)"))),
+    "RoboSense E1R": dict(
+        name="RoboSense E1R", pdf=None, pattern=("rotating", None, "고체(디지털) 120 x 90°: 고정 격자 표로 근사(시각은 방위 순)"),
+        ch=(144, None, "제품 페이지 '144빔'"), cols=(180, None, "계산: 260,000점/s / 10 Hz / 144 ≈ 180"),
+        fov=(120, "fov", None), v=((-45, 45), "fov", "세로 90°를 위아래 같게 가정"),
+        rate=(None, None, None), range_max=(30, "range_max", "반사 10 % 30 m"), range_min=(None, None, None),
+        noise=None),
+    "RoboSense Helios 16 (RS-Helios-16P)": dict(
+        name="RoboSense Helios 16", pdf=None, pattern=("rotating", None, "16채널 회전형"),
+        ch=(16, None, "16채널(모델 이름)"), cols=(1800, None, "가정: 수평 0.2°"),
+        fov=(360, "fov", None), v=((-15, 15), "fov", "세로 30°를 위아래 같게 가정"),
+        rate=(None, None, None), range_max=(None, None, None), range_min=(None, None, None), noise=None, too_heavy=True),
+    "Hesai JT16": dict(
+        name="Hesai JT16", pdf=None, pattern=("rotating", None, "16채널 회전형(모델 이름)"),
+        ch=(16, None, "16채널, 세로 분해능 2.67° = 40° / 15"), cols=(600, None, "계산: 360° / 수평 0.6°"),
+        fov=(360, "fov", None), v=((-20, 20), "fov", "세로 40°를 위아래 같게 가정"),
+        rate=(None, None, None), range_max=(30, "range_max", None), range_min=(None, None, None),
+        noise=dict(kind="half", x=30, word="±3 cm", key="precision")),
+    "Hesai JT128": dict(
+        name="Hesai JT128", pdf=None, pattern=("rotating", None, "128채널 초반구: 세로 189° = 수평 아래 4.5° ~ 천정을 지나 반대쪽"),
+        ch=(128, None, "128채널, 세로 0.74° x 127 = 94.5°"), cols=(900, None, "계산: 360° / 수평 0.4°"),
+        fov=(360, "fov", None), v=((-4.5, 90), "fov", "189°를 수평 아래 4.5° ~ 90°의 한 바퀴로 봄(가정)"),
+        rate=(None, None, None), range_max=(40, "range_max", "반사 10 % 40 m"), range_min=(None, None, None), noise=None),
+    "Hesai Pandar XT16": dict(
+        name="Hesai Pandar XT16", pdf=None, pattern=("rotating", None, "16채널 회전형"),
+        ch=(16, None, "세로 분해능 2°"), cols=(2000, None, "계산: 360° / 수평 0.18°"),
+        fov=(360, "fov", None), v=((-15, 15), "fov", "세로 30°를 위아래 같게 가정"),
+        rate=(None, None, None), range_max=(120, "range", "0.05~120 m (반사율 안 적힘)"), range_min=(0.05, "range", None),
+        noise=dict(kind="sigma", x=5, word="0.5 cm (1σ)", key="precision"), too_heavy=True),
+    "Hesai Pandar XT32M": dict(
+        name="Hesai Pandar XT32M", pdf=None, pattern=("rotating", None, "32채널 회전형"),
+        ch=(32, None, "세로 분해능 1.3°"), cols=(2000, None, "계산: 360° / 수평 0.18°"),
+        fov=(360, "fov", None), v=((-20.15, 20.15), "fov", "세로 40.3°를 위아래 같게 가정"),
+        rate=(None, None, None), range_max=(300, "range", "0.5~300 m (반사율 안 적힘)"), range_min=(0.5, "range", None),
+        noise=dict(kind="sigma", x=5, word="0.5 cm (1σ)", key="precision")),
+    "Ouster OS0-32": dict(
+        name="Ouster OS0-32", pdf="Ouster-OS0_datasheet_rev7p1_v3p2.pdf", pattern=("rotating", "channels", None),
+        ch=(32, "channels", "32 / 64 / 128채널 중 32"), cols=(1024, "horizontal_resolution", "512 / 1024 / 2048 중 1024 (거리 표의 설정)"),
+        fov=(360, "fov_h_deg", None), v=((-45.4, 45.4), "fov_v_range_deg", None),
+        rate=(10, "frame_rate_hz", "10 / 20 Hz 중 10"), range_max=(35, "range_max", "반사 10 % 35 m · 80 % 75 m"),
+        range_min=(0.5, "range_min", "FW 3.0.x 기본 0.5 m (0.0·0.3 설정 가능)"),
+        noise=dict(kind="fit_lin", bands=[(1, 8, "mm1"), (35, 40, "mm1")], key="precision",
+                   extra="정밀도(1σ, 1 m 넘어) 최소 ±0.8 cm, 최대 ±4 cm를 가까운·먼 끝으로 봄"),
+        imu=dict(name="Ouster OS0 내장 (IAM-20680HT)", rate=(640.0, "imu_builtin", "초당 640 샘플"))),
+    "Ouster OS1-32": dict(
+        name="Ouster OS1-32", pdf="Ouster-OS1_datasheet_rev7_v3p0.pdf", pattern=("rotating", "channels", None),
+        ch=(32, "channels", "32 / 64 / 128채널 중 32"), cols=(1024, "horizontal_resolution", "512 / 1024 / 2048 중 1024"),
+        fov=(360, "fov_h_deg", None),
+        v=((-21.2, 21.2), "fov_v_range_deg", "YAML -22.5~22.5 vs PDF(공식 rev7 v3p0) +21.2~-21.2 (p.1; 22.5는 2023 사본)"),
+        rate=(10, "frame_rate_hz", "10 / 20 Hz 중 10"), range_max=(90, "range_max", "반사 10 % 90 m · 80 % 170 m"),
+        range_min=(0.5, "range_min", None),
+        noise=dict(kind="fit_lin", bands=[(1, 5, "mm1"), (90, 30, "mm1")], key="precision",
+                   extra="정밀도(1σ, 1 m 넘어) 최소 ±0.5 cm, 최대 ±3 cm를 가까운·먼 끝으로 봄"),
+        imu=dict(name="Ouster OS1 내장 (IAM-20680HT)", rate=(100.0, "imu_builtin", "초당 100 샘플"))),
+    "Livox HAP": dict(
+        name="Livox HAP", pdf=None, pattern=("livox", None, "비반복. 경로는 근사"),
+        lasers=(6, None, "레이저 수 가정"), lines=(60, None, "가정"),
+        fov=(120, "fov", None), v=((-12.5, 12.5), "fov", "세로 25°를 위아래 같게 가정"),
+        pps=(452000, "points_per_s", None), rate=(None, None, None),
+        range_max=(150, "range_max", "반사 10 % 150 m"), range_min=(None, None, None), noise=None, too_heavy=True),
+}
+LIDAR3D_KEYS = ("kind", "fov", "fov_v_min", "fov_v_max", "pattern", "channels", "scan_lines", "beams", "points_per_s", "rate",
+                "range_max", "range_min", "min_mode", "noise", "noise_rel", "noise_quad", "occlusion")
+RATE_ASSUMED = 10.0
+RMIN_ASSUMED = 0.1
+NOISE_ASSUMED = 0.02
+
+
+def build_lidar3d(model, e, ver, spec, imu_parts):
+    verdict = ver["verdict"]
+    vf = ver.get("fields") or {}
+    pdf = spec.get("pdf")
+    url = first(e.get("source"), "")
+
+    def stat(key):
+        if key is None:
+            return "not_identified"
+        if verdict == "no_pdf":
+            return "unverified"
+        f = vf.get(key)
+        if verdict in ("partial", "mismatch") and (f is None or f.get("status") == "not_in_pdf"):
+            return "unverified"
+        return None
+
+    def ref(key):
+        if key is None:
+            return NOREF
+        f = vf.get(key)
+        if pdf and f and f.get("page") and f.get("status") in ("match", "mismatch", "not_in_yaml"):
+            return f"{pdf} p.{f['page']}"
+        return url
+
+    def val(v, u, key, note=None, src="spec"):
+        return q(v, u, "assumed" if key is None else src, ref(key), stat(key), note)
+
+    part = {"name": spec["name"], "verdict": verdict, "pdf": pdf}
+    w = e.get("weight_g")
+    part["weight"] = q(None if w is None else round(float(w) / 1000, 4), "kg", "spec", ref("weight_g"),
+                       stat("weight_g") or (None if w is not None else "not_identified"),
+                       "무거움(PM 목록 too_heavy)" if spec.get("too_heavy") or e.get("too_heavy") else None)
+    vals = {}
+    pat, pkey, pnote = spec["pattern"]
+    pst = stat(pkey) if pkey else ("unverified" if verdict == "no_pdf" else None)
+    vals["kind"] = q("3d", "-", "spec", ref(pkey) if pkey else url, pst)
+    fov_deg, fkey, fnote = spec["fov"]
+    vals["fov"] = val(round(fov_deg * D2R, 8), "rad", fkey, fnote or f"{fov_deg:g}°")
+    (vlo, vhi), vkey, vnote = spec["v"]
+    vals["fov_v_min"] = val(round(vlo * D2R, 8), "rad", vkey, vnote or f"{vlo:g}°")
+    vals["fov_v_max"] = val(round(vhi * D2R, 8), "rad", vkey, vnote or f"{vhi:g}°")
+    vals["pattern"] = q(pat, "-", "spec", ref(pkey) if pkey else url, pst, pnote)
+    rv, rkey, rnote = spec["rate"]
+    if rv is None:
+        rate = RATE_ASSUMED
+        vals["rate"] = q(rate, "Hz", "assumed", NOREF, "not_identified", f"규격에 프레임 주기 없음: {RATE_ASSUMED:g} Hz 가정")
+    else:
+        rate = float(rv)
+        vals["rate"] = val(rate, "Hz", rkey, rnote)
+    if pat == "rotating":
+        ch, ckey, cnote = spec["ch"]
+        cols, okey, onote = spec["cols"]
+        vals["channels"] = val(float(ch), "-", ckey, cnote)
+        vals["scan_lines"] = q(0.0, "-", "spec", "회전형: 쓰지 않음")
+        n = int(ch) * int(cols)
+        worst = "unverified" if "unverified" in (stat(ckey), stat(okey)) else (
+            "not_identified" if "not_identified" in (stat(ckey), stat(okey)) else None)
+        vals["beams"] = q(float(n), "-", "spec" if worst != "not_identified" else "assumed", ref(okey) if okey else ref(ckey),
+                          worst, f"계산: 채널 {int(ch)} x 방위 {int(cols)} ({onote})" if onote else f"계산: 채널 {int(ch)} x 방위 {int(cols)}")
+        vals["points_per_s"] = q(round(n * rate, 3), "1/s", "spec", "계산: 빔 x 주기", worst,
+                                 f"{n} x {rate:g} Hz" + (". 규격 점/초 " + str(e.get("channels_or_points_per_s")) if e.get(
+                                     "channels_or_points_per_s") else ""))
+    else:
+        las, lkey, lnote = spec["lasers"]
+        lines, lnkey, lnnote = spec["lines"]
+        pps, ppkey, ppnote = spec["pps"]
+        vals["channels"] = val(float(las), "-", lkey, lnote)
+        vals["scan_lines"] = val(float(lines), "-", lnkey, lnnote)
+        n = int(round(pps / rate))
+        vals["beams"] = q(float(n), "-", "spec", ref(ppkey), stat(ppkey) if rv is not None else "not_identified",
+                          f"계산: 점 {pps:g}/s / 주기 {rate:g} Hz")
+        vals["points_per_s"] = val(float(pps), "1/s", ppkey, ppnote)
+    rmv, rmkey, rmnote = spec["range_max"]
+    if rmv is None:
+        vals["range_max"] = q(30.0, "m", "assumed", NOREF, "not_identified", "규격에 거리 없음: 30 m 가정")
+    else:
+        vals["range_max"] = val(float(rmv), "m", rmkey, rmnote)
+    rnv, rnkey, rnnote = spec["range_min"]
+    if rnv is None:
+        vals["range_min"] = q(RMIN_ASSUMED, "m", "assumed", NOREF, "not_identified", f"규격에 최소 거리 없음: {RMIN_ASSUMED:g} m 가정")
+    else:
+        vals["range_min"] = val(float(rnv), "m", rnkey, rnnote)
+    vals["min_mode"] = q("blind", "-", "spec" if rnv is not None else "assumed",
+                         vals["range_min"]["ref"], vals["range_min"].get("status"),
+                         "최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)")
+    ns = spec.get("noise")
+    floor = rel = 0.0
+    if ns is None:
+        floor, conv, nsrc, nref, nst = NOISE_ASSUMED, f"규격에 거리 잡음 없음: σ {NOISE_ASSUMED * 1000:g} mm 가정", "assumed", NOREF, "not_identified"
+    else:
+        if ns["kind"] == "half":
+            floor = ns["x"] / 1000 / 2
+            conv = f"가정: {ns['word']}를 2σ로 봄 → σ {ns['x'] / 2:g} mm, 거리와 무관"
+        elif ns["kind"] == "sigma":
+            floor = ns["x"] / 1000
+            conv = f"{ns['word']}를 σ로 그대로, 거리와 무관"
+        else:
+            pts = [(float(r), band_sigma(float(r), v_, how)) for r, v_, how in ns["bands"]]
+            floor, rel = nnls2([(1.0, r) for r, _ in pts], [s for _, s in pts])
+            conv = "띠 끝점 " + "·".join(f"({r:g} m, {s * 1000:.3g} mm)" for r, s in pts) + "에 σ = c + a·r 최소제곱(c, a ≥ 0)"
+        if ns.get("extra"):
+            conv += f". {ns['extra']}"
+        nkey = ns.get("key")
+        f = vf.get(nkey) or {}
+        text = f.get("pdf") if f.get("status") in ("match", "mismatch") else (e.get("precision_raw") or e.get("accuracy_raw"))
+        nsrc, nref, nst = "spec", f'{ref(nkey)}: "{text}"', stat(nkey)
+    vals["noise"] = q(sig(floor), "m", nsrc, nref, nst, conv)
+    vals["noise_rel"] = q(sig(rel), "-", nsrc, nref, nst, conv)
+    vals["noise_quad"] = q(0.0, "1/m", "spec", "ToF: 거리² 잡음 없음")
+    if fov_deg >= 359.9:
+        vals["occlusion"] = q([list(x) for x in REAR_90], "rad", "assumed", REAR_90_REF, "not_identified")
+    else:
+        vals["occlusion"] = q([], "rad", "spec", f"{fov_deg:g}° 시야: 앞만 봄", stat(fkey))
+    part["values"] = {k: vals[k] for k in LIDAR3D_KEYS}
+    im = spec.get("imu")
+    if im:
+        iv = {}
+        if im.get("chip"):                                  # 칩이 IMU 목록에 있음: 그 규격서 값
+            iv.update({k: dict(v) for k, v in imu_parts[im["chip"]]["values"].items()})
+        r_, rk, rn = im["rate"]
+        iv["rate"] = val(float(r_), "Hz", rk, rn)
+        imu = {"name": im["name"], "ref": ref("imu_builtin"), "values": iv}
+        if im.get("mount"):
+            m_, mk, mn = im["mount"]
+            imu["mount"] = q([float(x) for x in m_], "m", "spec", ref(mk), stat(mk), mn)
+        else:
+            imu["mount"] = q([0.0, 0.0, 0.0], "m", "assumed", NOREF, "not_identified", "칩 위치가 규격서에 없음: LiDAR 원점에 둠")
+        part["imu"] = imu
+    return part
+
+
+def check3d(path):
+    with open(path, encoding="utf-8") as f:
+        d = yaml.safe_load(f)
+    assert d["schema"] == "tenth.parts/1" and d["kind"] == "lidar3d", path
+    names, n = set(), 0
+    for p in d["parts"]:
+        assert p["name"] not in names, p["name"]
+        names.add(p["name"])
+        assert tuple(p["values"]) == LIDAR3D_KEYS, (p["name"], tuple(p["values"]))
+        dicts = list(p["values"].items()) + [("weight", p["weight"])]
+        if p.get("imu"):
+            dicts += [(f"imu.{k}", v) for k, v in p["imu"]["values"].items()] + [("imu.mount", p["imu"]["mount"])]
+        for k, qd in dicts:
+            for need in ("v", "u", "src", "ref"):
+                assert need in qd, (p["name"], k, need)
+            assert qd["src"] in SRCS and qd.get("status") in (None,) + STATUSES and qd["ref"], (p["name"], k, qd)
+            n += 1
+        v = {k: qd["v"] for k, qd in p["values"].items()}
+        assert v["kind"] == "3d" and v["pattern"] in ("rotating", "livox", "mirror") and v["min_mode"] in ("blind", "clamp")
+        for k in LIDAR3D_KEYS:
+            if k not in ("kind", "pattern", "min_mode", "occlusion"):
+                assert isinstance(v[k], (int, float)) and not isinstance(v[k], bool), (p["name"], k, v[k])
+        assert float(v["beams"]).is_integer() and v["fov_v_max"] > v["fov_v_min"], p["name"]
+        if v["pattern"] == "rotating":
+            assert v["beams"] % v["channels"] == 0, p["name"]
+    return d, n
+
+
 # ---------------------------------------------------------------------------------------------- 쓰기·검사
 def check(path, kind):
     with open(path, encoding="utf-8") as f:
@@ -660,8 +969,12 @@ def check(path, kind):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="쓰지 않고 있는 파일만 검사")
+    ap.add_argument("--out-dir", default=OUT_DIR, help="쓸 폴더(기본 library/parts)")
+    ap.add_argument("--only", default="", help="'3d' = lidars3d.parts.yaml만 씀(2D·IMU 파일은 그대로)")
     a = ap.parse_args()
-    out_l, out_i = os.path.join(OUT_DIR, "lidars.parts.yaml"), os.path.join(OUT_DIR, "imus.parts.yaml")
+    out_dir = a.out_dir
+    out_l, out_i = os.path.join(out_dir, "lidars.parts.yaml"), os.path.join(out_dir, "imus.parts.yaml")
+    out_3 = os.path.join(out_dir, "lidars3d.parts.yaml")
     if not a.check:
         with open(os.path.join(PM_DIR, "lidars.yaml"), encoding="utf-8") as f:
             lidars = yaml.safe_load(f)
@@ -685,13 +998,28 @@ def main():
         ye = {e["model"]: e for e in imus}
         iparts = [build_vesc(ye["BMI160"], vi["BMI160"], car, ip)]
         iparts += [build_imu(e["model"], e, vi[e["model"]], IMUS[e["model"]]) for e in imus if e["model"] != SKIP_IMU]
-        os.makedirs(OUT_DIR, exist_ok=True)
-        for path, kind, parts, fn in ((out_l, "lidar", lparts, "lidars"), (out_i, "imu", iparts, "imus")):
+        # (2단계) 3D LiDAR: PM 목록에서 excluded가 아닌 것 전부(verified·partial·mismatch, no_pdf는 값마다 unverified)
+        with open(os.path.join(PM_DIR, "lidars3d.yaml"), encoding="utf-8") as f:
+            l3 = yaml.safe_load(f)
+        v3 = {x["model"]: x for x in ver["lidars3d"]}
+        keep3 = [e for e in l3 if not e.get("excluded")]
+        miss3 = [e["model"] for e in keep3 if e["model"] not in LIDARS3D or e["model"] not in v3]
+        if miss3:
+            sys.exit(f"고를 것(LIDARS3D) 또는 대조 결과가 없는 3D 모델: {miss3}")
+        by_imu = {e["model"]: p for e, p in zip([e for e in imus if e["model"] != SKIP_IMU], iparts[1:])}
+        parts3 = [build_lidar3d(e["model"], e, v3[e["model"]], LIDARS3D[e["model"]], by_imu) for e in keep3]
+        os.makedirs(out_dir, exist_ok=True)
+        todo = [(out_3, "lidar3d", parts3, "lidars3d")]
+        if a.only != "3d":
+            todo = [(out_l, "lidar", lparts, "lidars"), (out_i, "imu", iparts, "imus")] + todo
+        for path, kind, parts, fn in todo:
             doc = {"schema": "tenth.parts/1", "kind": kind, "note": src_note.format(fn), "parts": parts}
             with open(path, "w", encoding="utf-8") as f:
                 yaml.safe_dump(doc, f, allow_unicode=True, sort_keys=False, width=120)
-    for path, kind in ((out_l, "lidar"), (out_i, "imu")):
-        d, n = check(path, kind)
+    for path, kind in ((out_l, "lidar"), (out_i, "imu"), (out_3, "lidar3d")):
+        if not os.path.isfile(path):
+            continue
+        d, n = check3d(path) if kind == "lidar3d" else check(path, kind)
         unv = [p["name"] for p in d["parts"]
                if any((x.get("status") == "unverified") for x in list(p["values"].values()) + [p.get("weight") or {}])]
         print(f"{os.path.relpath(path, ROOT)}: 부품 {len(d['parts'])}개, 값 사전 {n}개 (v/u/src/ref 다 있음)")

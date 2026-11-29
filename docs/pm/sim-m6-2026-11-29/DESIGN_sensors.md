@@ -112,3 +112,48 @@ M6-S 설계안 (센서 고르기: 2D LiDAR·IMU·3D LiDAR) — 코어를 읽고 
 ### 남은 것 (2단계)
 - 3D: 빔 표(고도·Livox 무늬), 벽 높이, 최소 거리 사각(지금은 붙임)
 - 점 구름 보기, 차고의 시야·무늬 그림(지금 차고 바닥 그림은 2D 270° 부채꼴 그대로), 비용 표
+
+---
+## 2단계 구현 (11-29): 3D LiDAR 모형 + 벽 높이 + 최소 거리 사각 + 내장 IMU + 3D 부품 + 앱 점 구름
+
+### 코어 (기본 2D 구성은 비트 동일: CPU·5060 CUDA 스캔 회귀, 작은 학습 BIT_EXACT)
+- `params.LidarParams`: `kind`("2d" 기본 | "3d"), `pattern`(rotating | livox | mirror), `channels`, `elevations`, `fov_v_min/max`,
+  `scan_lines`, `min_mode`("clamp" 기본 | "blind"). kind "2d"면 새 값은 읽지 않음.
+- `lidar.beam_table_3d(lp)`: 빔마다 (방위, 고도, 발사 시각)
+  - rotating: 채널 x 방위 칸(같은 방위의 채널이 이웃, 시각 = 방위 순). 360°면 방위 = 칸 가운데 -π + (j + ½)·2π/A
+    -> `scan3d` 격자(16x360 등)와 칸마다 빔 하나(모으기). 고도 = 규격서 표, 없으면 세로 시야에 고르게.
+  - livox / mirror: `PathPattern`, 프레임마다 다른 표. **근사**(Mid-360 설명서에 기구 없음): 레이저 L개, 방위 한 바퀴/프레임,
+    sin(고도) 삼각파. livox는 프레임마다 시작 위상을 정해진 의사난수로 -> 0.5° 칸 덮임 0.1 s 25 %·0.5 s 67 %·1 s 93 %
+    (설명서 '0.5 s 약 70 %'). mirror(Unitree)는 위상이 시간으로 이어짐.
+- `Lidar.rays()`: 고도가 있을 때만 3D 갈래(몸체 빔 (cos e cos a, cos e sin a, sin e) -> 롤 -> 피치, 출발점·k는 그대로).
+  `frame_table()` = 지금 스캔의 (az, el) (N,), 2D면 None -> `learn.scan3d.sensor_beam_table`이 그대로 찾음(learn/ 안 고침).
+  비반복 표는 `advance_frame()`이 같은 버퍼에 제자리로(새 프레임 직전, 시뮬이 부름; `warmup`도 되돌림).
+- 벽 높이: `Track.wall_height`(기본 무한, 복사·변형에 따라감), `TrackTensors.t_wall_h`·`set_wall_height`. 그 위의 빔은 벽을 넘어감
+  (torch·Triton 둘 다, 무한이면 그 분기 자체가 없음). 천장 없음.
+- 사각: `min_mode` "blind"면 참 거리 < range_min은 반환 없음.
+- 앱 표시: `Lidar.keep_points` -> `last_points` (B, N, 3) 세계 좌표·`last_valid`, `frame_count`(추적한 프레임 수).
+
+### 차고·부품 (server/cars.py, tools/build_parts.py)
+- `library/parts/lidars3d.parts.yaml`(kind lidar3d, 17종: PM 목록의 excluded Velodyne 셋만 뺌). 규칙은 2D와 같음
+  (verified spec, partial·mismatch는 PDF 값·미확인, no_pdf는 값마다 unverified, 가정은 assumed + not_identified).
+  만들기: `python docs/pm/sim-m6-2026-11-29/tools/build_parts.py` (lidars.parts.yaml은 가림 끝값 3.14159 -> π만 바뀜, IMU는 그대로;
+  3D만은 `--only 3d`).
+- 줄: `lidar.kind / fov_v_min / fov_v_max / pattern / channels / scan_lines / points_per_s / min_mode`, `imu.mount`(모두 읽기 전용).
+  2D 부품을 고르면 이 줄은 2D 값으로 돌아감.
+- 내장 IMU: 부품의 `imu`(이름·주기·위치, 칩이 IMU 목록에 있으면 그 값)를 차의 IMU로. 위치 = LiDAR 장착점 + 칩 위치(프레임 lidar).
+  없는 값은 그대로. 내장 없는 LiDAR로 바꾸면 기본 차의 IMU로.
+- 호환: `requires.lidar.kind`(없으면 2d). 다르면 '고를 수 없음': "2D 1081빔으로 학습함(지금 3D)", FTG는 "2D LiDAR용(지금 3D)".
+
+### 앱 계약: 상태 프레임의 3D 점 구름
+- 3D LiDAR일 때만 `scans[0]`에 더함(2D는 그대로, 새 키 없음):
+  - `kind`: "3d"
+  - `pts3`: 배열 사전 {"$nd": "f4", "shape": [n, 3], "data": little-endian float32} = x0, y0, z0, x1, ... (PackedByteArray
+    .to_float32_array()). 가장 새 센서 프레임의 점, 세계 좌표 [m], z = 바닥 위 높이. 반환 없는 빔은 뺌. n <= 20000(넘으면 고르게 솎음).
+  - `pts3_new`: bool, 지난 상태 프레임 뒤 새 센서 프레임이 들어왔으면 true(10 Hz 센서 + 40 Hz 프레임이면 대략 4번에 한 번).
+    false면 pts3는 지난번과 같은 점(늦게 붙은 앱도 바로 그릴 수 있게 매번 보냄).
+  - `ranges`/`hit`는 빔 표 순서(2D 부채꼴 아님): 3D면 부채꼴로 그리지 말 것.
+- 코스 메시지 `lidar`: `kind`, `fov_v` [rad 둘], `pattern`, `channels` 더함.
+
+### 비용 (cost_table.md, 4070)
+- 1536대 한 프레임: 2D 1081 8.4 ms(시뮬 1초 335 ms) / 16x360 75 ms(747) / 16x1024 217 ms(2173) / 32x1024 433 ms(4333, 768대에서 잼)
+  / Mid-360급 20k 272 ms(2715). 앱 1대: Mid-360 3.8 ms, OS1-32 32x2048 1.8 ms.

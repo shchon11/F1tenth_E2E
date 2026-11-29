@@ -200,7 +200,9 @@ class SimSession:
             "centerline": cl, "bounds": list(g["content_bounds"] or g["bounds"]),
             "start": {"x": float(a[0]), "y": float(a[1]), "yaw": float(math.atan2(b[1] - a[1], b[0] - a[0]))},
             "presentation": g["presentation"],
-            "lidar": {"n": int(lp.n_beams), "fov": float(lp.fov), "angle_min": -float(lp.fov) / 2.0,
+            # 빔 각도는 시뮬이 실제로 쏘는 것(M6-S: 360° 기종은 −π에서 2π/n 간격)
+            "lidar": {"n": int(lp.n_beams), "fov": float(lp.fov), "angle_min": float(self.sim.scan_meta()["angle_min"]),
+                      "angle_increment": float(self.sim.scan_meta()["angle_increment"]),
                       "range_max": float(lp.range_max), "mount": [float(lp.mount_x), float(lp.mount_y), float(lp.mount_z)],
                       "rate": float(lp.rate)},
             "car": {"length": float(vp.length), "width": float(vp.width), "wheelbase": float(vp.lf + vp.lr)},

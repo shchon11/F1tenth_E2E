@@ -161,7 +161,7 @@ class RaceServer:
             self.send(self.cars_message(), cid)
         elif op == "car_get":
             doc = CARS.get(str(m.get("id") or CARS.default()["id"]))
-            self.send(P.msg("car", car=CARS.view(doc), compat=self._compat_counts(doc)), cid)
+            self.send(P.msg("car", car=self._car_view(doc), compat=self._compat_counts(doc)), cid)
         elif op == "car_check":
             base = CARS.get(str(m.get("id") or CARS.default()["id"]))
             doc, _ = CARS.apply_edits(base, dict(m.get("values") or {}), base["name"])
@@ -171,11 +171,11 @@ class RaceServer:
             saved = CARS.save(base, dict(m.get("values") or {}), str(m.get("name") or base["name"]), bool(m.get("as_new")))
             print("TENTH_CAR_SAVED " + json.dumps({"id": saved["id"], "name": saved["name"], "changed": saved.get("_changed", [])},
                                                   ensure_ascii=False), flush=True)
-            self.send(P.msg("car", car=CARS.view(saved), compat=self._compat_counts(saved), saved=True), cid)
+            self.send(P.msg("car", car=self._car_view(saved), compat=self._compat_counts(saved), saved=True), cid)
             self.send(self.cars_message(), cid)
         elif op == "car_copy":
             saved = CARS.copy_car(str(m.get("id") or ""))
-            self.send(P.msg("car", car=CARS.view(saved), compat=self._compat_counts(saved), saved=True), cid)
+            self.send(P.msg("car", car=self._car_view(saved), compat=self._compat_counts(saved), saved=True), cid)
             self.send(self.cars_message(), cid)
         elif op == "car_delete":
             CARS.delete(str(m.get("id") or ""))
@@ -196,6 +196,21 @@ class RaceServer:
         else:
             return False
         return True
+
+    @staticmethod
+    def _car_view(doc: dict) -> dict:
+        """차고에 보낼 차 view + (M6-S) 기종 고르기(LiDAR·IMU)의 고를 것마다 규격서 이름(pdf)과 대조 결과(verdict).
+        앱은 기종 줄의 출처를 이것으로 쓴다: 규격서가 있으면 "규격" + 그 문서, 없으면(no_pdf) "규격" + "미확인"."""
+        from . import cars as CARS
+        v = CARS.view(doc)
+        for key in getattr(CARS, "PART_FILES", {}):
+            by = {p.get("name"): p for p in CARS.parts(key)}
+            for e in (v.get("presets") or {}).get(key, []):
+                p = by.get(e.get("name"))
+                if p is not None:
+                    e.setdefault("pdf", p.get("pdf") or "")
+                    e.setdefault("verdict", p.get("verdict") or "")
+        return v
 
     def _compat_counts(self, doc: dict) -> dict:
         from . import cars as CARS

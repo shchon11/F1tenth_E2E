@@ -56,6 +56,9 @@ class Track:
     edt_tall: Optional[np.ndarray] = None
     duct_height: float = 0.2                  # [m] duct hose diameter
     props: tuple = ()                         # (StaticProp, ...); empty on every existing track
+    # (M6-S 2단계) [m] 높은 벽(tall)의 높이. 무한(기본) = 지금처럼 모든 빔을 막음. 유한하면 그 위로 가는 빔은 벽을 넘어감
+    # (위로 쏘는 3D 채널). 대회장 벽 높이는 잰 값이 없음 -> 쓰는 쪽이 가정으로 넣음. 천장은 없음.
+    wall_height: float = math.inf
 
     def __post_init__(self):
         if self.duct is None or self.tall is None:
@@ -80,11 +83,11 @@ class Track:
     def from_occupancy(occ: np.ndarray, resolution: float, origin=(0.0, 0.0),
                        centerline: Optional[np.ndarray] = None, name="track",
                        duct: Optional[np.ndarray] = None, tall: Optional[np.ndarray] = None,
-                       duct_height: float = 0.2) -> "Track":
+                       duct_height: float = 0.2, wall_height: float = math.inf) -> "Track":
         occ = occ.astype(bool)
         edt = ndimage.distance_transform_edt(~occ).astype(np.float32) * resolution
         return Track(occ, float(resolution), (float(origin[0]), float(origin[1])), edt, centerline, name,
-                     duct=duct, tall=tall, duct_height=duct_height)
+                     duct=duct, tall=tall, duct_height=duct_height, wall_height=float(wall_height))
 
     def for_planning(self, body_height: float = 0.27) -> "Track":
         """Grid view including static props, without changing the simulation geometry.
@@ -128,7 +131,7 @@ class Track:
                 occupied[rows, cols] |= intersects
         return Track.from_occupancy(occupied, resolution, self.origin, self.centerline, self.name,
                                     duct=self.duct, tall=self.tall | (occupied & ~self.occupancy),
-                                    duct_height=self.duct_height)
+                                    duct_height=self.duct_height, wall_height=self.wall_height)
 
     @staticmethod
     def from_ros_map(yaml_path: str, centerline_csv: Optional[str] = None, duct_height: float = 0.33,
@@ -328,7 +331,7 @@ class Track:
             tall_f[ci, cj] = np.asarray(self.tall, bool)[ri, rj]
         edt = ndimage.distance_transform_edt(~occ_f).astype(np.float32) * rf
         t = Track(occ_f, rf, (ox, oy), edt, self.centerline, self.name, duct=duct_f, tall=tall_f,
-                  duct_height=self.duct_height, props=self.props)
+                  duct_height=self.duct_height, wall_height=self.wall_height, props=self.props)
         # the same venue: the same name (obstacle banks, settings, logs key on it) and the original's racing line
         # (`Raceline.build_cached`: the walls moved at most ~4 cm, inside the line's 0.40 m margin)
         t.smooth_parent = self
@@ -486,7 +489,7 @@ class Track:
         origin = (cx - (cx - org0[0]) * sc, cy - (cy - org0[1]) * sc)
         cl_new = np.stack([cx + (cl[:, 0] - cx) * sc, cy + (cl[:, 1] - cy) * sc], 1)
         t = Track.from_occupancy(occ, res * sc, origin, cl_new, f"{self.name}_warp{seed}", duct=duct, tall=tall,
-                                 duct_height=self.duct_height)
+                                 duct_height=self.duct_height, wall_height=self.wall_height)
         t.warp_edits = [f"scale {sc:.3f}"] + edits
         # what `Raceline.build_cached` needs to start the warped venue's line from the original's
         t.warp_parent, t.warp_scale, t.warp_center = self, sc, (cx, cy)
@@ -604,7 +607,7 @@ class Track:
         duct = hose_band
         tall = tall0 & ~lane & ~hose_band
         t = Track.from_occupancy(occ, res, org0, None, f"{self.name}_hose{seed}", duct=duct, tall=tall,
-                                 duct_height=self.duct_height)
+                                 duct_height=self.duct_height, wall_height=self.wall_height)
         area_cl = 0.5 * np.sum(cl[:, 0] * np.roll(cl[:, 1], -1) - np.roll(cl[:, 0], -1) * cl[:, 1])
         t.centerline_from_free_space(min_clearance=0.35, seed_xy=tuple(cl[0]), direction="ccw" if area_cl > 0 else "cw")
         t.hose_attempts = attempt + 1
@@ -634,7 +637,7 @@ class Track:
             cl = np.stack([cx + (cl[:, 0] - cx) * sc, cy + (cl[:, 1] - cy) * sc], 1)
         t = Track.from_occupancy(self.occupancy.copy(), res * sc, origin, cl, f"{self.name}_scale{sc:.2f}",
                                  duct=None if self.duct is None else self.duct.copy(),
-                                 tall=None if self.tall is None else self.tall.copy(), duct_height=self.duct_height)
+                                 tall=None if self.tall is None else self.tall.copy(), duct_height=self.duct_height, wall_height=self.wall_height)
         t.warp_edits = list(getattr(self, "warp_edits", [])) + [f"scale x{sc:.2f}"]
         t.warp_parent, t.warp_scale, t.warp_center = self, sc, (cx, cy)
         return t
@@ -713,7 +716,7 @@ class Track:
             placed.append(i)
         t = Track.from_occupancy(occ, self.resolution, self.origin, self.centerline,
                                  f"{self.name}_pinch{seed}", duct=duct, tall=tall,
-                                 duct_height=self.duct_height)
+                                 duct_height=self.duct_height, wall_height=self.wall_height)
         t.props = self.props                       # placements survive a grid edit
         return t
 
@@ -756,7 +759,7 @@ class Track:
             m = (np.abs(u) <= sx / 2) & (np.abs(v) <= sy / 2) if kind == "box" else (u ** 2 + v ** 2 <= (sx / 2) ** 2)
             tall[rr0:rr1, cc0:cc1] |= m; occ[rr0:rr1, cc0:cc1] |= m; placed.append(i)
         t = Track.from_occupancy(occ, self.resolution, self.origin, cl, f"{self.name}_obs{seed}", duct=self.duct, tall=tall,
-                                 duct_height=self.duct_height)
+                                 duct_height=self.duct_height, wall_height=self.wall_height)
         t.props = self.props                       # placements survive a grid edit
         return t
 
@@ -826,7 +829,7 @@ class Track:
             placed.append(i)
         t = Track.from_occupancy(self.occupancy, self.resolution, self.origin, self.centerline,
                                  f"{self.name}_props{seed}", duct=self.duct, tall=self.tall,
-                                 duct_height=self.duct_height)
+                                 duct_height=self.duct_height, wall_height=self.wall_height)
         t.edt_duct, t.edt_tall = self.edt_duct, self.edt_tall
         t.props = existing + tuple(out)
         if skipped:
@@ -968,7 +971,7 @@ class Track:
             placed.append(i)
         t = Track.from_occupancy(occ, self.resolution, self.origin, self.centerline,
                                  f"{self.name}_rlobs{seed}", duct=self.duct, tall=tall,
-                                 duct_height=self.duct_height)
+                                 duct_height=self.duct_height, wall_height=self.wall_height)
         t.props = self.props                       # placements survive a grid edit
         return t
 
@@ -983,7 +986,7 @@ class Track:
             x_lo, x_hi = self.origin[0], self.origin[0] + (W - 1) * self.resolution
             cl = self.centerline.copy(); cl[:, 0] = x_lo + x_hi - cl[:, 0]
         t = Track.from_occupancy(occ, self.resolution, self.origin, cl, self.name + "m", duct=duct, tall=tall,
-                                 duct_height=self.duct_height)
+                                 duct_height=self.duct_height, wall_height=self.wall_height)
         # Props are placements, so mirroring the map has to mirror them too -- carrying them through
         # unchanged would leave a box floating where the lane no longer is, and dropping them would
         # make `rt:Monza+props3~mir` quietly a different track from `rt:Monza+props3`.
@@ -1028,7 +1031,7 @@ class Track:
             return self
         t = Track(self.occupancy, self.resolution, self.origin, self.edt, self.centerline,
                   self.name + "_bare", duct=self.duct, tall=self.tall, edt_duct=self.edt_duct,
-                  edt_tall=self.edt_tall, duct_height=self.duct_height, props=())
+                  edt_tall=self.edt_tall, duct_height=self.duct_height, wall_height=self.wall_height, props=())
         if getattr(self, "smooth_parent", None) is not None:
             t.smooth_parent = self.smooth_parent.bare()
         return t
@@ -1040,7 +1043,7 @@ class Track:
         # Props stand where they stand: driving the lap the other way round does not move them.
         t = Track(self.occupancy, self.resolution, self.origin, self.edt, cl, self.name + "r",
                   duct=self.duct, tall=self.tall, edt_duct=self.edt_duct, edt_tall=self.edt_tall,
-                  duct_height=self.duct_height, props=self.props)
+                  duct_height=self.duct_height, wall_height=self.wall_height, props=self.props)
         if getattr(self, "smooth_parent", None) is not None:
             t.smooth_parent = self.smooth_parent.reversed()
         return t
@@ -1638,6 +1641,10 @@ class TrackTensors:
         self.t_res = torch.tensor([t.resolution for t in self.tracks], dtype=torch.float32, device=dev)
         self.t_origin = torch.tensor([list(t.origin) for t in self.tracks], dtype=torch.float32, device=dev)
         self.t_duct_h = torch.tensor([t.duct_height for t in self.tracks], dtype=torch.float32, device=dev)
+        # (M6-S 2단계) 높은 벽의 높이 (T,), 무한 = 지금 그대로. `has_wall_h`가 거짓이면 추적은 지금 코드를 그대로 탄다
+        self.t_wall_h = torch.tensor([float(getattr(t, "wall_height", math.inf)) for t in self.tracks], dtype=torch.float32,
+                                     device=dev)
+        self.has_wall_h = any(math.isfinite(float(getattr(t, "wall_height", math.inf))) for t in self.tracks)
         # single-track conveniences (track 0): viewer, tests, scan_meta
         self.track = self.tracks[0]
         self.res = self.track.resolution
@@ -1662,6 +1669,13 @@ class TrackTensors:
             self.cl = None
             self.length = torch.zeros(self.T, device=dev)
         self._build_props()
+
+    def set_wall_height(self, h: float, tids=None) -> None:
+        """(M6-S 2단계) 높은 벽의 높이[m]를 트랙(tids, 없으면 전부)마다 바꿈. 무한 = 지금처럼 모든 빔을 막음"""
+        idx = range(self.T) if tids is None else [int(i) for i in tids]
+        for i in idx:
+            self.t_wall_h[i] = float(h)
+        self.has_wall_h = bool(torch.isfinite(self.t_wall_h).any())
 
     # ------------------------------------------------------------------ static props
     def _build_props(self, k_pad: Optional[int] = None, n_bands: int = 4):

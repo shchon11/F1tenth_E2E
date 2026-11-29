@@ -893,8 +893,7 @@ func _on_fleet(m: Dictionary) -> void:
 		watch.course = String(m.get("course", ""))
 	var rate := maxf(float(m.get("rate", 5.0)), 0.5)
 	var idx: PackedInt32Array = m.get("idx", PackedInt32Array())
-	fleet.car_len = float((m.get("car", [0.58, 0.31]) as Array)[0])
-	fleet.car_wid = float((m.get("car", [0.58, 0.31]) as Array)[1])
+	# 실루엣 크기는 묶음 머리의 "car"(시뮬 충돌 상자 0.58 × 0.31)가 아니라 대표 차 3D 모형의 외곽(FleetView가 모형에서 잼)
 	var r = m.get("rep")
 	fleet.push(x, m.get("y"), m.get("yaw"), idx, 1.0 / rate, int(r.i) if r is Dictionary else -1)
 	if r is Dictionary:

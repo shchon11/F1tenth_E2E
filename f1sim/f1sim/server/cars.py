@@ -97,11 +97,20 @@ _f("steering.pwm_wait", "steering", "PWM 대기", "ms", 1000, 0, kind="range",
    ro="평균(약 10 ms)이 명령 지연 0.033 s 안에 들어 있음. 따로 흔들림으로 넣으면 두 번 셈")
 
 _f("lidar.model", "sensors", "LiDAR", kind="preset")
+# (M6-S 2단계) 3D LiDAR: 종류·세로 시야·채널(또는 레이저)·주사 방식·점/초·최소 거리 안쪽(사각/붙임). 모두 기종이 정함
+_f("lidar.kind", "sensors", "종류", kind="text", cfg=["lidar.kind"], ro="LiDAR 기종이 정함")
 _f("lidar.fov", "sensors", "시야", "°", 180 / math.pi, 0, 5.0, 90.0, 360.0, ["lidar.fov"])
+_f("lidar.fov_v_min", "sensors", "세로 시야 아래", "°", 180 / math.pi, 1, cfg=["lidar.fov_v_min"], ro="LiDAR 기종이 정함")
+_f("lidar.fov_v_max", "sensors", "세로 시야 위", "°", 180 / math.pi, 1, cfg=["lidar.fov_v_max"], ro="LiDAR 기종이 정함")
+_f("lidar.pattern", "sensors", "주사 방식", kind="text", cfg=["lidar.pattern"], ro="LiDAR 기종이 정함")
+_f("lidar.channels", "sensors", "채널", "", 1, 0, cfg=["lidar.channels"], ro="LiDAR 기종이 정함")
+_f("lidar.scan_lines", "sensors", "세로 주사 / 프레임", "", 1, 1, cfg=["lidar.scan_lines"], ro="LiDAR 기종이 정함")
+_f("lidar.points_per_s", "sensors", "점 / 초", "", 1, 0, ro="LiDAR 기종이 정함(빔 x 주기)")
 _f("lidar.beams", "sensors", "빔", "", 1, 0, cfg=["lidar.n_beams"], ro="LiDAR 기종이 정함")
 _f("lidar.rate", "sensors", "주기", "Hz", 1, 1, cfg=["lidar.rate"], ro="LiDAR 기종이 정함")
 _f("lidar.range_max", "sensors", "거리", "m", 1, 1, 0.5, 2.0, 30.0, ["lidar.range_max"])
 _f("lidar.range_min", "sensors", "최소 거리", "m", 1, 2, 0.01, 0.0, 1.0, ["lidar.range_min"])
+_f("lidar.min_mode", "sensors", "최소 거리 안", kind="text", cfg=["lidar.min_mode"], ro="LiDAR 기종이 정함")
 _f("lidar.mount_x", "sensors", "장착 위치", "m", 1, 3, 0.005, -0.3, 0.35, ["lidar.mount_x"])
 _f("lidar.mount_z", "sensors", "장착 높이", "m", 1, 3, 0.005, 0.03, 0.4, ["lidar.mount_z"])
 _f("lidar.mount_pitch", "sensors", "장착 기울기", "°", 180 / math.pi, 1, 0.5, -15.0, 15.0, ["lidar.mount_pitch"])
@@ -112,6 +121,7 @@ _f("lidar.noise_quad", "sensors", "거리² 잡음", "mm/m²", 1000, 2, 0.1, 0.0
 _f("lidar.occlusion", "sensors", "차체 가림", kind="text", ro="LiDAR 기종이 정함")
 _f("lidar.dropout", "sensors", "누락", "%", 100, 3, 0.005, 0.0, 10.0, ["lidar.dropout_prob"])
 _f("imu.model", "sensors", "IMU", kind="preset")
+_f("imu.mount", "sensors", "IMU 위치", kind="text", cfg=["imu.imu_x", "imu.imu_y", "imu.imu_z"], ro="IMU 기종이 정함")
 _f("imu.rate", "sensors", "IMU 주기", "Hz", 1, 0, 10.0, 10.0, 400.0, ["imu.imu_rate"])
 _f("imu.gyro_noise", "sensors", "자이로 잡음", "°/s", 180 / math.pi, 3, 0.01, 0.0, 5.0, ["imu.gyro_noise"])
 _f("imu.accel_noise", "sensors", "가속도 잡음", "m/s²", 1, 3, 0.005, 0.0, 2.0, ["imu.accel_noise"])
@@ -134,12 +144,12 @@ STRUCT = {"vehicle.E_f": "model.front_curve", "vehicle.E_r": "model.rear_curve",
 
 # (M6-S) 센서 부품 목록: library/parts/<lidars|imus>.parts.yaml (docs/pm/sim-m6-2026-11-29/tools/build_parts.py가 PM 센서 목록과
 # 규격서 PDF 대조 결과에서 만듦). 부품 = 이름 + values(차 문서 lidar.<키> / imu.<키>의 양 사전, 출처·상태째로)
-PART_FILES = {"lidar.model": "lidars.parts.yaml", "imu.model": "imus.parts.yaml"}
+# (M6-S 2단계) 3D LiDAR는 lidars3d.parts.yaml(같은 생성기): 기종 고르기 줄은 2D 뒤에 이어 붙여 보여 줌
+PART_FILES = {"lidar.model": ("lidars.parts.yaml", "lidars3d.parts.yaml"), "imu.model": ("imus.parts.yaml",)}
 _PARTS_CACHE: Dict[str, tuple] = {}
 
 
-def parts(key: str) -> List[dict]:
-    fn = os.path.join(LIBRARY, "parts", PART_FILES[key])
+def _part_file(fn: str) -> List[dict]:
     try:
         m = os.stat(fn).st_mtime
     except OSError:
@@ -150,6 +160,41 @@ def parts(key: str) -> List[dict]:
             d = yaml.safe_load(f) or {}
         _PARTS_CACHE[fn] = c = (m, list(d.get("parts") or []))
     return c[1]
+
+
+def parts(key: str) -> List[dict]:
+    files = PART_FILES[key]
+    out: List[dict] = []
+    for fn in ((files,) if isinstance(files, str) else files):
+        out += _part_file(os.path.join(LIBRARY, "parts", fn))
+    return out
+
+
+# 2D 부품(lidars.parts.yaml)에 없는 3D 줄: 2D 값으로 채움(3D 기종에서 2D로 돌아올 때 3D 값이 남지 않게)
+def _lidar2d_fill(values: dict) -> dict:
+    v = dict(values)
+    beams = float((values.get("beams") or {}).get("v") or 0.0)
+    rate = float((values.get("rate") or {}).get("v") or 0.0)
+    ref = "2D LiDAR: 한 줄(고도 0)"
+    fill = {"kind": {"v": "2d", "src": "spec", "ref": ref},
+            "fov_v_min": {"v": 0.0, "u": "rad", "src": "spec", "ref": ref},
+            "fov_v_max": {"v": 0.0, "u": "rad", "src": "spec", "ref": ref},
+            "pattern": {"v": "rotating", "src": "spec", "ref": ref},
+            "channels": {"v": 1.0, "u": "-", "src": "spec", "ref": ref},
+            "scan_lines": {"v": 0.0, "u": "-", "src": "spec", "ref": "회전형: 쓰지 않음"},
+            "points_per_s": {"v": round(beams * rate, 3), "u": "1/s", "src": "spec", "ref": "계산: 빔 x 주기"},
+            "min_mode": {"v": "clamp", "src": "assumed", "ref": "2D: 최소 거리 안쪽은 그 값으로 붙임(지금 시뮬)",
+                         "status": "not_identified"}}
+    for k, q in fill.items():
+        v.setdefault(k, q)
+    return v
+
+
+def lidar_part_values(part: dict) -> dict:
+    vals = dict(part.get("values") or {})
+    return vals if (vals.get("kind") or {}).get("v") == "3d" else _lidar2d_fill(vals)
+
+
 
 
 def occlusion_text(v) -> str:
@@ -275,6 +320,9 @@ def default_car_doc() -> dict:
             "occlusion": {"v": [], "u": "rad", "src": "spec", "ref": "270° 시야: 뒤 90°는 보지 않음"},
         },
         "imu": {"model": {"v": "VESC 6 내장 (BMI160)", "src": "spec", "ref": "VESC 펌웨어 hw_60 계열 IMU_DEV_BMI160 (docs/pm/sensors-2026-11-29/SOURCES.md)"},
+                "mount": {"v": [float(base.imu.imu_x), float(base.imu.imu_y), float(base.imu.imu_z)], "u": "m", "src": "assumed",
+                          "frame": "base_link", "ref": f"{par} ImuParams.imu_x/y/z (뒤 차축 기준, VESC 섀시 가운데 왼쪽)",
+                          "status": "not_identified", "note": "실차 VESC 위치 잰 기록 없음"},
                 "rate": d("imu", "imu_rate", "Hz", "measured", f"{par} ImuParams.imu_rate (VESC 50 Hz 요청)"),
                 "gyro_noise": d("imu", "gyro_noise", "rad/s", "measured", f"{par} ImuParams.gyro_noise (멈춘 구간 bag)"),
                 "accel_noise": d("imu", "accel_noise", "m/s^2", "measured", f"{par} ImuParams.accel_noise (멈춘 구간 bag)"),
@@ -298,6 +346,10 @@ def default_car_doc() -> dict:
         grp, k = cfgk.split(".")
         doc["model"][path.split(".")[1]] = p(grp, k) if k in (prof.get(grp) or {}) else \
             d(grp, k, "", "assumed", f"{par} {grp}.{k}")
+    # (M6-S 2단계) 3D 줄: UST-10LX는 2D(고도 0 한 줄, 가까운 값은 붙임)
+    for k, q in _lidar2d_fill(doc["lidar"]).items():
+        doc["lidar"].setdefault(k, q)
+    doc["lidar"]["min_mode"] = {"v": "clamp", "src": "spec", "ref": "UST-10LX: 0.06 m 안쪽은 0.06으로 붙임(지금 시뮬과 같음)"}
     return doc
 
 
@@ -434,11 +486,17 @@ def apply_edits(base: dict, values: Dict[str, Any], name: str) -> Tuple[dict, Li
                 continue
             sec = key.split(".")[0]
             _set(doc, key, {"v": part["name"], "src": "spec", "ref": "차고에서 고름" + (f" (규격서 {part['pdf']})" if part.get("pdf") else "")})
-            for k, q in (part.get("values") or {}).items():
+            vals = lidar_part_values(part) if sec == "lidar" else (part.get("values") or {})
+            for k, q in vals.items():
                 _set(doc, f"{sec}.{k}", dict(q))
                 changed.append(f"{sec}.{k}")
             doc.setdefault("parts", {})[sec] = part["name"]
             changed.append(key)
+            if sec == "lidar":
+                changed += _apply_builtin_imu(doc, part)
+            elif (_get(doc, "imu.mount") or {}).get("frame") == "lidar":     # 따로 단 IMU: 위치는 기본 차의 자리로
+                _set(doc, "imu.mount", dict(default_car_doc()["imu"]["mount"]))
+                changed.append("imu.mount")
             continue
         if f["kind"] == "preset":
             preset = next((p for p in COMPUTE_PRESETS if p["name"] == str(val)), None)
@@ -471,6 +529,34 @@ def apply_edits(base: dict, values: Dict[str, Any], name: str) -> Tuple[dict, Li
         changed.append(key)
     doc["name"] = name
     return doc, changed
+
+
+def _apply_builtin_imu(doc: dict, part: dict) -> List[str]:
+    """(M6-S 2단계) 3D LiDAR 내장 IMU: 부품에 `imu`(규격서·PM 목록에 있는 값: 이름·주기·위치, 칩이 IMU 목록에 있으면 그 값)가
+    있으면 차의 IMU를 그것으로 바꿈(위치 = LiDAR 장착점 + 칩 위치, 프레임 "lidar"). 없는 값은 그대로 둠.
+    부품에 내장 IMU가 없는데 지금 IMU가 다른 LiDAR의 내장이면 기본 차의 IMU로 되돌림(LiDAR와 함께 빠짐)."""
+    imu = part.get("imu")
+    cur = _get(doc, "imu.model") or {}
+    if not imu:
+        if cur.get("builtin"):
+            base = default_car_doc()["imu"]
+            for k, q in base.items():
+                _set(doc, f"imu.{k}", dict(q))
+            doc.setdefault("parts", {})["imu"] = base["model"]["v"]
+            return ["imu." + k for k in base]
+        return []
+    out = []
+    _set(doc, "imu.model", {"v": imu["name"], "src": "spec", "builtin": True,
+                            "ref": f"{part['name']} 내장 (LiDAR를 고르면 함께 바뀜)" + (f": {imu['ref']}" if imu.get("ref") else "")})
+    out.append("imu.model")
+    for k, q in (imu.get("values") or {}).items():
+        _set(doc, f"imu.{k}", dict(q))
+        out.append(f"imu.{k}")
+    if imu.get("mount"):
+        _set(doc, "imu.mount", dict(imu["mount"], frame="lidar"))
+        out.append("imu.mount")
+    doc.setdefault("parts", {})["imu"] = imu["name"]
+    return out
 
 
 def save(doc_in: dict, values: Dict[str, Any], name: str, as_new: bool, root: Optional[str] = None) -> dict:
@@ -554,12 +640,26 @@ def compose(doc: dict) -> Tuple[Dict[str, dict], dict]:
             continue
         q = _get(doc, key) or {}
         v = q.get("v")
-        if v is None:
+        if v is None or key == "imu.mount":
             continue
         for c in f["cfg"]:
             grp, k = c.split(".")
             cur = getattr(getattr(base, grp), k)
+            if isinstance(cur, str):                     # (M6-S 2단계) 종류·주사 방식·최소 거리 안쪽
+                out.setdefault(grp, {})[k] = str(v)
+                continue
             out.setdefault(grp, {})[k] = int(round(float(v))) if isinstance(cur, int) and not isinstance(cur, bool) else float(v)
+    # (M6-S 2단계) IMU 위치: 뒤 차축 기준(base_link) 그대로, LiDAR 내장이면 LiDAR 장착점(무게중심 기준) + 칩 위치
+    mq = _get(doc, "imu.mount") or {}
+    mv = mq.get("v")
+    if isinstance(mv, (list, tuple)) and len(mv) == 3:
+        x, y, z = (float(a) for a in mv)
+        if mq.get("frame") == "lidar":
+            g = lambda k, dflt: float((_get(doc, k) or {}).get("v") if (_get(doc, k) or {}).get("v") is not None else dflt)
+            x += g("chassis.cog_to_rear", base.vehicle.lr) + g("lidar.mount_x", base.lidar.mount_x)
+            y += float(base.lidar.mount_y)
+            z += g("lidar.mount_z", base.lidar.mount_z)
+        out.setdefault("imu", {}).update(imu_x=x, imu_y=y, imu_z=z)
     for cfgk, path in STRUCT.items():
         q = _get(doc, path)
         if q is not None and q.get("v") is not None:
@@ -615,7 +715,7 @@ def applied_check(sim, overrides: Dict[str, dict]) -> dict:
             if k in P_:
                 got = float(P_[k][0])
             elif not isinstance(v, (int, float)) or isinstance(v, bool):
-                continue                                 # 가림 구간·센서 시계: 숫자 비교 대상 아님
+                continue                                 # 가림 구간·센서 시계·종류 글: 숫자 비교 대상 아님
             else:
                 got = float(getattr(getattr(sim.cfg, g), k))
             out["checked"] += 1
@@ -648,10 +748,27 @@ def _detail(f: dict, q: dict) -> List[list]:
     return rows
 
 
+TEXTS = {"lidar.kind": {"2d": "2D", "3d": "3D"},
+         "lidar.pattern": {"rotating": "회전형", "livox": "비반복 (Livox)", "mirror": "거울 주사"},
+         "lidar.min_mode": {"clamp": "최소 거리로 붙임", "blind": "안 나옴 (사각)"}}
+
+
+def mount_text(q: dict) -> str:
+    v = q.get("v")
+    if not isinstance(v, (list, tuple)) or len(v) != 3:
+        return "—"
+    mm = ", ".join(_num({"scale": 1000, "dec": 0}, x) for x in v)
+    return (f"LiDAR에서 ({mm}) mm" if q.get("frame") == "lidar" else f"뒤 차축에서 ({mm}) mm")
+
+
 def value_text(f: dict, q: dict) -> str:
     v = q.get("v")
     if f["key"] == "lidar.occlusion":
         return occlusion_text(v)
+    if f["key"] in TEXTS:
+        return TEXTS[f["key"]].get(str(v), str(v))
+    if f["key"] == "imu.mount":
+        return mount_text(q)
     if f["kind"] in ("text", "preset"):
         return str(v)
     if v is None and q.get("range"):
@@ -701,14 +818,26 @@ def presets_view() -> Dict[str, list]:
     out = {"compute.model": comp}
     for key in PART_FILES:
         sec = key.split(".")[0]
-        out[key] = [{"name": p["name"], "rows": rows_of(sec, p.get("values") or {})} for p in parts(key)]
+        lst = []
+        for p in parts(key):
+            rows = rows_of(sec, lidar_part_values(p) if sec == "lidar" else (p.get("values") or {}))
+            imu = p.get("imu") if sec == "lidar" else None
+            if imu:                                  # 3D LiDAR 내장 IMU: 함께 바뀌는 IMU 줄도 보여 줌
+                iv = dict(imu.get("values") or {})
+                if imu.get("mount"):
+                    iv["mount"] = dict(imu["mount"], frame="lidar")
+                rows.update(rows_of("imu", iv))
+                rows["imu.model"] = {"v": imu["name"], "range": None, "text": imu["name"], "detail": [["출처", "규격"]]}
+            lst.append({"name": p["name"], "rows": rows})
+        out[key] = lst
     return out
 
 
 # ------------------------------------------------------------------ 드라이버 호환(설계서 §3.4)
 def sensor_of(doc: dict) -> dict:
     g = lambda k: (_get(doc, k) or {}).get("v")
-    return {"beams": int(g("lidar.beams")), "fov_deg": float(g("lidar.fov")) * 180 / math.pi, "rate_hz": float(g("lidar.rate")),
+    return {"kind": str(g("lidar.kind") or "2d"),
+            "beams": int(g("lidar.beams")), "fov_deg": float(g("lidar.fov")) * 180 / math.pi, "rate_hz": float(g("lidar.rate")),
             "range_max_m": float(g("lidar.range_max")), "mount_x_m": float(g("lidar.mount_x")),
             "mount_z_m": float(g("lidar.mount_z")), "pitch_deg": float(g("lidar.mount_pitch")) * 180 / math.pi,
             "yaw_deg": float(g("lidar.mount_yaw")) * 180 / math.pi, "control_rate_hz": float(g("compute.control_rate"))}
@@ -722,7 +851,15 @@ def check_driver(doc: dict, driver: dict) -> dict:
     lid = req.get("lidar") or {}
     if req.get("control_rate_hz") and abs(s["control_rate_hz"] - float(req["control_rate_hz"])) > 1e-6:
         no.append(f"제어 주기 {req['control_rate_hz']:g} Hz로 학습함(지금 {s['control_rate_hz']:g} Hz)")
-    if lid.get("adapt", "none") == "none":
+    # (M6-S 2단계) 2D / 3D: 요구 사항에 kind가 없으면 2D(지금 드라이버는 모두 2D 스캔을 읽음)
+    k_req = str(lid.get("kind") or "2d").lower()
+    kind_ok = k_req == s["kind"]
+    if not kind_ok:
+        if k_req == "2d":
+            no.append(f"2D {int(lid['beams'])}빔으로 학습함(지금 3D)" if lid.get("beams") else "2D LiDAR용(지금 3D)")
+        else:
+            no.append("3D LiDAR로 학습함(지금 2D)")
+    if kind_ok and lid.get("adapt", "none") == "none":
         if lid.get("beams") and s["beams"] != int(lid["beams"]):
             no.append(f"빔 {int(lid['beams'])}개로 학습함(지금 {s['beams']})")
         if lid.get("fov_deg") and abs(s["fov_deg"] - float(lid["fov_deg"])) > 0.5:

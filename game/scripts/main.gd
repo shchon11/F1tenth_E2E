@@ -357,8 +357,12 @@ func _on_garage_scene(mode: String, data: Dictionary) -> void:
 		return
 	world.set_camera(mode)
 	world.garage_fog(mode)
-	world.garage.set_lidar({"mount_x": data.mount_x, "mount_z": data.mount_z, "pitch": data.pitch, "yaw": data.yaw,
-		"fov": data.fov, "range_max": data.range_max})
+	var lid := {"mount_x": data.mount_x, "mount_z": data.mount_z, "pitch": data.pitch, "yaw": data.yaw,
+		"fov": data.fov, "range_max": data.range_max}
+	for k in ["occlusion", "type", "vfov_min", "vfov_max", "channels", "pattern"]:      # (M6-S) 360°·가림·3D 그림
+		if data.has(k):
+			lid[k] = data[k]
+	world.garage.set_lidar(lid)
 	world.garage.set_fan_visible(mode == "garage_sensor")
 	world.car_view.set_static_steer(float(data.steer_left) if mode == "garage_steer" else 0.0)
 
@@ -697,6 +701,8 @@ func _diag(name: String) -> void:
 			for c in world.track_view.get_children():
 				if String(c.name) != "floor":
 					(c as Node3D).visible = false
+		"lidar_state":           # (M6-S) 빔 수·각도 머리·점 수·뒤 90°의 점·새 프레임 간격(센서 주기 확인)
+			print("TENTH_DIAG lidar ", JSON.stringify(world.lidar_view.stats()), " cloud ", JSON.stringify(world.cloud_view.stats()))
 	print("TENTH_DIAG ", name)
 
 

@@ -17,7 +17,7 @@ import torch
 from . import dynamics as dyn
 from .actuators import servo_target, vesc_accel
 from . import imu as imu_model
-from .lidar import Lidar, scan_schedule
+from .lidar import Lidar, beam_table_3d, scan_schedule
 from .prop_math import prism_contacts as prop_contacts
 from .odom import VescOdom
 from .params import Config
@@ -151,9 +151,13 @@ class Simulator:
         self.tid = torch.as_tensor(track_ids, dtype=torch.long).to(self.device)
         self.params = ParamSet(self.cfg, num_envs, self.device, self.gen)
         self.P = self.params.P
+        # (M6-S 2단계) kind "3d": 빔 표(고도·방위·발사 시각)를 LiDAR에 줌. "2d"(기본): None = 지금 그대로
+        table3d = beam_table_3d(self.cfg.lidar) if getattr(self.cfg.lidar, "kind", "2d") == "3d" else None
         self.lidar = Lidar(self.track, self.cfg.lidar.n_beams, self.cfg.lidar.fov, self.device, compile=self.cfg.sim.compile,
-                           post_mode=self.cfg.sim.compile_mode, occlusion=tuple(getattr(self.cfg.lidar, "occlusion", ()) or ()))
+                           post_mode=self.cfg.sim.compile_mode, occlusion=tuple(getattr(self.cfg.lidar, "occlusion", ()) or ()),
+                           table3d=table3d)
         self.lidar.noise_quad = float(getattr(self.cfg.lidar, "noise_std_quad", 0.0)) > 0.0
+        self.lidar.blind = getattr(self.cfg.lidar, "min_mode", "clamp") == "blind"
 
         self.dt = self.cfg.sim.physics_dt
         self.control_dt = 1.0 / self.cfg.sim.control_rate
@@ -1041,6 +1045,7 @@ class Simulator:
         if self.scan_clock:                              # (M6-S) the scanner's clock goes back too
             keep.update({k: getattr(self, k).clone() for k in ("pose_hist", "att_hist", "scan_age", "scan_fresh")})
             scan_keep = (self._scan_held, self._scan_phase)
+        lidar_k = self.lidar.frame_state()                # (M6-S 2단계) 비반복 무늬의 프레임 번호도
         odom, t, phase = self.odom.state.clone(), self.t, self._imu_phase
         # The throw-away steps consume randomness from two places, not one: `self.gen` (spawn draws,
         # command-delay jitter) and the GLOBAL torch generator, which is what imu.sample's
@@ -1063,6 +1068,7 @@ class Simulator:
         self.odom.state.copy_(odom); self.t = t; self._imu_phase = phase
         if self.scan_clock:
             self._scan_held, self._scan_phase = scan_keep
+        self.lidar.set_frame_state(lidar_k)
         self.gen.set_state(rng_local)
         torch.set_rng_state(rng_cpu)
         if rng_cuda is not None:
@@ -1220,6 +1226,8 @@ class Simulator:
         if self.scan_clock:
             scan, scan_true, scan_type = self._clocked_scan(pose, att[:, :3:2], P, cars)
         else:
+            if self.lidar.per_frame:                 # (M6-S 2단계) 비반복 무늬: 새 프레임마다 다른 빔 표
+                self.lidar.advance_frame()
             scan, scan_true, scan_type = self.lidar.scan(pose, self.pose_prev, P, self.cfg.lidar.motion_distortion,
                                                          att=att[:, :3:2], att_prev=self.att_prev, tid=self.tid, cars=cars,
                                                          eid=self.eid)
@@ -1254,6 +1262,8 @@ class Simulator:
             self.scan_age = self.scan_age + self.control_dt
             return tuple(t.clone() for t in self._scan_held)
         e = 0.0 if end is None else float(end)
+        if end is not None and self._scan_held is not None and self.lidar.per_frame:
+            self.lidar.advance_frame()               # (M6-S 2단계) 박자의 새 프레임만 다음 표(박자 밖 다시 시작한 차는 지금 표)
         tf = self.lidar.time_frac if self.cfg.lidar.motion_distortion else torch.zeros_like(self.lidar.time_frac)
         j = (e + tf * self.scan_T) / self.control_dt                     # (N,) control steps before this step's end
         j0 = j.floor().long().clamp(0, self.pose_hist.shape[1] - 2)

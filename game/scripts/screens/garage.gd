@@ -362,12 +362,46 @@ func _num(r: Dictionary, si: float) -> String:
 	return ("−" + s.substr(1)) if s.begins_with("-") else s
 
 
+## 펼친 줄(이름, 값) 목록. 기종 줄(LiDAR·IMU)은 고른 것(저장 전) · 저장된 것 모두 그 기종의 규격서를 따른다: "출처 규격" +
+## "규격서 <문서 이름>"(부품 목록의 pdf), 규격서와 대조하지 못한 기종(no_pdf)은 "출처 규격" + "상태 미확인". 기종을 고르며 딸려
+## 바뀐 줄(시야·빔·가림 ...)은 서버가 보낸 그 기종 값의 출처 그대로(차체 가림처럼 정말 가정인 값만 "가정").
+## 손으로 바꾼 값(저장 전)만 "출처 가정".
 func _detail_of(r: Dictionary) -> Array:
 	var key := String(r.key)
-	if pending.has(key):
-		return [["출처", "규격"]] if String(r.kind) == "preset" else [["출처", "가정"]]   # 기종을 고름 = 그 기종의 규격
+	if String(r.kind) == "preset":
+		var p := _preset_entry(key, String(value_of(key)))
+		if p.has("pdf"):
+			return part_source(p)
+		if pending.has(key):
+			return [["출처", "규격"]]
+	elif pending.has(key):
+		return [["출처", "가정"]]
 	var out: Array = (r.get("detail", []) as Array).duplicate()
 	return out
+
+
+## 기종 줄의 고를 것 하나(서버 presets의 {name, rows, pdf, verdict}), 없으면 {}
+func _preset_entry(key: String, name: String) -> Dictionary:
+	var allp = car.get("presets", {})
+	var ps: Array = (allp.get(key, []) if allp is Dictionary else []) as Array
+	for p in ps:
+		if String(p.get("name", "")) == name:
+			return p
+	return {}
+
+
+## 부품 하나의 출처 줄: 규격서가 있으면 그 문서 이름(파일 이름에서 .pdf와 내려받은 곳 "_mirror-..."를 뺀 것)
+static func part_source(p: Dictionary) -> Array:
+	var pdf := String(p.get("pdf", ""))
+	if pdf == "" or String(p.get("verdict", "")) == "no_pdf":
+		return [["출처", "규격"], ["상태", "미확인"]]
+	var doc := pdf.get_file()
+	if doc.to_lower().ends_with(".pdf"):
+		doc = doc.substr(0, doc.length() - 4)
+	var m := doc.find("_mirror-")
+	if m > 0:
+		doc = doc.substr(0, m)
+	return [["출처", "규격"], ["규격서", doc]]
 
 
 ## 좌우 한 칸(화면 단위의 step). 범위 값이면 가운데에서 시작해 한 값으로.
@@ -546,6 +580,24 @@ func _emit_scene() -> void:
 	data["yaw"] = num.call("lidar.mount_yaw", 0.0)
 	data["fov"] = num.call("lidar.fov", 4.712389)
 	data["range_max"] = num.call("lidar.range_max", 10.0)
+	# (M6-S) 차체 가림(센서 틀 [lo, hi] 구간들), 3D 기종의 종류·상하 시야·채널 수·주사 방식. 줄 이름은 둘 다 읽는다:
+	# lidar.type / vfov_min / vfov_max (앱 설계) 또는 서버 2단계의 lidar.kind / fov_v_min / fov_v_max. 줄이 없으면 2D
+	var occ: Variant = value_of("lidar.occlusion")
+	data["occlusion"] = occ if occ is Array else []
+	data["vfov_min"] = num.call("lidar.vfov_min", num.call("lidar.fov_v_min", 0.0))
+	data["vfov_max"] = num.call("lidar.vfov_max", num.call("lidar.fov_v_max", 0.0))
+	var vf: Variant = value_of("lidar.vfov")                 # 한 줄 범위([lo, hi])로 올 수도 있음
+	if vf is Array and (vf as Array).size() == 2 and data.vfov_max - data.vfov_min <= 1e-3:
+		data["vfov_min"] = float(vf[0])
+		data["vfov_max"] = float(vf[1])
+	var tall: bool = data.vfov_max - data.vfov_min > 1e-3
+	var pat: Variant = value_of("lidar.pattern")
+	data["pattern"] = String(pat) if pat is String else ""
+	data["channels"] = num.call("lidar.channels", 1.0 if not tall else (0.0 if data.pattern in ["livox", "mirror"] else 16.0))
+	var ty: Variant = value_of("lidar.type")
+	if not (ty is String):
+		ty = value_of("lidar.kind")
+	data["type"] = String(ty) if ty is String else ("3d" if tall else "2d")
 	var win: Variant = value_of("steering.servo_window")
 	data["steer_left"] = float(win[1]) if win is Array else 0.412
 	var mode := "garage"

@@ -169,6 +169,19 @@ class Engine:
                 apply_config(c, car_ov)
             return c
         _watch.viewer_config = _cfg
+        # (M6-S) 빔 수는 차가 정한다: 실행기는 고른 런(학습 정책)의 계약(`state_policy.contract`의 beams, 1081)으로 시뮬의 빔 수를
+        # viewer_config 뒤에 다시 덮는다. 정책이 꺼진 세션(FTG 같은 다른 드라이버)에서도 그래서 S2(3200빔 360°)를 고른 차가
+        # 1081빔으로 돌았다(11-29 흐름: car_check lidar.n_beams 차 3200 / 시뮬 1081). 학습 드라이버는 호환 검사가 빔 수가 같을
+        # 때만 고르게 하므로 계약 값을 차 값으로 바꿔도 그 경우엔 같다. 세션을 만드는 동안만.
+        from ..viewer import state_policy as _SPol
+        orig_contract = _SPol.contract
+        car_beams = (car_ov.get("lidar") or {}).get("n_beams")
+        if car_beams is not None:
+            def _contract(ck, kind, _o=orig_contract, _nb=int(car_beams)):
+                c = dict(_o(ck, kind))
+                c["beams"] = _nb
+                return c
+            _SPol.contract = _contract
         # 조향표(11-29 PM 진단 app-drive-diag): MAP의 조향표는 `nominal_lut`가 차의 명목 매개변수로 만든다. 프로필·차의 서보 이득
         # (1.035)과 트림(−0.023 rad)이 표에 들어가고, env의 `_calibrate_tracker`가 추종기 출력에서 같은 보정을 한 번 더 되돌려
         # 직진 부근 바퀴 각이 ±1.3° 계단이 됐다(2 Hz 흔들림 -> 헤어핀 조향 포화 -> 스핀). 서보 보정은 env가 맡으므로 표는 언제나
@@ -206,6 +219,7 @@ class Engine:
         finally:
             self.worker._build_hold(False)
             _watch.viewer_config = orig
+            _SPol.contract = orig_contract
             _M.nominal_lut = orig_lut
             _PS.Limits.from_nominal = orig_lim
             _G.F1VecEnv.enable_ideal = orig_ei

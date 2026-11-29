@@ -314,6 +314,11 @@ class QualiSession:
                        "off": b["off_t"], "style": "cardboard_box"} for b in self.box_times]
         self.id = time.strftime("%Y%m%d-%H%M%S") + f"-{driver['id']}"
         self.check = self.engine.applied_check()
+        # (M6-S 2단계) 3D LiDAR: 시뮬이 프레임마다 점 구름(세계 좌표)을 남기게 함 -> 상태 프레임 scans[0].pts3 (DESIGN_sensors.md)
+        self.lidar3d = getattr(self.engine.sim.lidar, "elevations", None) is not None
+        self._pts3_sent = -1
+        if self.lidar3d:
+            self.engine.sim.lidar.keep_points = True
         self.restart()
 
     def _apply_car_after_build(self) -> None:
@@ -539,10 +544,7 @@ class QualiSession:
                 "sectors": g["sectors"], "duct_diameter": g["duct_diameter"], "duct_height": float(tr.duct_height),
                 "centerline": cl, "bounds": g["content_bounds"],
                 "start": self.start_message(),
-                "lidar": {"n": int(lp.n_beams), "fov": float(lp.fov), "angle_min": -float(lp.fov) / 2.0,
-                          "range_max": float(lp.range_max),
-                          "mount": [float(self.engine.sim.P["mount_x"][0]), float(lp.mount_y), float(self.engine.sim.P["mount_z"][0])],
-                          "rate": float(lp.rate)},
+                "lidar": self.lidar_meta(),
                 "car": {"length": float(vp.length), "width": float(vp.width), "wheelbase": float(vp.lf + vp.lr),
                         "lr": float(vp.lr)},
                 "boxes": self.boxes, "control_rate": float(1.0 / self.engine.sim.control_dt)}
@@ -570,6 +572,56 @@ class QualiSession:
             c["pitch"] = float(np.asarray(snap.get("pitch", [0.0]))[0])
         return c
 
+    def lidar_meta(self) -> dict:
+        """앱이 빔 방향을 만드는 머리(M6-S): 각도는 시뮬이 실제로 쏘는 것(`Simulator.scan_meta`) -- 360° 기종은 −π에서 2π/n
+        간격(마지막 빔이 첫 빔의 한 칸 앞), 부채꼴 기종은 −fov/2 ~ +fov/2를 n−1 칸. 앱이 fov/(n−1)로 다시 셈하지 않게."""
+        sim = self.engine.sim
+        lp = sim.cfg.lidar
+        meta = sim.scan_meta()
+        occ = getattr(lp, "occlusion", ()) or ()
+        return {"n": int(lp.n_beams), "fov": float(lp.fov), "angle_min": float(meta["angle_min"]),
+                "angle_increment": float(meta["angle_increment"]), "range_max": float(lp.range_max),
+                "mount": [float(sim.P["mount_x"][0]), float(lp.mount_y), float(sim.P["mount_z"][0])],
+                "rate": float(lp.rate), "scan_time": float(meta["scan_time"]),
+                "occlusion": [[float(a), float(b)] for a, b in occ],
+                # (M6-S 2단계) 2d | 3d. 3d면 세로 시야 [rad]·주사 방식·채널(레이저) 수: 점은 상태 프레임의 pts3로 옴
+                "kind": str(getattr(lp, "kind", "2d")),
+                "fov_v": [float(getattr(lp, "fov_v_min", 0.0)), float(getattr(lp, "fov_v_max", 0.0))],
+                "pattern": str(getattr(lp, "pattern", "rotating")), "channels": int(getattr(lp, "channels", 1))}
+
+    def _frame_poses(self, P_: dict):
+        """(M6-S) 센서 시계(`LidarParams.sensor_clock`, 주기 < 제어 주기): 스캔은 프레임이 끝날 때만 새로 생기고 그 사이는
+        유지된다. 유지된 거리를 지금 차 자세에서 그리면 점이 차를 따라 미끄러지다 프레임마다 되돌아간다. 그래서 그 프레임의
+        자세를 보낸다: 마지막 빔 때(나이 `scan_age` 전)와 첫 빔 때(그보다 time_frac[0] × 주기 전)의 차 자세를 시뮬의 자세 기록
+        (`pose_hist`, [0] = 지금)에서 보간. 앱은 빔 i를 두 자세 사이 i/(n−1)에서 그린다(빔이 쏜 자리). 시계가 없으면 None."""
+        sim = self.engine.sim
+        if not getattr(sim, "scan_clock", False):
+            return None
+        import torch
+        v = torch.cat([sim.pose_hist[0].reshape(-1), sim.scan_age[:1].to(sim.pose_hist.dtype)]).cpu().numpy()
+        ph, age = v[:-1].reshape(-1, 3), float(v[-1])
+        dt = float(sim.control_dt)
+        tf0 = getattr(self, "_scan_tf0", None)
+        if tf0 is None:                                  # 첫 빔의 발사 시각 비율(고정값): 한 번만 읽음
+            tf0 = self._scan_tf0 = float(sim.lidar.time_frac[0]) if sim.cfg.lidar.motion_distortion else 0.0
+
+        def at(a: float):
+            j = max(a, 0.0) / dt
+            j0 = int(min(max(math.floor(j), 0), ph.shape[0] - 2))
+            f = min(max(j - j0, 0.0), 1.0)
+            p0, p1 = ph[j0], ph[j0 + 1]
+            dyaw = (float(p1[2]) - float(p0[2]) + math.pi) % (2 * math.pi) - math.pi
+            return float(p0[0]) + f * (float(p1[0]) - float(p0[0])), float(p0[1]) + f * (float(p1[1]) - float(p0[1])), \
+                float(p0[2]) + f * dyaw
+
+        mx, my, myaw = float(P_.get("mount_x", 0.0)), float(P_.get("mount_y", 0.0)), float(P_.get("mount_yaw", 0.0))
+
+        def sensor(p):
+            x, y, yaw = p
+            return [x + mx * math.cos(yaw) - my * math.sin(yaw), y + mx * math.sin(yaw) + my * math.cos(yaw), yaw + myaw]
+
+        return sensor(at(age)), sensor(at(age + tf0 * float(sim.scan_T))), age
+
     def scan_message(self, snap: dict) -> dict:
         P_ = snap.get("P") or {}
         x, y, yaw = self.engine.last["x"], self.engine.last["y"], self.engine.last["yaw"]
@@ -578,8 +630,36 @@ class QualiSession:
         sy = y + mx * math.sin(yaw) + my * math.cos(yaw)
         rng = np.asarray(snap["scan"], np.float32)
         rng = np.where(np.isfinite(rng), rng, 0.0).astype(np.float32)
-        return {"car": 0, "pose": [sx, sy, yaw + float(P_.get("mount_yaw", 0.0))], "ranges": rng,
-                "hit": np.asarray(snap["scan_type"]).astype(np.uint8)}
+        msg = {"car": 0, "pose": [sx, sy, yaw + float(P_.get("mount_yaw", 0.0))], "ranges": rng,
+               "hit": np.asarray(snap["scan_type"]).astype(np.uint8)}
+        fp = self._frame_poses(P_)
+        if fp is not None:
+            # 프레임 자세(끝 = 마지막 빔, pose0 = 첫 빔)와 프레임이 끝난 시뮬 시각(앱은 이것이 바뀔 때만 점을 다시 만든다)
+            msg["pose"], msg["pose0"] = fp[0], fp[1]
+            msg["t_frame"] = round(self.t - fp[2], 6)
+        if getattr(self, "lidar3d", False):   # (M6-S 2단계) 3D: ranges/hit는 빔 표 순서(2D 부채꼴 아님) -> 앱은 pts3를 그림
+            msg["kind"] = "3d"
+            msg.update(self.points3())
+        return msg
+
+    PTS3_MAX = 20000
+
+    def points3(self) -> dict:
+        """(M6-S 2단계) 3D LiDAR의 가장 새 프레임 점 구름. pts3 = float32 (n, 3) 세계 좌표 [m] x, y, z(바닥 0), 반환 없는 빔은 뺌,
+        n <= PTS3_MAX(넘으면 고르게 솎음). pts3_new = 지난 상태 프레임 뒤 새 센서 프레임이 들어왔는가(10 Hz 센서면 대략 4번에 한 번)."""
+        lid = self.engine.sim.lidar
+        pts, val = lid.last_points, lid.last_valid
+        if pts is None:
+            arr = np.zeros((0, 3), np.float32)
+        else:
+            p = pts[0][val[0]]
+            n = int(p.shape[0])
+            if n > self.PTS3_MAX:
+                p = p[::-(-n // self.PTS3_MAX)]
+            arr = p.float().cpu().numpy().astype(np.float32).reshape(-1, 3)
+        new = lid.frame_count != self._pts3_sent
+        self._pts3_sent = lid.frame_count
+        return {"pts3": arr, "pts3_new": bool(new)}
 
     def plan_message(self, snap: dict) -> Optional[np.ndarray]:
         p = snap.get("plan")

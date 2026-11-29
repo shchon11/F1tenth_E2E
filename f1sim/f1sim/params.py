@@ -343,6 +343,18 @@ class LidarParams:
     # `rate` is then only a label. True: a frame finishes on the sensor's ticks at `rate` (10 / 20 Hz ...), its beams
     # are placed along the poses of the whole frame period, and between ticks the last frame is held (`scan_age`).
     sensor_clock: bool = False
+    # (M6-S 2단계) 3D 스캐너. kind "2d"(기본): 위의 방위 부채꼴 그대로, 아래 값은 읽지 않음(지금 경로 그대로).
+    # kind "3d": 빔 표 = 방위 x 고도(`lidar.beam_table_3d`). n_beams = 한 프레임의 빔 수(회전형 channels x 방위 칸,
+    # 비반복형 points/s / rate). fov = 수평 시야, fov_v_min..fov_v_max = 세로 시야[rad, 위 +].
+    kind: str = "2d"
+    pattern: str = "rotating"      # "rotating" 채널 x 방위(시각은 방위 순) | "livox" 비반복(프레임마다 다른 표) | "mirror" 거울 주사(Unitree)
+    channels: int = 1              # rotating: 채널 수, 고도는 elevations(없으면 fov_v_min..max 고르게). livox·mirror: 레이저 수
+    elevations: tuple = ()         # [rad] 채널 고도, 아래부터(규격서 표가 있을 때)
+    fov_v_min: float = 0.0         # [rad]
+    fov_v_max: float = 0.0         # [rad]
+    scan_lines: float = 0.0        # livox·mirror: 한 프레임에 레이저 하나가 세로 시야를 가로지르는 횟수(0 = 무늬 기본값)
+    # 최소 거리 안쪽: "clamp"(기본, 지금처럼 range_min으로 붙임) | "blind"(돌아오지 않음, 3D 센서의 사각)
+    min_mode: str = "clamp"
 
 
 @dataclass

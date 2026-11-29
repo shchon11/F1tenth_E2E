@@ -1,8 +1,8 @@
 """Triton kernels for the 2D LiDAR: 3D-aware sphere tracing on layered distance fields.
 
 Each ray is a straight line with horizontal unit direction (dx, dy) and slope k = dz/ds.
-Obstacles: duct hoses (height duct_h, beams pass over them), tall objects (always block),
-and the floor (z = 0). One thread per ray, the whole march inside the kernel.
+Obstacles: duct hoses (height duct_h, beams pass over them), tall objects (block up to the track's
+wall height, infinite by default = always), and the floor (z = 0). One thread per ray, the whole march inside the kernel.
 Hit types: 0 none/max range, 1 duct, 2 tall, 3 ground.
 
 `car_mesh_hits_triton` is the other cars' mesh outlines (`lidar.ray_slices_hits`) in one kernel.
@@ -21,7 +21,8 @@ if HAVE_TRITON:
     @triton.jit
     def _trace3d_kernel(ox_ptr, oy_ptr, oz_ptr, dx_ptr, dy_ptr, k_ptr, rmax_ptr, out_r_ptr, out_t_ptr,
                         duct_ptr, tall_ptr, tid_ptr, t_off_ptr, t_ox_ptr, t_oy_ptr, t_res_ptr, t_H_ptr, t_W_ptr,
-                        t_duct_ptr, dscale_ptr, n_rays, n_beams, max_iters, BLOCK: tl.constexpr):
+                        t_duct_ptr, dscale_ptr, t_wall_ptr, n_rays, n_beams, max_iters, BLOCK: tl.constexpr,
+                        WALL_H: tl.constexpr = False):
         pid = tl.program_id(0)
         offs = pid * BLOCK + tl.arange(0, BLOCK)
         mask = offs < n_rays
@@ -42,6 +43,8 @@ if HAVE_TRITON:
         H = tl.load(t_H_ptr + tid, mask=mask, other=1)
         W = tl.load(t_W_ptr + tid, mask=mask, other=1)
         duct_h = tl.load(t_duct_ptr + tid, mask=mask, other=0.2) * tl.load(dscale_ptr + env, mask=mask, other=1.0)
+        if WALL_H:   # (M6-S 2단계) 높은 벽의 높이: 그 위의 빔은 벽을 넘어감. 꺼짐(기본) = 아래 코드는 지금 그대로
+            wall_h = tl.load(t_wall_ptr + tid, mask=mask, other=float("inf"))
         slen = tl.sqrt(1.0 + k * k)                 # 3D length per horizontal meter
         s_max = rmax / slen
         desc = k < -1e-6
@@ -68,6 +71,9 @@ if HAVE_TRITON:
             d_tall = tl.load(tall_ptr + idx, mask=mask & inside, other=0.0).to(tl.float32)
             d_duct = tl.where(inside, d_duct, 1e9)
             d_tall = tl.where(inside, d_tall, 0.0)
+            if WALL_H:
+                above_w = z > wall_h
+                d_tall = tl.where(above_w, 1e9, d_tall)
             above = z > duct_h
             d_eff = tl.where(above, d_tall, tl.minimum(d_duct, d_tall))
             hit = (d_eff <= half) & (done == 0)
@@ -75,6 +81,10 @@ if HAVE_TRITON:
             step = tl.maximum(d_eff - half, minstep)
             s_desc = tl.where(desc, (z - duct_h) / tl.where(desc, -k, 1.0), 1e9)
             step = tl.where(above, tl.minimum(step, tl.maximum(s_desc, minstep)), step)
+            if WALL_H:   # 벽 위: 내려오면 벽 높이까지 한 번에, 아니면 끝까지(바닥 1e9와 헷갈리지 않게 s_max로)
+                s_desc_w = tl.where(desc, (z - wall_h) / tl.where(desc, -k, 1.0), 1e9)
+                step = tl.where(above_w, tl.where(desc, tl.minimum(step, tl.maximum(s_desc_w, minstep)),
+                                                  tl.maximum(s_max - s, minstep)), step)
             s_next = s + step
             ground = (done == 0) & (hit == 0) & (s_next >= s_ground)
             far = (done == 0) & (hit == 0) & (ground == 0) & (s_next >= s_max)
@@ -111,10 +121,12 @@ def trace3d_triton(origin, direction_h, k, range_max, tt, tid, max_iters, duct_s
     BLOCK = 256
     tid32 = tid.to(torch.int32).contiguous()
     dscale = (torch.ones(B, device=k.device, dtype=torch.float32) if duct_scale is None else duct_scale.to(torch.float32)).contiguous()
+    wall = bool(getattr(tt, "has_wall_h", False))
+    t_wall = tt.t_wall_h if wall else tt.t_duct_h          # 꺼짐: 읽지 않는 자리 채움
     _trace3d_kernel[(triton.cdiv(n, BLOCK),)](
         ox, oy, oz, dx, dy, kk, rmax, out_r, out_t, tt.edt_duct, tt.edt_tall, tid32, tt.t_off,
         tt.t_origin[:, 0].contiguous(), tt.t_origin[:, 1].contiguous(), tt.t_res, tt.t_H, tt.t_W, tt.t_duct_h, dscale,
-        n, N, int(max_iters), BLOCK=BLOCK)
+        t_wall, n, N, int(max_iters), BLOCK=BLOCK, WALL_H=wall)
     return out_r.view(B, N), out_t.view(B, N)
 
 

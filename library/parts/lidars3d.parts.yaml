@@ -1,0 +1,2253 @@
+schema: tenth.parts/1
+kind: lidar3d
+note: docs/pm/sim-m6-2026-11-29/tools/build_parts.py가 PM 센서 목록(docs/pm/sensors-2026-11-29/lidars3d.yaml, SOURCES.md)과 규격서
+  대조(docs/pm/sim-m6-2026-11-29/verify_sensors.yaml)에서 만듦, 2026-11-29
+parts:
+- name: Livox Mid-360
+  verdict: verified
+  pdf: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf
+  weight:
+    v: 0.265
+    u: kg
+    src: spec
+    ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.5
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+      note: 360°
+    fov_v_min:
+      v: -0.12217305
+      u: rad
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+      note: -7°
+    fov_v_max:
+      v: 0.90757121
+      u: rad
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+      note: 52°
+    pattern:
+      v: livox
+      u: '-'
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.5
+      note: '비반복(설명서 p.5). 경로 모양은 근사(lidar.PathPattern): 기구가 설명서에 없음'
+    channels:
+      v: 4.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '레이저 수는 설명서에 없음: 가정'
+    scan_lines:
+      v: 60.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '가정: 0.5° 칸 덮임 0.1 s 25 %·0.5 s 67 %·1 s 93 % -- 설명서 p.5 ''0.1 s 32선급, 0.5 s 약 70 %''에 맞춤'
+    beams:
+      v: 20000.0
+      u: '-'
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+      note: '계산: 점 200000/s / 주기 10 Hz'
+    points_per_s:
+      v: 200000.0
+      u: 1/s
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+      note: 10 Hz (전형값)
+    range_max:
+      v: 40.0
+      u: m
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+      note: 반사 10 % 40 m · 80 % 70 m (@100 klx)
+    range_min:
+      v: 0.1
+      u: m
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+      note: 근처 사각 0.1 m (0.1~0.2 m는 정밀도 보장 없음)
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.025
+      u: m
+      src: spec
+      ref: 'Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22: "测距随机误差(1σ) ≤2 cm (@10 m), ≤3 cm (@0.2 m), 25℃ 80%;
+        角度随机误差(1σ) ≤0.15°"'
+      note: 띠 끝점 (0.2 m, 30 mm)·(10 m, 20 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0). 거리 무작위 오차(1σ) ≤3 cm @0.2 m, ≤2 cm @10 m. 각도 오차
+        0.15°는 안 넣음
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: 'Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22: "测距随机误差(1σ) ≤2 cm (@10 m), ≤3 cm (@0.2 m), 25℃ 80%;
+        角度随机误差(1σ) ≤0.15°"'
+      note: 띠 끝점 (0.2 m, 30 mm)·(10 m, 20 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0). 거리 무작위 오차(1σ) ≤3 cm @0.2 m, ≤2 cm @10 m. 각도 오차
+        0.15°는 안 넣음
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+  imu:
+    name: Livox Mid-360 내장 (ICM40609)
+    ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+    values:
+      rate:
+        v: 200.0
+        u: Hz
+        src: spec
+        ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+        note: 기본 200 Hz 보냄
+    mount:
+      v:
+      - 0.011
+      - 0.02329
+      - -0.04412
+      u: m
+      src: spec
+      ref: Livox-Mid-360_UserManual_CHS_v1.2_mirror-amovlab.pdf p.22
+      note: 점 구름 좌표에서 IMU 칩 위치 (p.16)
+- name: Livox Avia
+  verdict: no_pdf
+  pdf: null
+  weight:
+    v: 0.498
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.livoxtech.com/avia/specs
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/avia/specs
+    fov:
+      v: 1.22871179
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/avia/specs
+      note: 70.4°
+    fov_v_min:
+      v: -0.67369709
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/avia/specs
+      note: 세로 77.2°를 수평 기준 위아래 같게 가정
+    fov_v_max:
+      v: 0.67369709
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/avia/specs
+      note: 세로 77.2°를 수평 기준 위아래 같게 가정
+    pattern:
+      v: livox
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/avia/specs
+      note: '비반복(사본 설명서: 0.3 s 약 70 %, 0.8 s 100 % 근처). 경로는 근사'
+    channels:
+      v: 6.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 레이저 수 가정
+    scan_lines:
+      v: 60.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 가정(Mid-360과 같은 값)
+    beams:
+      v: 24000.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: https://www.livoxtech.com/avia/specs
+      note: '계산: 점 240000/s / 주기 10 Hz'
+    points_per_s:
+      v: 240000.0
+      u: 1/s
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/avia/specs
+      note: 첫·가장 센 반환
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 190.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/avia/specs
+      note: 반사 10 % 190 m (@100 klx)
+    range_min:
+      v: 1.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/avia/specs
+      note: 1 m 안 측정 안 됨
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/avia/specs
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.02
+      u: m
+      src: spec
+      status: unverified
+      ref: 'https://www.livoxtech.com/avia/specs: "range 2 cm (1 sigma @20 m, 80 %, 25 C); angular <0.05 deg (1 sigma)"'
+      note: 거리 정밀도 2 cm (1σ @20 m)를 σ로 그대로, 거리와 무관
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'https://www.livoxtech.com/avia/specs: "range 2 cm (1 sigma @20 m, 80 %, 25 C); angular <0.05 deg (1 sigma)"'
+      note: 거리 정밀도 2 cm (1σ @20 m)를 σ로 그대로, 거리와 무관
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      status: unverified
+      ref: '70.4° 시야: 앞만 봄'
+  imu:
+    name: Livox Avia 내장 (BMI088)
+    ref: https://www.livoxtech.com/avia/specs
+    values:
+      rate:
+        v: 200.0
+        u: Hz
+        src: spec
+        status: unverified
+        ref: https://www.livoxtech.com/avia/specs
+        note: 보냄 200 Hz
+      gyro_noise:
+        v: 0.001382
+        u: rad/s
+        src: spec
+        ref: 'BMI088_bosch.pdf p.10: "rms 0.1 deg/s, BW=47 Hz (@ 0.014 deg/s/sqrtHz)"'
+        note: 잡음 밀도 0.014 °/s/√Hz × √32 Hz = 0.0792 °/s rms
+      accel_noise:
+        v: 0.008876
+        u: m/s^2
+        src: spec
+        ref: 'BMI088_bosch.pdf p.9: "190 (Z), 160 (X & Y) ug/sqrtHz (gFS3g, 25C, normal mode)"'
+        note: 잡음 밀도 160 µg/√Hz × √32 Hz = 0.905 mg rms (g = 9.80665). X·Y 축 (Z 190), ±3 g
+      bandwidth:
+        v: 32.0
+        u: Hz
+        src: spec
+        ref: BMI088_bosch.pdf p.39
+        note: 자이로 gyro_bw 0x07 (ODR 100 Hz; 0x05면 12 Hz). 가속 ODR 100 Hz 보통 모드는 40 Hz (p.16)
+      accel_range:
+        v: 235.3596
+        u: m/s^2
+        src: spec
+        ref: BMI088_bosch.pdf p.9
+        note: '±24 g. 16 g 단계 없음 (3/6/12/24 g): 최대'
+      quant_gyro:
+        v: 0.001065
+        u: rad/s
+        src: spec
+        ref: BMI088_bosch.pdf p.15
+        note: '±2000 °/s, 16비트: 4000/65536 °/s. 범위 ±2000 °/s: BMI088_bosch.pdf p.10'
+      quant_accel:
+        v: 0.007183
+        u: m/s^2
+        src: spec
+        ref: BMI088_bosch.pdf p.15
+        note: '±24 g, 16비트: 48/65536 g'
+      gyro_bias:
+        v: 0.0
+        u: rad/s
+        src: spec
+        status: not_applied
+        range:
+        - -0.01745
+        - 0.01745
+        ref: 'BMI088_bosch.pdf p.10: "+-1 deg/s; TCO +-0.015 deg/s per K; <0.1 deg/s/V"'
+        note: '영점 오프셋 ±1 °/s: typ, 25 °C. 표시만(시뮬에 아직 없음)'
+      accel_bias:
+        v: 0.0
+        u: m/s^2
+        src: spec
+        status: not_applied
+        range:
+        - -0.1961
+        - 0.1961
+        ref: 'BMI088_bosch.pdf p.9: "Zero-g offset 20 mg (gFS6g, 25C); TCO <0.2 mg/K"'
+        note: '영점 오프셋 ±20 mg: typ, ±6 g, 25 °C. 표시만(시뮬에 아직 없음)'
+    mount:
+      v:
+      - 0.0
+      - 0.0
+      - 0.0
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '칩 위치가 규격서에 없음: LiDAR 원점에 둠'
+- name: Livox Mid-40
+  verdict: partial
+  pdf: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf
+  weight:
+    v: 0.76
+    u: kg
+    src: spec
+    ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.10
+    note: 무거움(PM 목록 too_heavy)
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.5
+    fov:
+      v: 0.67020643
+      u: rad
+      src: spec
+      ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.6
+      note: 원형 38.4° -- 네모(38.4 x 38.4)로 근사
+    fov_v_min:
+      v: -0.33510322
+      u: rad
+      src: spec
+      ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.6
+      note: -19.2°
+    fov_v_max:
+      v: 0.33510322
+      u: rad
+      src: spec
+      ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.6
+      note: 19.2°
+    pattern:
+      v: livox
+      u: '-'
+      src: spec
+      ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.5
+      note: 비반복(꽃잎). 원형 시야를 네모로 근사
+    channels:
+      v: 1.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 레이저 수 가정
+    scan_lines:
+      v: 60.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 가정
+    beams:
+      v: 10000.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.6
+      note: '계산: 점 100000/s / 주기 10 Hz'
+    points_per_s:
+      v: 100000.0
+      u: 1/s
+      src: spec
+      ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.6
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 90.0
+      u: m
+      src: spec
+      ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.6
+      note: 반사 10 % 90 m · 20 % 130 m · 80 % 260 m
+    range_min:
+      v: 1.0
+      u: m
+      src: spec
+      ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.6
+      note: 1 m 안 측정 안 됨
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      ref: Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.6
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.02
+      u: m
+      src: spec
+      ref: 'Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.6: "Range Precision (1σ @ 20 m) 2 cm; 25 °C, 80%; Angular Accuracy
+        < 0.1°"'
+      note: 거리 정밀도 2 cm (1σ @20 m)를 σ로 그대로, 거리와 무관
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: 'Livox-Mid-Series_UserManual_EN_v1.2_20190809.pdf p.6: "Range Precision (1σ @ 20 m) 2 cm; 25 °C, 80%; Angular Accuracy
+        < 0.1°"'
+      note: 거리 정밀도 2 cm (1σ @20 m)를 σ로 그대로, 거리와 무관
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      ref: '38.4° 시야: 앞만 봄'
+- name: Livox Mid-70
+  verdict: no_pdf
+  pdf: null
+  weight:
+    v: 0.58
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.livoxtech.com/mid-70/specs
+    note: 무거움(PM 목록 too_heavy)
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/mid-70/specs
+    fov:
+      v: 1.22871179
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/mid-70/specs
+      note: 원형 70.4° -- 네모로 근사
+    fov_v_min:
+      v: -0.6143559
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/mid-70/specs
+      note: -35.2°
+    fov_v_max:
+      v: 0.6143559
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/mid-70/specs
+      note: 35.2°
+    pattern:
+      v: livox
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/mid-70/specs
+      note: 비반복(사본 설명서). 원형 시야를 네모로 근사
+    channels:
+      v: 1.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 레이저 수 가정
+    scan_lines:
+      v: 60.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 가정
+    beams:
+      v: 10000.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: https://www.livoxtech.com/mid-70/specs
+      note: '계산: 점 100000/s / 주기 10 Hz'
+    points_per_s:
+      v: 100000.0
+      u: 1/s
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/mid-70/specs
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 90.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/mid-70/specs
+      note: 반사 10 % 90 m
+    range_min:
+      v: 0.05
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/mid-70/specs
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/mid-70/specs
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.025
+      u: m
+      src: spec
+      status: unverified
+      ref: 'https://www.livoxtech.com/mid-70/specs: "<=2 cm @20 m; <=3 cm @0.2-1 m; angular <0.1 deg (1 sigma)"'
+      note: 띠 끝점 (1 m, 30 mm)·(20 m, 20 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0). ≤3 cm @0.2~1 m, ≤2 cm @20 m (1σ)
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'https://www.livoxtech.com/mid-70/specs: "<=2 cm @20 m; <=3 cm @0.2-1 m; angular <0.1 deg (1 sigma)"'
+      note: 띠 끝점 (1 m, 30 mm)·(20 m, 20 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0). ≤3 cm @0.2~1 m, ≤2 cm @20 m (1σ)
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      status: unverified
+      ref: '70.4° 시야: 앞만 봄'
+- name: Unitree 4D LiDAR L1
+  verdict: verified
+  pdf: Unitree-L1_UserManual_v1.1.pdf
+  weight:
+    v: 0.23
+    u: kg
+    src: spec
+    ref: Unitree-L1_UserManual_v1.1.pdf p.17
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+      note: 360°
+    fov_v_min:
+      v: 0.0
+      u: rad
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+      note: 세로 90°(반구)의 아래 끝을 수평으로 가정 (p.8 그림, 숫자 없음)
+    fov_v_max:
+      v: 1.57079633
+      u: rad
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+      note: 세로 90°(반구)의 아래 끝을 수평으로 가정 (p.8 그림, 숫자 없음)
+    pattern:
+      v: mirror
+      u: '-'
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+      note: '거울 주사: 수평 11 Hz, 세로 180 Hz (p.16)'
+    channels:
+      v: 1.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 레이저 수 가정
+    scan_lines:
+      v: 16.364
+      u: '-'
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+      note: '계산: 세로 180 Hz / 수평 11 Hz'
+    beams:
+      v: 1964.0
+      u: '-'
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+      note: '계산: 점 21600/s / 주기 11 Hz'
+    points_per_s:
+      v: 21600.0
+      u: 1/s
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+      note: 유효 점(샘플 43,200)
+    rate:
+      v: 11.0
+      u: Hz
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+    range_max:
+      v: 10.0
+      u: m
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+      note: L1 PM 반사 10 % 10 m (RM 15 m)
+    range_min:
+      v: 0.05
+      u: m
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+      note: 근처 사각 0.05 m (참고값)
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      ref: Unitree-L1_UserManual_v1.1.pdf p.16
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.01
+      u: m
+      src: spec
+      ref: 'Unitree-L1_UserManual_v1.1.pdf p.16: "Measurement Accuracy ±2.0cm; [4] 25℃, 90%, 15m"'
+      note: '가정: 측정 정확도 ±2.0 cm (25 °C, 90 %, 15 m)를 2σ로 봄 → σ 10 mm, 거리와 무관'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: 'Unitree-L1_UserManual_v1.1.pdf p.16: "Measurement Accuracy ±2.0cm; [4] 25℃, 90%, 15m"'
+      note: '가정: 측정 정확도 ±2.0 cm (25 °C, 90 %, 15 m)를 2σ로 봄 → σ 10 mm, 거리와 무관'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+  imu:
+    name: Unitree L1 내장
+    ref: Unitree-L1_UserManual_v1.1.pdf p.16
+    values:
+      rate:
+        v: 250.0
+        u: Hz
+        src: spec
+        ref: Unitree-L1_UserManual_v1.1.pdf p.16
+        note: 보고 250 Hz (샘플 1 kHz)
+    mount:
+      v:
+      - 0.0
+      - 0.0
+      - 0.0
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '칩 위치가 규격서에 없음: LiDAR 원점에 둠'
+- name: Unitree 4D LiDAR L2
+  verdict: verified
+  pdf: Unitree-L2_UserManual_EN.pdf
+  weight:
+    v: 0.23
+    u: kg
+    src: spec
+    ref: Unitree-L2_UserManual_EN.pdf p.18
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+      note: 360°
+    fov_v_min:
+      v: 0.0
+      u: rad
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+      note: 보통 모드 90°(NEGA 96°)의 아래 끝을 수평으로 가정
+    fov_v_max:
+      v: 1.57079633
+      u: rad
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+      note: 보통 모드 90°(NEGA 96°)의 아래 끝을 수평으로 가정
+    pattern:
+      v: mirror
+      u: '-'
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+      note: '거울 주사: 수평 5.55 Hz, 세로 216 Hz (p.17)'
+    channels:
+      v: 1.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 레이저 수 가정
+    scan_lines:
+      v: 38.919
+      u: '-'
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+      note: '계산: 세로 216 Hz / 수평 5.55 Hz'
+    beams:
+      v: 11532.0
+      u: '-'
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+      note: '계산: 점 64000/s / 주기 5.55 Hz'
+    points_per_s:
+      v: 64000.0
+      u: 1/s
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+      note: 유효 점(샘플 128,000)
+    rate:
+      v: 5.55
+      u: Hz
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+    range_max:
+      v: 15.0
+      u: m
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+      note: 반사 10 % 15 m · 90 % 30 m
+    range_min:
+      v: 0.05
+      u: m
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+      note: 근처 사각 0.05 m (참고값)
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      ref: Unitree-L2_UserManual_EN.pdf p.17
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.01
+      u: m
+      src: spec
+      ref: 'Unitree-L2_UserManual_EN.pdf p.17: "Measurement Accuracy ≤2.0cm; [5] 25°C, 90%, 15m"'
+      note: '가정: 측정 정확도 ≤2.0 cm (25 °C, 90 %, 15 m)를 2σ로 봄 → σ 10 mm, 거리와 무관'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: 'Unitree-L2_UserManual_EN.pdf p.17: "Measurement Accuracy ≤2.0cm; [5] 25°C, 90%, 15m"'
+      note: '가정: 측정 정확도 ≤2.0 cm (25 °C, 90 %, 15 m)를 2σ로 봄 → σ 10 mm, 거리와 무관'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+  imu:
+    name: Unitree L2 내장
+    ref: Unitree-L2_UserManual_EN.pdf p.17
+    values:
+      rate:
+        v: 500.0
+        u: Hz
+        src: spec
+        ref: Unitree-L2_UserManual_EN.pdf p.17
+        note: 보고 500 Hz (샘플 1 kHz)
+    mount:
+      v:
+      - 0.0
+      - 0.0
+      - 0.0
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '칩 위치가 규격서에 없음: LiDAR 원점에 둠'
+- name: RoboSense Airy
+  verdict: no_pdf
+  pdf: null
+  weight:
+    v: 0.24
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.robosense.ai/en/rslidar/Airy
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Airy
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Airy
+      note: 360°
+    fov_v_min:
+      v: 0.0
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Airy
+      note: 세로 90°(반구)의 아래 끝을 수평으로 가정
+    fov_v_max:
+      v: 1.57079633
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Airy
+      note: 세로 90°(반구)의 아래 끝을 수평으로 가정
+    pattern:
+      v: rotating
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Airy
+      note: '반구형 96채널(제품 페이지 ''192/96''): 회전형 표로 근사'
+    channels:
+      v: 96.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 96채널(제품 페이지)
+    scan_lines:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: '회전형: 쓰지 않음'
+    beams:
+      v: 172032.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '계산: 채널 96 x 방위 1792 (계산: 1,720,000점/s / 10 Hz / 96 ≈ 1792)'
+    points_per_s:
+      v: 1720320.0
+      u: 1/s
+      src: spec
+      status: not_identified
+      ref: '계산: 빔 x 주기'
+      note: 172032 x 10 Hz. 규격 점/초 1720000
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 30.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Airy
+      note: 반사 10 % 30 m
+    range_min:
+      v: 0.1
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 최소 거리 없음: 0.1 m 가정'
+    min_mode:
+      v: blind
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.01
+      u: m
+      src: spec
+      status: unverified
+      ref: 'https://www.robosense.ai/en/rslidar/Airy: "1 cm @1 sigma"'
+      note: 1 cm @1σ를 σ로 그대로, 거리와 무관
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'https://www.robosense.ai/en/rslidar/Airy: "1 cm @1 sigma"'
+      note: 1 cm @1σ를 σ로 그대로, 거리와 무관
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: RoboSense Airy Lite
+  verdict: partial
+  pdf: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf
+  weight:
+    v: 0.25
+    u: kg
+    src: spec
+    ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+      note: 360°
+    fov_v_min:
+      v: -0.20071286
+      u: rad
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+      note: -11.5°
+    fov_v_max:
+      v: 0.5846853
+      u: rad
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+      note: 33.5°
+    pattern:
+      v: rotating
+      u: '-'
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+      note: 24채널 회전형. 10장에 한 장꼴 약 30° 빈 구간은 안 넣음
+    channels:
+      v: 24.0
+      u: '-'
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+      note: 세로 분해능 1.96° = 45° / 23
+    scan_lines:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: '회전형: 쓰지 않음'
+    beams:
+      v: 14400.0
+      u: '-'
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+      note: '계산: 채널 24 x 방위 600 (계산: 360° / 수평 0.6°)'
+    points_per_s:
+      v: 144000.0
+      u: 1/s
+      src: spec
+      ref: '계산: 빔 x 주기'
+      note: 14400 x 10 Hz. 규격 점/초 144000
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+    range_max:
+      v: 30.0
+      u: m
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+      note: 반사 10 % 위·아래 시야 30 m (가운데 -0.25~22.25° 40 m)
+    range_min:
+      v: 0.1
+      u: m
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+      note: 사각 <0.1 m
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.005
+      u: m
+      src: spec
+      ref: 'RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11: "Accuracy (Typical) 7-18Ch:0-10m:0.5cm;10-40m:1cm
+        1-6&19-24Ch:0-30m:1cm;30-40m:1.5cm; 50% NIST target"'
+      note: '가정: 정확도(전형) 0.5~1.5 cm (채널·거리별)를 2σ로 봄 → σ 5 mm, 거리와 무관. 가운데 띠 10~40 m 1 cm를 씀'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: 'RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.11: "Accuracy (Typical) 7-18Ch:0-10m:0.5cm;10-40m:1cm
+        1-6&19-24Ch:0-30m:1cm;30-40m:1.5cm; 50% NIST target"'
+      note: '가정: 정확도(전형) 0.5~1.5 cm (채널·거리별)를 2σ로 봄 → σ 5 mm, 거리와 무관. 가운데 띠 10~40 m 1 cm를 씀'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+  imu:
+    name: RoboSense Airy Lite 내장
+    ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.34
+    values:
+      rate:
+        v: 200.0
+        u: Hz
+        src: spec
+        ref: RoboSense-AiryLite_UserGuide_mirror-generationrobots.pdf p.34
+        note: 6축, ODR 기본 200 Hz (p.34)
+    mount:
+      v:
+      - 0.0
+      - 0.0
+      - 0.0
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '칩 위치가 규격서에 없음: LiDAR 원점에 둠'
+- name: RoboSense E1R
+  verdict: no_pdf
+  pdf: null
+  weight:
+    v: null
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.robosense.ai/en/rslidar/E1R
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/E1R
+    fov:
+      v: 2.0943951
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/E1R
+      note: 120°
+    fov_v_min:
+      v: -0.78539816
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/E1R
+      note: 세로 90°를 위아래 같게 가정
+    fov_v_max:
+      v: 0.78539816
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/E1R
+      note: 세로 90°를 위아래 같게 가정
+    pattern:
+      v: rotating
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/E1R
+      note: '고체(디지털) 120 x 90°: 고정 격자 표로 근사(시각은 방위 순)'
+    channels:
+      v: 144.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 제품 페이지 '144빔'
+    scan_lines:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: '회전형: 쓰지 않음'
+    beams:
+      v: 25920.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '계산: 채널 144 x 방위 180 (계산: 260,000점/s / 10 Hz / 144 ≈ 180)'
+    points_per_s:
+      v: 259200.0
+      u: 1/s
+      src: spec
+      status: not_identified
+      ref: '계산: 빔 x 주기'
+      note: 25920 x 10 Hz. 규격 점/초 260000
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 30.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/E1R
+      note: 반사 10 % 30 m
+    range_min:
+      v: 0.1
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 최소 거리 없음: 0.1 m 가정'
+    min_mode:
+      v: blind
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.02
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 거리 잡음 없음: σ 20 mm 가정'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 거리 잡음 없음: σ 20 mm 가정'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      status: unverified
+      ref: '120° 시야: 앞만 봄'
+- name: RoboSense Helios 16
+  verdict: no_pdf
+  pdf: null
+  weight:
+    v: 1.0
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.robosense.ai/en/rslidar/Helios
+    note: 무거움(PM 목록 too_heavy)
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Helios
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Helios
+      note: 360°
+    fov_v_min:
+      v: -0.26179939
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Helios
+      note: 세로 30°를 위아래 같게 가정
+    fov_v_max:
+      v: 0.26179939
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Helios
+      note: 세로 30°를 위아래 같게 가정
+    pattern:
+      v: rotating
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.robosense.ai/en/rslidar/Helios
+      note: 16채널 회전형
+    channels:
+      v: 16.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 16채널(모델 이름)
+    scan_lines:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: '회전형: 쓰지 않음'
+    beams:
+      v: 28800.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '계산: 채널 16 x 방위 1800 (가정: 수평 0.2°)'
+    points_per_s:
+      v: 288000.0
+      u: 1/s
+      src: spec
+      status: not_identified
+      ref: '계산: 빔 x 주기'
+      note: 28800 x 10 Hz
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 30.0
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 거리 없음: 30 m 가정'
+    range_min:
+      v: 0.1
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 최소 거리 없음: 0.1 m 가정'
+    min_mode:
+      v: blind
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.02
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 거리 잡음 없음: σ 20 mm 가정'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 거리 잡음 없음: σ 20 mm 가정'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: Hesai JT16
+  verdict: no_pdf
+  pdf: null
+  weight:
+    v: 0.2
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.hesaitech.com/product/jt16/
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/jt16/
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/jt16/
+      note: 360°
+    fov_v_min:
+      v: -0.34906585
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/jt16/
+      note: 세로 40°를 위아래 같게 가정
+    fov_v_max:
+      v: 0.34906585
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/jt16/
+      note: 세로 40°를 위아래 같게 가정
+    pattern:
+      v: rotating
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/jt16/
+      note: 16채널 회전형(모델 이름)
+    channels:
+      v: 16.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 16채널, 세로 분해능 2.67° = 40° / 15
+    scan_lines:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: '회전형: 쓰지 않음'
+    beams:
+      v: 9600.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '계산: 채널 16 x 방위 600 (계산: 360° / 수평 0.6°)'
+    points_per_s:
+      v: 96000.0
+      u: 1/s
+      src: spec
+      status: not_identified
+      ref: '계산: 빔 x 주기'
+      note: 9600 x 10 Hz
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 30.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/jt16/
+    range_min:
+      v: 0.1
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 최소 거리 없음: 0.1 m 가정'
+    min_mode:
+      v: blind
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.015
+      u: m
+      src: spec
+      status: unverified
+      ref: 'https://www.hesaitech.com/product/jt16/: "+-3 cm"'
+      note: '가정: ±3 cm를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'https://www.hesaitech.com/product/jt16/: "+-3 cm"'
+      note: '가정: ±3 cm를 2σ로 봄 → σ 15 mm, 거리와 무관'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: Hesai JT128
+  verdict: no_pdf
+  pdf: null
+  weight:
+    v: 0.265
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.hesaitech.com/?p=6020
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/?p=6020
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/?p=6020
+      note: 360°
+    fov_v_min:
+      v: -0.07853982
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/?p=6020
+      note: 189°를 수평 아래 4.5° ~ 90°의 한 바퀴로 봄(가정)
+    fov_v_max:
+      v: 1.57079633
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/?p=6020
+      note: 189°를 수평 아래 4.5° ~ 90°의 한 바퀴로 봄(가정)
+    pattern:
+      v: rotating
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/?p=6020
+      note: '128채널 초반구: 세로 189° = 수평 아래 4.5° ~ 천정을 지나 반대쪽'
+    channels:
+      v: 128.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 128채널, 세로 0.74° x 127 = 94.5°
+    scan_lines:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: '회전형: 쓰지 않음'
+    beams:
+      v: 115200.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '계산: 채널 128 x 방위 900 (계산: 360° / 수평 0.4°)'
+    points_per_s:
+      v: 1152000.0
+      u: 1/s
+      src: spec
+      status: not_identified
+      ref: '계산: 빔 x 주기'
+      note: 115200 x 10 Hz. 규격 점/초 1152000
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 40.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/?p=6020
+      note: 반사 10 % 40 m
+    range_min:
+      v: 0.1
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 최소 거리 없음: 0.1 m 가정'
+    min_mode:
+      v: blind
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.02
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 거리 잡음 없음: σ 20 mm 가정'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 거리 잡음 없음: σ 20 mm 가정'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: Hesai Pandar XT16
+  verdict: no_pdf
+  pdf: null
+  weight:
+    v: 0.8
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.hesaitech.com/product/xt32/
+    note: 무거움(PM 목록 too_heavy)
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 360°
+    fov_v_min:
+      v: -0.26179939
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 세로 30°를 위아래 같게 가정
+    fov_v_max:
+      v: 0.26179939
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 세로 30°를 위아래 같게 가정
+    pattern:
+      v: rotating
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 16채널 회전형
+    channels:
+      v: 16.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 세로 분해능 2°
+    scan_lines:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: '회전형: 쓰지 않음'
+    beams:
+      v: 32000.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '계산: 채널 16 x 방위 2000 (계산: 360° / 수평 0.18°)'
+    points_per_s:
+      v: 320000.0
+      u: 1/s
+      src: spec
+      status: not_identified
+      ref: '계산: 빔 x 주기'
+      note: 32000 x 10 Hz. 규격 점/초 320000
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 120.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 0.05~120 m (반사율 안 적힘)
+    range_min:
+      v: 0.05
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.005
+      u: m
+      src: spec
+      status: unverified
+      ref: 'https://www.hesaitech.com/product/xt32/: "0.5 cm (1 sigma)"'
+      note: 0.5 cm (1σ)를 σ로 그대로, 거리와 무관
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'https://www.hesaitech.com/product/xt32/: "0.5 cm (1 sigma)"'
+      note: 0.5 cm (1σ)를 σ로 그대로, 거리와 무관
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: Hesai Pandar XT32M
+  verdict: no_pdf
+  pdf: null
+  weight:
+    v: 0.49
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.hesaitech.com/product/xt32/
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 360°
+    fov_v_min:
+      v: -0.35168384
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 세로 40.3°를 위아래 같게 가정
+    fov_v_max:
+      v: 0.35168384
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 세로 40.3°를 위아래 같게 가정
+    pattern:
+      v: rotating
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 32채널 회전형
+    channels:
+      v: 32.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 세로 분해능 1.3°
+    scan_lines:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: '회전형: 쓰지 않음'
+    beams:
+      v: 64000.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '계산: 채널 32 x 방위 2000 (계산: 360° / 수평 0.18°)'
+    points_per_s:
+      v: 640000.0
+      u: 1/s
+      src: spec
+      status: not_identified
+      ref: '계산: 빔 x 주기'
+      note: 64000 x 10 Hz. 규격 점/초 640000
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 300.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 0.5~300 m (반사율 안 적힘)
+    range_min:
+      v: 0.5
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.hesaitech.com/product/xt32/
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.005
+      u: m
+      src: spec
+      status: unverified
+      ref: 'https://www.hesaitech.com/product/xt32/: "0.5 cm (1 sigma)"'
+      note: 0.5 cm (1σ)를 σ로 그대로, 거리와 무관
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: spec
+      status: unverified
+      ref: 'https://www.hesaitech.com/product/xt32/: "0.5 cm (1 sigma)"'
+      note: 0.5 cm (1σ)를 σ로 그대로, 거리와 무관
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+- name: Ouster OS0-32
+  verdict: partial
+  pdf: Ouster-OS0_datasheet_rev7p1_v3p2.pdf
+  weight:
+    v: 0.43
+    u: kg
+    src: spec
+    ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.4
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+      note: 360°
+    fov_v_min:
+      v: -0.79237948
+      u: rad
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+      note: -45.4°
+    fov_v_max:
+      v: 0.79237948
+      u: rad
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+      note: 45.4°
+    pattern:
+      v: rotating
+      u: '-'
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+    channels:
+      v: 32.0
+      u: '-'
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+      note: 32 / 64 / 128채널 중 32
+    scan_lines:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: '회전형: 쓰지 않음'
+    beams:
+      v: 32768.0
+      u: '-'
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+      note: '계산: 채널 32 x 방위 1024 (512 / 1024 / 2048 중 1024 (거리 표의 설정))'
+    points_per_s:
+      v: 327680.0
+      u: 1/s
+      src: spec
+      ref: '계산: 빔 x 주기'
+      note: 32768 x 10 Hz. 규격 점/초 1310720
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+      note: 10 / 20 Hz 중 10
+    range_max:
+      v: 35.0
+      u: m
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+      note: 반사 10 % 35 m · 80 % 75 m
+    range_min:
+      v: 0.5
+      u: m
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+      note: FW 3.0.x 기본 0.5 m (0.0·0.3 설정 가능)
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.1
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.007059
+      u: m
+      src: spec
+      ref: 'Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.2: "Range Precision Min: ±0.8 cm, Max: ±4 cm (beyond 1 m, 1024 @ 10 Hz,
+        1σ)"'
+      note: 띠 끝점 (1 m, 8 mm)·(35 m, 40 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0). 정밀도(1σ, 1 m 넘어) 최소 ±0.8 cm, 최대 ±4 cm를 가까운·먼 끝으로 봄
+    noise_rel:
+      v: 0.0009412
+      u: '-'
+      src: spec
+      ref: 'Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.2: "Range Precision Min: ±0.8 cm, Max: ±4 cm (beyond 1 m, 1024 @ 10 Hz,
+        1σ)"'
+      note: 띠 끝점 (1 m, 8 mm)·(35 m, 40 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0). 정밀도(1σ, 1 m 넘어) 최소 ±0.8 cm, 최대 ±4 cm를 가까운·먼 끝으로 봄
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+  imu:
+    name: Ouster OS0 내장 (IAM-20680HT)
+    ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.3
+    values:
+      rate:
+        v: 640.0
+        u: Hz
+        src: spec
+        ref: Ouster-OS0_datasheet_rev7p1_v3p2.pdf p.3
+        note: 초당 640 샘플
+    mount:
+      v:
+      - 0.0
+      - 0.0
+      - 0.0
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '칩 위치가 규격서에 없음: LiDAR 원점에 둠'
+- name: Ouster OS1-32
+  verdict: mismatch
+  pdf: Ouster-OS1_datasheet_rev7_v3p0.pdf
+  weight:
+    v: 0.42
+    u: kg
+    src: spec
+    ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.3
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+    fov:
+      v: 6.28318531
+      u: rad
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+      note: 360°
+    fov_v_min:
+      v: -0.3700098
+      u: rad
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+      note: YAML -22.5~22.5 vs PDF(공식 rev7 v3p0) +21.2~-21.2 (p.1; 22.5는 2023 사본)
+    fov_v_max:
+      v: 0.3700098
+      u: rad
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+      note: YAML -22.5~22.5 vs PDF(공식 rev7 v3p0) +21.2~-21.2 (p.1; 22.5는 2023 사본)
+    pattern:
+      v: rotating
+      u: '-'
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+    channels:
+      v: 32.0
+      u: '-'
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+      note: 32 / 64 / 128채널 중 32
+    scan_lines:
+      v: 0.0
+      u: '-'
+      src: spec
+      ref: '회전형: 쓰지 않음'
+    beams:
+      v: 32768.0
+      u: '-'
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+      note: '계산: 채널 32 x 방위 1024 (512 / 1024 / 2048 중 1024)'
+    points_per_s:
+      v: 327680.0
+      u: 1/s
+      src: spec
+      ref: '계산: 빔 x 주기'
+      note: 32768 x 10 Hz. 규격 점/초 1310720
+    rate:
+      v: 10.0
+      u: Hz
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+      note: 10 / 20 Hz 중 10
+    range_max:
+      v: 90.0
+      u: m
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+      note: 반사 10 % 90 m · 80 % 170 m
+    range_min:
+      v: 0.5
+      u: m
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+    min_mode:
+      v: blind
+      u: '-'
+      src: spec
+      ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.1
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.004719
+      u: m
+      src: spec
+      ref: 'Ouster-OS1_datasheet_rev7_v3p0.pdf p.2: "Range Precision Min: ±0.5 cm, Max: ±3 cm (1σ, beyond 1 m)"'
+      note: 띠 끝점 (1 m, 5 mm)·(90 m, 30 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0). 정밀도(1σ, 1 m 넘어) 최소 ±0.5 cm, 최대 ±3 cm를 가까운·먼 끝으로 봄
+    noise_rel:
+      v: 0.0002809
+      u: '-'
+      src: spec
+      ref: 'Ouster-OS1_datasheet_rev7_v3p0.pdf p.2: "Range Precision Min: ±0.5 cm, Max: ±3 cm (1σ, beyond 1 m)"'
+      note: 띠 끝점 (1 m, 5 mm)·(90 m, 30 mm)에 σ = c + a·r 최소제곱(c, a ≥ 0). 정밀도(1σ, 1 m 넘어) 최소 ±0.5 cm, 최대 ±3 cm를 가까운·먼 끝으로 봄
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v:
+      - - 2.35619
+        - 3.141592653589793
+      - - -3.141592653589793
+        - -2.35619
+      u: rad
+      src: assumed
+      status: not_identified
+      ref: '가정: 데크 위 360° 센서의 뒤 90°는 차체(전지·컴퓨터)에 가림 -- UST-10LX 270°가 보지 않는 쪽과 같음'
+  imu:
+    name: Ouster OS1 내장 (IAM-20680HT)
+    ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.3
+    values:
+      rate:
+        v: 100.0
+        u: Hz
+        src: spec
+        ref: Ouster-OS1_datasheet_rev7_v3p0.pdf p.3
+        note: 초당 100 샘플
+    mount:
+      v:
+      - 0.0
+      - 0.0
+      - 0.0
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '칩 위치가 규격서에 없음: LiDAR 원점에 둠'
+- name: Livox HAP
+  verdict: no_pdf
+  pdf: null
+  weight:
+    v: 1.12
+    u: kg
+    src: spec
+    status: unverified
+    ref: https://www.livoxtech.com/hap/specs
+    note: 무거움(PM 목록 too_heavy)
+  values:
+    kind:
+      v: 3d
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/hap/specs
+    fov:
+      v: 2.0943951
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/hap/specs
+      note: 120°
+    fov_v_min:
+      v: -0.21816616
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/hap/specs
+      note: 세로 25°를 위아래 같게 가정
+    fov_v_max:
+      v: 0.21816616
+      u: rad
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/hap/specs
+      note: 세로 25°를 위아래 같게 가정
+    pattern:
+      v: livox
+      u: '-'
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/hap/specs
+      note: 비반복. 경로는 근사
+    channels:
+      v: 6.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 레이저 수 가정
+    scan_lines:
+      v: 60.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 가정
+    beams:
+      v: 45200.0
+      u: '-'
+      src: spec
+      status: not_identified
+      ref: https://www.livoxtech.com/hap/specs
+      note: '계산: 점 452000/s / 주기 10 Hz'
+    points_per_s:
+      v: 452000.0
+      u: 1/s
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/hap/specs
+    rate:
+      v: 10.0
+      u: Hz
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 프레임 주기 없음: 10 Hz 가정'
+    range_max:
+      v: 150.0
+      u: m
+      src: spec
+      status: unverified
+      ref: https://www.livoxtech.com/hap/specs
+      note: 반사 10 % 150 m
+    range_min:
+      v: 0.1
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 최소 거리 없음: 0.1 m 가정'
+    min_mode:
+      v: blind
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: 최소 거리 안쪽은 점이 안 나옴(3D 센서의 사각)
+    noise:
+      v: 0.02
+      u: m
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 거리 잡음 없음: σ 20 mm 가정'
+    noise_rel:
+      v: 0.0
+      u: '-'
+      src: assumed
+      status: not_identified
+      ref: 가정
+      note: '규격에 거리 잡음 없음: σ 20 mm 가정'
+    noise_quad:
+      v: 0.0
+      u: 1/m
+      src: spec
+      ref: 'ToF: 거리² 잡음 없음'
+    occlusion:
+      v: []
+      u: rad
+      src: spec
+      status: unverified
+      ref: '120° 시야: 앞만 봄'

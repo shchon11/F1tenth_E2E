@@ -1,5 +1,7 @@
 ## 학습 중인 차 전부(M5-D, 11-29 2차): 차 크기의 모서리 둥근 실루엣(가장자리 안티에일리어싱)을 아주 옅게(한 대 불투명도
-## ALPHA_CAR) 겹쳐 그린다. 섞기는 가산이 아니라 덮어 섞기(mix): 같은 회백색 TINT를 n대 겹치면 밝기 = 바닥 + (TINT − 바닥) ×
+## ALPHA_CAR) 겹쳐 그린다. 실루엣 크기·자리 = 대표 차로 그리는 3D 모형의 바닥 외곽(car_view.model_footprint(): glb 메시 AABB,
+## 무게중심 기준 x −0.242 ~ +0.314, y ±0.170) -- 묶음 머리의 0.58 × 0.31(시뮬 충돌 상자, 가운데 = 무게중심)을 쓰면 따라가기
+## 화면에서 옆의 실루엣이 모형과 크기·자리가 어긋나 보였다(M6-S 11-29). 섞기는 가산이 아니라 덮어 섞기(mix): 같은 회백색 TINT를 n대 겹치면 밝기 = 바닥 + (TINT − 바닥) ×
 ## (1 − (1 − a)^n) -- 밀도에서 밝기로 가는 포화 곡선이 따로 화면을 거치지 않고 그대로 나오고(한 대 6 %, 10대 46 %, 20대 71 %),
 ## 아무리 겹쳐도 TINT(흰색 아님)를 넘지 않으며 색이 하나라 그리는 차례와 상관없다. 빛 번짐 후처리는 보는 화면이 끈다(train.gd).
 ## 꼬리: 차 뒤끝에서 지난 TRAIL_T초 동안 실제로 지나온 길(묶음 기록)을 따라 차보다 더 옅게, 끝으로 갈수록 0 -- 길이가 곧 속도.
@@ -23,6 +25,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabl
 uniform float phase = 1.0;
 uniform vec2 quad = vec2(0.7, 0.43);
 uniform vec2 half_car = vec2(0.29, 0.155);
+uniform vec2 center = vec2(0.0);     // 외곽 가운데의 자리(인스턴스 원점 = 무게중심 기준, x 앞, z 오른쪽) [m]
 uniform float radius = 0.07;
 uniform vec3 tint = vec3(0.86, 0.87, 0.88);
 varying float v_a;
@@ -30,6 +33,7 @@ varying vec2 v_p;
 void vertex() {
 	vec2 v = VERTEX.xz * quad;
 	v_p = v;
+	v += center;
 	float th = phase * INSTANCE_CUSTOM.z;
 	float c = cos(th);
 	float s = sin(th);
@@ -71,8 +75,7 @@ void fragment() {
 """
 
 var style := "trail"                 # trail = 실루엣 + 꼬리, cars = 실루엣만
-var car_len := 0.58
-var car_wid := 0.31
+var foot := Rect2(-0.29, -0.155, 0.58, 0.31)   # 실루엣 외곽(시뮬 차 틀: x 앞, y 왼쪽, 무게중심 원점) [m]; _ensure가 모형에서 잼
 var _mmi: MultiMeshInstance3D
 var _trail: MultiMeshInstance3D
 var _mat: ShaderMaterial
@@ -104,6 +107,7 @@ func _ready() -> void:
 func _ensure() -> void:
 	if _mmi != null:
 		return
+	foot = (load("res://scripts/race/car_view.gd") as GDScript).call("model_footprint")
 	_mat = _material(CAR_SHADER, 1)
 	_tmat = _material(TRAIL_SHADER, 0)
 	_trail = _make(_tmat)
@@ -145,9 +149,10 @@ func set_style(s: String) -> void:
 
 func _apply_style() -> void:
 	_trail.visible = style == "trail"
-	_mat.set_shader_parameter("quad", Vector2(car_len + 2.0 * PAD, car_wid + 2.0 * PAD))
-	_mat.set_shader_parameter("half_car", Vector2(car_len * 0.5, car_wid * 0.5))
-	_mat.set_shader_parameter("radius", car_wid * 0.24)
+	_mat.set_shader_parameter("quad", Vector2(foot.size.x + 2.0 * PAD, foot.size.y + 2.0 * PAD))
+	_mat.set_shader_parameter("half_car", foot.size * 0.5)
+	_mat.set_shader_parameter("center", Vector2(foot.get_center().x, -foot.get_center().y))
+	_mat.set_shader_parameter("radius", foot.size.y * 0.24)
 	_tmat.set_shader_parameter("step_s", STEP_S)
 	_tmat.set_shader_parameter("trail_t", TRAIL_T)
 	_tmat.set_shader_parameter("a0", ALPHA_TRAIL)
@@ -263,13 +268,13 @@ func _fill_cars() -> void:
 
 
 ## 꼬리 토막 k (차마다 SEGS개): 0 = 이번 구간(출발 → 다음 묶음, 셰이더가 차 뒤끝 앞은 지움), k = k구간 전 출발 → k−1구간 전 출발.
-## 끝점은 차 뒤끝(가운데에서 차 길이 절반 뒤). 덧붙임 = (k, 켬)
+## 끝점은 차 뒤끝(모형 외곽의 뒤 끝, 무게중심에서 −foot.position.x 뒤). 덧붙임 = (k, 켬)
 func _fill_trail() -> void:
 	var n := count
 	var m := n * SEGS
 	_tbuf.resize(m * 16)
-	var half := car_len * 0.5
-	var w := car_wid * 0.55
+	var half := -foot.position.x
+	var w := foot.size.y * 0.55
 	var hs := _sx.size()
 	for i in n:
 		for k in SEGS:

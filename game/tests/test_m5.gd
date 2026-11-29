@@ -138,3 +138,47 @@ func test_fleet_view_instances_and_styles() -> void:
 	f.set_style("cars")
 	check(not f._trail.visible, "실루엣만")
 	f.queue_free()
+
+
+## (M6-S) 실루엣 = 대표 차 3D 모형의 바닥 외곽: 모형 메시를 직접 재서 맞추고, 셰이더의 크기·가운데가 그 값
+func test_fleet_silhouette_matches_model() -> void:
+	var cv: Node3D = load("res://scripts/race/car_view.gd").new()
+	cv._ready()                               # 대표 차를 그리는 그 노드(모형 + 바퀴 + 차체 나눔)를 만든다
+	cv.set_state({"x": 0.0, "y": 0.0, "yaw": 0.0, "steer": 0.0})
+	# 차(CarView 원점 = 무게중심) 아래 보이는 메시 전부의 외곽: 부모에서 내려오며 변환을 곱함(트리 밖이라 global 없이)
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	var stack: Array = [[cv, Transform3D()]]
+	var meshes := 0
+	while not stack.is_empty():
+		var it: Array = stack.pop_back()
+		var n: Node = it[0]
+		var tf: Transform3D = it[1]
+		if n is Node3D and not (n as Node3D).visible:
+			continue                            # 숨은 바퀴 흐림 사본
+		if n is MeshInstance3D:
+			meshes += 1
+			var a := (n as MeshInstance3D).mesh.get_aabb()
+			for i in 8:
+				var p := tf * a.get_endpoint(i)
+				lo = lo.min(Vector2(p.x, -p.z))
+				hi = hi.max(Vector2(p.x, -p.z))
+		for c in n.get_children():
+			stack.append([c, tf * (c as Node3D).transform if c is Node3D else tf])
+	check(meshes > 10, "모형 메시를 읽음 (%d개)" % meshes)
+	var f := FleetView.new()
+	f._ensure()
+	var ft: Rect2 = f.foot
+	check(ft.position.distance_to(lo) < 0.002 and ft.end.distance_to(hi) < 0.002,
+		"실루엣 외곽 = 모형 외곽 (%s vs %s ~ %s)" % [ft, lo, hi])
+	check(absf(ft.size.x - 0.556) < 0.01 and absf(ft.size.y - 0.341) < 0.01, "길이 0.556 · 폭 0.341 m (%s)" % ft.size)
+	check(absf(ft.size.x - 0.58) > 0.02, "묶음 머리의 0.58 × 0.31(충돌 상자)이 아님")
+	var hc: Vector2 = f._mat.get_shader_parameter("half_car")
+	var cc: Vector2 = f._mat.get_shader_parameter("center")
+	check(hc.distance_to(ft.size * 0.5) < 1e-5, "셰이더 반 크기 = 외곽 절반")
+	check(absf(cc.x - ft.get_center().x) < 1e-5 and cc.x > 0.02, "외곽 가운데는 무게중심보다 앞(%.3f m)" % cc.x)
+	var q: Vector2 = f._mat.get_shader_parameter("quad")
+	check(q.x > ft.size.x and q.y > ft.size.y, "그리는 사각형은 외곽 + 여백(안티에일리어싱 자리)")
+	check(float(f._mat.get_shader_parameter("radius")) > 0.0, "모서리 둥긂 유지")
+	f.free()
+	cv.free()

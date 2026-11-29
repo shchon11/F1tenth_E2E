@@ -276,11 +276,119 @@ def scan_schedule(rate: float, control_dt: float, max_cycle: int = 4000) -> Tupl
     return ends, cycle
 
 
+# ---------------------------------------------------------------------------------------------- 3D 빔 표 (M6-S 2단계)
+# 빔 표 = 빔마다 (방위 az, 고도 el, 프레임 안 발사 시각 tf). 각도는 스캐너 좌표(방위 0 = 앞, + 왼쪽; 고도 0 = 수평, + 위).
+# tf = 프레임 끝(스캔 시각)보다 앞선 정도, 프레임 주기의 비율(마지막 빔 0) -- 2D `Lidar.time_frac`과 같은 뜻.
+def _tri(x: torch.Tensor) -> torch.Tensor:
+    """주기 1의 삼각파 0 -> 1 -> 0"""
+    f = torch.remainder(x, 1.0)
+    return 1.0 - (2.0 * f - 1.0).abs()
+
+
+def _azimuths(n_az: int, fov: float) -> Tuple[torch.Tensor, torch.Tensor]:
+    """(방위 (A,), tf (A,)): 360°면 2π/A 간격(같은 방향 두 번 없음), 칸 가운데 -π + (j + ½)·2π/A -- 거리 영상 격자
+    (`learn.scan3d.RangeGrid`, 칸 가운데가 같은 자리)와 칸마다 빔 하나로 맞음(방위 0점은 기종마다 임의라 어느 쪽이든 물리는 같음;
+    2D 360°는 -π + j·2π/A 그대로). 360° 아니면 2D처럼 양 끝 포함"""
+    j = torch.arange(n_az, dtype=torch.float64)
+    if fov >= 2 * math.pi - 1e-6:
+        return -math.pi + (2 * math.pi / n_az) * (j + 0.5), (n_az - 1 - j) / n_az
+    if n_az == 1:
+        return torch.zeros(1, dtype=torch.float64), torch.zeros(1, dtype=torch.float64)
+    return -fov / 2 + fov * j / (n_az - 1), (fov / (2 * math.pi)) * (1.0 - j / (n_az - 1))
+
+
+def channel_elevations(lp) -> List[float]:
+    """회전형의 채널 고도[rad], 아래부터: 규격서 표(`elevations`)가 있으면 그것, 없으면 fov_v_min..fov_v_max를 고르게"""
+    if tuple(getattr(lp, "elevations", ()) or ()):
+        return sorted(float(e) for e in lp.elevations)
+    c = max(1, int(lp.channels))
+    lo, hi = float(lp.fov_v_min), float(lp.fov_v_max)
+    return [0.5 * (lo + hi)] if c == 1 else [lo + (hi - lo) * i / (c - 1) for i in range(c)]
+
+
+class PathPattern:
+    """비반복(Livox)·거울(Unitree) 주사: 프레임 k마다 다른 빔 표. 레이저 L개가 한 프레임 동안 경로를 그림:
+      방위 -- 360° 센서는 한 프레임에 한 바퀴(레이저끼리 360/L° 떨어짐), 좁은 시야는 삼각파로 오감(Lissajous),
+      고도 -- sin(고도)가 삼각파로 아래 끝 <-> 위 끝을 `lines`번 가로지름(sin으로 고르게 = 넓이로 고르게 덮음).
+    **근사**(규격서에 기구가 안 나옴): Mid-360 설명서(Livox-Mid-360_UserManual_CHS_v1.2 p.5·p.22)가 주는 것은 시야
+    360° x -7~52°, 200,000점/s, 10 Hz, '0.1 s 덮임 = 32선 회전형 수준, 0.5 s 약 70 %'뿐. 레이저 수(4)·경로 모양은 가정.
+      livox  -- 프레임마다 경로의 시작 위상(방위·고도)을 k에서 정해진 의사난수로 바꿈 -> 프레임끼리 겹침이 무작위처럼 되어
+                덮임이 1 - (1 - c1)^k 꼴로 자람(기본 60번, 0.5° 칸(넓이 같게)에서 1장 25 %, 5장 67 %, 10장 93 %: 설명서 문구, Mid-40 제품
+                페이지 20/68/93 %와 같은 꼴). 실제 경로는 프레임 경계에서 끊기지 않음 -- 이 점이 근사.
+      mirror -- 경로가 시간으로 이어짐(Unitree L1/L2: 머리 한 바퀴 = 한 프레임, 거울 세로 주사 f_v): 위상 = k x lines.
+    점은 레이저마다 시간에 고르게(i = j x L + l, j = 시각 순번), tf = (M - 1 - j) / M, M = N / L."""
+
+    def __init__(self, kind: str, n: int, fov_h: float, el_lo: float, el_hi: float, lasers: int = 4,
+                 lines: float = 0.0, seed: int = 0):
+        if kind not in ("livox", "mirror"):
+            raise ValueError(f"lidar pattern {kind!r}: 'livox' | 'mirror' (or 'rotating')")
+        if not el_hi > el_lo:
+            raise ValueError("lidar pattern: fov_v_max must be above fov_v_min")
+        self.kind, self.n, self.fov_h = kind, int(n), float(fov_h)
+        self.lasers = max(1, int(lasers))
+        self.M = -(-self.n // self.lasers)                              # 레이저 하나의 점 수(마지막 줄은 잘림)
+        self.s_lo, self.s_hi = math.sin(el_lo), math.sin(el_hi)
+        self.lines = float(lines) if lines and lines > 0 else (60.0 if kind == "livox" else 16.0)
+        self.full = self.fov_h >= 2 * math.pi - 1e-6
+        self.seed = int(seed)
+
+    def _phase(self, k: int) -> Tuple[float, float]:
+        if self.kind == "mirror":
+            return 0.0, (k * self.lines * 0.5) % 1.0
+        x = (k * 0x9E3779B1 + self.seed * 0x85EBCA77 + 0x165667B1) & 0xFFFFFFFF   # k마다 정해진 의사난수(재현됨)
+        y = (x * 0xC2B2AE3D + 0x27D4EB2F) & 0xFFFFFFFF
+        return x / 2 ** 32, y / 2 ** 32
+
+    def table(self, k: int) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """프레임 k의 (az, el, tf), 각 (N,) float32 CPU"""
+        pa, pe = self._phase(int(k))
+        L, M = self.lasers, self.M
+        j = torch.arange(M, dtype=torch.float64)[:, None]
+        l = torch.arange(L, dtype=torch.float64)[None, :]
+        t = j / M                                                         # 프레임 안 시각 0..1
+        if self.full:
+            az = torch.remainder(2 * math.pi * (t + pa) + 2 * math.pi * l / L + math.pi, 2 * math.pi) - math.pi
+        else:                                       # 좁은 시야: 방위도 삼각파(세로와 어긋난 빈도 = 황금비)
+            az = -self.fov_h / 2 + self.fov_h * _tri(0.5 * self.lines * 0.6180339887 * t + l / L * 0.5 + pa)
+        u = _tri(0.5 * self.lines * t + l / L * 0.5 + pe)
+        el = torch.asin(self.s_lo + u * (self.s_hi - self.s_lo))
+        tf = ((M - 1 - j) / M).expand(M, L)
+        f = lambda x: x.reshape(-1)[: self.n].float()
+        return f(az), f(el), f(tf)
+
+
+class BeamTable3D:
+    """3D 빔 표: 회전형은 고정 표 az, el, tf (N,); 비반복·거울은 `pattern`(프레임마다 `PathPattern.table`)"""
+
+    def __init__(self, az, el, tf, pattern: Optional[PathPattern] = None):
+        self.az, self.el, self.tf, self.pattern = az, el, tf, pattern
+        self.n = int(az.numel())
+
+
+def beam_table_3d(lp) -> BeamTable3D:
+    """`LidarParams`(kind "3d") -> 빔 표. rotating: 빔 i = 방위 칸 j x 채널 수 + 채널 c(같은 방위의 채널이 이웃, 시각 = 방위 순),
+    n_beams = 채널 x 방위 칸(나누어떨어져야 함). livox·mirror: n_beams = 한 프레임 점 수(points/s / rate)."""
+    n = int(lp.n_beams)
+    pat = str(getattr(lp, "pattern", "rotating") or "rotating")
+    if pat == "rotating":
+        el = channel_elevations(lp)
+        C = len(el)
+        if n % C:
+            raise ValueError(f"3D lidar: n_beams {n} is not channels {C} x azimuth steps")
+        az1, tf1 = _azimuths(n // C, float(lp.fov))
+        e = torch.tensor(el, dtype=torch.float64)
+        return BeamTable3D(az1.repeat_interleave(C).float(), e.repeat(n // C).float(), tf1.repeat_interleave(C).float())
+    p = PathPattern(pat, n, float(lp.fov), float(lp.fov_v_min), float(lp.fov_v_max), int(lp.channels),
+                    float(getattr(lp, "scan_lines", 0.0) or 0.0))
+    az, el, tf = p.table(0)
+    return BeamTable3D(az, el, tf, p)
+
+
 class Lidar:
     def __init__(self, track: TrackTensors, n_beams: int, fov: float, device, max_iters: int = 64, post_mode: str = "default",
-                 compile: bool = True, occlusion=()):
+                 compile: bool = True, occlusion=(), table3d: Optional[BeamTable3D] = None):
         self.track = track
-        self.n = n_beams
+        self.n = n_beams if table3d is None else table3d.n
         self.fov = fov
         self.device = torch.device(device)
         self.max_iters = max_iters
@@ -300,16 +408,33 @@ class Lidar:
             self.angles = torch.linspace(-fov / 2, fov / 2, n_beams, device=self.device)   # (N,)
             # beam i is emitted at fraction time_frac[i] of the scan period before the scan timestamp
             self.time_frac = (fov / (2 * math.pi)) * (1.0 - torch.arange(n_beams, device=self.device) / (n_beams - 1))
+        # (M6-S 2단계) 3D 빔 표: 빔마다 고도(`elevations`)와 방위·발사 시각. None(2D) = 위의 부채꼴 그대로, rays()는 지금 코드.
+        # 비반복 무늬(`pattern`)는 프레임마다 다른 표: `advance_frame`이 같은 버퍼에 제자리로 써 넣음(컴파일된 rays가 그대로 읽음)
+        self.elevations: Optional[torch.Tensor] = None
+        self.pattern: Optional[PathPattern] = None
+        self.per_frame = False
+        self.frame_k = 0
+        if table3d is not None:
+            self.angles = table3d.az.to(self.device, torch.float32).clone()
+            self.elevations = table3d.el.to(self.device, torch.float32).clone()
+            self.time_frac = table3d.tf.to(self.device, torch.float32).clone()
+            self.pattern = table3d.pattern
+            self.per_frame = self.pattern is not None
         # (M6-S) triangulation range error (`LidarParams.noise_std_quad`); the simulator sets it when that is not 0
         self.noise_quad = False
+        # (M6-S 2단계) 최소 거리 안쪽은 돌아오지 않음(`LidarParams.min_mode` "blind", 3D 센서의 사각). 꺼짐 = 지금처럼 붙임
+        self.blind = False
+        # (M6-S 2단계, 앱 표시용) 켜면 프레임마다 점 구름(세계 좌표, `last_points` (B, N, 3), `last_valid` (B, N))을 남김.
+        # `frame_count` = 추적한 프레임 수(유지된 프레임은 안 셈): 앱이 새 프레임인지 앎
+        self.keep_points = False
+        self.last_points: Optional[torch.Tensor] = None
+        self.last_valid: Optional[torch.Tensor] = None
+        self.frame_count = 0
         # (M6-S) beams the car's own body blocks (`LidarParams.occlusion`): never return
         self.occl = None
+        self._occlusion = tuple(occlusion or ())
         if occlusion:
-            a_ = torch.remainder(self.angles + math.pi, 2 * math.pi) - math.pi
-            m = torch.zeros(n_beams, dtype=torch.bool, device=self.device)
-            for lo, hi in occlusion:
-                m |= (a_ >= float(lo)) & (a_ <= float(hi))
-            self.occl = m
+            self.occl = self._occl_mask()
         self._rays = self.rays
         # `ray_prisms_hits` walks its prop slots in a Python loop of ~20 elementwise ops over
         # `(B, N, k_pad)`, and eagerly that is a kernel launch and a full round trip to memory for
@@ -342,6 +467,42 @@ class Lidar:
     @property
     def angle_increment(self) -> float:
         return 2 * math.pi / self.n if self.full else self.fov / (self.n - 1)
+
+    def _occl_mask(self) -> torch.Tensor:
+        a_ = torch.remainder(self.angles + math.pi, 2 * math.pi) - math.pi
+        m = torch.zeros(self.n, dtype=torch.bool, device=self.device)
+        for lo, hi in self._occlusion:
+            m |= (a_ >= float(lo)) & (a_ <= float(hi))
+        return m
+
+    # ------------------------------------------------------------------ 3D 빔 표 (M6-S 2단계)
+    def frame_table(self):
+        """`learn.scan3d.sensor_beam_table`이 읽는 곳: 지금 스캔(마지막으로 추적한 프레임)의 빔 표 (az, el) [rad, 스캐너 좌표],
+        각 (N,) -- 회전형은 고정, 비반복형은 이 프레임의 표(모든 차가 같은 프레임 번호). 2D 스캐너는 None.
+        버퍼를 그대로 돌려줌(다음 프레임에서 제자리로 바뀜): 쓰는 쪽이 이 스텝 안에서 씀."""
+        if self.elevations is None:
+            return None
+        return self.angles, self.elevations
+
+    def advance_frame(self) -> None:
+        """비반복 무늬의 다음 프레임 표를 버퍼에 써 넣음(시뮬이 새 프레임을 추적하기 직전에 부름). 고정 표면 아무것도 안 함"""
+        if not self.per_frame:
+            return
+        self.frame_k += 1
+        az, el, tf = self.pattern.table(self.frame_k)
+        self.angles.copy_(az.to(self.device)); self.elevations.copy_(el.to(self.device)); self.time_frac.copy_(tf.to(self.device))
+        if self.occl is not None:
+            self.occl.copy_(self._occl_mask())
+
+    def frame_state(self) -> int:
+        return self.frame_k
+
+    def set_frame_state(self, k: int) -> None:
+        """`Simulator.warmup`이 되돌림: 프레임 번호 k의 표로"""
+        if not self.per_frame or int(k) == self.frame_k:
+            return
+        self.frame_k = int(k) - 1
+        self.advance_frame()
 
     # ------------------------------------------------------------------ ray casting
     def trace(self, origin: torch.Tensor, direction_h: torch.Tensor, k: torch.Tensor, range_max: torch.Tensor,
@@ -397,12 +558,18 @@ class Lidar:
         desc = k < -1e-6
         s_ground = torch.where(desc & (oz > 0), -oz / torch.where(desc, k, -torch.ones_like(k)), torch.full_like(k, 1e9))
         s = torch.zeros_like(k); done = torch.zeros_like(k, dtype=torch.bool); typ = torch.zeros_like(k, dtype=torch.int32)
+        # (M6-S 2단계) 높은 벽의 높이(트랙마다). 모든 트랙이 무한이면(기본) 이 분기는 없고 아래는 지금 코드 그대로
+        wall = bool(getattr(tr, "has_wall_h", False))
+        wall_h = tr.t_wall_h[tidN] if wall else None
         for it in range(self.max_iters):
             p = torch.stack([ox + dx * s, oy + dy * s], -1)
             z = oz + k * s
             d_duct, inside = tr.sample_edt(p, tidN, tr.edt_duct, with_inside=True)
             d_tall = tr.sample_edt(p, tidN, tr.edt_tall)
             d_duct = torch.where(inside, d_duct, torch.full_like(k, 1e9))
+            if wall:
+                above_w = z > wall_h
+                d_tall = torch.where(above_w, torch.full_like(d_tall, 1e9), d_tall)
             above = z > duct_h
             d_eff = torch.where(above, d_tall, torch.minimum(d_duct, d_tall))
             hit = (d_eff <= half) & ~done
@@ -410,6 +577,10 @@ class Lidar:
             step = (d_eff - half).clamp_min(minstep)
             s_desc = torch.where(desc, (z - duct_h) / torch.where(desc, -k, torch.ones_like(k)), torch.full_like(k, 1e9))
             step = torch.where(above, torch.minimum(step, s_desc.clamp_min(minstep)), step)
+            if wall:     # 벽 위: 내려오면 벽 높이까지 한 번에, 아니면 끝까지(바닥 1e9와 헷갈리지 않게 s_max로)
+                s_desc_w = torch.where(desc, (z - wall_h) / torch.where(desc, -k, torch.ones_like(k)), torch.full_like(k, 1e9))
+                step = torch.where(above_w, torch.where(desc, torch.minimum(step, s_desc_w.clamp_min(minstep)),
+                                                        (s_max - s).clamp_min(minstep)), step)
             s_next = s + step
             ground = ~done & ~hit & (s_next >= s_ground)
             far = ~done & ~hit & ~ground & (s_next >= s_max)
@@ -442,10 +613,20 @@ class Lidar:
         a = self.angles[None] + P["mount_yaw"][:, None]
         ca, sa = torch.cos(a), torch.sin(a)
         cph, sph, cth, sth = torch.cos(phi), torch.sin(phi), torch.cos(th), torch.sin(th)
-        # body-frame beam after Rx(roll) then Ry(pitch); ROS: +pitch = nose down, +roll = right side down
-        bx = ca * cth + sa * sph * sth
-        by = sa * cph
-        bz = -ca * sth + sa * sph * cth
+        if self.elevations is None:
+            # body-frame beam after Rx(roll) then Ry(pitch); ROS: +pitch = nose down, +roll = right side down
+            bx = ca * cth + sa * sph * sth
+            by = sa * cph
+            bz = -ca * sth + sa * sph * cth
+        else:
+            # (M6-S 2단계) 3D: 몸체 빔 (cos e cos a, cos e sin a, sin e) -> Rx(롤) -> Ry(피치). e = 0이면 위 세 줄과 같은 식
+            ce, se = torch.cos(self.elevations)[None], torch.sin(self.elevations)[None]
+            x0, y0 = ce * ca, ce * sa
+            y1 = y0 * cph - se * sph
+            z1 = y0 * sph + se * cph
+            bx = x0 * cth + z1 * sth
+            by = y1
+            bz = -x0 * sth + z1 * cth
         cy, sy = torch.cos(yaw), torch.sin(yaw)
         wx = bx * cy - by * sy; wy = bx * sy + by * cy
         hn = torch.sqrt(wx * wx + wy * wy).clamp_min(1e-6)
@@ -492,6 +673,18 @@ class Lidar:
         return self._finish(origin, dh, k, P, noisy, tid, False, cars, eid, pb)
 
     def _finish(self, origin, dh, k, P, noisy, tid, compiled, cars, eid, pose):
+        out = self._finish_scan(origin, dh, k, P, noisy, tid, compiled, cars, eid, pose)
+        self.frame_count += 1
+        if self.keep_points:                      # (M6-S 2단계) 앱 표시: 센서가 낸 거리로 세계 좌표 점(반환 없음은 빠짐)
+            r = out[0].detach()
+            rm = P["range_max"][:, None].to(r.dtype)
+            s = r / torch.sqrt(1.0 + k * k)
+            self.last_points = torch.stack([origin[..., 0] + dh[..., 0] * s, origin[..., 1] + dh[..., 1] * s,
+                                            origin[..., 2] + k * s], -1).detach()
+            self.last_valid = torch.isfinite(r) & (r > 0) & (r < rm - 1e-4) & (out[2] != HIT_NONE)
+        return out
+
+    def _finish_scan(self, origin, dh, k, P, noisy, tid, compiled, cars, eid, pose):
         B = pose.shape[0]
         rmax = P["range_max"]
         r_true, typ = self.trace(origin, dh, k, rmax, tid, P.get("duct_scale"), eid)
@@ -550,6 +743,8 @@ class Lidar:
             no_return = no_return | ((typ == HIT_GROUND) & (u2 < p_floor)) | ((typ == HIT_DUCT) & (u2 < p_duct))
         if car_poro is not None:
             no_return = no_return | ((typ == HIT_CAR) & (torch.rand_like(r) < car_poro))
+        if self.blind:                            # (M6-S 2단계) 3D 센서의 사각: 참 거리가 최소 거리 안이면 안 나옴
+            no_return = no_return | (r_true < P["range_min"][:, None])
         r = r.clamp_min(P["range_min"][:, None])
         r = torch.where(no_return, P["dropout_value"][:, None].expand_as(r), r)
         return r, r_true, typ

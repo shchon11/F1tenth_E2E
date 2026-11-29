@@ -1,4 +1,4 @@
-## 주행 장면(3D): 코스·상자·궤적·차·LiDAR 점·카메라. 데이터를 받는 입구는 build/begin/apply 셋뿐.
+## 주행 장면(3D): 코스·상자·궤적·차·LiDAR 점(2D 스캔 + 3D 점 구름)·카메라. 데이터를 받는 입구는 build/begin/apply 셋뿐.
 extends Node3D
 
 @onready var track_view: Node3D = $Track
@@ -15,6 +15,7 @@ var garage: Node3D                 # 차고 장면(바닥 + LiDAR 시야), 차�
 var in_garage := false
 var hose_view: Node3D              # 편집 중인 호스(M4)
 var hose_editing := false
+var cloud_view: CloudView          # 3D LiDAR 점 구름(M6-S): 프레임에 pts3가 있을 때만, LiDAR 층과 함께 켜짐
 
 
 func _ready() -> void:
@@ -30,6 +31,8 @@ func _ready() -> void:
 	garage.set_script(load("res://scripts/race/garage_view.gd"))
 	garage.visible = false
 	add_child(garage)
+	cloud_view = CloudView.new()
+	add_child(cloud_view)
 
 
 ## 차고(round3 §5 메인 → 차고: 코스와 호스가 사라지고 차만 남음): 코스·상자·홀·궤적·LiDAR 점을 숨기고 차를 원점에 세운다.
@@ -37,6 +40,7 @@ func enter_garage() -> void:
 	in_garage = true
 	for n in [track_view, boxes_view, plan_view, lidar_view, $Hall]:
 		(n as Node3D).visible = false
+	cloud_view.clear()
 	garage.visible = true
 	car_view.set_state({"x": 0.0, "y": 0.0, "yaw": 0.0, "steer": 0.0})
 	$WorldEnvironment.environment.fog_enabled = false
@@ -194,7 +198,8 @@ func build_preview(pv: Dictionary) -> void:
 		set_start_line(st)
 		car_view.set_state({"x": float(st.get("spawn_x", st.x)), "y": float(st.get("spawn_y", st.y)),
 			"yaw": float(st.get("spawn_yaw", st.yaw)), "steer": 0.0})
-	lidar_view._mesh.clear_surfaces()
+	lidar_view.clear()
+	cloud_view.clear()
 	plan_view.set_plan(null)
 	if cam.mode in ["show", "overview", "low"]:
 		set_camera(cam.mode)
@@ -208,6 +213,7 @@ func apply_state(st: Dictionary) -> void:
 	var scans: Array = st.get("scans", [])
 	if scans.size() > 0 and lidar_view.visible:
 		lidar_view.set_scan(scans[0])
+	cloud_view.apply_frame(st)
 	if plan_view.visible:
 		plan_view.set_plan(st.get("plan"))
 	if st.has("boxes"):
@@ -233,6 +239,7 @@ func set_camera(mode: String, instant: bool = false) -> void:
 	track_view.set_grid((0.35 if mode == "bev" else 0.6) if plan else 0.0)      # BEV: 옅은 1 m 격자(여유를 눈으로 잼)
 	if lidar_view.material_override:
 		lidar_view.material_override.point_size = 4.0 if mode == "bev" else (3.0 if mode != "top" else 2.0)
+	cloud_view.set_point_size(3.0 if mode == "bev" else 2.0)
 
 
 ## 코스 크기에 맞춘 안개·그림자·가시 거리(11-29 PM: 26 m 넘는 코스(IROS 2026 43.9 × 23.5 m)가 코스 고르기·레이스 준비에서
@@ -268,6 +275,7 @@ func set_layer(name: String, on: bool) -> void:
 	match name:
 		"lidar":
 			lidar_view.visible = on
+			cloud_view.set_enabled(on)
 		"plan":
 			plan_view.visible = on
 			if not on:
