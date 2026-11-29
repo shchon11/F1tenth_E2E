@@ -1,0 +1,157 @@
+{
+ "captures": [
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m5-2026-11-29/flow_a/01_a1_setup_response.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m5-2026-11-29/flow_a/02_a2_live.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m5-2026-11-29/flow_a/03_a3_result.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m5-2026-11-29/flow_a/04_a4_records.png",
+  "/home/shchon11/F1tenth_E2E/docs/pm/sim-m5-2026-11-29/flow_a/05_a5_replay.png"
+ ],
+ "app_exit": 0,
+ "server_cpu_pct": 65.4,
+ "app_cpu_pct": 15.9,
+ "server_peak_rss_mb": 2688,
+ "app_peak_rss_mb": 819,
+ "rt_running": [
+  0.919,
+  0.918,
+  0.916,
+  0.893,
+  0.917,
+  0.899,
+  0.892,
+  0.913
+ ],
+ "session": {
+  "id": "20261129-140957-scan31b-u475",
+  "build_s": 7.26,
+  "facts": {
+   "track": "real:korea26_scan+duct",
+   "resolution_m": 0.0125,
+   "walls": "smooth",
+   "device": "cuda",
+   "cuda_graphs": true,
+   "build_s": 6.94,
+   "mode": "plan",
+   "kind": "plan",
+   "ego": "policy",
+   "policy_idle": false,
+   "exec": "response",
+   "response": "조향 순수지연 [0.02, 0.04] s + PWM 20 ms 표본-유지 + 서보 [0.02, 0.04] s(속도 [3.2, 3.2] rad/s) + 요 [0.015, 0.015] s; 속도 순수지연 [0.015, 0.025] s, 기울기 [2.5, 3.5]/[3.5, 5.0] m/s^2, 루프 [0.06, 0.1] s x2; 관측 수신 [0.0, 0.0116] + 추론 [0.003, 0.017] + 0.002 s; 속도 명령은 계획에서 0.141 s 앞을 읽음",
+   "response_source": "/home/shchon11/F1tenth_E2E/f1sim/f1sim/learn/configs/exec_response_la.json",
+   "steer_table": "neutral",
+   "plan_limits": "trained",
+   "info": "planner(재설계 v2): pick_scan31b_u475/state_latest.pt · update 475 · LiDAR 3장 + IMU 원시값 + 직전 명령·plan, 속도는 스스로 짐작 -> 점 10개 x 0.1 s(차 한계 안) -> plan대로 정확히(학습 조건, 제어기 없음), 10 Hz",
+   "log": [],
+   "car_check": {
+    "checked": 41,
+    "same": 41,
+    "differs": []
+   },
+   "obs_delay": {
+    "car_ms": {
+     "inference": [
+      3.0,
+      17.0
+     ],
+     "scan_rx": [
+      0.0,
+      11.6
+     ]
+    },
+    "installed": null
+   }
+  },
+  "physics_check": {
+   "profile": "params.py 기본값",
+   "checked": 0,
+   "same": 0,
+   "differs": [],
+   "not_in_P": [],
+   "values": {
+    "mu": 1.0,
+    "B_f": 2.8158750534057617,
+    "B_r": 5.452748775482178,
+    "h": 0.0,
+    "cmd_delay": 0.032999999821186066,
+    "servo_tau": 0.02981800027191639
+   }
+  }
+ },
+ "result": {
+  "id": "20261129-140957-scan31b-u475",
+  "score": {
+   "best_clean_streak": 4,
+   "best_lap": 7.909033055638918
+  },
+  "n_laps": 4,
+  "contacts": 0,
+  "files": {
+   "json": "/data/tenth/results/20261129-140957-scan31b-u475.json",
+   "steps": "/data/tenth/results/20261129-140957-scan31b-u475.steps.npz",
+   "replay": "/data/tenth/replays/20261129-140957-scan31b-u475.tenthrec"
+  },
+  "measured": {
+   "rt_mean": 0.94,
+   "step_ms_median": 22.2,
+   "step_ms_mean": 26.6,
+   "device": "cuda",
+   "speed_setting": 1.0
+  }
+ },
+ "verify": {
+  "server": {
+   "best_clean_streak": 4,
+   "best_lap": 7.909033055638918,
+   "n_laps": 4,
+   "contacts": 0,
+   "lap_times": [
+    8.333773040096043,
+    8.126533339503654,
+    8.185132562649315,
+    7.909033055638918
+   ],
+   "contacts_per_lap": [
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  "independent": {
+   "n_laps": 4,
+   "lap_times": [
+    8.324413714718697,
+    8.125000000000002,
+    8.191733191514611,
+    7.908266808485386
+   ],
+   "best_lap": 7.908266808485386,
+   "best_clean_streak": 4,
+   "contacts_per_lap": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "hard_per_lap": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "contacts_total": 0.0,
+   "hard_total": 0.0,
+   "first_crossing_t": 1.0
+  },
+  "lap_time_max_abs_diff_s": 0.009359325377346295,
+  "lap1_abs_diff_s": 0.009359325377346295,
+  "later_laps_max_abs_diff_s": 0.006600628865296443,
+  "same_streak": true,
+  "same_streak_common_laps": true,
+  "same_contacts_per_lap": true,
+  "same_n_laps": true,
+  "n_laps_ok": true,
+  "best_lap_diff_s": 0.0007662471535319071,
+  "agree": true
+ }
+}

@@ -9,7 +9,10 @@
    상자마다 놓이는 시각·치우는 시각에 그 슬롯만 살리거나 비운다(빔·접촉·관측이 모두 그 텐서를 읽는다).
 4'. 메모리(M2, 11-29 측정): 실행기는 옛 콘솔에 보낼 3D 메시(`build_geometry`)를 만든다. ICCAS 2025에서 이 단계가 순간
    2.2 GB를 더 써서(최고 4.4 GB) 3 GB 상한에 걸렸다. 새 서버는 그 메시를 쓰지 않으므로 이 인스턴스에서만 빈 것으로 바꾼다.
-4. 실행 방식: 실차 방식 = MAP 추종기(`plan_follower=map`), 이상 실행 = 계획대로 정확히(`plan_follower=ideal`).
+4. 실행 방식: 실차 방식 = MAP 추종기(`plan_follower=map`), 이상 실행 = 계획대로 정확히(`plan_follower=ideal`),
+   차의 응답(M5) = 이상 실행 + 학습 환경과 같은 차의 응답(`exec_response`: 조향·속도 지연과 응답, 속도 앞섬, 관측 지연).
+   실행기는 이상 실행에서 `env.enable_ideal()`을 부르므로 세션을 만드는 동안만 그 함수를 감싸 응답 설정을 넘긴다. 설정은
+   드라이버가 차의 응답으로 학습했으면 그 저장 파일에 든 설정, 아니면 학습 환경의 설정 파일(`RESPONSE_CONFIG`).
 
 벽은 매끄러운 판이다: 실행기가 지도 이름에 `+smooth`를 붙인다(`maps.smooth_name`, 11-17). 이 모듈은 그 사실을
 세션 정보(`facts.walls`)로 확인해 적는다.
@@ -22,6 +25,31 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
+
+#: 실행 조건 '차의 응답'의 설정(학습 환경과 같은 파일; 코어 `exec_response`가 읽음)
+RESPONSE_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "learn", "configs",
+                               "exec_response_la.json")
+#: 판마다 뽑는 응답 값의 난수 씨앗(같은 세션을 다시 달리면 같은 값)
+RESPONSE_SEED = 0
+EXECS = ("real", "ideal", "response")
+
+
+def response_config(ckpt: str) -> dict:
+    """차의 응답 설정 dict: 저장 파일이 차의 응답으로 학습했으면 그 설정(학습과 같은 값), 아니면 `RESPONSE_CONFIG`.
+    {"config": dict, "source": "checkpoint" | 파일 경로}"""
+    from ..exec_response import load_config
+    try:
+        import torch
+        ck = torch.load(os.path.expanduser(ckpt), map_location="cpu", weights_only=False)
+        from ..learn.plan_policy import exec_condition
+        ec = exec_condition(ck if isinstance(ck, dict) else {})
+        del ck
+        if ec.get("exec") == "response" and isinstance(ec.get("config"), dict):
+            return {"config": load_config(ec["config"]), "source": "checkpoint"}
+    except Exception:
+        pass
+    return {"config": load_config(RESPONSE_CONFIG), "source": RESPONSE_CONFIG}
+
 
 CONTACT_COLS = ("kind", "x", "y", "severity", "held_s", "held_kind", "held_x", "held_y", "held_severity",
                 "onsets_wall", "onsets_prop", "onsets_car", "hard_wall", "hard_prop", "hard_car")
@@ -100,6 +128,8 @@ class Engine:
         from ..viewer import sim_worker as W
         from ..viewer.console import protocol as CP
         self.torch = torch
+        if exec_mode not in EXECS:
+            raise ValueError(f"실행 방식 {exec_mode!r}")
         self.exec_mode = exec_mode
         self.boxes = list(boxes or [])
         self.initial_alive = list(initial_alive) if initial_alive is not None else [True] * len(self.boxes)
@@ -122,7 +152,7 @@ class Engine:
         ego = dict(ego or {})
         cfg = CP.SessionConfig(
             run=ckpt, map_name=track, device=device, randomize=False, collision_mode="soft",
-            plan_follower=("ideal" if exec_mode == "ideal" else "map"), mu_mode="random",
+            plan_follower=("ideal" if exec_mode in ("ideal", "response") else "map"), mu_mode="random",
             procedural=bool(self.boxes), prop_layout=([] if self.boxes else None), episode_s=7200.0,
             ego_kind=ego.get("kind", "policy"), ego_options=dict(ego.get("options") or {}),
             ego_tuned=bool(ego.get("tuned", False)), max_render_cars=1)
@@ -155,6 +185,20 @@ class Engine:
         self.plan_limits = str(plan_limits or "car")
         if self.plan_limits == "trained":
             _PS.Limits.from_nominal = staticmethod(_trained_limits(orig_lim.__func__))
+        # 차의 응답(M5): 실행기가 부르는 `enable_ideal()`에 응답 설정을 넘김(그래프 캡처 전, 세션을 만드는 동안만)
+        from .. import gym_env as _G
+        orig_ei = _G.F1VecEnv.__dict__["enable_ideal"]
+        self.response = None
+        if exec_mode == "response":
+            self.response = response_config(ckpt)
+            rc = self.response["config"]
+
+            def _enable_ideal(env_self, lag=False, turn=None, learner=True, resp=None, resp_nominal=False, resp_seed=None):
+                if resp is None and not lag:
+                    resp, resp_seed = rc, (RESPONSE_SEED if resp_seed is None else resp_seed)
+                return orig_ei(env_self, lag=lag, turn=turn, learner=learner, resp=resp, resp_nominal=resp_nominal,
+                               resp_seed=resp_seed)
+            _G.F1VecEnv.enable_ideal = _enable_ideal
         t0 = time.perf_counter()
         try:
             self.worker._build_hold(True)        # 이 프로세스에 다른 세션이 없음 -> CUDA 그래프 캡처 허용
@@ -164,10 +208,13 @@ class Engine:
             _watch.viewer_config = orig
             _M.nominal_lut = orig_lut
             _PS.Limits.from_nominal = orig_lim
+            _G.F1VecEnv.enable_ideal = orig_ei
         self.build_s = time.perf_counter() - t0
         s = self.session
         self.env = env = s["env"]
         self.sim = sim = env.sim
+        if exec_mode == "response" and getattr(sim, "ideal_resp", None) is None:
+            raise RuntimeError("차의 응답을 붙이지 못했습니다(궤적을 내는 드라이버만 됩니다)")
         self.device = str(s["device"])
         self.fastpath = s.get("fastpath") is not None
         # 바퀴 표시(앱): 뒤축 둘레 속도 = omega_r x r_w, 앞바퀴는 굴러가는 속도(앞 차축 속도의 바퀴 방향 성분)
@@ -251,6 +298,8 @@ class Engine:
                 "device": self.device, "cuda_graphs": self.fastpath, "build_s": round(self.build_s, 2),
                 "mode": s.get("mode"), "kind": s.get("state_kind"), "ego": s.get("ego_kind"),
                 "policy_idle": bool(s.get("policy_idle")), "exec": self.exec_mode,
+                "response": (self.sim.ideal_resp.describe() if self.response is not None else None),
+                "response_source": (self.response["source"] if self.response is not None else None),
                 "steer_table": "neutral" if self.lut_neutral else "car", "plan_limits": self.plan_limits,
                 "info": s.get("info_line", ""), "log": list(self.ctl.log)[-12:]}
 

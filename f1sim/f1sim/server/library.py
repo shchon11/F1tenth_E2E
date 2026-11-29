@@ -260,12 +260,15 @@ class Library:
                 "detail": {"profile": p.get("profile"), "file": p["_file"], "ref": p.get("ref", ""),
                            "unapplied": s.get("unapplied", [])},
             })
+        # 순서(M5): 이상 실행 / 차의 응답 / 실차 방식 -- 레이스 준비의 '실행' 줄이 이 순서로 넘긴다
         execs = [
-            {"id": "real", "name": "실차 방식", "long": "실차 방식", "default": True,
-             "summary": "드라이버가 낸 궤적을 실차와 같은 추종기(지도 기반 추종, MAP)가 따라가고, 차는 타이어·지연·서보가 있는 동역학으로 움직입니다."},
             {"id": "ideal", "name": "이상 실행", "long": "이상 실행", "default": False,
              "reference_only": True,
              "summary": "궤적을 계획대로 정확히 달립니다. 훈련 조건이며 실차에서는 일어나지 않으므로 참고용입니다."},
+            {"id": "response", "name": "차의 응답", "long": "차의 응답", "default": False,
+             "summary": "궤적의 명령이 학습 환경과 같은 차의 응답(조향·속도 지연과 응답, 속도 앞섬 0.141 s, 관측 지연)을 거쳐 실행됩니다."},
+            {"id": "real", "name": "실차 방식", "long": "실차 방식", "default": True,
+             "summary": "드라이버가 낸 궤적을 실차와 같은 추종기(지도 기반 추종, MAP)가 따라가고, 차는 타이어·지연·서보가 있는 동역학으로 움직입니다."},
         ]
         # 차(M3): 차고의 차 자료 + 드라이버마다 호환(ok | warn | no). 기본 차 파일이 없으면 프로필에서 만든다
         from . import cars as CARS

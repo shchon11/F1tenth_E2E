@@ -1,7 +1,7 @@
 """예선 세션(M1): 엔진(감싼 실행기) + 규칙 채점 + 세션 시계(남은 시간, 상자 치우는 시각) + 기록 + 결과.
 
 세션 구성(spec, 앱이 `session.start`로 보냄)
-  course   코스 id                 driver  드라이버 id           exec  real | ideal
+  course   코스 id                 driver  드라이버 id           exec  real | ideal | response
   physics  물리 프로필 id          rules   규칙 id               duration_s, remove_at_s
   boxes    {source: layout, id}(사람이 놓은 배치) | {source: random, seed, count}("무작위 #seed") | {source: none}
            M1의 {source: saved, index}는 무작위 #(index + 1)로 읽는다(시험 세트 은행의 배치 = 무작위로 뽑아 통과 판정된 것)
@@ -86,8 +86,8 @@ def resolve_spec(lib: Library, spec: dict) -> dict:
     if rules.get("format") != "qualifier":
         raise SpecError(f"'{rules['name']}'는 {rules.get('available_from', '다음 단계')}에서 달릴 수 있습니다. 지금은 예선 형식만 됩니다.")
     exec_mode = spec.get("exec", "real")
-    if exec_mode not in ("real", "ideal"):
-        raise SpecError(f"실행 방식 {exec_mode!r}를 모릅니다(real 또는 ideal)")
+    if exec_mode not in ("real", "ideal", "response"):
+        raise SpecError(f"실행 방식 {exec_mode!r}를 모릅니다(real, ideal, response)")
     dur = float(spec.get("duration_s") or rules["duration_s"]["v"])
     bx = dict(rules.get("boxes") or {})
     b = dict(spec.get("boxes") or {})
@@ -484,7 +484,7 @@ class QualiSession:
     # ------------------------------------------------------------------ 앱에 보낼 것
     def labels(self) -> dict:
         r = self.r
-        execs = {"real": "실차 방식", "ideal": "이상 실행"}
+        execs = {"real": "실차 방식", "ideal": "이상 실행", "response": "차의 응답"}
         drv = r["driver"]
         exec_label = execs[r["exec"]] if drv["kind"] == "learned" else "직접 명령"
         return {"course": r["course"]["name"], "driver": drv["name"], "driver_kind": drv["kind"],

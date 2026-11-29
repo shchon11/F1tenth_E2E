@@ -185,3 +185,34 @@ def test_cpu_session_baseline_and_independent_rescore(tmp_path, monkeypatch):
     cmp_ = V.compare(paths["json"])
     assert cmp_["agree"], cmp_
     q.close()
+
+
+# ------------------------------------------------------------------ 실행 조건 '차의 응답'(M5)
+def test_cpu_session_car_response(tmp_path, monkeypatch):
+    """레이스의 '차의 응답' = 학습 환경과 같은 실행(이상 실행 + `exec_response`): 세션에 응답 모형이 붙고(속도 앞섬 0.141 s,
+    관측 지연), 계획마다 관측 지연 시간표가 돌고, 차가 달린다. 결과·기록의 실행 이름표도 '차의 응답'."""
+    if not os.path.isfile(os.path.expanduser("~/f1sim_runs/pick_scan31b_u475/state_latest.pt")):
+        pytest.skip("드라이버 저장 파일이 없음")
+    from f1sim.server import quali as Q
+    from f1sim.server import engine as E
+    monkeypatch.setattr(Q, "RESULTS", str(tmp_path))
+    q = Q.QualiSession(LIB.Library(), {"course": "kr26-hall", "driver": "scan31b-u475", "exec": "response",
+                                       "duration_s": 8.0, "remove_at_s": None, "boxes": {"source": "none"}}, device="cpu")
+    resp = q.engine.sim.ideal_resp
+    assert resp is not None and abs(resp.v_la - 0.141) < 1e-9
+    f = q.engine.facts()
+    assert f["exec"] == "response" and f["response_source"] == E.RESPONSE_CONFIG and "0.141" in f["response"]
+    assert q.labels()["exec_label"] == "차의 응답"
+    dist, t_prev = 0.0, 0.0
+    while not q.done:
+        q.step()
+        dist += abs(q.engine.last["v"]) * max(0.0, q.t - t_prev)
+        t_prev = q.t
+    assert resp.obs_stats()["decisions"] > 40                     # 결정마다 새 계획이 관측 지연을 거쳐 들어감
+    assert resp.obs_stats()["obs_delay_ms_mean"] > 5.0
+    assert dist > 5.0                                             # 응답을 거쳐도 차가 달림
+    res = q.result()
+    paths = q.save(res)
+    import json
+    assert json.load(open(paths["json"]))["labels"]["exec_label"] == "차의 응답"
+    q.close()
