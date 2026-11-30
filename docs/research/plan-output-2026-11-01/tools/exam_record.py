@@ -78,7 +78,9 @@ F1SIM_EXAM_CAR=<f1sim/profiles의 이름> (11-30, 시험의 차 물리를 그 �
 프로필 값을 Config에 얹고 프로필이 잰 값 중 범위가 절대값인 것은 그 값에 고정(compbench `apply_physics`, pin_identified -- 지연·서보·모터
 시간상수 등; 나머지 무작위화는 코드 기본). 마찰은 세계의 고정(x1.0)을 그대로 둬 프로필의 명목 마찰이 됨. 정책의 계획은 배운 차(기본 차)의
 한계로 풂(compbench plan_limits "trained": 같은 출력 = 같은 계획). 예: comp_car_map08x23(대회 bag으로 맞춘 차: 마찰 1.35, 속도 지연
-0.043 + 0.144 s·루프 0.053 s, 조향 지연 0.043·서보 0.030). 기록 이름에 +car_<이름>, 적용 내역은 기록의 car_profile·car_applied."""
+0.043 + 0.144 s·루프 0.053 s, 조향 지연 0.043·서보 0.030). 기록 이름에 +car_<이름>, 적용 내역은 기록의 car_profile·car_applied.
+F1SIM_EXAM_MU=<값> (11-30, 바닥·타이어 그립만): 리셋 뒤 모든 차의 타이어 최대 마찰을 이 값으로(코너링 강성·MAP 조향표·계획 한계는
+차 그대로). 기록 이름에 +mu<값>, 기록의 mu_override. F1SIM_EXAM_CAR와 같이 쓰면 그 차의 다른 값은 그대로 두고 마찰만 바꿈."""
 import os, sys, json, argparse, hashlib, time
 os.environ["F1SIM_NO_STAGGER"] = "1"      # whole episodes: no staggered first-episode restarts (11-10)
 os.environ.pop("F1SIM_WORLD_TRACKS", None)
@@ -354,6 +356,14 @@ if RULES:
         return _sim_reset(ids, poses, speed, *a_, **k_)
     env.sim.reset = _reset_at_line
 env.reset(seed=SEED)
+# (11-30) F1SIM_EXAM_MU=<value>: every car's tyre peak friction (`sim.P["mu"]`, read live by the tyre model) set to this after the
+# reset -- the floor / tyre grip alone: the cornering stiffness stays (it scales with mu_ref / mu), MAP's steering table and the
+# policy's plan limits stay those of the car (they do not know the floor); re-set after a restart's new draw. 0 / unset = as before
+MU = float(os.environ.get("F1SIM_EXAM_MU") or 0.0)
+if MU > 0:
+    env.sim.P["mu"].fill_(MU)
+    EXAM = EXAM + f"+mu{MU:g}"
+    print(f"[mu] 타이어 최대 마찰 {MU:g} (모든 차; 조향표·계획 한계는 그대로)", flush=True)
 lid = env.learner_ids; Bl = int(lid.numel())
 follower = None
 if mode == "track":
@@ -1150,6 +1160,8 @@ for kd in range(T):
         obs.reset_rows(rows)
         if hasattr(follower, "reset_rows"):
             follower.reset_rows(rows)
+        if MU > 0:
+            env.sim.P["mu"].fill_(MU)                       # a restart drew the car's physics again
     if remover is not None:
         remover.step()
     ors = torch.zeros(env.B, dtype=torch.bool, device=dev)
@@ -1206,6 +1218,8 @@ if RACE4:
     D.update(R_c, ref=np.array(REF), per=np.array(PER))
 if CAR:
     D.update(car_profile=np.array(CAR), car_applied=np.array(json.dumps(CAR_DONE, default=str)))
+if MU > 0:
+    D["mu_override"] = np.array(MU)
 if RULES:
     # the referee's inputs the scorer needs to replay it (rules_score.py), its stages, and the boxes it was given
     D["rules_stage"] = D.pop("stage")
