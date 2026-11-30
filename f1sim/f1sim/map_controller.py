@@ -113,12 +113,15 @@ class MAPParams:
     #: a_lat) comes out short and the car drifts outward (11-12: 9-15 cm outside the plan after 0.3 s). Needs the slip angle
     #: (`MAPController.__call__`'s `beta`).
     eta_ref: str = "heading"
-    #: [m/s] not in MAP (2026-11-30): below this measured speed the steering is blended toward the plan's own kinematic
-    #: steering, atan(kappa L) of the path's mean curvature over the 0.3 m from the nearest waypoint, with weight
-    #: clamp(1 - |v| / low_speed_kin, 0, 1). MAP reads its steering from the lateral acceleration 2 v^2 sin(eta) / L1, so near a
-    #: standstill it steers ~0 whatever the path's curvature: in the exam a car nose-on to a box whose plan said -0.36 rad got
-    #: -0.015 and stayed pinned (p1a9 u300, 5 stops >5 s: escaped 1/5 as is, 3/5 with this at 0.5 / 1.0 / 1.5 m/s;
-    #: docs/pm/redesign-2026-11-29/scripts/stuck_xcheck/). HYU_WS's controller has the same formula. 0 = off (race_stack).
+    #: [m/s] not in MAP (2026-11-30): at or below this measured speed the steering is the plan's own, atan(kappa L) of the
+    #: path's curvature at the waypoint the car stands on (`low_speed_steer`), blended linearly back to MAP's between 1x and
+    #: 1.5x this speed. MAP reads its steering from the lateral acceleration 2 v^2 sin(eta) / L1 through a table whose speed
+    #: axis starts at 0.5 m/s, so below 0.5 m/s it steers (v / 0.5)^2 of what it should and ~0 at a standstill whatever the
+    #: path says: in the exam cars nose-on to a box whose plan steered -0.33..-0.42 rad got 0.000 and stayed pinned (25 box
+    #: stops: 2/25 out in 5 s; with the plan's steering 17/25, 21/25 on the competition car's physics;
+    #: docs/pm/redesign-2026-11-29/scripts/stuck_xcheck/). The first version of this option (c9ed9298) blended toward the mean
+    #: curvature of the 0.3 m ahead with weight 1 - |v| / low_speed_kin and gave a third of the plan's steering. HYU_WS's
+    #: controller has the same formula as MAP. 0 = off (race_stack).
     low_speed_kin: float = 0.0
 
     @classmethod
@@ -387,6 +390,18 @@ class MAPController:
     def _nearest(points: torch.Tensor, path: torch.Tensor) -> torch.Tensor:
         return ((path - points[:, None, :]) ** 2).sum(-1).argmin(1)
 
+    @staticmethod
+    def low_speed_steer(steer: torch.Tensor, v_now: torch.Tensor, path_kappa: torch.Tensor, idx_near: torch.Tensor,
+                        v_on: float, wheelbase: float, s_max: float) -> torch.Tensor:
+        """`MAPParams.low_speed_kin`: (R,) MAP's `steer` replaced by the plan's own steering atan(kappa L) -- kappa the path's
+        curvature at the nearest waypoint `idx_near`, what the trajectory itself says where the car stands (a waypoint array's
+        curvature, not the policy's steering command) -- fully at |v| <= `v_on`, blended linearly back to `steer` up to
+        1.5 `v_on`, MAP's own above."""
+        kap = path_kappa.gather(1, idx_near[:, None])[:, 0]
+        w = ((1.5 * v_on - v_now.abs()) / (0.5 * v_on)).clamp(0.0, 1.0)
+        blend = (w * torch.atan(kap * wheelbase) + (1.0 - w) * steer).clamp(-s_max, s_max)
+        return torch.where(w > 0, blend, steer)
+
     def __call__(self, pos: torch.Tensor, yaw: torch.Tensor, v_now: torch.Tensor, path_xy: torch.Tensor,
                  path_v: torch.Tensor, path_kappa: torch.Tensor, spacing: torch.Tensor, d_global: torch.Tensor,
                  grip: torch.Tensor, trailing: Optional[torch.Tensor] = None, opp_gap: Optional[torch.Tensor] = None,
@@ -496,13 +511,9 @@ class MAPController:
         steer = steer * (1 + v_now / 10).clamp(1.0, max(1.0, p.v_steer_gain_max))
         steer = torch.minimum(torch.maximum(steer, self.curr_steer - p.steer_rate_limit), self.curr_steer + p.steer_rate_limit)
         if p.low_speed_kin > 0:
-            # (11-30) near a standstill a_lat -> 0 and so the table's steering -> 0: the path's own kinematic steering instead,
-            # blended in below `low_speed_kin` (the change limit above is MAP's; this blend is outside it, as tested)
-            m_ = torch.clamp((0.3 / spacing.reshape(-1).expand(R).clamp_min(1e-3)).round().long(), min=1)
-            win = (k_ >= idx_near[:, None]) & (k_ < (idx_near + m_)[:, None])
-            kap_ = (path_kappa * win).sum(1) / win.sum(1).clamp_min(1)
-            w_ = (1.0 - v_now.abs() / p.low_speed_kin).clamp(0.0, 1.0)
-            steer = (w_ * torch.atan(kap_ * self.wheelbase) + (1.0 - w_) * steer).clamp(-self.s_max, self.s_max)
+            # (11-30) near a standstill a_lat -> 0 and so the table's steering -> 0: the plan's own steering instead (the change
+            # limit above is MAP's; this is outside it, as tested)
+            steer = self.low_speed_steer(steer, v_now, path_kappa, idx_near, p.low_speed_kin, self.wheelbase, self.s_max)
         self.curr_steer = steer
         self.last = {"l1_point": l1_pt, "l1": L1, "idx_near": idx_near, "lat_acc": lat_acc, "path_xy": path_xy,
                      "path_v": path_v}

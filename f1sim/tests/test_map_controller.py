@@ -215,8 +215,9 @@ def test_the_switches_move_what_they_name():
 
 
 def test_low_speed_kinematic_steering():
-    """(11-30) `MAPParams.low_speed_kin`: near a standstill MAP's table steering is ~0 (a_lat = 2 v^2 sin(eta) / L1); below the
-    threshold the path's own kinematic steering atan(kappa L) is blended in by 1 - |v| / threshold. Off (0) is MAP; at or above
+    """(11-30) `MAPParams.low_speed_kin`: near a standstill MAP's table steering is ~0 (a_lat = 2 v^2 sin(eta) / L1); at or below
+    the threshold the command is the plan's own steering atan(kappa L), kappa the curvature at the waypoint the car stands on
+    (not a mean over the path ahead), blended back to MAP's between 1x and 1.5x the threshold. Off (0) is MAP; at or above 1.5x
     the threshold the command is MAP's to the bit."""
     steers = torch.linspace(0, 0.4, 41)
     vels = torch.linspace(0.5, 10.0, 20)
@@ -229,21 +230,31 @@ def test_low_speed_kinematic_steering():
     base = dict(pos=torch.tensor([[0.0, 0.0]]), yaw=torch.tensor([0.0]), path_xy=path, path_v=torch.full((1, 200), 0.5),
                 path_kappa=kap, spacing=torch.tensor([0.1]), d_global=torch.tensor([0.0]), grip=torch.zeros(1, dtype=torch.long))
 
-    def cmd(v, thr):
+    def cmd(v, thr, s_max=0.4189):
         # steer_speed "measured" as our policy's MAP (POLICY_MAP) and HYU_WS: a_lat from the measured speed
-        c = M.MAPController(lut, M.MAPParams(steer_rate_limit=10.0, steer_speed="measured", low_speed_kin=thr), 1, "cpu", 0.4189,
+        c = M.MAPController(lut, M.MAPParams(steer_rate_limit=10.0, steer_speed="measured", low_speed_kin=thr), 1, "cpu", s_max,
                             wheelbase=0.3302)
         return c(v_now=torch.tensor([v]), **base)
 
     s_off, v_off = cmd(0.02, 0.0)
-    s_on, v_on = cmd(0.02, 1.0)
+    s_on, v_on = cmd(0.02, 0.5)
     want = math.atan(-1.2 * 0.3302)
     assert abs(float(s_off)) < 0.01                                                  # MAP at a standstill: no steering
-    assert abs(float(s_on) - (0.98 * want + 0.02 * float(s_off))) < 1e-5            # the path's kinematic steering
+    assert abs(float(s_on) - want) < 1e-6                                            # the plan's own steering, whole
     assert torch.equal(v_on, v_off)                                                  # the speed command untouched
-    for v in (1.0, 3.0):
+    s_mid, _ = cmd(0.625, 0.5, s_max=1.0)                                            # halfway through the blend band
+    s_map, _ = cmd(0.625, 0.0, s_max=1.0)                                            # (MAP unclamped here)
+    assert abs(float(s_mid) - (0.5 * want + 0.5 * float(s_map))) < 1e-5
+    for v in (0.75, 1.0, 3.0):
         a, va = cmd(v, 0.0)
-        b, vb = cmd(v, 1.0)
+        b, vb = cmd(v, 0.5)
         assert torch.equal(a, b) and torch.equal(va, vb)
+    # the curvature where the car stands, not further on: a plan turning hard for its first waypoint then straight
+    kap2 = torch.zeros(1, 200)
+    kap2[0, 0] = -1.2
+    c = M.MAPController(lut, M.MAPParams(steer_rate_limit=10.0, steer_speed="measured", low_speed_kin=0.5), 1, "cpu", 0.4189,
+                        wheelbase=0.3302)
+    s2, _ = c(v_now=torch.tensor([0.02]), **{**base, "path_kappa": kap2})
+    assert abs(float(s2) - want) < 1e-6
     with pytest.raises(ValueError):
         M.MAPParams(low_speed_kin=-1.0)
