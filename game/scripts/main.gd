@@ -828,6 +828,12 @@ func _keep_focus() -> void:
 
 ## (12-01) 그래픽 품질: 저장된 설정(~/.config/tenth/settings.json) -> 자동이면 GPU 이름으로 단계(처음·GPU가 바뀌었을 때) ->
 ## 적용. 실행 인자 --gfx=low|mid|high(측정·캡처)는 저장하지 않고 덮는다. 바뀌면 장면 효과·관전 차를 다시
+## 끝날 때 Gfx(정적)가 쥔 이 장면의 콜백을 놓는다: 정적 변수가 해제된 장면을 가리킨 채 남으면 종료 때 힙이 깨졌다(12-01, 내장 AMD
+## GPU에서 앱이 끝날 때마다 "corrupted size vs. prev_size"로 죽어 표준 출력이 사라짐)
+func _exit_tree() -> void:
+	Gfx.changed_cb.clear()
+
+
 func _gfx_start() -> void:
 	Gfx.ensure_loaded()
 	Gfx.auto_pick(RenderingServer.get_video_adapter_name())
