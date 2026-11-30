@@ -125,13 +125,12 @@ func test_hud_layers_and_three_blocks() -> void:
 	check(h._minimap.visible and h._laps_box.visible and h._gauge_l.visible and h._gauge_r.visible, "층 켬")
 	h.on_state({"status": "running", "t_left": 34.0, "duration_s": 60.0, "cars": [{"x": 0, "y": 0, "yaw": 0, "v": 6.9,
 		"best_streak": 2, "clean_streak": 1, "best_lap": 7.94, "lap_t": 1.29, "steer": 0.1, "cmd_steer": 0.12, "ax": 1.0}]})
-	h._accum = 1.0
-	h._process(0.2)
+	h._process(0.0)                              # 상태 하나: 시계 = 그 상태의 시각(값 그대로)
 	eq(h._streak.text, "2", "큰 숫자 = 세션 최고 연속(대회 점수)")
 	eq(h._now_streak.text, "1", "지금 이어지는 수는 바퀴 기록 층에")
 	eq(h._best.text, "7.940", "최고 랩")
-	eq(h._lap.text, "1.29", "이번 랩")
-	eq(h._time.text, "0:34", "남은 시간")
+	eq(h._lap.text, "1.290", "이번 랩(1/1000 s)")
+	eq(h._time.text, "0:34.000", "남은 시간(1/1000 s)")
 	eq(h._speed.text, "6.9", "속도")
 	h.on_event({"type": "boxes_removed"})
 	check(h._notice.visible and h._notice.text == "상자 치움", "상자 치움 알림")

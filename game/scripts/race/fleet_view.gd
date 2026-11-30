@@ -1,71 +1,60 @@
-## 학습 중인 차 전부(M5-D, 11-29 2차, 12-01 차 모양): 차 모형을 바로 위에서 한 번 그린 실루엣(SHAPE_PX 텍스처, 밉맵)을 아주 옅게
-## (한 대 불투명도 ALPHA_CAR) 겹쳐 그리고, 그 외곽선(화면 1.5 px)을 EDGE_K배 진하게 그린다 -- 12-01 책임자 "흐리게는 좋은데 차
-## 모양은 남겨": 둥근 사각형은 겹치면 띠·얼룩으로만 보였다. 실루엣을 굽지 못하면(헤드리스 시험) 예전 둥근 사각형.
-## (이전 설명) 차 크기의 모서리 둥근 실루엣(가장자리 안티에일리어싱)을 아주 옅게(한 대 불투명도
-## ALPHA_CAR) 겹쳐 그린다. 실루엣 크기·자리 = 대표 차로 그리는 3D 모형의 바닥 외곽(car_view.model_footprint(): glb 메시 AABB,
-## 무게중심 기준 x −0.242 ~ +0.314, y ±0.170) -- 묶음 머리의 0.58 × 0.31(시뮬 충돌 상자, 가운데 = 무게중심)을 쓰면 따라가기
-## 화면에서 옆의 실루엣이 모형과 크기·자리가 어긋나 보였다(M6-S 11-29). 섞기는 가산이 아니라 덮어 섞기(mix): 같은 회백색 TINT를 n대 겹치면 밝기 = 바닥 + (TINT − 바닥) ×
-## (1 − (1 − a)^n) -- 밀도에서 밝기로 가는 포화 곡선이 따로 화면을 거치지 않고 그대로 나오고(한 대 6 %, 10대 46 %, 20대 71 %),
-## 아무리 겹쳐도 TINT(흰색 아님)를 넘지 않으며 색이 하나라 그리는 차례와 상관없다. 빛 번짐 후처리는 보는 화면이 끈다(train.gd).
-## 꼬리: 차 뒤끝에서 지난 TRAIL_T초 동안 실제로 지나온 길(묶음 기록)을 따라 차보다 더 옅게, 끝으로 갈수록 0 -- 길이가 곧 속도.
-## 묶음 하나 = 학습 결정 하나(STEP_S = 0.1 s). 묶음 사이의 이어 그리기(자리·방향 보간, 꼬리의 나이)는 셰이더가 phase 하나로 하고,
-## 스크립트는 묶음이 올 때만 버퍼를 채운다. 판이 새로 시작해 SNAP_M 넘게 뛴 차는 바로 옮기고 꼬리를 지운다. 무채색, 글자 없음.
+## 학습 중인 차 전부(M5-D → 12-01 입체): 따라가는 차와 같은 모형을 단순하게 줄인 입체(차체 · 위 판 · LiDAR · 바퀴 넷, 정점
+## 약 300개)를 한 번에(MultiMesh) 반투명으로 그린다. 12-01 책임자 "평면으로 저렇게 되어 있으니까 징그러워": 바닥에 납작한 윤곽선
+## 수십 개가 겹쳐 지저분했다 -> 윤곽선 없이 면만, 옅은 한 톤(위를 보는 면이 조금 밝음). 겹친 곳이 흰 덩어리로 타지 않게
+## 깊이를 쓰고 카메라에서 가까운 차부터 그린다: 한 자리에는 가장 앞 차 한 겹만(한 대 ALPHA_CAR), 뒤 차는 그 뒤로 숨는다. 차가 많아도 덩어리로 보이지 않게(set_view): 따라가는 차에서 가까운
+## cap대만 그리고(가장 먼 그 차까지가 반지름 R, 천천히 따라 바뀜), R의 절반부터 R까지 0으로 옅어진다 -- 가까운 차는 입체로
+## 읽히고 그리는 차가 바뀌는 가장자리는 이미 보이지 않음. 전체 시점은 cap 없이 모두 옅게.
+## 시간(12-01 "왜 이렇게 버벅여"): 묶음을 보낸 쪽 시각(wt)과 함께 쌓고(push_at), 재생 시계(PlayClock, 지터 버퍼) 시각의 두 묶음
+## 사이를 화면 주기마다 셰이더가 이어 그린다(phase). 받은 때가 아니라 묶음 시각으로 재생하므로 전송이 흔들려도 고르게 흐른다.
+## 가장 최근 묶음 뒤로는 시계가 정한 만큼(간격의 40 %)만 같은 빠르기로 앞으로(외삽), 그 뒤로는 선다. 판이 새로 시작해 SNAP_M 넘게
+## 뛴 차는 미끄러지지 않고 다음 구간에서 그 자리에. 꼬리(style trail): 차 뒤끝에서 지난 묶음 넷 동안 지나온 길, 끝으로 갈수록 0.
+## 무채색, 글자 없음.
 class_name FleetView
 extends Node3D
 
-const ALPHA_CAR := 0.06
-const ALPHA_TRAIL := 0.03            # 꼬리 머리(차 뒤끝)의 불투명도, 끝(TRAIL_T초 전)에서 0
-const TRAIL_T := 0.4
-const STEP_S := 0.1
-const SEGS := 5                      # 꼬리 토막: 지금 묶음 구간 + 지난 4구간 (0.4 s를 덮음)
+const ALPHA_CAR := 0.20
+const R_MIN := 3.0                  # 그리는 반지름의 범위 [m]
+const R_MAX := 20.0
+const ALPHA_TRAIL := 0.03
+const SEGS := 5                      # 꼬리 토막: 지금 구간 + 지난 4구간
+const TRAIL_SEGS := 4.0              # 꼬리 길이 = 묶음 넷
 const SNAP_M := 1.5
-const TINT := Color(0.45, 0.46, 0.47)   # 상한(선형 값; 화면에선 회색 약 0.70): 겹친 띠 위에서도 계획 궤적·대표 차가 보이게
-const PAD := 0.06                    # 실루엣 둘레 여백 [m] (가장자리 안티에일리어싱 자리)
-const SHAPE_PX := 320                # 구운 실루엣 텍스처의 가로 [px] (세로는 외곽 비율)
-const EDGE_K := 2.5                  # 외곽선 = 속 불투명도의 몇 배
+const TINT := Color(0.50, 0.51, 0.52)   # 상한(선형 값): 겹친 곳에서도 계획 궤적·따라가는 차가 보이게
+const KEEP := 8
 
 const CAR_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
-uniform float phase = 1.0;
-uniform vec2 quad = vec2(0.7, 0.43);
-uniform vec2 half_car = vec2(0.29, 0.155);
-uniform vec2 center = vec2(0.0);     // 외곽 가운데의 자리(인스턴스 원점 = 무게중심 기준, x 앞, z 오른쪽) [m]
-uniform float radius = 0.07;
-uniform vec3 tint = vec3(0.86, 0.87, 0.88);
-uniform sampler2D shape : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
-uniform float use_shape = 0.0;
-uniform float edge_k = 2.5;
+render_mode unshaded, blend_mix, depth_draw_always, cull_back, shadows_disabled, fog_disabled;
+uniform float phase = 0.0;
+uniform vec3 tint = vec3(0.5);
+uniform vec2 focus = vec2(0.0);      // 따라가는 차(Godot x, z)
+uniform float fade_near = 3.0;
+uniform float fade_far = 12.0;
+uniform float far_alpha = 0.0;
 varying float v_a;
-varying vec2 v_p;
+varying vec3 v_n;
 void vertex() {
-	vec2 v = VERTEX.xz * quad;
-	v_p = v;
-	v += center;
 	float th = phase * INSTANCE_CUSTOM.z;
 	float c = cos(th);
 	float s = sin(th);
-	v = vec2(v.x * c + v.y * s, -v.x * s + v.y * c);
-	VERTEX.xz = v + phase * INSTANCE_CUSTOM.xy;
-	v_a = INSTANCE_CUSTOM.w;
+	vec3 v = VERTEX;
+	v.xz = vec2(v.x * c + v.z * s, -v.x * s + v.z * c);
+	vec3 n = NORMAL;
+	n.xz = vec2(n.x * c + n.z * s, -n.x * s + n.z * c);
+	v.xz += phase * INSTANCE_CUSTOM.xy;
+	v.y -= float(INSTANCE_ID) * 2e-5;    // 뒤에 그리는(먼) 차를 아주 조금 낮게: 위에서 볼 때 같은 높이의 지붕이 겹쳐 쌓이지 않음
+	VERTEX = v;
+	NORMAL = n;
+	vec3 wp = (MODEL_MATRIX * vec4(v, 1.0)).xyz;
+	v_n = normalize((MODEL_MATRIX * vec4(n, 0.0)).xyz);
+	float dn = length(wp.xz - focus);
+	// 멀수록 옅게 + 따라가는 차(진짜 모형) 바로 곁(0.9 m 안)의 차도 옅게: 반투명 차가 따라가는 차를 덮지 않게
+	v_a = INSTANCE_CUSTOM.w * mix(1.0, far_alpha, smoothstep(fade_near, fade_far, dn)) * smoothstep(0.35, 0.9, dn);
 }
 void fragment() {
-	ALBEDO = tint;
-	if (use_shape > 0.5) {
-		// 구운 실루엣(위에서 본 차 모형: u = 앞, v = 오른쪽) + 외곽선(화면 1.5 px 안쪽 띠)
-		vec2 uv = v_p / quad + 0.5;
-		vec2 dd = max(fwidth(uv), vec2(1e-5)) * 1.5;
-		float a = texture(shape, uv).a;
-		float m = min(min(texture(shape, uv + vec2(dd.x, 0.0)).a, texture(shape, uv - vec2(dd.x, 0.0)).a),
-			min(texture(shape, uv + vec2(0.0, dd.y)).a, texture(shape, uv - vec2(0.0, dd.y)).a));
-		float edge = clamp(a - m, 0.0, 1.0);
-		ALPHA = clamp(a + edge * edge_k, 0.0, 1.0 + edge_k) * v_a;
-	} else {
-		vec2 q = abs(v_p) - (half_car - vec2(radius));
-		float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
-		float w = max(fwidth(d), 1e-5);
-		ALPHA = clamp(0.5 - d / w, 0.0, 1.0) * v_a;
-	}
+	float up = clamp(v_n.y, 0.0, 1.0);
+	ALBEDO = tint * (0.68 + 0.32 * up);
+	ALPHA = v_a;
 }
 """
 
@@ -73,8 +62,7 @@ const TRAIL_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 uniform float phase = 1.0;
-uniform float step_s = 0.1;
-uniform float trail_t = 0.4;
+uniform float trail_k = 4.0;
 uniform float a0 = 0.035;
 uniform vec3 tint = vec3(0.86, 0.87, 0.88);
 varying float v_k;
@@ -84,105 +72,37 @@ void vertex() {
 	v_on = INSTANCE_CUSTOM.y;
 }
 void fragment() {
-	// UV.x: 0 = 오래된 끝, 1 = 새 끝. 토막 k의 그 자리 나이 = step_s * (phase + k - u); 0보다 작으면 차보다 앞(아직 안 감)
-	float age = step_s * (phase + v_k - UV.x);
-	float fa = (age < 0.0 || v_on < 0.5) ? 0.0 : clamp(1.0 - age / trail_t, 0.0, 1.0);
+	// UV.x: 0 = 오래된 끝, 1 = 새 끝. 토막 k의 그 자리 나이(묶음 수) = phase + k - u; 0보다 작으면 차보다 앞(아직 안 감)
+	float age = phase + v_k - UV.x;
+	float fa = (age < 0.0 || v_on < 0.5) ? 0.0 : clamp(1.0 - age / trail_k, 0.0, 1.0);
 	float across = abs(UV.y * 2.0 - 1.0);
 	ALBEDO = tint;
 	ALPHA = a0 * fa * (1.0 - smoothstep(0.35, 1.0, across));
 }
 """
 
-var style := "trail"                 # trail = 실루엣 + 꼬리, cars = 실루엣만
-var foot := Rect2(-0.29, -0.155, 0.58, 0.31)   # 실루엣 외곽(시뮬 차 틀: x 앞, y 왼쪽, 무게중심 원점) [m]; _ensure가 모형에서 잼
+var style := "cars"                  # cars = 입체만, trail = 입체 + 꼬리
+var foot := Rect2(-0.29, -0.155, 0.58, 0.31)   # 모형 바닥 외곽(시뮬 차 틀: x 앞, y 왼쪽, 무게중심 원점) [m]
+var clock: PlayClock                 # 재생 시계(없으면 받은 때로 재는 자기 시계)
+var focus_node: Node3D               # 따라가는 차(멀수록 옅게의 기준)
+var _own_clock := PlayClock.new()
 var _mmi: MultiMeshInstance3D
 var _trail: MultiMeshInstance3D
 var _mat: ShaderMaterial
 var _tmat: ShaderMaterial
-var _hx := PackedFloat32Array()      # 다음 묶음(이어 그리는 끝)
-var _hy := PackedFloat32Array()
-var _hyaw := PackedFloat32Array()
-var _sx: Array = []                  # 이어 그리는 출발 자리들: [0] = 이번 구간의 출발, [k] = k구간 전의 출발
-var _sy: Array = []
-var _syaw: Array = []
-var _depth := PackedInt32Array()     # 차마다 뛰지 않고 이어진 구간 수(꼬리를 어디까지 그리나)
-var _idx := PackedInt32Array()
+var _frames: Array = []              # [{t, x, y, yaw, idx}] 시각 순
+var _seg := Vector2(-1, -1)          # 지금 채운 구간(두 묶음의 시각)
 var _hide := -1
-var _t_cur := 0.0
-var _dt := 0.2
 var _buf := PackedFloat32Array()
 var _tbuf := PackedFloat32Array()
 var count := 0
-var cost_us: Array = []               # 묶음 하나를 버퍼로 채우는 시간 [µs]
+var cost_us: Array = []               # 구간 하나를 버퍼로 채우는 시간 [µs]
 var frame_ms: Array = []              # 보는 동안의 화면 한 장 간격 [ms]
 var _last_frame_us := 0
 
 
 func _ready() -> void:
 	_ensure()
-	_bake_shape()
-
-
-## 구운 실루엣(한 번 구워 모든 FleetView가 같이 씀)
-static var _shape_tex: Texture2D
-static var _baking := false
-
-
-## 차 모형(대표 차와 같은 car_view)을 바로 위에서 정사영으로 한 번 그려(투명 바탕) 알파를 실루엣으로 쓴다. 그림이 나오지 않으면
-## (헤드리스 렌더러) 예전 둥근 사각형 그대로
-func _bake_shape() -> void:
-	if _shape_tex != null:
-		_use_shape()
-		return
-	if _baking or not is_inside_tree() or DisplayServer.get_name() == "headless":
-		return
-	_baking = true
-	var q := Vector2(foot.size.x + 2.0 * PAD, foot.size.y + 2.0 * PAD)
-	var vp := SubViewport.new()
-	vp.size = Vector2i(SHAPE_PX, int(round(SHAPE_PX * q.y / q.x)))
-	vp.transparent_bg = true
-	vp.own_world_3d = true
-	vp.msaa_3d = Viewport.MSAA_4X
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	var car: Node3D = (load("res://scripts/race/car_view.gd") as GDScript).new()
-	vp.add_child(car)
-	var cam := Camera3D.new()
-	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.keep_aspect = Camera3D.KEEP_HEIGHT
-	cam.size = q.y
-	cam.near = 0.05
-	cam.far = 10.0
-	# 아래를 봄: 화면 오른쪽 = 차 앞(+x), 화면 아래 = 차 오른쪽(+z)
-	cam.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)),
-		Vector3(foot.get_center().x, 3.0, -foot.get_center().y))
-	vp.add_child(cam)
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_CLEAR_COLOR
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color.WHITE
-	e.ambient_light_energy = 1.0
-	env.environment = e
-	vp.add_child(env)
-	add_child(vp)
-	for k in 3:
-		await RenderingServer.frame_post_draw
-	var img := vp.get_texture().get_image()
-	vp.queue_free()
-	_baking = false
-	if img == null or img.is_empty() or img.get_pixel(img.get_width() / 2, img.get_height() / 2).a < 0.5:
-		return                                # 그림이 안 나옴: 둥근 사각형 그대로
-	img.convert(Image.FORMAT_RGBA8)
-	img.generate_mipmaps()
-	_shape_tex = ImageTexture.create_from_image(img)
-	if is_inside_tree():
-		_use_shape()
-
-
-func _use_shape() -> void:
-	_mat.set_shader_parameter("shape", _shape_tex)
-	_mat.set_shader_parameter("use_shape", 1.0)
-	_mat.set_shader_parameter("edge_k", EDGE_K)
 
 
 ## 부품을 한 번 만든다(트리 밖에서 불러도 되게: 시험)
@@ -191,9 +111,9 @@ func _ensure() -> void:
 		return
 	foot = (load("res://scripts/race/car_view.gd") as GDScript).call("model_footprint")
 	_mat = _material(CAR_SHADER, 1)
-	_tmat = _material(TRAIL_SHADER, 0)
-	_trail = _make(_tmat)
-	_mmi = _make(_mat)
+	_tmat = _material(TRAIL_SHADER, -2)
+	_trail = _make(_tmat, _ribbon())
+	_mmi = _make(_mat, car_mesh())
 	_apply_style()
 
 
@@ -202,18 +122,24 @@ func _material(code: String, prio: int) -> ShaderMaterial:
 	sh.code = code
 	var m := ShaderMaterial.new()
 	m.shader = sh
-	m.render_priority = prio - 2           # 계획 궤적·LiDAR 점 같은 다른 반투명보다 먼저(밑에) 그림
+	# 꼬리(−2)는 다른 반투명보다 먼저(밑에), 차(+1)는 계획 궤적(0) 뒤에: 차가 깊이를 쓰므로 궤적을 먼저 그려야 차 밑에 가리지
+	# 않고 반투명한 차 너머로 보인다
+	m.render_priority = prio
 	m.set_shader_parameter("tint", Vector3(TINT.r, TINT.g, TINT.b))
 	return m
 
 
-func _make(mat: Material) -> MultiMeshInstance3D:
+func _ribbon() -> Mesh:
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1, 1)
+	return pm
+
+
+func _make(mat: Material, mesh: Mesh) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(1, 1)
-	mm.mesh = pm
+	mm.mesh = mesh
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.material_override = mat
@@ -223,177 +149,386 @@ func _make(mat: Material) -> MultiMeshInstance3D:
 	return mi
 
 
+## 단순한 차(무게중심 원점, x 앞, y 위, z 오른쪽 [m]): 모형(f1tenth_car.glb)의 부품 외곽을 잰 값 -- 차체(x −0.235 ~ 0.29,
+## 높이 0.03 ~ 0.105, 폭 ±0.10) · 위 판(전자 장비, ±0.075, 0.105 ~ 0.135) · LiDAR(지름 0.05, 앞 0.099, 위 0.175까지) ·
+## 바퀴 넷(반지름 0.0585, 폭 0.045, 뒤 x −0.1715 / 앞 0.1585, 좌우 ±0.1445). 바퀴와 차체는 겹치지 않는다(겹친 곳만 짙어지지 않게).
+static var _car_mesh: ArrayMesh
+
+
+static func car_mesh() -> ArrayMesh:
+	if _car_mesh != null:
+		return _car_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box(st, Vector3(-0.235, 0.03, -0.10), Vector3(0.29, 0.105, 0.10))
+	_box(st, Vector3(-0.21, 0.105, -0.075), Vector3(0.20, 0.135, 0.075))
+	_cyl(st, Vector3(0.099, 0.135, 0.0), 0.025, 0.04, Vector3.UP, 12)
+	for wx in [-0.1715, 0.1585]:
+		for wz in [-0.1445, 0.1445]:
+			_cyl(st, Vector3(wx, 0.0585, wz - 0.0225), 0.0585, 0.045, Vector3(0, 0, 1), 14)
+	_car_mesh = st.commit()
+	return _car_mesh
+
+
+static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
+	# 바깥(n 쪽)에서 볼 때 앞면이 되게(Godot: 시계 방향 = 앞면)
+	var v := [a, b, c, a, c, d]
+	if (b - a).cross(c - a).dot(n) > 0.0:
+		v = [a, c, b, a, d, c]
+	for p in v:
+		st.set_normal(n)
+		st.add_vertex(p)
+
+
+static func _box(st: SurfaceTool, lo: Vector3, hi: Vector3) -> void:
+	var p := func(i: int, j: int, k: int) -> Vector3: return Vector3(lo.x if i == 0 else hi.x, lo.y if j == 0 else hi.y, lo.z if k == 0 else hi.z)
+	_quad(st, p.call(0, 1, 0), p.call(1, 1, 0), p.call(1, 1, 1), p.call(0, 1, 1), Vector3.UP)
+	_quad(st, p.call(0, 0, 0), p.call(1, 0, 0), p.call(1, 0, 1), p.call(0, 0, 1), Vector3.DOWN)
+	_quad(st, p.call(1, 0, 0), p.call(1, 1, 0), p.call(1, 1, 1), p.call(1, 0, 1), Vector3.RIGHT)
+	_quad(st, p.call(0, 0, 0), p.call(0, 1, 0), p.call(0, 1, 1), p.call(0, 0, 1), Vector3.LEFT)
+	_quad(st, p.call(0, 0, 1), p.call(1, 0, 1), p.call(1, 1, 1), p.call(0, 1, 1), Vector3.BACK)
+	_quad(st, p.call(0, 0, 0), p.call(1, 0, 0), p.call(1, 1, 0), p.call(0, 1, 0), Vector3.FORWARD)
+
+
+## 원기둥: 밑면 가운데 c, 반지름 r, 길이 h, 축 ax(위 또는 z), 둘레 n칸
+static func _cyl(st: SurfaceTool, c: Vector3, r: float, h: float, ax: Vector3, n: int) -> void:
+	var u := Vector3(1, 0, 0)
+	var w := ax.cross(u).normalized()
+	var top := c + ax * h
+	for i in n:
+		var a0 := TAU * float(i) / float(n)
+		var a1 := TAU * float(i + 1) / float(n)
+		var d0 := u * cos(a0) + w * sin(a0)
+		var d1 := u * cos(a1) + w * sin(a1)
+		_quad(st, c + d0 * r, c + d1 * r, top + d1 * r, top + d0 * r, (d0 + d1).normalized())
+		for cap in [[top, ax], [c, -ax]]:
+			var o: Vector3 = cap[0]
+			var nn: Vector3 = cap[1]
+			var tri := [o, o + d0 * r, o + d1 * r]
+			if (tri[1] - tri[0]).cross(tri[2] - tri[0]).dot(nn) > 0.0:
+				tri = [o, o + d1 * r, o + d0 * r]
+			for q in tri:
+				st.set_normal(nn)
+				st.add_vertex(q)
+
+
 func set_style(s: String) -> void:
-	style = s if s in ["trail", "cars"] else "trail"
+	style = s if s in ["trail", "cars"] else "cars"
 	_ensure()
 	_apply_style()
 
 
 func _apply_style() -> void:
 	_trail.visible = style == "trail"
-	_mat.set_shader_parameter("quad", Vector2(foot.size.x + 2.0 * PAD, foot.size.y + 2.0 * PAD))
-	_mat.set_shader_parameter("half_car", foot.size * 0.5)
-	_mat.set_shader_parameter("center", Vector2(foot.get_center().x, -foot.get_center().y))
-	_mat.set_shader_parameter("radius", foot.size.y * 0.24)
-	_tmat.set_shader_parameter("step_s", STEP_S)
-	_tmat.set_shader_parameter("trail_t", TRAIL_T)
+	_tmat.set_shader_parameter("trail_k", TRAIL_SEGS)
 	_tmat.set_shader_parameter("a0", ALPHA_TRAIL)
+	_mat.set_shader_parameter("far_alpha", 0.0)
+
+
+## 시점마다: cap = 따라가는 차에서 가까운 몇 대만(0 = 모두, 옅게 하지 않음), alpha_mul = 한 대 불투명도 배율
+var cap := 64
+var alpha_mul := 1.0
+var _r_goal := 8.0
+var _r := -1.0
+
+
+func set_view(p_cap: int, p_alpha_mul: float) -> void:
+	_ensure()
+	cap = maxi(p_cap, 0)
+	alpha_mul = p_alpha_mul
+	_r = -1.0
+	_seg = Vector2(-1, -1)
+	if cap == 0:
+		_mat.set_shader_parameter("fade_near", 1e4)
+		_mat.set_shader_parameter("fade_far", 2e4)
+
+
+## 그리는 반지름(가까운 cap대 가운데 가장 먼 차까지)을 천천히 따라가 셰이더의 옅어지는 거리로
+func _update_fade(dt: float) -> void:
+	if cap == 0:
+		return
+	_r = _r_goal if _r < 0.0 else lerpf(_r, _r_goal, 1.0 - exp(-dt / 0.6))
+	_mat.set_shader_parameter("fade_near", _r * 0.5)
+	_mat.set_shader_parameter("fade_far", _r)
 
 
 func clear() -> void:
 	_ensure()
 	count = 0
+	_frames.clear()
+	_seg = Vector2(-1, -1)
+	_own_clock.reset()
 	_mmi.multimesh.instance_count = 0
 	_trail.multimesh.instance_count = 0
-	_sx.clear()
-	_sy.clear()
-	_syaw.clear()
-	_idx = PackedInt32Array()
 
 
-## 묶음 하나: x, y, yaw (PackedFloat32Array), idx (차 번호, 같은 차를 이어 그리려고), 다음 묶음까지 걸릴 시간 dt,
-## hide = 실루엣을 그리지 않을 차 번호(진짜 모형으로 그리는 대표 차; 꼬리는 남김)
-func push(x: PackedFloat32Array, y: PackedFloat32Array, yaw: PackedFloat32Array, idx: PackedInt32Array, dt: float,
+## 묶음 하나(받은 때로 재는 예전 길): 시각 = 받은 벽시계. dt는 쓰지 않음(시계가 간격을 잰다)
+func push(x: PackedFloat32Array, y: PackedFloat32Array, yaw: PackedFloat32Array, idx: PackedInt32Array, _dt: float = 0.2,
+		hide: int = -1) -> void:
+	push_at(Time.get_ticks_usec() / 1e6, x, y, yaw, idx, hide)
+
+
+## 묶음 하나(보낸 쪽 시각 t). 공유 시계(clock)가 있으면 부르는 쪽이 그 시계에도 넣는다(clock.push). 없으면 자기 시계에
+func push_at(t: float, x: PackedFloat32Array, y: PackedFloat32Array, yaw: PackedFloat32Array, idx: PackedInt32Array,
 		hide: int = -1) -> void:
 	_ensure()
-	var t0 := Time.get_ticks_usec()
-	var n := x.size()
-	var same := idx == _idx and n == _hx.size() and not _sx.is_empty()
-	if same:
-		var a := _phase()
-		var s0x: PackedFloat32Array = _sx[0]
-		var s0y: PackedFloat32Array = _sy[0]
-		var s0yaw: PackedFloat32Array = _syaw[0]
-		var nx := PackedFloat32Array()
-		var ny := PackedFloat32Array()
-		var nyaw := PackedFloat32Array()
-		nx.resize(n)
-		ny.resize(n)
-		nyaw.resize(n)
-		for i in n:
-			# 지금 그리고 있는 자리가 새 구간의 출발
-			var px := s0x[i] + (_hx[i] - s0x[i]) * a
-			var py := s0y[i] + (_hy[i] - s0y[i]) * a
-			var pyaw := lerp_angle(s0yaw[i], _hyaw[i], a)
-			if absf(x[i] - px) + absf(y[i] - py) > SNAP_M:
-				px = x[i]
-				py = y[i]
-				pyaw = yaw[i]
-				_depth[i] = -1                    # 이번 구간도 꼬리 없음
-			else:
-				_depth[i] = mini(_depth[i] + 1, SEGS - 1)
-			nx[i] = px
-			ny[i] = py
-			nyaw[i] = pyaw
-		_sx.push_front(nx)
-		_sy.push_front(ny)
-		_syaw.push_front(nyaw)
-		while _sx.size() > SEGS:
-			_sx.pop_back()
-			_sy.pop_back()
-			_syaw.pop_back()
-	else:
-		_sx = [x.duplicate()]
-		_sy = [y.duplicate()]
-		_syaw = [yaw.duplicate()]
-		_depth = PackedInt32Array()
-		_depth.resize(n)
-		_depth.fill(-1)
-	_hx = x
-	_hy = y
-	_hyaw = yaw
-	_idx = idx
+	var brk := false
+	if clock == null:
+		brk = _own_clock.push(t)
+	elif not _frames.is_empty() and (t < float(_frames[-1].t) - 1e-6 or t - float(_frames[-1].t) > maxf(2.0, 6.0 * clock.interval)):
+		brk = true
+	if brk:
+		_frames.clear()
+	if not _frames.is_empty() and absf(t - float(_frames[-1].t)) < 1e-9:
+		_frames.pop_back()
+	_frames.append({"t": t, "x": x, "y": y, "yaw": yaw, "idx": idx})
+	while _frames.size() > KEEP:
+		_frames.pop_front()
 	_hide = hide
-	_t_cur = Time.get_ticks_msec() / 1000.0
-	_dt = clampf(dt, 0.05, 1.0)
+	count = x.size()
+	_seg = Vector2(-1, -1)               # 다음 주기에 다시 채움(끝 묶음이 새로 왔을 수 있음)
+	_draw_at(_clock().sample())
+
+
+func _clock() -> PlayClock:
+	return clock if clock != null else _own_clock
+
+
+## 실루엣을 그리지 않을 차(진짜 모형으로 그리는 따라가는 차)만 바꿈
+func set_hide(h: int) -> void:
+	_hide = h
+	_seg = Vector2(-1, -1)
+
+
+func _process(_dt_frame: float) -> void:
+	if count == 0 or not visible or _frames.is_empty():
+		return
+	var t0 := Time.get_ticks_usec()
+	if _last_frame_us > 0:
+		frame_ms.append((t0 - _last_frame_us) / 1000.0)
+		if frame_ms.size() > 4000:
+			frame_ms.remove_at(0)
+	_last_frame_us = t0
+	_draw_at(_clock().sample())
+	_update_fade(_dt_frame)
+
+
+## 재생 시각 T: 그 시각을 사이에 둔 두 묶음(a, b)과 사이 비율. 가장 최근 묶음 뒤면 (끝 앞, 끝)으로 1 넘게(외삽)
+func _draw_at(T: float) -> void:
+	if _frames.is_empty():
+		return
+	if focus_node != null and focus_node.is_inside_tree():
+		var o := focus_node.global_transform.origin
+		_mat.set_shader_parameter("focus", Vector2(o.x, o.z))
+	var a := 0
+	for i in range(_frames.size() - 1, -1, -1):
+		if float(_frames[i].t) <= T + 1e-9:
+			a = i
+			break
+	var b := a + 1
+	if b >= _frames.size():
+		if a > 0 and T >= float(_frames[a].t):
+			b = a
+			a = a - 1
+		else:
+			b = -1
+	var ph := 0.0
+	if b >= 0:
+		var ta := float(_frames[a].t)
+		ph = clampf((T - ta) / maxf(float(_frames[b].t) - ta, 1e-6), 0.0, 1.6)
+	var key := Vector2(float(_frames[a].t), float(_frames[b].t) if b >= 0 else -1.0)
+	if key != _seg:
+		_seg = key
+		_fill(a, b)
+	_mat.set_shader_parameter("phase", ph)
+	_tmat.set_shader_parameter("phase", ph)
+	# 지난 묶음은 꼬리 몫만 남김(구간 열쇠는 시각이라 그대로)
+	if a > SEGS:
+		_frames = _frames.slice(a - SEGS)
+
+
+## 차마다: 묶음 a의 자세(인스턴스 변환) + a에서 b까지의 이동(덧붙임: 앞 · 오른쪽 · 방향 변화 · 불투명도)
+func _fill(a: int, b: int) -> void:
+	var t0 := Time.get_ticks_usec()
+	var fa: Dictionary = _frames[a]
+	var xa: PackedFloat32Array = fa.x
+	var ya: PackedFloat32Array = fa.y
+	var yawa: PackedFloat32Array = fa.yaw
+	var ida: PackedInt32Array = fa.idx
+	var n := xa.size()
+	var jb := _match(a, b)
+	var fb: Dictionary = _frames[b] if b >= 0 else fa
+	var xb: PackedFloat32Array = fb.x
+	var yb: PackedFloat32Array = fb.y
+	var yawb: PackedFloat32Array = fb.yaw
+	var pick := _pick(xa, ya)
+	if _hide >= 0:                       # 따라가는 차(진짜 모형)는 그리지 않음: 깊이도 쓰지 않게 빼 둠
+		var keep := PackedInt32Array()
+		for i in pick:
+			if ida[i] != _hide:
+				keep.append(i)
+		pick = keep
+	pick = _near_first(pick, xa, ya)
+	_buf.resize(pick.size() * 16)
+	var a_car := ALPHA_CAR * alpha_mul
+	for m in pick.size():
+		var i: int = pick[m]
+		var c := cos(yawa[i])
+		var s := sin(yawa[i])
+		var dx := 0.0
+		var dy := 0.0
+		var dyaw := 0.0
+		var k: int = jb[i]
+		if k >= 0:
+			dx = xb[k] - xa[i]
+			dy = yb[k] - ya[i]
+			if absf(dx) + absf(dy) > SNAP_M:
+				dx = 0.0                       # 판이 새로 시작해 뛴 차: 미끄러지지 않음(다음 구간에 그 자리)
+				dy = 0.0
+			else:
+				dyaw = wrapf(yawb[k] - yawa[i], -PI, PI)
+		var o := 16 * m
+		_buf[o] = c; _buf[o + 1] = 0.0; _buf[o + 2] = s; _buf[o + 3] = xa[i]
+		_buf[o + 4] = 0.0; _buf[o + 5] = 1.0; _buf[o + 6] = 0.0; _buf[o + 7] = 0.0
+		_buf[o + 8] = -s; _buf[o + 9] = 0.0; _buf[o + 10] = c; _buf[o + 11] = -ya[i]
+		_buf[o + 12] = dx * c + dy * s                       # 앞쪽(차 틀 x)
+		_buf[o + 13] = dx * s - dy * c                       # 오른쪽(차 틀 z)
+		_buf[o + 14] = dyaw
+		_buf[o + 15] = 0.0 if (_hide >= 0 and ida[i] == _hide) else a_car
+	_mmi.multimesh.instance_count = pick.size()
+	_mmi.multimesh.buffer = _buf
 	count = n
-	_fill_cars()
 	if style == "trail":
-		_fill_trail()
-	_set_phase(0.0)
+		_fill_trail(a, b, jb, pick)
 	cost_us.append(Time.get_ticks_usec() - t0)
 	if cost_us.size() > 2000:
 		cost_us.remove_at(0)
 
 
-## 실루엣을 그리지 않을 차(진짜 모형으로 그리는 따라가는 차)만 바꿈: 지금 묶음 그대로, 이어 그리기 그대로
-func set_hide(h: int) -> void:
-	_hide = h
-	if count > 0 and not _sx.is_empty():
-		_fill_cars()
-
-
-func _phase() -> float:
-	return clampf((Time.get_ticks_msec() / 1000.0 - _t_cur) / maxf(_dt, 1e-3), 0.0, 1.0)
-
-
-func _set_phase(a: float) -> void:
-	_mat.set_shader_parameter("phase", a)
-	_tmat.set_shader_parameter("phase", a)
-
-
-## 실루엣: 인스턴스 = 이번 구간 출발 자세(회전만, 크기는 셰이더), 덧붙임 = (출발에서 끝까지의 이동(차 틀 x, z), 방향 변화, 불투명도)
-func _fill_cars() -> void:
-	var n := count
-	var sx: PackedFloat32Array = _sx[0]
-	var sy: PackedFloat32Array = _sy[0]
-	var syaw: PackedFloat32Array = _syaw[0]
-	_buf.resize(n * 16)
+## 그릴 차(번호): cap이 있으면 따라가는 차에서 가까운 cap대(그 반지름을 R 목표로), 없으면 모두
+func _pick(xa: PackedFloat32Array, ya: PackedFloat32Array) -> PackedInt32Array:
+	var n := xa.size()
+	var out := PackedInt32Array()
+	if cap == 0 or n <= cap or focus_node == null:
+		out.resize(n)
+		for i in n:
+			out[i] = i
+		if cap > 0:
+			_r_goal = R_MAX
+		return out
+	var o := focus_node.global_transform.origin if focus_node.is_inside_tree() else focus_node.transform.origin
+	var fx := o.x
+	var fy := -o.z
+	var d := PackedFloat32Array()
+	d.resize(n)
 	for i in n:
-		var c := cos(syaw[i])
-		var s := sin(syaw[i])
-		var dx := _hx[i] - sx[i]
-		var dy := _hy[i] - sy[i]
-		var o := 16 * i
-		_buf[o] = c; _buf[o + 1] = 0.0; _buf[o + 2] = s; _buf[o + 3] = sx[i]
-		_buf[o + 4] = 0.0; _buf[o + 5] = 1.0; _buf[o + 6] = 0.0; _buf[o + 7] = 0.03
-		_buf[o + 8] = -s; _buf[o + 9] = 0.0; _buf[o + 10] = c; _buf[o + 11] = -sy[i]
-		_buf[o + 12] = dx * c + dy * s                       # 앞쪽(차 틀 x)
-		_buf[o + 13] = dx * s - dy * c                       # 오른쪽(차 틀 z)
-		_buf[o + 14] = wrapf(_hyaw[i] - syaw[i], -PI, PI)
-		_buf[o + 15] = 0.0 if (_hide >= 0 and _idx.size() > i and _idx[i] == _hide) else ALPHA_CAR
-	_mmi.multimesh.instance_count = n
-	_mmi.multimesh.buffer = _buf
+		d[i] = (xa[i] - fx) * (xa[i] - fx) + (ya[i] - fy) * (ya[i] - fy)
+	var sd := d.duplicate()
+	sd.sort()
+	_r_goal = clampf(sqrt(sd[cap - 1]), R_MIN, R_MAX)
+	var lim := maxf(sd[cap - 1], R_MIN * R_MIN) * 1.21          # 반지름 1.1배까지(가장자리는 셰이더가 이미 0)
+	for i in n:
+		if d[i] <= lim:
+			out.append(i)
+	return out
 
 
-## 꼬리 토막 k (차마다 SEGS개): 0 = 이번 구간(출발 → 다음 묶음, 셰이더가 차 뒤끝 앞은 지움), k = k구간 전 출발 → k−1구간 전 출발.
-## 끝점은 차 뒤끝(모형 외곽의 뒤 끝, 무게중심에서 −foot.position.x 뒤). 덧붙임 = (k, 켬)
-func _fill_trail() -> void:
-	var n := count
-	var m := n * SEGS
-	_tbuf.resize(m * 16)
+## 카메라에서 가까운 차부터(깊이를 쓰므로 앞 차가 먼저 그려져야 뒤 차가 그 뒤로 숨는다)
+func _near_first(pick: PackedInt32Array, xa: PackedFloat32Array, ya: PackedFloat32Array) -> PackedInt32Array:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null or pick.size() < 2:
+		return pick
+	var o := cam.global_transform.origin
+	var keys := PackedFloat64Array()
+	keys.resize(pick.size())
+	for m in pick.size():
+		var i: int = pick[m]
+		var d := sqrt((xa[i] - o.x) * (xa[i] - o.x) + (ya[i] + o.z) * (ya[i] + o.z))
+		keys[m] = floorf(d * 1000.0) * 65536.0 + float(m)
+	keys.sort()
+	var out := PackedInt32Array()
+	out.resize(pick.size())
+	for m in keys.size():
+		out[m] = pick[int(fposmod(keys[m], 65536.0))]
+	return out
+
+
+## 묶음 a의 차 i가 묶음 b에서 몇 번째인가(없으면 −1). 같은 차 목록이면 그대로
+func _match(a: int, b: int) -> PackedInt32Array:
+	var ida: PackedInt32Array = _frames[a].idx
+	var out := PackedInt32Array()
+	out.resize(ida.size())
+	if b < 0:
+		out.fill(-1)
+		return out
+	var idb: PackedInt32Array = _frames[b].idx
+	if idb == ida:
+		for i in ida.size():
+			out[i] = i
+		return out
+	var at := {}
+	for k in idb.size():
+		at[idb[k]] = k
+	for i in ida.size():
+		out[i] = int(at.get(ida[i], -1))
+	return out
+
+
+## 꼬리 토막 k (차마다 SEGS개): 0 = 이번 구간(a -> b, 셰이더가 차 앞은 지움), k = (a−k -> a−k+1). 끝점은 차 뒤끝.
+## 덧붙임 = (k, 켬). 뛴 구간 뒤로는 끔
+func _fill_trail(a: int, b: int, jb: PackedInt32Array, pick: PackedInt32Array) -> void:
+	var n := pick.size()
+	_tbuf.resize(n * SEGS * 16)
 	var half := -foot.position.x
 	var w := foot.size.y * 0.55
-	var hs := _sx.size()
-	for i in n:
+	var chain: Array = []                # 토막 k의 [출발 묶음, 끝 묶음, 출발 -> 끝 짝]
+	for k in SEGS:
+		if k == 0:
+			chain.append([a, b, jb])
+		elif a - k >= 0:
+			chain.append([a - k, a - k + 1, _match(a - k, a - k + 1)])
+		else:
+			chain.append(null)
+	for pi in n:
+		var i: int = pick[pi]
+		var cur := i                     # 토막 k의 끝 묶음에서 이 차의 번호(뒤로 거슬러 감)
+		var alive := true
 		for k in SEGS:
-			var o := 16 * (i * SEGS + k)
-			var on := k <= _depth[i] + 1 and k < hs and (k > 0 or _depth[i] >= 0)
+			var o := 16 * (pi * SEGS + k)
+			var on := false
 			var ax := 0.0
 			var ay := 0.0
 			var bx := 0.0
 			var by := 0.0
-			if on:
-				var oyaw: float
-				var nyaw: float
+			var c: Variant = chain[k]
+			if c != null and alive:
+				var f0: Dictionary = _frames[int(c[0])]
+				var f1: Dictionary = _frames[int(c[1])] if int(c[1]) >= 0 else f0
+				var j0 := i
+				var j1 := -1
 				if k == 0:
-					ax = (_sx[0] as PackedFloat32Array)[i]
-					ay = (_sy[0] as PackedFloat32Array)[i]
-					oyaw = (_syaw[0] as PackedFloat32Array)[i]
-					bx = _hx[i]
-					by = _hy[i]
-					nyaw = _hyaw[i]
+					j1 = int((c[2] as PackedInt32Array)[i])
 				else:
-					ax = (_sx[k] as PackedFloat32Array)[i]
-					ay = (_sy[k] as PackedFloat32Array)[i]
-					oyaw = (_syaw[k] as PackedFloat32Array)[i]
-					bx = (_sx[k - 1] as PackedFloat32Array)[i]
-					by = (_sy[k - 1] as PackedFloat32Array)[i]
-					nyaw = (_syaw[k - 1] as PackedFloat32Array)[i]
-				ax -= half * cos(oyaw)
-				ay -= half * sin(oyaw)
-				bx -= half * cos(nyaw)
-				by -= half * sin(nyaw)
+					# 끝 묶음(a−k+1)의 cur번 차가 출발 묶음(a−k)의 몇 번인가: 짝(출발 -> 끝)에서 거꾸로
+					var m: PackedInt32Array = c[2]
+					j0 = m.find(cur) if m.size() > cur and m[cur] != cur else cur
+					j1 = cur
+				if j0 >= 0 and j1 >= 0 and j0 < (f0.x as PackedFloat32Array).size() and j1 < (f1.x as PackedFloat32Array).size():
+					ax = (f0.x as PackedFloat32Array)[j0]
+					ay = (f0.y as PackedFloat32Array)[j0]
+					bx = (f1.x as PackedFloat32Array)[j1]
+					by = (f1.y as PackedFloat32Array)[j1]
+					var oyaw := (f0.yaw as PackedFloat32Array)[j0]
+					var nyaw := (f1.yaw as PackedFloat32Array)[j1]
+					on = absf(bx - ax) + absf(by - ay) <= SNAP_M
+					ax -= half * cos(oyaw)
+					ay -= half * sin(oyaw)
+					bx -= half * cos(nyaw)
+					by -= half * sin(nyaw)
+					if k > 0:
+						cur = j0
+				if not on:
+					alive = false
 			var dx := bx - ax
 			var dy := by - ay
 			var ln := sqrt(dx * dx + dy * dy)
@@ -402,32 +537,20 @@ func _fill_trail() -> void:
 				dx = 1.0
 				dy = 0.0
 				ln = 1.0
-			var c := dx / ln
-			var s := dy / ln
+			var cs := dx / ln
+			var sn := dy / ln
 			var sl := ln + 0.01
 			var mx := (ax + bx) * 0.5
 			var my := (ay + by) * 0.5
-			_tbuf[o] = sl * c; _tbuf[o + 1] = 0.0; _tbuf[o + 2] = w * s; _tbuf[o + 3] = mx
+			_tbuf[o] = sl * cs; _tbuf[o + 1] = 0.0; _tbuf[o + 2] = w * sn; _tbuf[o + 3] = mx
 			_tbuf[o + 4] = 0.0; _tbuf[o + 5] = 1.0; _tbuf[o + 6] = 0.0; _tbuf[o + 7] = 0.02
-			_tbuf[o + 8] = -sl * s; _tbuf[o + 9] = 0.0; _tbuf[o + 10] = w * c; _tbuf[o + 11] = -my
+			_tbuf[o + 8] = -sl * sn; _tbuf[o + 9] = 0.0; _tbuf[o + 10] = w * cs; _tbuf[o + 11] = -my
 			_tbuf[o + 12] = float(k); _tbuf[o + 13] = 1.0 if on else 0.0; _tbuf[o + 14] = 0.0; _tbuf[o + 15] = 0.0
-	_trail.multimesh.instance_count = m
+	_trail.multimesh.instance_count = n * SEGS
 	_trail.multimesh.buffer = _tbuf
 
 
-func _process(_dt_frame: float) -> void:
-	if count == 0 or not visible:
-		return
-	var t0 := Time.get_ticks_usec()
-	if _last_frame_us > 0:
-		frame_ms.append((t0 - _last_frame_us) / 1000.0)
-		if frame_ms.size() > 4000:
-			frame_ms.remove_at(0)
-	_last_frame_us = t0
-	_set_phase(_phase())
-
-
-## {n, prep_ms_p50, prep_ms_p95 (묶음 하나 채우기), frame_ms_p50, frame_ms_p95, fps}: 보는 동안 잰 값
+## {n, prep_ms_p50, prep_ms_p95 (구간 하나 채우기), frame_ms_p50, frame_ms_p95, fps}: 보는 동안 잰 값
 func stats() -> Dictionary:
 	var pct := func(arr: Array, q: float) -> float:
 		if arr.is_empty():

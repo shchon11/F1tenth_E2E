@@ -32,7 +32,9 @@ const ACC_RANGE := 6.0
 var session: Dictionary = {}
 var track: Dictionary = {}
 var _state: Dictionary = {}
-var _accum := 1.0
+## 값 시계(12-01): 받은 상태 사이를 화면 주기마다 이어 그린다(시간은 1/1000 s로 흐름, 속도·간격·게이지는 보간,
+## 정해지는 값은 시계가 지난 상태의 서버 값 그대로). LiveValues 참고
+var vals := LiveValues.new()
 var _speed_i := 1
 var _laps: Array = []
 var layers := {"minimap": false, "lidar": false, "plan": true, "gauge": false, "laps": false}
@@ -390,6 +392,7 @@ func bind_session(s: Dictionary) -> void:
 	session = s
 	race = String(s.get("format", "")) == "head_to_head"
 	focus = 0
+	vals.reset()
 	_minimap.has_car_b = false
 	_laps.clear()
 	_minimap.contacts = []
@@ -427,16 +430,13 @@ func set_camera_label(_mode: String) -> void:
 # ------------------------------------------------------------------ 상태·사건
 func on_state(st: Dictionary) -> void:
 	_state = st
+	vals.push(st)
 	if String(st.get("status", "")) == "running" and float(st.get("rt", 0.0)) > 0.0:
 		_last_rt = float(st.get("rt", 0.0))
 	var cars: Array = st.get("cars", [])
 	if cars.size() > 0:
-		var c: Dictionary = cars[0]
-		_minimap.car = Vector3(float(c.x), float(c.y), float(c.yaw))
-		_minimap.has_car = true
+		_minimap.has_car = true                   # 자리는 화면 주기마다 보간(_show_values)
 	if cars.size() > 1:
-		var cb: Dictionary = cars[1]
-		_minimap.car_b = Vector3(float(cb.x), float(cb.y), float(cb.yaw))
 		_minimap.has_car_b = true
 	_minimap.boxes_on = bool(st.get("boxes_on", false))
 	var alive: Array = st.get("alive", [])
@@ -450,7 +450,7 @@ func on_state(st: Dictionary) -> void:
 	var tl = st.get("t_left")
 	if String(st.get("status", "")) == "running" and tl != null and float(tl) <= 0.0:
 		begin_end_wait()
-	var paused := String(st.get("status", "")) == "paused"
+	var paused := String(st.get("status", "")) == "paused" and input_enabled     # 다시 보기의 멈춤은 다시 보기 화면이 맡음
 	if paused and _pause_mode == "":
 		_show_pause("menu")
 	elif not paused and _pause_mode != "" and String(st.get("status", "")) == "running":
@@ -563,61 +563,68 @@ func _process(dt: float) -> void:
 	if _notice_until > 0.0 and App.elapsed_s() >= _notice_until:
 		_notice_until = -1.0
 		_notice.visible = false
-	_accum += dt
-	if _accum < 0.1:          # 숫자는 초당 10번
-		return
-	_accum = 0.0
-	var st := _state
-	var tl = st.get("t_left")
-	_time.text = _clock(tl) if tl != null else "—"
+	vals.advance(dt)
+	_show_values()
+
+
+## 값(화면 주기마다, 12-01): 시계(vals)가 가리키는 시각의 값. 시간(남은 시간·이번 랩)은 1/1000 s까지 매 주기 흐르고,
+## 속도·간격·게이지·미니맵 자리는 받은 상태 사이를 보간, 정해지는 값(최고 랩·연속·바퀴)은 시계가 지난 상태의 서버 값 그대로
+func _show_values() -> void:
+	_time.text = Fmt.clock(vals.time_left())
 	_bar.queue_redraw()
+	var st := vals.state()
 	var cars: Array = st.get("cars", [])
 	if cars.is_empty():
 		return
+	var f := mini(focus, cars.size() - 1)
 	if race:
 		_race_values(st, cars)
-	var c: Dictionary = cars[mini(focus, cars.size() - 1)]
+	var c: Dictionary = vals.car_state(f)
 	_streak.text = str(int(c.get("best_streak", 0)))
 	_now_streak.text = str(int(c.get("clean_streak", 0)))
 	_best.text = Fmt.lap(c.get("best_lap"))
-	_lap.text = ("%.2f" % float(c.get("lap_t"))) if c.get("lap_t") != null else "—"
-	# 실제 속력(차체 앞방향 성분이 아님: 옆으로 미끄러지는 차가 0 근처로 보이지 않게). 옛 기록은 v, vy로 계산
-	var spd: float = float(c["speed"]) if c.get("speed") != null else Vector2(float(c.get("v", 0.0)), float(c.get("vy", 0.0))).length()
-	_speed.text = "%.1f" % spd
+	_lap.text = Fmt.lap(vals.lap_time(f))
+	# 실제 속력(차체 앞방향 성분이 아님: 옆으로 미끄러지는 차가 0 근처로 보이지 않게). 옛 기록은 v, vy로 계산(LiveValues)
+	var spd = vals.car_value(f, "speed")
+	_speed.text = "%.1f" % float(spd) if spd != null else "0.0"
 	if layers.gauge:
 		_gauge_l.queue_redraw()
 		_gauge_r.queue_redraw()
-	_minimap.queue_redraw()
+	if _minimap.visible:
+		for i in mini(2, cars.size()):
+			var x = vals.car_value(i, "x")
+			if x == null:
+				continue
+			var p := Vector3(float(x), float(vals.car_value(i, "y")), float(vals.car_value(i, "yaw")))
+			if i == 0:
+				_minimap.car = p
+			else:
+				_minimap.car_b = p
+		_minimap.queue_redraw()
 
 
-## 본선 표 숫자(초당 10번): 간격 = 서버의 race.gap_m(내 차 경주 거리 − 상대), 바퀴 = 채운 바퀴 / 목표
+## 본선 표 숫자(화면 주기마다): 간격 = 서버의 race.gap_m(내 차 경주 거리 − 상대, 보간), 바퀴 = 채운 바퀴 / 목표,
+## 이번 랩 = 시계 시각의 랩 시간, 직전·최고 = 서버 값 그대로
 func _race_values(st: Dictionary, cars: Array) -> void:
 	var rc: Dictionary = st.get("race", {})
-	var g = rc.get("gap_m", (cars[0] as Dictionary).get("gap_m")) if not rc.is_empty() else (cars[0] as Dictionary).get("gap_m")
+	var g = vals.race_value("gap_m")
 	_race_gap.text = "—" if g == null else (Fmt.signed(float(g), 1) + " m")
 	var target := int(rc.get("laps_target", (cars[0] as Dictionary).get("of", session.get("laps_target", 0))))
 	for i in mini(2, cars.size()):
-		var c: Dictionary = cars[i]
+		var c: Dictionary = vals.car_state(i)
 		var row: Array = _race_cells[i]
 		(row[0] as Label).text = "%d/%d" % [int(c.get("lap", 0)), target] if target > 0 else str(int(c.get("lap", 0)))
-		(row[1] as Label).text = ("%.2f" % float(c.get("lap_t"))) if c.get("lap_t") != null else "—"
+		(row[1] as Label).text = Fmt.lap(vals.lap_time(i))
 		(row[2] as Label).text = Fmt.lap(c.get("last_lap"))
 		(row[3] as Label).text = Fmt.lap(c.get("best_lap"))
 		(_race_names[i] as Label).add_theme_color_override("font_color", Look.WHITE if i == focus else Look.HUD_LABEL)
-
-
-func _clock(t: Variant) -> String:
-	if t == null:
-		return "—"
-	var x := maxf(0.0, float(t))
-	return "%d:%02d" % [int(ceil(x - 1e-6)) / 60, int(ceil(x - 1e-6)) % 60]
 
 
 func _draw_bar() -> void:
 	var w := _bar.size.x
 	var y := 8.0
 	var dur := float(_state.get("duration_s", session.get("duration_s", 0.0)))
-	var tl = _state.get("t_left")
+	var tl = vals.time_left()
 	var frac := 0.0
 	if dur > 0.0 and tl != null:
 		frac = clampf(1.0 - float(tl) / dur, 0.0, 1.0)
@@ -634,10 +641,14 @@ func _draw_bar() -> void:
 
 
 func _draw_gauge(g: Control) -> void:
-	var cars: Array = _state.get("cars", [])
+	var cars: Array = vals.state().get("cars", [])
 	if cars.is_empty():
 		return
-	var c: Dictionary = cars[mini(focus, cars.size() - 1)]
+	var fi := mini(focus, cars.size() - 1)
+	var c := {}                                   # 이 시각의 보간 값
+	for k in ["steer", "cmd_steer", "ax"]:
+		var v = vals.car_value(fi, k)
+		c[k] = float(v) if v != null else 0.0
 	var w := g.size.x
 	var y := g.size.y - 8
 	g.draw_line(Vector2(0, y), Vector2(w, y), Color(Look.WHITE, 0.3), 4.0)

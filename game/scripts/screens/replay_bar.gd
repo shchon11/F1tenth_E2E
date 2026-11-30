@@ -21,6 +21,7 @@ var _fi := 0
 var _box_i := 0
 var _ev_i := 0
 var _last_emit_t := -1.0
+var _last_emit_status := ""
 
 
 var _built := false
@@ -48,7 +49,7 @@ func _build() -> void:
 	h.add_theme_constant_override("separation", 40)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(h)
-	_time = Kit.label("0:00 / 0:00", &"Value30")
+	_time = Kit.label("0:00.000 / 0:00.000", &"Cell30")     # 고정폭 숫자(30/700): 지금 시각이 1/1000 s로 흘러도 폭이 그대로
 	h.add_child(_time)
 	_words = Kit.words(["멈춤", "카메라", "뒤로"])
 	h.add_child(_words)
@@ -82,6 +83,7 @@ func seek(to: float) -> void:
 	_box_i = 0
 	_ev_i = 0
 	_last_emit_t = -1.0
+	_last_emit_status = ""
 	_emit()
 
 
@@ -93,7 +95,7 @@ func _process(dt: float) -> void:
 		if t >= t1:
 			playing = false
 	_emit()
-	_time.text = "%s / %s" % [_clock(t - t0), _clock(t1 - t0)]
+	_time.text = "%s / %s" % [Fmt.clock(t - t0), Fmt.clock(t1 - t0)]
 	var pb := Kit.word_button(_words, "멈춤")
 	if pb != null:
 		pb.text = "멈춤" if playing else "재생"
@@ -162,8 +164,10 @@ func _emit() -> void:
 		"boxes_on": not poses.is_empty(), "alive": _alive(poses), "plan": _plan_at(fr, i)}
 	if not race.is_empty():
 		st["race"] = race
-	if absf(float(ts[i]) - _last_emit_t) > 1e-6:
+	# 새 기록 줄이거나 재생·멈춤이 바뀌면 보낸다(멈춤도 알려야 HUD 시계·차가 그 줄에 선다)
+	if absf(float(ts[i]) - _last_emit_t) > 1e-6 or String(st.status) != _last_emit_status:
 		_last_emit_t = float(ts[i])
+		_last_emit_status = String(st.status)
 		frame.emit(st)
 
 
@@ -190,11 +194,6 @@ func _alive(poses: Array) -> Array:
 		if int(p[0]) < n:
 			out[int(p[0])] = true
 	return out
-
-
-func _clock(x: float) -> String:
-	x = maxf(0.0, x)
-	return "%d:%02d" % [int(x) / 60, int(x) % 60]
 
 
 func _draw_bar() -> void:

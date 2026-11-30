@@ -88,6 +88,9 @@ var _prev_target_focus := Vector3.ZERO
 
 
 func _ready() -> void:
+	# 차 그림(내 차·상대, 0)이 이번 주기의 보간 자세를 정한 뒤에 따라간다(12-01: 상대 차는 장면에서 카메라 뒤에 붙어
+	# 상대 따라가기가 한 주기 늦은 자세를 읽었다 -> 화면 주기 간격이 흔들리면 차가 화면에서 떨림)
+	process_priority = 2
 	bev_span = clampf(float(Prefs.get_value("bev_span", BEV_SPAN_DEFAULT)), BEV_SPAN_MIN, BEV_SPAN_MAX)
 	bev_heading = String(Prefs.get_value("bev_heading", "map"))
 

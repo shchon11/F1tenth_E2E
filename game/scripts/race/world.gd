@@ -43,6 +43,7 @@ func _ready() -> void:
 	add_child(opp_view)
 	cam.follow_main = car_view
 	cam.follow_rival = opp_view
+	plan_view.clock_from = car_view          # 궤적은 차 그림의 재생 시계 시각의 것(12-01)
 
 
 ## 차고(round3 §5 메인 → 차고: 코스와 호스가 사라지고 차만 남음): 코스·상자·홀·궤적·LiDAR 점을 숨기고 차를 원점에 세운다.
@@ -246,13 +247,15 @@ func apply_state(st: Dictionary) -> void:
 		lidar_view.set_scan(scans[0])
 	cloud_view.apply_frame(st)
 	if plan_view.visible:
-		plan_view.set_plan(st.get("plan"))
+		plan_view.queue(float(st.get("t", 0.0)), st.get("plan"))     # 차가 그 시각에 닿으면 그림(보간)
 	if st.has("boxes"):
 		boxes_view.set_poses(st.get("boxes", []), bool(st.get("boxes_on", false)), st.get("alive", []))
 
 
 func set_camera(mode: String, instant: bool = false, blend_s: float = 0.4) -> void:
 	cam.set_mode(mode, instant, blend_s)
+	# 궤적은 보는 차(본선의 상대 따라가기 = 상대)의 것이 온다: 그 차의 재생 시계에 맞춘다
+	plan_view.clock_from = cam.follow if cam.follow != null else car_view
 	# 위에서 보기는 정사영이라 거리 안개를 끄고, 천장(홀)을 숨기고, 바닥 격자를 보인다(재기 좋게)
 	var plan := mode in ["top", "plan", "bev"]            # 직교 투영(위에서): 안개·화면 공간 효과·그림자 끔
 	$WorldEnvironment.environment.fog_enabled = not plan

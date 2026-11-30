@@ -44,6 +44,10 @@ var _running := false
 ## (M7-A 본선) 상대 차는 밝은 회색(디자인 A: 강조색 없음, 밝기로만 구분): 모형이 거의 검은색이라 곱하기로는 안 바뀌어
 ## 모든 재질에 회색 빛(emission)을 더한다. 0 = 그대로(내 차). 장면에 넣기 전에 정한다
 var lift := 0.0
+## (12-01 관전) 바깥 재생 시계: 있으면 상태 시각을 그 시계로 재생(배속을 재지 않음). ext_scale = 시뮬 초 / 재생 시계 초
+## (학습 결정 0.1 s가 학습 쪽 0.35 s마다 오면 0.29): 바퀴 굴림·카메라가 읽는 속도를 화면에서 움직이는 빠르기에 맞춘다
+var ext_clock: PlayClock
+var ext_scale := 1.0
 
 
 func _ready() -> void:
@@ -225,7 +229,8 @@ func set_static_steer(a: float) -> void:
 ## 주행 상태 한 장(시뮬 시각 t). 버퍼에 넣고, 화면 주기마다 보간해서 그린다.
 func push(car: Dictionary, t: float, status: String) -> void:
 	var now := Time.get_ticks_usec() / 1e6
-	if not _buf.is_empty() and (t < float(_buf[-1][0]) - 1e-6 or t > float(_buf[-1][0]) + 0.5):
+	var jump := 0.5 if ext_clock == null else 3.0          # 관전(묶음 간격 0.35 s 안팎)은 3 s 넘게 끊겨야 새로
+	if not _buf.is_empty() and (t < float(_buf[-1][0]) - 1e-6 or t > float(_buf[-1][0]) + jump):
 		# 처음부터 / 새 세션 / 다시 보기에서 앞뒤로 건너뜀. 앞으로 건너뛴 것도 끊는다: 그대로 두면 배속 재기(최근 1 s)가
 		# 건너뛴 시간을 배속으로 읽어 1 s 동안 3배 넘게 달리고, 재생 시계가 최신 상태에 걸려 40 Hz 계단으로 움직였다
 		# (11-29 다시 보기 연속 캡처: 바퀴·차가 1 ms / 24 ms / 24 ms로 끊겨 움직임)
@@ -248,12 +253,24 @@ func push(car: Dictionary, t: float, status: String) -> void:
 		_buf.append(row)
 	while _buf.size() > 40:
 		_buf.pop_front()
+	var was := _running
 	_running = status == "running"
-	_rx.append([now, t])
+	if _running and not was:
+		# 출발·계속(12-01): 멈춰 있던 동안의 상태(같은 시각)로 배속을 재면 1 s 동안 배속이 낮게 나와 차가 느리게 출발했다가
+		# 뒤처진 만큼 빨리 따라잡았다(출발·일시정지 뒤 덜컥임). 달리기 시작한 때부터 다시 잰다(그 전에는 실시간으로 봄)
+		_rx.clear()
+		_rate = 0.0
+	if _running:
+		_rx.append([now, t])
 	while _rx.size() > 2 and now - float(_rx[0][0]) > 1.0:
 		_rx.pop_front()
 	if not _has_target:
 		_has_target = true
+
+
+## 지금 그린 자세의 시뮬 시각(재생 시계). 아직 없으면 −1. 궤적(plan_view)이 같은 시각의 것을 그리려고 읽는다
+func clock_t() -> float:
+	return _clock
 
 
 ## 숫자면 그 값, 없거나 NaN(옛 기록)이면 대신 값.
@@ -269,26 +286,40 @@ func _process(dt: float) -> void:
 	if not _has_target or _buf.is_empty():
 		return
 	var newest := float(_buf[-1][0])
-	var goal := newest - LAG
-	# 배속: 최근 1 s 동안 받은 상태의 시뮬 진행 / 벽시계
-	var r := 0.0
-	if _running:
-		r = 1.0                     # 잴 만큼 받기 전(시작·건너뛴 직후 0.15 s)에는 실시간으로 본다
-		var dw := float(_rx[-1][0]) - float(_rx[0][0]) if _rx.size() >= 2 else 0.0
-		if dw > 0.15:
-			r = clampf((float(_rx[-1][1]) - float(_rx[0][1])) / dw, 0.0, 8.0)
-	_rate = r if _rate == 0.0 else lerpf(_rate, r, 1.0 - exp(-dt / 0.5))
 	var before := _clock
-	if _clock < 0.0 or absf(goal - _clock) > 0.5:
-		_clock = goal
+	var ahead := 0.0
+	if ext_clock != null:
+		# (12-01 관전) 바깥 재생 시계(학습 차 전부와 같은 시계, 묶음 시각 wt): 그 시각 그대로. 가장 최근 상태 뒤로는 시계가
+		# 허락한 만큼(늦은 묶음) 마지막 두 상태의 빠르기로 앞으로
+		_clock = ext_clock.sample()
+		ahead = maxf(0.0, _clock - newest)
 	else:
-		_clock += dt * _rate
-		_clock += (goal - _clock) * (1.0 - exp(-dt / 0.4))     # 천천히 당김
-	_clock = minf(_clock, newest)
-	var s := _sample(_clock)
+		var goal := newest - LAG
+		# 배속: 최근 1 s 동안 받은 상태의 시뮬 진행 / 벽시계
+		var r := 0.0
+		if _running:
+			r = 1.0                     # 잴 만큼 받기 전(시작·건너뛴 직후 0.15 s)에는 실시간으로 본다
+			var dw := float(_rx[-1][0]) - float(_rx[0][0]) if _rx.size() >= 2 else 0.0
+			if dw > 0.15:
+				r = clampf((float(_rx[-1][1]) - float(_rx[0][1])) / dw, 0.0, 8.0)
+		_rate = r if _rate == 0.0 else lerpf(_rate, r, 1.0 - exp(-dt / 0.5))
+		if _clock < 0.0 or absf(goal - _clock) > 0.5:
+			_clock = goal
+		else:
+			_clock += dt * _rate
+			_clock += (goal - _clock) * (1.0 - exp(-dt / 0.4))     # 천천히 당김
+		_clock = minf(_clock, newest)
+	var s := _sample(minf(_clock, newest))
+	if ahead > 0.0 and _buf.size() >= 2:
+		var p: Array = _buf[-2]
+		var q: Array = _buf[-1]
+		var k := ahead / maxf(float(q[0]) - float(p[0]), 1e-6)
+		s[0] += (float(q[1]) - float(p[1])) * k
+		s[1] += (float(q[2]) - float(p[2])) * k
+		s[2] += wrapf(float(q[3]) - float(p[3]), -PI, PI) * k
 	transform = Geo.pose_transform(s[0], s[1], s[2])
 	steer = s[3]
-	vel_world = Geo.to_godot(s[4], s[5], 0.0)
+	vel_world = Geo.to_godot(s[4], s[5], 0.0) * ext_scale
 	speed = Vector2(s[4], s[5]).length()
 	roll = s[6]
 	pitch = s[7]
@@ -299,8 +330,8 @@ func _process(dt: float) -> void:
 	var sweep_f := 0.0
 	var sweep_r := 0.0
 	if before >= 0.0 and dsim > 0.0 and dsim < 0.25:
-		sweep_f = wheel_speed_f / WHEEL_R * dsim
-		sweep_r = wheel_speed_r / WHEEL_R * dsim
+		sweep_f = wheel_speed_f / WHEEL_R * dsim * ext_scale
+		sweep_r = wheel_speed_r / WHEEL_R * dsim * ext_scale
 		spin_f = fposmod(spin_f + sweep_f, TAU)
 		spin_r = fposmod(spin_r + sweep_r, TAU)
 	for wn in _wheels:

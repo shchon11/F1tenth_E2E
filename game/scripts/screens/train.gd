@@ -95,6 +95,8 @@ var _ink: ColorRect
 var _scroll: ListScroll
 var _list: VBoxContainer
 var _btns: Array = []
+## (12-01) 목록 줄의 지난 값(실행마다): 다시 읽어 줄을 새로 지을 때 바뀐 숫자는 그 값에서 0.25 s에 굴러감(NumRoll)
+var _row_prev := {}
 var _list_words: MarginContainer
 var _cond_row: ValueRow
 var _watch_btn: Button
@@ -139,7 +141,11 @@ var _editing := ""
 # 관전(M5-D + 12-01): 학습 차 전부(FleetView) + 따라가는 차(world.car_view) + 그 차의 계획(world.plan_view)
 var world: Node3D
 var fleet: FleetView
-var fleet_style := "trail"
+var fleet_style := "cars"             # (12-01) 기본은 입체만(바닥의 꼬리 띠가 겹쳐 지저분했다), trail = 꼬리도
+## (12-01 관전 "왜 이렇게 버벅여") 학습 차 전부·따라가는 차·계획을 한 시계로: 묶음을 쓴 학습 쪽 시각(wt)으로 고르게 재생(지터 버퍼)
+var _wclock := PlayClock.new()
+var _fx_q: Array = []                 # 재생 시계가 지나면 그릴 접촉 고리 [[시각, x, y, 세게]]
+var _upd_wait := false                # 묶음이 끊긴 동안 '갱신 중'을 보이는 중
 var watch_cam := "follow"
 var watch := {}                      # {source, name, course, rep(따라가는 차 번호)}
 var fleet_last: Dictionary = {}
@@ -1062,6 +1068,9 @@ func _row(src: String, r: Dictionary) -> Button:
 	cells.append(nm)
 	# 네 목표의 최신 값(그 조건). 점수가 없으면 칸 넷 대신 '채점 전' 한 칸(흐리게)
 	var ls := latest(r, cond)
+	var rkey := src + ":" + String(r.name)
+	var prev: Dictionary = _row_prev.get(rkey, {})
+	var now_vals := {}
 	if ls.is_empty():
 		var nc := _cell("채점 전", GOAL_RIGHT[3], T4)
 		nc.name = "Goals"
@@ -1072,10 +1081,15 @@ func _row(src: String, r: Dictionary) -> Button:
 		b.add_child(nc)
 		cells.append(nc)
 	else:
-		var vals := [_num(ls.get("box"), "%.2f"), _num(ls.get("rehit"), "%.0f %%", 100.0), _num(ls.get("stall"), "%.0f %%"),
-			_num(ls.get("best"), "%.2f")]
+		var nums := [ls.get("box"), float(ls.rehit) * 100.0 if (ls.get("rehit") is float or ls.get("rehit") is int) else null,
+			ls.get("stall"), ls.get("best")]
+		var fmts := ["%.2f", "%.0f %%", "%.0f %%", "%.2f"]
+		var pg: Array = prev.get("goals", [null, null, null, null])
+		now_vals["goals"] = nums
 		for i in 4:
-			var g := _cell(String(vals[i]), GOAL_RIGHT[i], col)
+			var g := _cell("", GOAL_RIGHT[i], col)
+			var fi: String = fmts[i]
+			NumRoll.show(g, nums[i], func(x: float) -> String: return fi % x, "—", pg[i])
 			g.name = ["Box", "Rehit", "Stall", "Best"][i]
 			g.size = Vector2(100, 60)
 			g.position = Vector2(float(GOAL_RIGHT[i]) - 100, 4)
@@ -1084,12 +1098,25 @@ func _row(src: String, r: Dictionary) -> Button:
 			cells.append(g)
 	# 아랫줄: 도는 중 / 끝남 · update 지금 / 목표 · 남은 시간(도는 실행, 닿을 때만)
 	var running := String(r.get("status", "")) == "running"
-	var parts: Array = [String(STATUS.get(String(r.get("status", "")), "끝남"))]
-	parts.append("u%d / %d" % [int(r.get("update", 0)), int(r.get("updates", 0))] if int(r.get("updates", 0)) > 0 else
-		"u%d" % int(r.get("update", 0)))
-	if running and _reachable(src) and r.get("eta_s") != null:
-		parts.append("남은 " + fmt_eta(r.get("eta_s")))
-	var sub := Kit.label("  ·  ".join(parts), &"Label22", col)
+	var st_word := String(STATUS.get(String(r.get("status", "")), "끝남"))
+	var u1 := int(r.get("update", 0))
+	var n_up := int(r.get("updates", 0))
+	var eta_on := running and _reachable(src) and r.get("eta_s") != null
+	var e1 := float(r.get("eta_s")) if eta_on else 0.0
+	var u0 := int(prev.get("u", u1))
+	var e0 := float(prev.get("eta", e1)) if prev.get("eta") != null else e1
+	now_vals["u"] = u1
+	now_vals["eta"] = e1 if eta_on else null
+	# 다시 읽어 update·남은 시간이 바뀌면 앞 값에서 굴러감(x: 0 -> 1)
+	var sub_text := func(x: float) -> String:
+		var parts: Array = [st_word]
+		var u := roundi(lerpf(float(u0), float(u1), x))
+		parts.append("u%d / %d" % [u, n_up] if n_up > 0 else "u%d" % u)
+		if eta_on:
+			parts.append("남은 " + fmt_eta(lerpf(e0, e1, x)))
+		return "  ·  ".join(parts)
+	var sub := Kit.label("", &"Label22", col)
+	NumRoll.show(sub, 1.0, sub_text, "", 0.0 if (u0 != u1 or not is_equal_approx(e0, e1)) else null)
 	sub.name = "Sub"
 	sub.position = Vector2(Kit.TEXT_X - Kit.COL_X, 64)
 	sub.size = Vector2(Kit.COL_W - (Kit.TEXT_X - Kit.COL_X) - 12, 32)
@@ -1098,6 +1125,7 @@ func _row(src: String, r: Dictionary) -> Button:
 	cells.append(sub)
 	b.set_meta("cells", cells)
 	b.set_meta("cell_color", col)
+	_row_prev[rkey] = now_vals
 	b.focus_entered.connect(func(): _on_focus(src, String(r.name)))
 	b.focus_exited.connect(func(): _paint_cells(b))
 	Kit.pickable(b, func(): _activate(src, String(r.name)), func(): _on_focus(src, String(r.name)))
@@ -1415,12 +1443,14 @@ func _refresh_side() -> void:
 	for b in _stat_boxes:
 		(b as Control).visible = not sc.is_empty()
 	_none.visible = sc.is_empty()
-	_stat_vals[0].text = _num(sc.get("box"), "%.2f")
-	_stat_vals[1].text = _num(sc.get("rehit"), "%.1f %%", 100.0)
+	# (12-01) 지점·실행을 옮기면 점수가 0.25 s에 새 값으로 굴러감(끝은 채점 값 그대로)
+	NumRoll.show(_stat_vals[0], sc.get("box"), func(x: float) -> String: return "%.2f" % x)
+	NumRoll.show(_stat_vals[1], float(sc.rehit) * 100.0 if (sc.get("rehit") is float or sc.get("rehit") is int) else null,
+		func(x: float) -> String: return "%.1f %%" % x)
 	var few := sc.get("rehit") != null and float(sc.get("rehit_pairs", 0) if sc.get("rehit_pairs") != null else 0) < REHIT_FEW_PAIRS
 	_stat_vals[1].add_theme_color_override("font_color", T4 if few else Look.WHITE)
-	_stat_vals[2].text = _num(sc.get("stall"), "%.0f %%")
-	_stat_vals[3].text = _num(sc.get("best"), "%.2f s")
+	NumRoll.show(_stat_vals[2], sc.get("stall"), func(x: float) -> String: return "%.0f %%" % x)
+	NumRoll.show(_stat_vals[3], sc.get("best"), func(x: float) -> String: return "%.2f s" % x)
 	# 추이(부모 구간은 갈라진 지점까지)
 	var own: Dictionary = trends.get(k, {}).get("trend", {})
 	var par: Dictionary = {}
@@ -2082,7 +2112,7 @@ func _open_spectate() -> void:
 	if not cs.is_empty():
 		_emit_scene(String(cs[0]))
 	_w_vals.run.text = name
-	_w_vals.upd.text = "—"
+	NumRoll.show(_w_vals.upd, null, Callable())      # 앞 관전의 값에서 굴러가지 않게
 	_w_vals.car.text = "—"
 	_w_speed.text = "—"
 	_w_lap.text = "—"
@@ -2104,6 +2134,14 @@ func _watch_start(src: String, name: String) -> void:
 		_watch_stop()
 	fleet.set_style(fleet_style)
 	fleet.visible = true
+	_wclock.reset()
+	_fx_q.clear()
+	_upd_wait = false
+	fleet.clock = _wclock
+	if world.car_view is Node3D:
+		fleet.focus_node = world.car_view
+	world.car_view.set("ext_clock", _wclock)     # 따라가는 차(진짜 모형)도 같은 시계
+	_apply_fade()
 	watch = {"source": src, "name": name, "course": "", "rep": -1}
 	fleet_last = {}
 	_follow = {}
@@ -2130,7 +2168,12 @@ func _watch_stop() -> void:
 	if world != null:
 		world.plan_view.set_plan(null)
 		world.plan_view.visible = false
+		world.car_view.set("ext_clock", null)    # 주행 화면은 차 그림의 자기 시계로
+		world.car_view.set("ext_scale", 1.0)
 		world.boxes_view.setup([])
+	_wclock.reset()
+	_fx_q.clear()
+	_upd_wait = false
 	watch = {}
 	_scene_cid = ""
 
@@ -2141,6 +2184,18 @@ func set_watch_camera(m: String) -> void:
 	if page == "watch":
 		camera.emit(watch_cam)
 		_quiet_fx()
+	_apply_fade()
+
+
+## 학습 차를 시점마다(차가 많아도 덩어리로 보이지 않게): 따라가기·위 = 따라가는 차에서 가까운 48대(가장자리로 옅어짐),
+## 전체 = 모두 옅게
+func _apply_fade() -> void:
+	if fleet == null:
+		return
+	if watch_cam == "full":
+		fleet.set_view(0, 0.45)
+	else:
+		fleet.set_view(48, 1.0)
 
 
 ## 시점 바꾸기(↑/↓ · 시점 키 · 오른쪽 누름): 따라가기 → 위 → 전체
@@ -2161,8 +2216,9 @@ func set_fleet_style(st: String) -> void:
 
 func _send_watch() -> void:
 	_watch_alive = Time.get_ticks_msec() / 1000.0
+	# live: 서버는 묶음을 쌓아 고르게 다시 내보내지 않고 받은 즉시 넘긴다(앱이 묶음 시각 wt로 고르게 재생, 끊긴 동안 '갱신 중')
 	SimLink.request("train_watch", {"source": watch.get("source", "local"), "name": watch.get("name", ""),
-		"rep": int(watch.get("rep", -1)), "course": String(watch.get("course", ""))})
+		"rep": int(watch.get("rep", -1)), "course": String(watch.get("course", "")), "live": true})
 
 
 ## 따라갈 수 있는 차: 바탕 지도를 달리는 차(묶음의 flags bit2). 변형 지도의 차는 바탕 지도 위로 옮겨 그리기만 한다(계획·상자 좌표가
@@ -2200,14 +2256,22 @@ func _on_fleet(m: Dictionary) -> void:
 	if int(watch.get("rep", -1)) < 0 or not cands.has(int(watch.rep)):
 		_pick_default(m, cands)
 	var rep := int(watch.get("rep", -1))
-	var rate := maxf(float(m.get("rate", 5.0)), 0.5)
-	fleet.push(x, y, yaw, idx, 1.0 / rate, rep)
+	# 재생 시각 = 학습 쪽이 묶음을 쓴 시각(wt). 옛 서버(wt 없음)는 받은 때. 끊긴 뒤(PPO 갱신) 첫 묶음은 새 구간
+	var t := float(m.wt) if m.get("wt") != null else Time.get_ticks_usec() / 1e6
+	if _wclock.push(t):
+		_fx_q.clear()
+	if _upd_wait:
+		_upd_wait = false
+		if watch_wait.is_waiting() and String(watch_wait.word) == "갱신 중":
+			watch_wait.done()
+	world.car_view.set("ext_scale", STEP_S / maxf(_wclock.interval, 0.016))   # 결정 하나(시뮬 0.1 s) / 묶음 간격
+	fleet.push_at(t, x, y, yaw, idx, rep)
 	var k := -1
 	for i in idx.size():
 		if int(idx[i]) == rep:
 			k = i
 			break
-	_w_vals.upd.text = "u%d" % int(m.get("update", 0))
+	NumRoll.show(_w_vals.upd, int(m.get("update", 0)), func(x: float) -> String: return "u%d" % roundi(x))
 	_w_vals.car.text = ("%d / %d" % [cands.find(rep) + 1, cands.size()]) if k >= 0 else ("— / %d" % cands.size())
 	if k < 0:
 		return
@@ -2217,14 +2281,15 @@ func _on_fleet(m: Dictionary) -> void:
 		"steer": 0.0, "contact": contact}
 	if _follow.is_empty() or int(_follow.i) != rep or absf(float(_follow.x) - car.x) + absf(float(_follow.y) - car.y) > SNAP_M:
 		world.car_view.set_state(car)
-	world.car_view.push(car, float(int(m.get("seq", 0))) * STEP_S, "running")
+	world.car_view.push(car, t, "running")
 	_follow = {"i": rep, "x": car.x, "y": car.y}
-	_w_speed.text = "%.1f" % absf(float(car.v))
-	# 접촉: 닿은 결정마다 표시를 1 s 켜고, 새로 닿으면 바닥에 고리 하나
+	if world.car_view.get("ext_clock") == null:
+		_w_speed.text = "%.1f" % absf(float(car.v))   # 같은 시계가 없으면 받은 값(있으면 화면 주기마다 보간 값, _process)
+	# 접촉: 닿은 결정마다 표시를 1 s 켜고, 새로 닿으면 바닥에 고리 하나 -- 재생 시계가 그 묶음 시각을 지날 때(차가 거기 닿을 때)
 	if contact:
-		_contact_until = App.elapsed_s() + 1.0
-		if not _was_contact:
-			world.contact_fx(car.x, car.y, (fl[k] & 2) != 0)
+		_fx_q.append([t, car.x, car.y, (fl[k] & 2) != 0, not _was_contact])
+		if world.car_view.get("ext_clock") == null:
+			_fire_fx(INF)                         # 같은 시계가 없으면 받은 때
 	_was_contact = contact
 	# 계획·상자: 학습이 그 차의 것을 내보낼 때만(묶음의 rep = 따라가는 차)
 	var r = m.get("rep")
@@ -2234,7 +2299,10 @@ func _on_fleet(m: Dictionary) -> void:
 		if watch_wait.is_waiting() and String(watch_wait.word) == "받는 중":
 			watch_wait.done()                 # 바꾼 차의 계획이 옴
 		world.plan_view.visible = true
-		world.plan_view.set_plan(r.get("plan"))
+		if world.plan_view.has_method("queue"):
+			world.plan_view.queue(t, r.get("plan"))     # 따라가는 차가 그 시각에 닿으면 그림(같은 시계)
+		else:
+			world.plan_view.set_plan(r.get("plan"))
 		_plan_on = true
 		var key := str(int(r.i)) + ":" + str((r.get("boxes", []) as Array).size())
 		if key != _rep_boxes_key:
@@ -2248,6 +2316,15 @@ func _on_fleet(m: Dictionary) -> void:
 		if _rep_boxes_key != "":
 			_rep_boxes_key = ""
 			world.boxes_view.setup([])
+
+
+## 재생 시각 T까지 온 접촉: 표시를 1 s 켜고, 새로 닿았으면 바닥에 고리 하나
+func _fire_fx(T: float) -> void:
+	while not _fx_q.is_empty() and float(_fx_q[0][0]) <= T:
+		var e: Array = _fx_q.pop_front()
+		_contact_until = App.elapsed_s() + 1.0
+		if bool(e[4]) and world != null:
+			world.contact_fx(float(e[1]), float(e[2]), bool(e[3]))
 
 
 ## 처음 따라갈 차: 지금 가장 빠른 차(바탕 지도)
@@ -2438,5 +2515,14 @@ func _process(_dt: float) -> void:
 		return
 	if Time.get_ticks_msec() / 1000.0 - _watch_alive > 2.0:
 		_send_watch()                             # 살려 둠(서버는 8 s 끊기면 멈춤)
+	if world != null and world.car_view.get("ext_clock") != null:
+		_fire_fx(_wclock.sample())
+		if not fleet_last.is_empty() and int(watch.get("rep", -1)) >= 0 and "speed" in world.car_view:
+			_w_speed.text = "%.1f" % absf(float(world.car_view.speed))     # 따라가는 차의 보간 속도(화면 주기마다)
+	# 묶음이 끊김(학습이 PPO 갱신 중: 수 초~30 s): 차는 마지막 자리에 서고 오른쪽 아래에 '갱신 중'
+	if not _upd_wait and _wclock.rx_newest >= 0.0 and _wclock.starved_for() > maxf(1.2, 3.0 * _wclock.interval) \
+			and not watch_wait.is_waiting():
+		_upd_wait = true
+		watch_wait.begin("갱신 중", [], -1.0, 120.0)
 	var lit := now < _contact_until
 	_w_contact.add_theme_color_override("font_color", Look.WHITE if lit else Look.FAINT)

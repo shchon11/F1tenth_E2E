@@ -21,6 +21,14 @@ static func lap(t: Variant) -> String:
 	return (MINUS + s) if neg else s
 
 
+## 시계(남은 시간·준비 시계·다시 보기): 늘 m:ss.sss(1분 아래도 0:ss.sss -- 자리 수가 바뀌지 않게). 없는 값은 —.
+static func clock(t: Variant) -> String:
+	if t == null or (typeof(t) == TYPE_FLOAT and (is_nan(t) or is_inf(t))):
+		return DASH
+	var ms := int(round(maxf(0.0, float(t)) * 1000.0))
+	return "%d:%02d.%03d" % [ms / 60000, (ms / 1000) % 60, ms % 1000]
+
+
 static func signed(x: float, decimals: int = 3) -> String:
 	var body := ("%." + str(decimals) + "f") % absf(x)
 	if x > 0.0:

@@ -1,6 +1,6 @@
 ## 준비 표시(4차 SPEC §1): 왼쪽 기둥의 단계 줄 + 화면 위 가운데의 준비 시계. 값은 PrepModel(서버 단계 메시지)에서만.
 ## - 단계 줄: 끝난 줄(이름 t2, 값 흰색) · 지금 줄(띠 + 안쪽 3px 흰 테, 이름 흰색) · 남은 줄(이름·값 t4). 높이 92(6줄 넘으면 72).
-## - 준비 시계: 주행 HUD의 남은 시간과 같은 자리·크기(이름 '준비', 값 지난 시간 m:ss, 아래 선). 선의 칸·채움은 PrepModel.
+## - 준비 시계: 주행 HUD의 남은 시간과 같은 자리·크기(이름 '준비', 값 지난 시간 m:ss.sss, 아래 선). 선의 칸·채움은 PrepModel.
 ## - 아래 낱말: 준비 중 '그만' 하나. 실패: 실패한 줄이 띠로 남고 값이 사유, 줄이 열려 까닭·파일, 주 버튼 '다시', 낱말 '뒤로'.
 ## 초점: 준비 중에는 아무 데도 가지 않는다(지난번 시간의 2배가 지나면 '그만'). 실패하면 '다시'.
 ## 다른 기다림(SPEC §1.5 bag 가져오기)도 이 부품: job_name = 받을 일, clock_name = 시계 이름(기본 '준비').
@@ -63,7 +63,7 @@ func _build() -> void:
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clock.add_child(nm)
 	_clock_label = nm
-	_time = Kit.label("0:00", &"HudTime")
+	_time = Kit.label("0:00.000", &"HudTime")
 	_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clock.add_child(_time)
 	_line = Control.new()
@@ -163,7 +163,7 @@ func focus_target() -> Control:
 # ------------------------------------------------------------------ 그리기
 func refresh(now: float) -> void:
 	var el := (_clock_frozen if _clock_frozen >= 0.0 else now - t_start)
-	_time.text = "%d:%02d" % [int(el) / 60, int(el) % 60]
+	_time.text = Fmt.clock(el)          # (12-01) 1/1000 s까지 화면 주기마다 흐름(주행 HUD의 남은 시간과 같은 꼴)
 	if not overdue and model.phase == "wait" and model.overdue(el):
 		overdue = true
 		if visible and _stop.is_visible_in_tree():

@@ -275,7 +275,7 @@ func _fleet_msg(rep: int, seq: int, flags: Array, xs: Array = []) -> Dictionary:
 		y.append(0.0)
 		idx.append(i)
 	var m := {"name": "p1a3cr", "seq": seq, "update": 61, "course": "kr26-hall", "courses": [{"id": "kr26-hall", "name": "IFAC 2026", "n": n}],
-		"rate": 5.0, "idx": idx, "x": x, "y": y, "yaw": PackedFloat32Array(Array(x).map(func(_v): return 0.0)),
+		"rate": 5.0, "wt": 1000.0 + 0.35 * seq, "idx": idx, "x": x, "y": y, "yaw": PackedFloat32Array(Array(x).map(func(_v): return 0.0)),
 		"spd": PackedFloat32Array(Array(x).map(func(v): return 1.0 + float(v))), "flags": PackedByteArray(flags)}
 	if rep >= 0:
 		m["rep"] = {"i": rep, "x": x[rep], "y": 0.0, "yaw": 0.0, "v": 1.0, "plan": PackedFloat32Array([0, 0, 3, 1, 0, 3]), "boxes": []}
@@ -303,7 +303,7 @@ func test_spectate_follow_switch_views_and_back() -> void:
 	check(t._contact_until > App.elapsed_s(), "접촉 표시가 켜짐")
 	var pushes: Array = t.world.car_view.calls.filter(func(c): return c[0] == "push")
 	eq(pushes.size(), 1, "따라가는 차 = 진짜 모형(재생 시계로 보간)")
-	near(float(pushes[0][2]), 1.0, 1e-6, "시각 = 묶음 번호 × 0.1 s")
+	near(float(pushes[0][2]), 1003.5, 1e-6, "시각 = 학습 쪽이 묶음을 쓴 시각(wt, 12-01)")
 	check(t.world.plan_view.calls.filter(func(c): return c[0] == "plan" and c[1] != null).is_empty(), "학습이 내보내는 계획이 다른 차: 그리지 않음")
 	t._on_data("train_fleet", _fleet_msg(4, 11, [4, 4, 0, 4, 4]))
 	check(t.world.plan_view.visible and t._plan_on, "따라가는 차의 계획이 오면 그림")
@@ -398,82 +398,64 @@ func test_menu_training_enabled() -> void:
 
 
 func test_fleet_view_instances_and_styles() -> void:
+	# (12-01) 입체 실루엣 + 묶음 시각(wt) 재생: 공유 시계(PlayClock)의 시각을 사이에 둔 두 묶음을 셰이더가 이어 그린다
 	var f := FleetView.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(f)
+	var clk := PlayClock.new()
+	clk.fake_wall = 50.0
+	f.clock = clk
 	var x := PackedFloat32Array([0.0, 1.0, 2.0])
 	var y := PackedFloat32Array([0.0, 0.0, 0.0])
 	var yaw := PackedFloat32Array([0.0, 0.5, 1.0])
 	var ids := PackedInt32Array([0, 1, 2])
-	f.push(x, y, yaw, ids, 0.1)
+	clk.push(10.0)
+	f.push_at(10.0, x, y, yaw, ids)
 	eq(f.count, 3, "차 셋")
 	eq(f._mmi.multimesh.instance_count, 3, "인스턴스 셋(한 번에 그림)")
 	eq(f._mmi.multimesh.buffer.size(), 3 * 16, "변환 12 + 값 4")
-	eq(f._trail.multimesh.instance_count, 3 * FleetView.SEGS, "꼬리 토막: 차마다 SEGS개")
-	f._t_cur -= 10.0                      # 묶음 사이 시간이 다 지난 것으로(이어 그리기 끝 = 다음 묶음의 출발)
-	f.push(PackedFloat32Array([0.1, 1.1, 2.1]), y, yaw, ids, 0.1, 1)
+	check((f._mmi.multimesh.mesh as ArrayMesh).get_surface_count() == 1, "입체 차 하나(면만)")
+	clk.fake_wall = 50.35
+	clk.push(10.35)
+	f.push_at(10.35, PackedFloat32Array([0.1, 1.1, 2.1]), y, yaw, ids, 1)
+	f._draw_at(10.0)
 	var b := f._mmi.multimesh.buffer
 	check(absf(b[12] - 0.1) < 1e-5 and absf(b[13]) < 1e-5, "차 0: 다음 묶음까지 앞으로 0.1 m(차 틀)")
-	eq(b[16 + 15], 0.0, "대표 차(1)는 실루엣을 그리지 않음(진짜 모형)")
-	check(absf(b[15] - FleetView.ALPHA_CAR) < 1e-6, "다른 차는 아주 옅게")
-	f._t_cur -= 10.0
-	f.push(PackedFloat32Array([0.2, 1.2, 2.2]), y, yaw, ids, 0.1)
+	eq(f._mmi.multimesh.instance_count, 2, "대표 차(1)는 그리지 않음(진짜 모형; 깊이도 쓰지 않게 뺌)")
+	check(absf(b[3]) < 1e-6 and absf(b[16 + 3] - 2.0) < 1e-6, "남은 차 = 0과 2")
+	check(absf(b[15] - FleetView.ALPHA_CAR) < 1e-6, "다른 차는 옅게")
+	f._draw_at(10.175)
+	near(float(f._mat.get_shader_parameter("phase")), 0.5, 1e-4, "두 묶음 시각 사이 = 그 비율")
+	f._draw_at(10.42)
+	near(float(f._mat.get_shader_parameter("phase")), 1.2, 1e-4, "가장 최근 묶음 뒤 = 같은 빠르기로 앞으로(외삽)")
+	# 판이 새로 시작해 크게 뛴 차는 미끄러지지 않음(다음 구간에서 그 자리)
+	clk.fake_wall = 50.7
+	clk.push(10.7)
+	f.push_at(10.7, PackedFloat32Array([0.2, 1.2, 9.0]), y, yaw, ids, 1)
+	f._draw_at(10.5)
+	b = f._mmi.multimesh.buffer
+	check(absf(b[16 + 12]) < 1e-6 and absf(b[16 + 13]) < 1e-6, "1.5 m 넘게 뛴 차(2)는 이어 그리지 않음")
+	f.set_style("trail")
+	f._seg = Vector2(-1, -1)
+	f._draw_at(10.5)
+	eq(f._trail.multimesh.instance_count, 2 * FleetView.SEGS, "꼬리 토막: 그리는 차마다 SEGS개")
 	var tb := f._trail.multimesh.buffer
 	eq(tb[16 * 0 + 13], 1.0, "꼬리 0(이번 구간) 켬")
 	eq(tb[16 * 1 + 13], 1.0, "꼬리 1(지난 구간) 켬")
-	eq(tb[16 * 3 + 13], 0.0, "아직 없는 구간은 끔")
-	# 판이 새로 시작해 크게 뛴 차는 이어 그리지 않고 바로 옮기고 꼬리를 지움
-	f._t_cur -= 10.0
-	f.push(PackedFloat32Array([0.3, 9.0, 2.3]), y, yaw, ids, 0.1)
-	eq((f._sx[0] as PackedFloat32Array)[1], 9.0, "1.5 m 넘게 뛴 차는 바로 그 자리")
-	tb = f._trail.multimesh.buffer
-	var off := 0
-	for k in FleetView.SEGS:
-		off += int(tb[16 * (FleetView.SEGS + k) + 13])
-	eq(off, 0, "뛴 차의 꼬리는 모두 끔")
+	eq(tb[16 * 4 + 13], 0.0, "아직 없는 구간은 끔")
 	f.set_style("cars")
-	check(not f._trail.visible, "실루엣만")
+	check(not f._trail.visible, "입체만")
 	f.queue_free()
 
 
-## (M6-S) 실루엣 = 대표 차 3D 모형의 바닥 외곽: 모형 메시를 직접 재서 맞추고, 셰이더의 크기·가운데가 그 값
+## (12-01) 입체 실루엣 = 대표 차 3D 모형을 줄인 것: 바닥 외곽이 모형 외곽 안에 들고 크기가 거의 같다, 바퀴·차체가 바닥에서 시작
 func test_fleet_silhouette_matches_model() -> void:
-	var cv: Node3D = load("res://scripts/race/car_view.gd").new()
-	cv._ready()                               # 대표 차를 그리는 그 노드(모형 + 바퀴 + 차체 나눔)를 만든다
-	cv.set_state({"x": 0.0, "y": 0.0, "yaw": 0.0, "steer": 0.0})
-	# 차(CarView 원점 = 무게중심) 아래 보이는 메시 전부의 외곽: 부모에서 내려오며 변환을 곱함(트리 밖이라 global 없이)
-	var lo := Vector2(INF, INF)
-	var hi := Vector2(-INF, -INF)
-	var stack: Array = [[cv, Transform3D()]]
-	var meshes := 0
-	while not stack.is_empty():
-		var it: Array = stack.pop_back()
-		var n: Node = it[0]
-		var tf: Transform3D = it[1]
-		if n is Node3D and not (n as Node3D).visible:
-			continue                            # 숨은 바퀴 흐림 사본
-		if n is MeshInstance3D:
-			meshes += 1
-			var a := (n as MeshInstance3D).mesh.get_aabb()
-			for i in 8:
-				var p := tf * a.get_endpoint(i)
-				lo = lo.min(Vector2(p.x, -p.z))
-				hi = hi.max(Vector2(p.x, -p.z))
-		for c in n.get_children():
-			stack.append([c, tf * (c as Node3D).transform if c is Node3D else tf])
-	check(meshes > 10, "모형 메시를 읽음 (%d개)" % meshes)
 	var f := FleetView.new()
 	f._ensure()
 	var ft: Rect2 = f.foot
-	check(ft.position.distance_to(lo) < 0.002 and ft.end.distance_to(hi) < 0.002,
-		"실루엣 외곽 = 모형 외곽 (%s vs %s ~ %s)" % [ft, lo, hi])
-	check(absf(ft.size.x - 0.556) < 0.01 and absf(ft.size.y - 0.341) < 0.01, "길이 0.556 · 폭 0.341 m (%s)" % ft.size)
-	check(absf(ft.size.x - 0.58) > 0.02, "묶음 머리의 0.58 × 0.31(충돌 상자)이 아님")
-	var hc: Vector2 = f._mat.get_shader_parameter("half_car")
-	var cc: Vector2 = f._mat.get_shader_parameter("center")
-	check(hc.distance_to(ft.size * 0.5) < 1e-5, "셰이더 반 크기 = 외곽 절반")
-	check(absf(cc.x - ft.get_center().x) < 1e-5 and cc.x > 0.02, "외곽 가운데는 무게중심보다 앞(%.3f m)" % cc.x)
-	var q: Vector2 = f._mat.get_shader_parameter("quad")
-	check(q.x > ft.size.x and q.y > ft.size.y, "그리는 사각형은 외곽 + 여백(안티에일리어싱 자리)")
-	check(float(f._mat.get_shader_parameter("radius")) > 0.0, "모서리 둥긂 유지")
+	var ab := FleetView.car_mesh().get_aabb()
+	# 메시: x 앞, y 위, z 오른쪽(무게중심 원점). 모형 외곽(foot: x 앞, y 왼쪽)과 비교
+	check(ab.position.x >= ft.position.x - 0.01 and ab.end.x <= ft.end.x + 0.03, "길이가 모형 안 (%s vs %s)" % [ab, ft])
+	check(absf(ab.size.z - ft.size.y) < 0.02, "폭 = 모형 폭(바퀴 바깥까지) %.3f vs %.3f" % [ab.size.z, ft.size.y])
+	check(absf(ab.position.y) < 0.005 and ab.end.y > 0.15 and ab.end.y < 0.2, "바닥에서 LiDAR 위까지(%.3f m)" % ab.end.y)
+	check(FleetView.car_mesh().get_faces().size() / 3 < 400, "삼각형 400개 아래(차 1536대도 가볍게)")
 	f.free()
-	cv.free()

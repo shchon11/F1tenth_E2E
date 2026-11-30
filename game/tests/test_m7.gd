@@ -90,15 +90,14 @@ func test_hud_race_table_and_focus() -> void:
 	check(h.race, "본선 세션")
 	check(h._race_box.visible and not h._top_left.visible, "왼쪽 위 = 본선 덩어리(예선 덩어리 숨김)")
 	h.on_state(_race_state())
-	h._accum = 1.0
-	h._process(0.2)
+	h._process(0.0)
 	eq(h._race_gap.text, "+12.4 m", "간격(내 차 기준, + = 앞섬)")
 	eq((h._race_cells[0][0] as Label).text, "2/5", "내 차 바퀴 / 목표")
 	eq((h._race_cells[1][0] as Label).text, "1/5", "상대 바퀴 / 목표")
+	eq((h._race_cells[0][1] as Label).text, "3.210", "내 차 이번 랩(1/1000 s)")
 	eq((h._race_cells[1][2] as Label).text, "10.294", "상대 직전 랩")
 	eq(h._speed.text, "5.0", "속도 = 내 차(따라가는 차)")
 	h.focus = 1
-	h._accum = 1.0
 	h._process(0.2)
 	eq(h._speed.text, "3.0", "상대를 따라가면 속도 = 상대")
 	check(h._minimap.has_car_b, "미니맵에 상대 점")
