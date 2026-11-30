@@ -478,6 +478,13 @@ class StubMenu:
 class StubSetup:
 	extends Control
 	var pick := {"course": ""}
+	var applied: Array = []
+	func choose(cid: String) -> void:
+		pick["course"] = cid
+	func apply_spec(d: Dictionary) -> void:
+		applied.append(d)
+		for k in d:
+			pick[k] = d[k]
 	func set_connected(_on: bool) -> void:
 		pass
 	func set_message(_t: String) -> void:
@@ -538,3 +545,18 @@ func test_main_thresholds_are_shared() -> void:
 	near(float(c["PREP_MIN_S"]), WaitMark.MIN_S, 1e-9, "세션 준비 최소 시간 = 모든 기다림")
 	near(WaitMark.SHOW_S, 0.3, 1e-9, "4차 SPEC §1.1: 0.3 s")
 	near(WaitMark.MIN_S, 0.6, 1e-9, "4차 SPEC §1.1: 0.6 s")
+
+
+
+## (12-01 책임자) 훈련 '달려 보기' = 달리기 준비 화면을 연다(바로 달리지 않음): 드라이버 = 고른 지점, 코스 = 그 실행의 코스,
+## 뒤로는 훈련 화면으로
+func test_training_run_opens_setup_not_race() -> void:
+	var main := _main()
+	main.run_from_training("p1m1-u100", "kr26-hall")
+	var st: StubSetup = main.setup
+	eq(String(st.pick.get("driver", "")), "p1m1-u100", "드라이버 = 그 실행의 고른 지점")
+	eq(String(st.pick.get("course", "")), "kr26-hall", "코스 = 그 실행의 코스")
+	eq(st.applied, [{"driver": "p1m1-u100"}], "준비 값은 드라이버만 바꿈(나머지는 마지막 값)")
+	eq(String(main._setup_back), "train", "뒤로 = 훈련 화면")
+	eq(int(main._sess_reqs), 0, "세션(주행)을 보내지 않음")
+	main.free()

@@ -87,7 +87,9 @@ func _ready() -> void:
 	SimLink.requested.connect(_on_requested)
 	SimLink.request_error.connect(_on_request_error)
 	_build_waits()
-	menu.run_pressed.connect(func(): show_screen("setup"))
+	menu.run_pressed.connect(func():
+		_setup_back = "main"
+		show_screen("setup"))
 	menu.courses_pressed.connect(func(): show_screen("courses"))
 	menu.garage_pressed.connect(func(): show_screen("garage"))
 	menu.records_pressed.connect(func(): show_screen("records"))
@@ -102,11 +104,8 @@ func _ready() -> void:
 	train.scene_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
 	train.camera.connect(func(mode): if screen == "train": world.set_camera(mode))
 	train.run_driver.connect(func(did, cid):
-		if cid != "":
-			setup.choose(cid)
-		setup.apply_spec({"driver": did})
-		show_screen("setup")
-		go(setup.spec()))
+		run_from_training(did, cid)
+		show_screen("setup"))
 	garage.back_pressed.connect(func(): show_screen("main"))
 	garage.scene_changed.connect(_on_garage_scene)
 	garage.cars_changed.connect(func():
@@ -124,7 +123,7 @@ func _ready() -> void:
 		SimLink.request("replay", {"id": rid}))
 	menu.quit_pressed.connect(func(): App.finish())
 	setup.go_pressed.connect(go)
-	setup.back_pressed.connect(func(): show_screen("main"))
+	setup.back_pressed.connect(func(): _leave_setup())
 	setup.pick_changed.connect(_on_pick)
 	courses.focus_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
 	courses.picked.connect(func(cid):
@@ -834,6 +833,25 @@ func _exit_tree() -> void:
 	Gfx.changed_cb.clear()
 
 
+## (12-01 책임자) 훈련 화면 '달려 보기': 바로 달리지 않고 달리기 준비 화면을 연다. 드라이버 = 그 실행의 고른 지점(등록한 것),
+## 코스 = 그 실행의 코스, 나머지(차·실행·방식·시간·상자)는 마지막에 쓴 값 그대로. 초점은 '출발'(show_screen이 setup.focus_default).
+## 뒤로(Esc) = 훈련 화면의 같은 자리
+var _setup_back := "main"
+
+
+func run_from_training(did: String, cid: String) -> void:
+	if cid != "":
+		setup.choose(cid)
+	setup.apply_spec({"driver": did})
+	_setup_back = "train"
+
+
+func _leave_setup() -> void:
+	var to := _setup_back
+	_setup_back = "main"
+	show_screen(to)
+
+
 func _gfx_start() -> void:
 	Gfx.ensure_loaded()
 	Gfx.auto_pick(RenderingServer.get_video_adapter_name())
@@ -918,7 +936,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 				_prep_cancel()
 			get_viewport().set_input_as_handled()
 			return
-		show_screen("main")
+		_leave_setup()
 	elif screen == "courses" and ev.is_action_pressed("ui_cancel"):
 		show_screen("main")
 	elif ev.is_action_pressed("app_quit"):
