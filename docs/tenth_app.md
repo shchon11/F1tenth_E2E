@@ -126,6 +126,22 @@
   - 읽어 둔 추이·점수도 볼 수 있다. '시험 주행'는 이미 받아 둔 체크포인트에서만 되고, 관전은 꺼진다.
   - 30 s마다 조용히 다시 읽고, '새로 고침'로 바로 읽을 수도 있다.
 
+## 새 훈련(훈련 → 새 훈련, 12-01)
+
+- **줄**: 이름 · 질문 · 코스 · 구성(기본 = 가장 최근에 쓴 구성) · 시작 체크포인트 · 실행 위치 · 예상 메모리. 명령 원문은 '상세 정보'에서만.
+- **실행 위치**: 이 PC의 GPU와 원격(ACE)의 GPU 0~3 전부. 줄 값 = `ACE GPU 0 · 사용 40 / 48 GB · p1m1`(쓰는 사람: 우리 학습이면
+  실행 이름, 아니면 그 프로세스의 사용자). 화면을 열 때와 줄을 바꿀 때마다 새로 읽는다(`train_gpus`).
+- **경로**: ACE는 언제나 연구실 PC에서 `ssh ACE`. 다른 PC는 연구실 PC의 Tailscale 주소를 거친다(사용자 설정 `remote.hops`,
+  `hop_names`). 키만(BatchMode), 한 칸 4 s. 끊기면 그 줄은 `ACE · 연구실 PC 연결 안 됨`(또는 `ACE 연결 안 됨`)이고 학습 시작이 잠긴다.
+  이 PC의 GPU는 이 경로와 무관하게 그대로 읽는다.
+- **예상 메모리**: 같은 구성·같은 차 수로 돈 실행의 실제 최대(지금 도는 것은 nvidia-smi, 끝난 것은 실행기가 남긴
+  `<실행 폴더>/<이름>.gpu_mem.json`). 없으면 다른 기록에서 차 수 비례로 '어림'. 남은 메모리보다 크면 실행 위치 줄이 붉다(고르기는 됨).
+- **학습 시작**: 그 PC의 한 곳(ACE `remote.scripts`, 예 `/data1/shchon11_f1sim/pm/tenth/launch_run.sh`)에 실행 스크립트를 이 판의
+  내용으로 맞춰 두고 거기서 부른다(원본 `f1sim/f1sim/server/remote/launch_run.sh`, 저장소의 docs/pm은 읽지 않음). setsid + nohup +
+  nice, 표준 학습 인자(library/training.yaml `standard_args`), 채점기(`remote.scorer`, 기존 p1 실행과 같은 시험), 최대 GPU 메모리
+  기록기를 같이 띄운다. '시작됨'은 학습 pid가 살아 있고 progress.jsonl의 첫 줄(update 1)이 찍힌 뒤에만. 그 전에 끝나면 까닭과
+  로그 끝 몇 줄, 40분 안에 첫 update가 없어도 실패.
+
 ## 화면 문구
 
 - 화면 글자는 `game/scripts/ui/copy.gd`(class `Copy`) 한 곳에 있다. 화면 스크립트는 글자를 직접 쓰지 않는다(시험 `test_copy`가 지킨다).
@@ -306,7 +322,8 @@ packaging/tenth/update.sh --worktree # 커밋 안 한 변경까지 넣음(시험
 | `auto_update` | 열 때 허브에서 새 판을 받음. 없으면 켬, 단 허브 PC는 끔. `false`로 끔 |
 
 훈련 화면의 접근 경로는 `~/.config/tenth/training.yaml`에 둔다(형식: `library/training.example.yaml`).
-- 이 PC의 실행 폴더, 원격의 ssh 경유·실행 폴더·환경·띄우기 스크립트, 원격 세계 파일이 여기에 들어간다.
+- 이 PC의 실행 폴더·코드 사본, 원격의 ssh 경유(연구실 PC Tailscale 주소)·칸 이름·실행 폴더·환경·실행 스크립트 자리·코드 사본·
+  채점기, 원격 세계 파일이 여기에 들어간다.
 - 저장소의 `library/training.yaml`에는 이 값들이 없다.
 - 설치(`install_local.sh`, `install_lab.sh`)는 예전 설치본에 있던 값을 이 파일로 옮긴다. 그 PC에 이미 있던 값이 이긴다.
 

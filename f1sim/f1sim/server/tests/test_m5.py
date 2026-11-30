@@ -207,12 +207,12 @@ def test_register_checkpoint_as_driver(tmp_path, monkeypatch):
 
 
 def test_new_run_command_only(tmp_path):
-    """새 실행: 명령만 만들고 띄우지 않는다. 이름·질문이 없으면 문제로 알림. 시험용 구성(bis*, measure_*)은 숨김."""
+    """새 실행: 명령만 만들고(띄우기는 train_launch, test_train_launch.py) 띄우지 않는다. 이름·질문이 없으면 문제로 알림. 시험용 구성(bis*, measure_*)은 숨김."""
     root = str(tmp_path / "runs")
     _fake_runs(root)
     srv = _Srv()
     t = TR.Training(srv, _cfg(tmp_path, root, [{"name": "FAR", "hops": ["a@h1", "h2"], "runs": "/r/runs",
-                                                "launch": "runs/launch.sh"}]))
+                                                "scripts": "/r/tenth", "code": "/r/code"}]))
     t.handle(1, {"op": "train_new"})
     opt = srv.sent[-1]
     ids = [r["id"] for r in opt["recipes"]]
@@ -233,7 +233,8 @@ def test_new_run_command_only(tmp_path):
                  "where": {"kind": "remote", "source": "FAR", "gpu": 2}})
     c = srv.sent[-1]
     assert c["command"].startswith("ssh ") and "a@h1" in c["command"] and "h2" in c["command"] and "GPU=2" in c["command"]
-    assert c["command"].rstrip().endswith("< runs/launch.sh") and "/r/qual_d1.json" in c["command"]
+    assert "bash /r/tenth/launch_run.sh" in c["command"] and "/r/qual_d1.json" in c["command"]   # 그 PC의 실행 스크립트(docs/pm 아님)
+    assert c["launchable"] is True
     assert not glob.glob(os.path.join(root, "p9y*")) and not glob.glob(os.path.join(root, "p9z*"))    # 띄우지 않음
 
 

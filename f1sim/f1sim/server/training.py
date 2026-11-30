@@ -20,7 +20,10 @@
                                                           곧바로, 허브·원격은 읽어 둔 것을 곧바로 + 새로 읽은 것을 뒤에)
             req {op: train_register, source, name, update} -> train_registered {driver, name} + catalog (원격은 내려받은 뒤)
             req {op: train_new}                          -> train_new {courses, recipes, inits, wheres}
-            req {op: train_command, ...}                 -> train_command {command, world, launchable: false, problems}
+            req {op: train_command, ...}                 -> train_command {command, world, launchable, problems}
+            req {op: train_gpus}                         -> train_gpus {wheres, mem, down}(12-01: 실행 위치를 고를 때마다 새로 읽음)
+            req {op: train_launch, ... + where}          -> train_launch {name, state: starting|started|failed, pid, note, tail}
+                                                           (살아 있는지: pid + progress 첫 줄이 찍혀야 started)
             req {op: train_watch, source, name, rep?, course?} -> 이후 train_fleet 묶음(학습 차 전부, 고른 코스만; M5-D)
                                                           2 s마다 다시 보내 살려 둠(8 s 끊기면 멈춤). rep = 계획을 내보낼 차
                                                           (관전에서 따라가는 차). 허브에는 고른 시각을 함께 보낸다(여러 PC가 같은
@@ -107,7 +110,7 @@ TREND_EVERY_S = 10.0
 #: 목록에 싣는 실행 값(앱의 목록·비교·서버의 등록이 쓰는 것만; 12-01 "쓰잘데기 없는 값" 정리). 구성·자리·update당 초·질문·
 #: 분당 바퀴·속도·그래프·채점 표 전체는 실행 자세히(train_run)에서만. 허브(/v1/sources)와 이 PC 묶음이 같은 모양
 LIST_KEYS = ("name", "root", "status", "update", "updates", "updated_at", "eta_s", "tracks", "parent", "checkpoints",
-             "score_rows", "rules_rows", "rehit", "extra_rows")
+             "score_rows", "rules_rows", "rehit", "extra_rows", "recipe")
 #: 실행이 짧은 시험으로 보이는 update 수(이보다 적고 점수가 없으면 '지난 실행'으로 접음)
 SHORT_UPDATES = 50
 
@@ -546,15 +549,17 @@ def command(cfg: dict, spec: dict, lib) -> dict:
         rem = next((r for r in cfg.get("remote", []) if r.get("name") == where.get("source")), {})
         runs = rem.get("runs", "")
         world = wl["path"] or f"{runs}/{nm}.world.json"
-        env = {"NAME": nm, "RECIPE": recipe, "WORLD": world, "GPU": str(where.get("gpu", "")), "QUESTION": q}
+        env = {"NAME": nm, "RECIPE": recipe, "WORLD": world, "GPU": str(where.get("gpu", "")), "QUESTION": q,
+               "CODE": str(rem.get("code") or "<code>"), "RUNS": runs, "ENVS": str(rem.get("envs") or 1536)}
         if init:
             env["INIT"] = str(init.get("path", ""))
-        launch = str(rem.get("launch") or "")                   # 사용자 설정의 띄우기 스크립트(저장소에는 없음)
-        if not launch:
-            problems.append("띄우기 스크립트")
-            launch = "<띄우기 스크립트>"
-        inner = " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()) + " bash -s"
-        cmd = " ".join(shlex.quote(a) for a in remote_argv(rem, inner)) + " < " + launch
+        # (12-01) 그 PC의 한 곳에 둔 실행 스크립트(remote/launch_run.sh를 앱이 맞춰 둠)를 거기서 부른다(저장소의 docs/pm은 읽지 않음)
+        scripts = str(rem.get("scripts") or "")
+        if not scripts:
+            problems.append("실행 스크립트 자리")
+            scripts = "<scripts>"
+        inner = " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()) + f" ARGS=<표준 인자> bash {scripts}/launch_run.sh"
+        cmd = " ".join(shlex.quote(a) for a in remote_argv(rem, inner))
         if wl["new"] is not None:
             pre = " ".join(shlex.quote(a) for a in remote_argv(rem, "cat > " + shlex.quote(world)))
             cmd = pre + " <<'EOF'\n" + json.dumps(wl["new"], ensure_ascii=False, indent=1) + "\nEOF\n" + cmd
@@ -581,7 +586,7 @@ def command(cfg: dict, spec: dict, lib) -> dict:
         body = json.dumps(wl["new"], ensure_ascii=False, indent=1)
         disp = disp.replace(body, "{... \"tracks\": \"" + wl["new"]["tracks"] + "\" ...}")
     return {"command": cmd, "display": disp, "world": wl["path"] or "새로 만듦", "world_new": wl["new"] is not None,
-            "mode": "특화" if len(courses) == 1 else "범용", "launchable": False, "problems": problems}
+            "mode": "특화" if len(courses) == 1 else "범용", "launchable": not problems, "problems": problems}
 
 
 # ------------------------------------------------------------------ 학습 차 전부 보기(M5-D)
@@ -926,6 +931,7 @@ class Training:
         self._last_remote = {}
         self._list_stage: List[tuple] = []              # (11-30) (훈련 목록 읽기 일, 아직 읽는 원격 이름들)
         self.watch: Optional[FleetWatch] = None
+        self.launches: List[dict] = []                  # (12-01) 새 훈련 띄우기: {cid, thread, events}
         # (12-01) 훈련 허브: 있으면 원격은 허브로만(ssh 안 씀). 마지막으로 읽은 허브 목록은 캐시 hub.json
         url = os.environ.get(HUB_ENV, "").strip()
         self.hub: Optional[HubClient] = HubClient(url) if url else None
@@ -1211,6 +1217,11 @@ class Training:
             srv.send(P.msg("train_new", **self.new_options()), cid)
         elif op == "train_command":
             srv.send(P.msg("train_command", **command(self.cfg, m, srv.lib)), cid)
+        elif op == "train_gpus":
+            if not any(j["kind"] == "gpus" for j in self.jobs):
+                self._start("gpus", cid, self.read_wheres)
+        elif op == "train_launch":
+            self.start_launch(cid, dict(m))
         else:
             raise LibraryError(f"모르는 훈련 요청 {op}")
         return True
@@ -1387,8 +1398,139 @@ class Training:
                 label = ("이 PC" if s["kind"] == "local" else s["name"]) + f" GPU {g['index']}"
                 wheres.append({"id": f"{s['id']}:{g['index']}", "name": label, "kind": s["kind"], "source": s["id"],
                                "gpu": g["index"], "gpu_name": g.get("name", "")})
+        # (12-01) 구성 기본값 = 가장 최근에 바뀐 실행의 구성(목록 요약의 recipe; 없으면 앱이 첫 구성)
+        recent = sorted([r for s in self.sources() for r in s["runs"] if r.get("recipe")],
+                        key=lambda r: -float(r.get("updated_at") or 0.0))
         return {"courses": courses, "recipes": recipes(), "inits": inits, "wheres": wheres,
+                "recipe_default": str(recent[0]["recipe"]) if recent else "",
                 "unreachable": [s["name"] for s in self.sources() if s["reachable"] is False]}
+
+    # -------------------------------------------------------------- (12-01) 실행 위치·띄우기
+    def _launch_targets(self) -> List[tuple]:
+        """[(원천 id, 이름, 원격 설정 | None, 우리 폴더, 실행 폴더)]: 이 PC(설정 local 첫 줄) + 설정의 원격 전부(허브가 있어도 띄우기는 ssh)."""
+        out = []
+        loc = (self.cfg.get("local") or [{}])[0]
+        if str(loc.get("path") or "").strip():
+            out.append(("local", "이 PC", None, REPO, os.path.expanduser(str(loc["path"]))))
+        for rem in self.cfg.get("remote") or []:
+            runs = str(rem["runs"])
+            ours = str(rem.get("ours") or os.path.dirname(os.path.dirname(runs.rstrip("/"))))
+            out.append((str(rem["name"]), str(rem["name"]), rem, ours, runs))
+        return out
+
+    def read_wheres(self) -> dict:
+        """실행 위치 줄: 그 PC들의 GPU 전부(쓰는 사람·사용량) + 메모리 기록. 닿지 않는 원격은 down[{source, at}]."""
+        from . import train_launch as TL
+        wheres, mem, down = [], [], []
+        for sid, label, rem, ours, runs in self._launch_targets():
+            try:
+                st = TL.gpu_status(rem, ours, runs)
+            except TL.Unreachable as exc:
+                down.append({"source": sid, "at": exc.at})
+                continue
+            except Exception as exc:
+                down.append({"source": sid, "at": label, "error": str(exc)})
+                continue
+            for g in st.get("gpus") or []:
+                wheres.append({"id": f"{sid}:{g['index']}", "name": f"{label} GPU {g['index']}", "kind": "local" if rem is None else "remote",
+                               "source": sid, "gpu": g["index"], "gpu_name": g.get("name", ""), "used_mib": g.get("used_mib"),
+                               "total_mib": g.get("total_mib"), "users": g.get("users") or [],
+                               "envs": int((rem or {}).get("envs") or (self.cfg.get("local") or [{}])[0].get("envs") or 0)
+                               if rem is not None else int((self.cfg.get("local") or [{}])[0].get("envs") or 768)})
+            for x in st.get("mem") or []:
+                mem.append(dict(x, source=sid))
+        for sid, rec in (self.cfg.get("mem_records") or {}).items():      # 설정의 옛 기록(기록기가 생기기 전 실행)
+            for x in rec if isinstance(rec, list) else []:
+                mem.append(dict(x, source=sid, live=False))
+        return {"wheres": wheres, "mem": mem, "down": down}
+
+    def start_launch(self, cid, spec: dict) -> None:
+        """뒤 스레드: 확인 -> 스크립트 두기 -> (새 세계 파일) -> 띄우기 -> 첫 update까지 살아 있는지. 알림은 events로(tick이 보냄)."""
+        from . import train_launch as TL
+        L = {"cid": cid, "events": []}
+        name = re.sub(r"[^0-9A-Za-z_-]+", "", str(spec.get("name") or ""))
+
+        def say(state, **kw):
+            L["events"].append(dict(kw, name=name, state=state))
+
+        def run():
+            try:
+                c = command(self.cfg, spec, self.srv.lib)
+                if c["problems"]:
+                    say("failed", note="빠진 값: " + ", ".join(c["problems"]))
+                    return
+                where = dict(spec.get("where") or {})
+                kind = str(where.get("kind", "local"))
+                tgt = next((x for x in self._launch_targets() if x[0] == (where.get("source") if kind == "remote" else "local")), None)
+                if tgt is None:
+                    say("failed", note="실행 위치를 모름")
+                    return
+                sid, label, rem, ours, runs = tgt
+                if rem is not None and not str(rem.get("scripts") or "").strip():
+                    say("failed", note="설정에 실행 스크립트 자리(scripts)가 없음")
+                    return
+                scripts = str(rem.get("scripts")) if rem is not None else os.path.join(os.path.expanduser("~"), ".local", "share",
+                                                                                        "tenth", "scripts")
+                say("starting", note="스크립트 확인")
+                script = TL.ensure_script(rem, scripts)
+                world = c["world"] if c["world"] != "새로 만듦" else ""
+                if c["world_new"]:
+                    wl = world_for(self.cfg, kind, [str(x) for x in spec.get("courses") or []], self.srv.lib)
+                    world = runs.rstrip("/") + f"/{name}.world.json"
+                    TL.write_file(rem, world, json.dumps(wl["new"], ensure_ascii=False, indent=1))
+                if rem is not None:
+                    code, py = str(rem.get("code") or ""), str(rem.get("python") or "python")
+                    env_sh = str(rem.get("env_sh") or "")
+                    envs = int(spec.get("envs") or rem.get("envs") or 1536)
+                    scorer = str(rem.get("scorer") or "") if not spec.get("no_scorer") else ""
+                else:
+                    loc = (self.cfg.get("local") or [{}])[0]
+                    # 이 PC: 저장소 사본(설정 local.code·local.python; 설치본 안의 서버 사본은 학습 코드 자리 모양이 달라 쓰지 않음)
+                    code = str(loc.get("code") or (REPO if os.path.isdir(os.path.join(REPO, "f1sim", "f1sim", "learn")) else ""))
+                    py = str(loc.get("python") or os.path.join(code or REPO, ".venv", "bin", "python"))
+                    env_sh = ""
+                    envs = int(spec.get("envs") or loc.get("envs") or 768)
+                    scorer = str(loc.get("scorer") or "") if not spec.get("no_scorer") else ""
+                if not code:
+                    say("failed", note="설정에 코드 사본 자리(code)가 없음")
+                    return
+                q = str(spec.get("question") or "").strip()
+                env = {"NAME": name, "RECIPE": str(spec.get("recipe") or ""), "WORLD": world, "CODE": code, "RUNS": runs,
+                       "GPU": str(where.get("gpu", "")), "ENVS": str(envs), "PY": py, "ENV_SH": env_sh,
+                       "QUESTION": q if q.startswith("질문") else "질문: " + q,
+                       "ARGS": " ".join(str(self.cfg.get("standard_args", "")).split()),
+                       "UPDATES": str(int(spec.get("updates") or 1000)), "SAVE_EVERY": str(int(spec.get("save_every") or 50)),
+                       "SEED": str(int(spec.get("seed") or 1)), "SCORER": scorer}
+                init = spec.get("init") or None
+                if isinstance(init, dict) and init.get("path"):
+                    env["INIT"] = str(init["path"])
+                say("starting", note="띄우는 중")
+                pid = TL.launch(rem, script, env)
+                say("starting", pid=pid, note="첫 update를 기다림")
+                t0 = time.time()
+                while time.time() - t0 < TL.FIRST_UPDATE_S:
+                    time.sleep(10.0)
+                    try:
+                        st = TL.poll(rem, runs, name, pid)
+                    except Exception as exc:              # 잠깐 끊김·읽기 오류: 학습은 그대로, 다음 확인에서 다시
+                        say("starting", pid=pid, note=str(exc) or exc.__class__.__name__)
+                        continue
+                    if st["first"] is not None:
+                        say("started", pid=pid, update=int(st["first"].get("update", 1)), note="첫 update")
+                        return
+                    if not st["alive"]:
+                        say("failed", pid=pid, note="첫 update 전에 끝남", tail=st["tail"])
+                        return
+                    say("starting", pid=pid, note="첫 update를 기다림", waited=int(time.time() - t0), tail=st["tail"][-1:])
+                say("failed", pid=pid, note=f"{TL.FIRST_UPDATE_S // 60}분 안에 첫 update 없음")
+            except TL.Unreachable as exc:
+                say("failed", note=str(exc), at=exc.at)
+            except Exception as exc:
+                say("failed", note=str(exc) or exc.__class__.__name__)
+        th = threading.Thread(target=run, daemon=True)
+        L["thread"] = th
+        self.launches.append(L)
+        th.start()
 
     # -------------------------------------------------------------- 주기
     def tick(self) -> None:
@@ -1411,6 +1553,17 @@ class Training:
                     except Exception as exc:
                         print(f"[training] 학습 차 묶음을 보내지 못함: {exc}", flush=True)
         self._download_progress()
+        for L in list(self.launches):                  # (12-01) 띄우기 진행(뒤 스레드가 쌓은 알림)을 앱에
+            while L["events"]:
+                ev = L["events"].pop(0)
+                try:
+                    self.srv.send(P.msg("train_launch", **ev), L["cid"])
+                except Exception as exc:
+                    print(f"[training] 띄우기 알림을 보내지 못함: {exc}", flush=True)
+                if ev.get("state") == "started":
+                    self.refresh_remote(L["cid"], force=True)
+            if not L["thread"].is_alive() and not L["events"]:
+                self.launches.remove(L)
         done = [j for j in self.jobs if not j["thread"].is_alive()]
         if not done:
             return
@@ -1439,6 +1592,9 @@ class Training:
                     else:
                         st.update(reachable=False, error=j["err"])
                     srv.send(self.list_message(), j["cid"])
+                elif j["kind"] == "gpus":
+                    o = j["out"] or {"wheres": [], "mem": [], "down": [{"source": "?", "at": str(j["err"])}]}
+                    srv.send(P.msg("train_gpus", **o), j["cid"])
                 elif j["kind"] == "trend":
                     if j["err"] is None:
                         o = j["out"] or {}

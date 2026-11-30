@@ -74,7 +74,8 @@ def test_hub_collects_serves_read_only(tmp_path, monkeypatch):
         assert by["hubpc"]["kind"] == "host" and by["FAR"]["kind"] == "remote" and by["FAR"]["reachable"] is True
         r = by["FAR"]["runs"][0]
         assert r["name"] == "r1a" and r["checkpoints"] == [50, 100] and r["update"] == 110
-        assert not ({"question", "recipe", "laps_per_min_5", "speed_5", "sec_per_update", "gpu", "lpm_trend", "series"} & set(r))
+        assert not ({"question", "laps_per_min_5", "speed_5", "sec_per_update", "gpu", "lpm_trend", "series"} & set(r))
+        assert "recipe" in r                          # (12-01) 새 훈련의 구성 기본값(가장 최근에 쓴 구성)
         run = _get(url + "/v1/run?source=FAR&name=r1a")
         assert run["hub"]["collected_at"] and run["run"]["question"].startswith("질문:")
         assert run["run"]["series"]["update"][:2] == [1, 2] and [c["update"] for c in run["run"]["checkpoint_files"]] == [50, 100]

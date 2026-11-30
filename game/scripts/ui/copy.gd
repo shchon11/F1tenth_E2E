@@ -368,6 +368,15 @@ const NEW_WORLD := "학습 환경"
 const NEW_COMMAND := "명령"
 const NEW_INCLUDED := "포함"
 const NEW_NO_GPU := "사용 가능한 GPU 없음"
+const NEW_MEM := "예상 메모리"
+const NEW_MEM_MEASURED := "%s GB · %s 실측"           # 같은 구성·같은 환경 수로 돈 실행의 최대 사용량
+const NEW_MEM_ROUGH := "약 %s GB · 어림"              # 기록이 없어 다른 실행에서 어림
+const NEW_MEM_NONE := "기록 없음"
+const NEW_GPU_USE := "사용 %s / %s GB"
+const NEW_DOWN := "%s 연결 안 됨"                     # 경로의 끊긴 칸(연구실 PC / ACE)
+const NEW_STARTING := "시작 중"
+const NEW_STARTED := "시작됨"
+const NEW_DETAILS := TRAIN_DETAILS
 
 # ---- 훈련 · 관전 ----
 const WATCH_CUR := CUR_LAP

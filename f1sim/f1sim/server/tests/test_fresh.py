@@ -105,7 +105,7 @@ def test_training_access_paths_from_user_config(tmp_path):
     assert w["path"] == os.path.join(TR.CONFIGS, "plan_world_korea26scan_qual.json")
     cmd = TR.command(c, {"name": "n", "question": "q", "courses": ["kr26-hall"], "recipe": "p1_a3",
                          "where": {"kind": "remote", "source": "R", "gpu": 1}}, LIB.Library())
-    assert "띄우기 스크립트" in cmd["problems"]
+    assert "실행 스크립트 자리" in cmd["problems"]           # (12-01) 원격의 실행 스크립트 자리(scripts)가 없음
 
 
 def test_install_moves_old_access_paths(tmp_path):

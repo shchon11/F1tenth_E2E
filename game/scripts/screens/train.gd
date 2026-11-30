@@ -89,6 +89,13 @@ var compare_focus := ""
 var opts: Dictionary = {}
 var nw := {"name": "", "question": "", "courses": [], "recipe": "", "init": 0, "where": 0}
 var cmd: Dictionary = {}
+## (12-01) 실행 위치: 고를 때마다 새로 읽는 GPU 상태(train_gpus {wheres, mem, down}) + 띄우기 진행
+var gpus: Dictionary = {}
+var _gpus_asked := -100.0
+var launch_state: Dictionary = {}          # {name, state, note, tail}
+var launch_wait: WaitMark
+var _launch_note: Label
+var _cmd_on := false                      # 명령 원문은 '상세 정보'에서만
 var _built := false
 var _title: Label
 var _pages := {}
@@ -525,22 +532,37 @@ func _build_new() -> void:
 	var nc := Kit.column(pn, 270, 6)
 	for kv in [["name", Copy.NEW_NAME], ["question", Copy.NEW_QUESTION], ["courses", Copy.NEW_COURSES],
 		["recipe", Copy.NEW_RECIPE], ["init", Copy.NEW_INIT],
-			["where", Copy.NEW_WHERE]]:
+			["where", Copy.NEW_WHERE], ["mem", Copy.NEW_MEM]]:
 		var r := Kit.value_row(String(kv[0]), String(kv[1]))
+		r.custom_minimum_size.y = 80                 # 줄 8개(예상 메모리 줄, 12-01) + 학습 시작·상태·낱말이 한 화면에
 		nc.add_child(r)
 		_new_rows[kv[0]] = r
 		r.stepped.connect(func(k, d): _new_step(k, d))
 		if kv[0] in ["name", "question", "courses"]:
 			r.click_acts = true
 			r.pressed.connect(func(): _new_press(String(kv[0])))
-	nc.add_child(Kit.gap(38))
+		if kv[0] == "where":
+			r.pressed.connect(func(): _ask_gpus(true))          # 줄을 누르면(Enter) GPU 상태를 새로
+	nc.add_child(Kit.gap(18))
 	_launch = Kit.primary(Copy.NEW_LAUNCH)
-	_launch.disabled = true                     # 이번 단계: 명령만 만든다(학습을 띄우는 권한·진행 중인 실행 보호)
+	_launch.disabled = true                     # 이름·질문·코스·구성과 닿는 실행 위치가 있을 때만(아래 _launch_ok)
+	_launch.pressed.connect(_on_launch)
 	nc.add_child(_launch)
-	nc.add_child(Kit.gap(42))
-	var nw_words := Kit.words([Copy.BACK])
+	_launch_note = Kit.label("", &"Small", Look.DIM)
+	_launch_note.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_launch_note.custom_minimum_size = Vector2(620, 0)
+	nc.add_child(_launch_note)
+	nc.add_child(Kit.gap(8))
+	var nw_words := Kit.words([Copy.NEW_DETAILS, Copy.BACK])
 	nc.add_child(nw_words)
+	Kit.word_button(nw_words, Copy.NEW_DETAILS).pressed.connect(func():
+		_cmd_on = not _cmd_on
+		_cmd_name.visible = _cmd_on
+		_cmd_label.visible = _cmd_on)
 	Kit.word_button(nw_words, Copy.BACK).pressed.connect(func(): _back())
+	launch_wait = WaitMark.make("train_launch", Vector2.ZERO).attach(_launch)
+	launch_wait.retry_pressed.connect(_on_launch)
+	pn.add_child(launch_wait)
 	var cfilm := ColorRect.new()
 	cfilm.color = Color(Look.VEIL, 0.72)
 	cfilm.position = Vector2(740, 230)
@@ -556,6 +578,8 @@ func _build_new() -> void:
 	_cmd_label.size = Vector2(1060, 820)
 	_cmd_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	pn.add_child(_cmd_label)
+	_cmd_name.visible = false                  # 명령 원문은 '상세 정보'에서만(12-01)
+	_cmd_label.visible = false
 	var pc := _page("new_courses")
 	_course_scroll = Kit.list_scroll(pc, Vector2(Kit.COL_X, 250), Vector2(Kit.COL_W, 816))
 	var cbw := Kit.column(pc, 1100, 0)
@@ -711,6 +735,11 @@ func _on_data(kind: String, m: Dictionary) -> void:
 			opts = m
 			_new_refresh()
 			_request_command()
+		"train_gpus":
+			gpus = m
+			_new_refresh()
+		"train_launch":
+			_on_launch_msg(m)
 		"train_command":
 			new_wait.done()
 			cmd = m
@@ -718,6 +747,7 @@ func _on_data(kind: String, m: Dictionary) -> void:
 			_new_vals.mode.text = String(m.get("mode", "—")) if not (nw.courses as Array).is_empty() else "—"
 			var w := String(m.get("world", "—"))
 			_new_vals.world.text = w.get_file() if w.contains("/") else w
+			_launch_sync()
 
 
 ## 서버 단계 메시지: 체크포인트 받기(download)의 받은 바이트(4차 설계 09)
@@ -1986,6 +2016,7 @@ func _open_new() -> void:
 	focus_default()
 	new_wait.begin(Copy.LOADING, ["train_new", "train_command"])      # 고를 것 -> 명령까지(0.3 s 넘을 때만)
 	SimLink.request("train_new", {})
+	_ask_gpus(true)
 
 
 func _course_name(cid: String) -> String:
@@ -2003,13 +2034,123 @@ func _new_refresh() -> void:
 	_new_rows.courses.set_value("—" if cs.is_empty() else (_course_name(String(cs[0])) if cs.size() == 1 else Copy.COUNT_N % cs.size()), false)
 	var recs: Array = opts.get("recipes", [])
 	if String(nw.recipe) == "" and not recs.is_empty():
+		# (12-01) 기본 = 가장 최근에 쓴 구성(서버 recipe_default), 없으면 목록 끝
 		var ids := recs.map(func(r): return String(r.id))
-		nw.recipe = "p1_a3" if "p1_a3" in ids else String(recs[recs.size() - 1].id)
+		var rd := String(opts.get("recipe_default", ""))
+		nw.recipe = rd if rd in ids else String(recs[recs.size() - 1].id)
 	_new_rows.recipe.set_value(String(nw.recipe) if String(nw.recipe) != "" else "—", recs.size() > 1)
 	var inits: Array = opts.get("inits", [])
 	_new_rows.init.set_value(String(inits[int(nw.init)].name) if int(nw.init) < inits.size() else Copy.NONE, inits.size() > 1)
-	var ws: Array = opts.get("wheres", [])
-	_new_rows.where.set_value(String(ws[int(nw.where)].name) if int(nw.where) < ws.size() else Copy.NEW_NO_GPU, ws.size() > 1)
+	var ws: Array = _wheres()
+	var w: Dictionary = ws[int(nw.where)] if int(nw.where) < ws.size() else {}
+	_new_rows.where.set_value(where_text(w) if not w.is_empty() else (Copy.LOADING if gpus.is_empty() else Copy.NEW_NO_GPU), ws.size() > 1)
+	var ex := expect_mem(gpus.get("mem", []), String(nw.recipe), int(w.get("envs", 0)))
+	_new_rows.mem.set_value(Copy.NEW_MEM_NONE if ex.is_empty() else ((Copy.NEW_MEM_ROUGH % _gb(int(ex.mib))) if bool(ex.rough)
+		else (Copy.NEW_MEM_MEASURED % [_gb(int(ex.mib)), String(ex.from)])), false)
+	# 남은 메모리 < 예상: 그 GPU 줄을 붉게(고르는 건 막지 않음). 연결 안 된 줄은 흐리게
+	var short := not ex.is_empty() and w.get("total_mib") != null and int(w.total_mib) - int(w.get("used_mib", 0)) < int(ex.mib)
+	_new_rows.where.set_value_color(Tokens.C_DANGER if short else (Color(Look.WHITE, 0.35) if bool(w.get("down", false)) else null))
+	_launch_sync()
+
+
+## 실행 위치 목록: 읽은 GPU 전부 + 닿지 않은 경로(어느 칸에서 끊겼는지)
+func _wheres() -> Array:
+	var out: Array = (gpus.get("wheres", []) as Array).duplicate()
+	for d in gpus.get("down", []):
+		out.append({"id": "down:" + String(d.get("source", "")), "name": String(d.get("source", "")), "down": true,
+			"at": String(d.get("at", ""))})
+	return out
+
+
+static func _gb(mib: int) -> String:
+	return "%d" % roundi(float(mib) / 1024.0)
+
+
+## "ACE GPU 0 · 사용 40 / 48 GB · p1m1" / "ACE · 연구실 PC 연결 안 됨"
+static func where_text(w: Dictionary) -> String:
+	if bool(w.get("down", false)):
+		return String(w.get("name", "")) + " · " + Copy.NEW_DOWN % String(w.get("at", ""))
+	var s := String(w.get("name", ""))
+	if w.get("total_mib") != null:
+		s += " · " + Copy.NEW_GPU_USE % [_gb(int(w.get("used_mib", 0))), _gb(int(w.total_mib))]
+	var us: Array = w.get("users", [])
+	if not us.is_empty():
+		s += " · " + ", ".join(us.map(func(u): return String(u)))
+	return s
+
+
+## 예상 메모리(서버 train_launch.expect_mem과 같은 규칙): 같은 구성·환경 수의 실측 최대, 없으면 어림. 없으면 {}
+static func expect_mem(mem: Array, recipe: String, envs: int) -> Dictionary:
+	var ok := func(m): return int(m.get("max_mib", 0)) > 0 and int(m.get("envs", 0)) > 0
+	var same := mem.filter(func(m): return ok.call(m) and String(m.get("recipe", "")) == recipe and int(m.envs) == envs)
+	if not same.is_empty():
+		var best: Dictionary = same[0]
+		for m in same:
+			if int(m.max_mib) > int(best.max_mib):
+				best = m
+		return {"mib": int(best.max_mib), "from": String(best.get("name", "")), "rough": false}
+	var pool := mem.filter(func(m): return ok.call(m) and String(m.get("recipe", "")) == recipe)
+	if pool.is_empty():
+		pool = mem.filter(func(m): return ok.call(m))
+	if pool.is_empty() or envs <= 0:
+		return {}
+	var top: Dictionary = pool[0]
+	for m in pool:
+		if int(m.max_mib) > int(top.max_mib):
+			top = m
+	return {"mib": roundi(float(top.max_mib) * float(envs) / float(top.envs)), "from": String(top.get("name", "")), "rough": true}
+
+
+## GPU 상태를 묻기(고를 때마다; 1 s 안에 다시 묻지 않음)
+func _ask_gpus(force: bool = false) -> void:
+	if not force and App.elapsed_s() - _gpus_asked < 1.0:
+		return
+	_gpus_asked = App.elapsed_s()
+	SimLink.request("train_gpus", {})
+
+
+## 학습 시작 단추: 명령에 빠진 값이 없고, 고른 실행 위치가 닿고, 띄우는 중이 아닐 때
+func _launch_sync() -> void:
+	if _launch == null:
+		return
+	var ws: Array = _wheres()
+	var w: Dictionary = ws[int(nw.where)] if int(nw.where) < ws.size() else {}
+	var busy := String(launch_state.get("state", "")) == "starting"
+	_launch.disabled = busy or w.is_empty() or bool(w.get("down", false)) or not bool(cmd.get("launchable", false))
+
+
+func _on_launch() -> void:
+	if _launch.disabled:
+		return
+	var ws: Array = _wheres()
+	if int(nw.where) >= ws.size():
+		return
+	var w: Dictionary = ws[int(nw.where)]
+	var inits: Array = opts.get("inits", [])
+	var init = inits[int(nw.init)] if int(nw.init) > 0 and int(nw.init) < inits.size() else null
+	launch_state = {"name": nw.name, "state": "starting", "note": ""}
+	_launch_note.text = ""
+	launch_wait.begin(Copy.NEW_STARTING, ["train_launch"], -1.0, 0.0)
+	SimLink.request("train_launch", {"name": nw.name, "question": nw.question, "courses": nw.courses, "recipe": nw.recipe,
+		"init": init, "where": {"kind": w.get("kind", "local"), "source": w.get("source", "local"), "gpu": w.get("gpu", 0)}})
+	_launch_sync()
+
+
+## 띄우기 진행: 시작 중(첫 update 전) -> 시작됨(첫 update) | 실패(까닭 + 로그 끝 몇 줄)
+func _on_launch_msg(m: Dictionary) -> void:
+	launch_state = m
+	var st := String(m.get("state", ""))
+	if st == "started":
+		launch_wait.done()
+		_launch_note.text = "%s · %s · u%d" % [Copy.NEW_STARTED, String(m.get("name", "")), int(m.get("update", 1))]
+		reread(true)
+	elif st == "failed":
+		launch_wait.fail(String(m.get("note", "")))
+		_launch_note.text = "\n".join((m.get("tail", []) as Array).map(func(x): return String(x)))
+	else:
+		var tail: Array = m.get("tail", [])
+		_launch_note.text = String(tail[tail.size() - 1]) if not tail.is_empty() else ""
+	_launch_sync()
 
 
 func _new_step(k: String, d: int) -> void:
@@ -2026,9 +2167,10 @@ func _new_step(k: String, d: int) -> void:
 			if n > 0:
 				nw.init = posmod(int(nw.init) + d, n)
 		"where":
-			var n: int = (opts.get("wheres", []) as Array).size()
+			var n: int = _wheres().size()
 			if n > 0:
 				nw.where = posmod(int(nw.where) + d, n)
+			_ask_gpus()                                  # 고를 때마다 새로(12-01)
 		_:
 			return
 	_new_refresh()
@@ -2114,7 +2256,7 @@ func _request_command() -> void:
 	if page not in ["new", "new_courses"]:
 		return
 	var inits: Array = opts.get("inits", [])
-	var ws: Array = opts.get("wheres", [])
+	var ws: Array = _wheres()
 	var init = null
 	if int(nw.init) > 0 and int(nw.init) < inits.size():
 		init = inits[int(nw.init)]

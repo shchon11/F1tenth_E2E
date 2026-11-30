@@ -5,14 +5,23 @@ schema: tenth.training.pc/1
 local:
   - path: ""           # 이 PC의 학습 실행 폴더(<폴더>/<실행>/progress.jsonl)
     envs: 768          # 새 실행 명령의 차 수(이 PC 한 장)
+    code: ""           # (12-01) 이 PC에서 띄울 때의 저장소 사본(그 안의 f1sim/f1sim/learn)
+    python: ""         # 그 사본의 파이썬(비우면 <code>/.venv/bin/python)
+    scorer: ""         # 같이 띄울 채점기 스크립트(비우면 없음)
 remote:
   - name: ""           # 목록의 묶음 이름(예: 원격 서버 이름)
-    hops: []           # ssh 경유 대상 차례(예: ["사용자@경유PC", "원격별칭"]). 첫 칸이 이 PC 자신이면 건너뜀
+    hops: []           # ssh 경유 대상 차례(예: ["사용자@<연구실 PC의 Tailscale 주소>", "원격별칭"]). 첫 칸이 이 PC 자신이면 건너뜀
+    hop_names: []      # hops와 같은 길이의 이름(끊긴 칸 표시: 예 ["연구실 PC", "ACE"])
     runs: ""           # 원격의 실행 폴더
     prefix: ""         # 원격에서 먼저 돌릴 셸 명령(환경 불러오기)
     python: python3
-    launch: ""         # 새 실행 명령이 원격에 보낼 띄우기 스크립트(이 PC의 파일 경로)
+    scripts: ""        # (12-01) 원격의 실행 스크립트 자리(앱이 launch_run.sh를 거기 맞춰 두고 거기서 부름)
+    code: ""           # 원격의 코드 사본(그 안의 f1sim/f1sim/learn)
+    env_sh: ""         # 학습 전에 source할 환경 파일
+    envs: 1536         # 새 실행의 차 수
+    scorer: ""         # 같이 띄울 채점기 스크립트(원격 경로, 비우면 없음)
+    ours: ""           # 우리 프로세스를 알아보는 폴더(비우면 runs의 두 단계 위)
 worlds:
   - courses: [kr26-hall]
     local: plan_world_korea26scan_qual.json   # f1sim/learn/configs 안의 이름 또는 절대 경로
-    remote: ""                                # 원격의 세계 파일 경로
+    remote: ""                                # 원격의 세계 파일 경로(이름만이면 원격 코드 사본의 configs 안)
