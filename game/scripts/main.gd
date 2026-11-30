@@ -1248,6 +1248,8 @@ func _probe(tag: String) -> void:
 			out["run"] = train.focused
 			out["watch"] = train.watch.duplicate()
 			out["view"] = train.watch_cam
+			if train.fleet != null:
+				out["fleet"] = train.fleet.perf()
 			out["ck"] = train.ck_u
 	var armed: Array = []
 	for c in _screen_root().find_children("*", "Button", true, false):

@@ -447,46 +447,58 @@ func test_fleet_view_instances_and_styles() -> void:
 	f.queue_free()
 
 
-## (12-01 PM "연기 덩어리처럼 보인다") 그리는 차끼리는 겹치지 않는다: 가까운 차부터 고르되 이미 고른 차(따라가는 차 포함)와
-## SEP_M 안의 차는 건너뜀. 따라가기·위 = 가까운 cap대까지, 전체 = 겹치지 않는 차 모두(SEP_FULL_M)
-func test_fleet_pick_keeps_cars_apart() -> void:
+## (12-01 책임자 "전체 차량 다 보이게") 시점과 상관없이 스트림의 차 전부를 그린다(따라가는 차만 뺌)
+func test_fleet_draws_every_car() -> void:
 	var f := FleetView.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(f)
-	var focus := Node3D.new()
-	(Engine.get_main_loop() as SceneTree).root.add_child(focus)
-	f.focus_node = focus
-	# 같은 줄 위에 0.1 m 간격으로 40대(학습 차가 몇 cm씩 어긋나 겹친 꼴) + 따라가는 차 자리(0, 0)
 	var x := PackedFloat32Array()
 	var y := PackedFloat32Array()
 	for k in 40:
-		x.append(0.1 * k)
+		x.append(0.1 * k)                     # 같은 줄 위에 0.1 m 간격(겹친 꼴)
 		y.append(0.0)
-	f.set_view(8, 1.0)
-	var p := f._pick(x, y)
-	check(p.size() <= 8 and p.size() >= 5, "가까운 8대까지: %d" % p.size())
-	for a in p.size():
-		check(absf(x[p[a]]) >= FleetView.SEP_M - 1e-4, "따라가는 차와 겹치지 않음: %.2f" % x[p[a]])
-		for b in range(a + 1, p.size()):
-			check(absf(x[p[a]] - x[p[b]]) >= FleetView.SEP_M - 1e-4, "고른 차끼리 겹치지 않음")
-	f.set_view(0, 0.6)
-	p = f._pick(x, y)
-	check(p.size() >= 3 and p.size() <= 4, "전체: 1 m씩 떨어진 차만 %d" % p.size())
-	for a in p.size():
-		for b in range(a + 1, p.size()):
-			check(absf(x[p[a]] - x[p[b]]) >= FleetView.SEP_FULL_M - 1e-4, "전체 시점도 겹치지 않음")
-	focus.queue_free()
+	for mul in [1.0, 0.6]:
+		f.set_view(mul)
+		eq(f._pick(x, y).size(), 40, "40대 모두(%.1f)" % mul)
+	# 그리기: MODEL_MAX대까지 실제 모형, 넘으면 같은 자리에 차 크기 상자(가장 약한 PC의 무게)
+	var ids := PackedInt32Array()
+	var yaw := PackedFloat32Array()
+	for k in 40:
+		ids.append(k)
+		yaw.append(0.0)
+	f.push_at(1.0, x, y, yaw, ids)
+	f._draw_at(1.0)
+	check(f._mmi.multimesh.instance_count == 40 and f._bmi.multimesh.instance_count == 0, "40대: 실제 모형")
+	var n := FleetView.MODEL_MAX + 1
+	var bx := PackedFloat32Array()
+	var by := PackedFloat32Array()
+	var byaw := PackedFloat32Array()
+	var bids := PackedInt32Array()
+	for k in n:
+		bx.append(0.3 * k)
+		by.append(0.0)
+		byaw.append(0.0)
+		bids.append(k)
+	f.clear()
+	f.push_at(2.0, bx, by, byaw, bids)
+	f._draw_at(2.0)
+	check(f._bmi.multimesh.instance_count == n and f._mmi.multimesh.instance_count == 0, "%d대: 상자" % n)
+	eq(f.perf()["mode"], "box", "프로브: 상자")
 	f.queue_free()
 
 
-## (12-01) 입체 실루엣 = 대표 차 3D 모형을 줄인 것: 바닥 외곽이 모형 외곽 안에 들고 크기가 거의 같다, 바퀴·차체가 바닥에서 시작
-func test_fleet_silhouette_matches_model() -> void:
+## (12-01) 다른 차 = 따라가는 차와 같은 실제 모형(정점 색 그대로)의 단순화 단계: 외곽이 모형과 같고, 삼각형은 LOD_TRIS 안팎
+func test_fleet_mesh_is_the_real_model() -> void:
 	var f := FleetView.new()
 	f._ensure()
 	var ft: Rect2 = f.foot
-	var ab := FleetView.car_mesh().get_aabb()
-	# 메시: x 앞, y 위, z 오른쪽(무게중심 원점). 모형 외곽(foot: x 앞, y 왼쪽)과 비교
-	check(ab.position.x >= ft.position.x - 0.01 and ab.end.x <= ft.end.x + 0.03, "길이가 모형 안 (%s vs %s)" % [ab, ft])
-	check(absf(ab.size.z - ft.size.y) < 0.02, "폭 = 모형 폭(바퀴 바깥까지) %.3f vs %.3f" % [ab.size.z, ft.size.y])
-	check(absf(ab.position.y) < 0.005 and ab.end.y > 0.15 and ab.end.y < 0.2, "바닥에서 LiDAR 위까지(%.3f m)" % ab.end.y)
-	check(FleetView.car_mesh().get_faces().size() / 3 < 400, "삼각형 400개 아래(차 1536대도 가볍게)")
+	var mesh := FleetView.car_mesh()
+	var ab := mesh.get_aabb()
+	# 메시: x 앞, y 위, z 오른쪽(무게중심 원점). 모형 외곽(foot: x 앞, y 왼쪽)과 같다
+	check(absf(ab.position.x - ft.position.x) < 0.01 and absf(ab.end.x - ft.end.x) < 0.01, "길이 = 모형 (%s vs %s)" % [ab, ft])
+	check(absf(ab.size.z - ft.size.y) < 0.01, "폭 = 모형 %.3f vs %.3f" % [ab.size.z, ft.size.y])
+	var arr := mesh.surface_get_arrays(0)
+	check(arr[Mesh.ARRAY_COLOR] != null and (arr[Mesh.ARRAY_COLOR] as PackedColorArray).size() > 0, "모형의 정점 색 그대로")
+	var tris := FleetView.car_mesh_tris
+	check(tris >= FleetView.LOD_TRIS and tris < 20000, "단순화 단계 삼각형 %d(모형 47,748)" % tris)
+	check(f._dmat.next_pass == f._mat and f._dmat.render_priority < f._mat.render_priority, "깊이 먼저, 그다음 색(맨 앞 면만)")
 	f.free()

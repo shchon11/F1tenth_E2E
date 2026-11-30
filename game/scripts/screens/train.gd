@@ -2187,15 +2187,11 @@ func set_watch_camera(m: String) -> void:
 	_apply_fade()
 
 
-## 학습 차를 시점마다(차 모양이 하나하나 구분되게): 따라가기·위 = 따라가는 차에서 가까운 8대(먼 차는 그리지 않음),
-## 전체 = 서로 겹치지 않는 차 모두(1 m 넘게 떨어진 차만) 옅게
+## 학습 차: 세 시점 모두 스트림의 차 전부를 같은 옅기로(12-01 책임자 "전체 차량 다 보이게")
 func _apply_fade() -> void:
 	if fleet == null:
 		return
-	if watch_cam == "full":
-		fleet.set_view(0, 0.6)
-	else:
-		fleet.set_view(8, 1.0)
+	fleet.set_view(1.0)
 
 
 ## 시점 바꾸기(↑/↓ · 시점 키 · 오른쪽 누름): 따라가기 → 위 → 전체
