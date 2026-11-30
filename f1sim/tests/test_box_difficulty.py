@@ -50,21 +50,27 @@ def _v_hand(D, de, mu, P):
 
 
 @pytest.fixture(scope="module")
-def square():
-    P = BD.Params(mus=(1.05,), sizes=(0.3,), v_top=30.0)          # top speed out of the way: the formulas decide
+def square_short():
+    P = BD.Params(mus=(1.05,), sizes=(0.3,), lidar_range=4.0)     # a short range keeps the speeds under the 10 m/s top
     return P, BD.analyse(_square(), P, log=lambda m: None)
 
 
-def test_straight_box(square):
-    """bottom leg (y = -H, driven +x), box centred in the lane 3 m before the corner: seen first from 10 m (range) + mount + a/2
-    back, 1.7 m after the previous corner"""
-    P, R = square
+@pytest.fixture(scope="module")
+def square_fast():
+    P = BD.Params(mus=(1.05,), sizes=(0.3,), v_top=30.0)          # the top speed out of the way: the corner's sight decides
+    return P, BD.analyse(_square(), P, log=lambda m: None)
+
+
+def test_straight_box(square_short):
+    """bottom leg (y = -H, driven +x), box centred in the lane 3 m before the corner: seen first from the LiDAR's range (4 m) +
+    mount + a/2 back"""
+    P, R = square_short
     a, mu = 0.3, 1.05
     i = _cell(R, (H - 4.0, -H))
     bx, by = R["xy"][i]                                                # the cell's centre (within 2.5 cm of the lane's middle)
     key = f"a{a:g}_mu{mu:g}"
     assert int(R[f"cat_a{a:g}"][i]) == BD.CAT_BOTH
-    want = P.lidar_range + P.mount_x + 0.5 * a                       # 10.276 m
+    want = P.lidar_range + P.mount_x + 0.5 * a                       # 4.276 m
     D_vis = float(R[f"dvis_max_a{a:g}"][i])
     assert want - 0.35 <= D_vis <= want + 0.1                         # poses every 0.25 m: sight comes at or after the range
     # each lane's shift to the nearer clear side: box half + car half + margin (0.355 m) minus its offset from the box
@@ -74,18 +80,18 @@ def test_straight_box(square):
         D = want - 0.5 * a - 0.5 * P.car_l
         v.append(max(_v_hand(D, de_l, mu, P), _v_hand(D, de_r, mu, P)))
     assert abs(0.5 * a + P.c_m - 0.355) < 1e-9
-    assert abs(R[f"v_worst_{key}"][i] - min(v)) / min(v) < 0.04        # the centre lane (hand: 0.33-0.36 m shift, ~24 m/s)
+    assert abs(R[f"v_worst_{key}"][i] - min(v)) / min(v) < 0.04        # the centre lane (hand: 0.33-0.36 m shift, ~9.5 m/s)
     assert R[f"v_best_{key}"][i] > min(v)                             # an outer lane passes without a shift
     assert R[f"stop_only_{key}"][i] == 0.0
 
 
-def test_box_after_right_angle_corner(square):
-    """right leg (x = H, driven +y), box at (H - 0.65, -H + 4.5): 0.2 m off the inner wall, only the outer side open. The
+def test_box_after_right_angle_corner(square_fast):
+    """right leg (x = H, driven +y), box at (H - 0.65, -H + 5.5): 0.2 m off the inner wall, only the outer side open. The
     innermost lane on the bottom leg sees it first when the line from its scanner to the box's near corner passes the inner
     vertex (H - 1, -(H - 1)); it then has (to the vertex) + (up the right leg) to go, and must shift right to clear it"""
-    P, R = square
+    P, R = square_fast
     a, mu = 0.3, 1.05
-    bx, by = H - 0.65, -H + 4.5
+    bx, by = H - 0.65, -H + 5.5
     vx, vy = H - 1.0, -(H - 1.0)                                      # the inner vertex
     i = _cell(R, (bx, by))
     key = f"a{a:g}_mu{mu:g}"
@@ -97,8 +103,8 @@ def test_box_after_right_angle_corner(square):
     x_lane = vx + (vy - ys)                                            # the same lane in the right leg (same offset from the wall)
     d_vis = (x_lane - x_car) + (by - ys)                               # along the lane: to the corner, then up to the box
     v_in = _v_hand(d_vis - 0.5 * a - 0.5 * P.car_l, (bx + 0.5 * a + P.c_m) - x_lane, mu, P)
-    assert 3.5 < d_vis < 4.5 and 7.0 < v_in < 10.0                     # (hand: 4.23 m, 8.5 m/s)
+    assert 4.7 < d_vis < 5.7 and 9.0 < v_in < 13.0                     # (hand: 5.2 m, 11.0 m/s)
     # the tool: the slowest approach is that lane; its path rounds the vertex (<= 0.15 m shorter) and poses sit 0.25 m apart
     assert abs(R[f"v_worst_{key}"][i] - v_in) / v_in < 0.10
-    # the outermost lane sees it from far up the bottom leg and needs no shift
+    # the outer lanes need no shift: only the road's own (straight) bend limits them, far above the inner lane
     assert R[f"v_best_{key}"][i] > 2 * v_in

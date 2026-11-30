@@ -1,22 +1,24 @@
-"""상자 자리별 난이도 지도 -- 어떤 선으로 오든: 정책·기준선·중심선·출발 위치 없이 지도(벽)와 차의 한계, LiDAR 시야만으로, 5 cm 격자의
-모든 빈 칸에 대해 (CPU, 시뮬 없음).
+"""상자 자리별 난이도 지도 -- 어떤 선으로 오든: 정책·기준선·출발 위치 없이 지도(벽)와 차의 한계, LiDAR 시야만으로, 5 cm 격자의 모든
+빈 칸에 대해 (CPU, 시뮬 없음).
 
     python -m f1sim.tools.box_difficulty <코스 id | 트랙 이름> [--out 폴더] [--mus 1.05,1.35] [--sizes 0.2,0.3,0.45] [--cell 0.05]
 
-단면: 벽으로 흐름이 새지 않는 퍼텐셜 phi(빈 칸 위 라플라스 방정식, 벽은 노이만, 한 바퀴에 1 오름)의 등위선 = 단면(벽과 직각으로 만남).
-phi가 1 오르는 자리(끊는 선)는 셈을 적는 곳일 뿐 결과를 바꾸지 않음; 주행 방향만 코스 지도에서 읽음. 진행 거리 = 단면 사이 거리
-(d phi / 그 띠의 |grad phi| 중앙값). 0.25 m 띠마다 단면, 그 위 가로 위치 y(왼쪽 +), 양끝 = 벽. 자리는 지도 좌표로 가리킴.
-1 통로   상자(한 변 a, 정사각형) 양옆 빈 폭 = 단면 끝 - 상자 끝. 차 폭 + 양쪽 여유(0.31 + 2 x 0.05) 이상인 쪽이 "열림". 열린 쪽이 없으면
-         "놓을 수 없음(막힘)".
-2 접근   몫(lane): 각 단면에서 차 중심이 벽에서 0.205 m 이상인 띠를 9등분한 자리; 같은 몫을 단면마다 이은 것이 "그 몫으로 오는 길",
-         거리는 그 길을 따라 잼. 자세 = 상자보다 상류 12 m 안의 각 단면에서 (몫, 그 길의 방향 + theta), theta in {-20, -10, 0, 10, 20} deg,
-         앞 1 m 안에 벽이 있는 방향은 뺌. LiDAR(무게중심 앞 0.126 m, 10 m, 막힌 칸에서 멈춤, 방향 +-135 deg 안)에 상자(광선이 지난 칸에서
-         a/2 안)가 보이는 가장 먼 자세에서 상자 단면까지의 길 거리 = d_vis(몫, theta). 접근 상태 = 처음 볼 때의 (몫, theta): 보이는
-         자세가 있는 것만 세고, 어디서도 안 보이는 몫은 "못 봄"(d_vis 0) 하나로 셈.
+통로의 모양(벽만으로): 벽에서 0.5 m 이상 떨어진 빈 칸(폭 1 m 미만 틈 -- 점선 경계의 블록 사이 -- 은 닫힘, 보상 거리장과 같은 값) 위에서
+한 바퀴 도는 흐름의 퍼텐셜 phi(라플라스 방정식, 벽으로 새지 않음, 한 바퀴에 1 오름). 흐름이 고인 곳(막다른 곳, 점선 경계 밖 바닥)은
+랩이 아님. 통로가 벽을 사이에 두고 두 갈래로 갈리는 곳은 코스 지도의 바퀴가 지나는 갈래만 씀(코스 지도는 이것과 주행 방향에만 씀).
+phi의 등위선 = 단면(벽과 직각), 단면 사이 거리 = 진행 거리, 0.25 m 띠마다 하나. 칸의 왼쪽·오른쪽 벽까지 거리 = 흐름의 법선을 따라
+랩 밖 첫 칸까지. 자리는 지도 좌표로 가리킴.
+1 통로   상자(한 변 a) 양옆 빈 폭 = 그 벽 거리 - a/2. 차 폭 + 양쪽 여유(0.31 + 2 x 0.05) 이상인 쪽이 "열림". 열린 쪽이 없으면 "놓을 수 없음(막힘)".
+2 접근   몫(lane) j: 오른쪽 벽에서 0.205 + f_j (w - 0.41) 떨어진 곡선(w = 그 띠의 통로 폭, f_j = (j + 0.5) / 9) -- 차 중심이 벽에서
+         0.205 m 이상인 띠를 9등분; "그 몫으로 오는 길", 거리는 그 길을 따라 잼. 자세 = 상자보다 상류 12 m 안 각 띠에서 (몫, 그 길의
+         방향 + theta), theta in {-20, -10, 0, 10, 20} deg, 앞 1 m 안에 벽이 있는 방향은 뺌. LiDAR(무게중심 앞 0.126 m, 10 m, 막힌 칸에서
+         멈춤, 방향 +-135 deg 안)에 상자(광선이 지난 칸에서 a/2 안)가 보이는 가장 먼 자세에서 상자 단면까지의 길 거리 = d_vis(몫, theta).
+         접근 상태 = 처음 볼 때의 (몫, theta): 보이는 자세가 있는 것만 세고, 어디서도 안 보이는 몫은 "못 봄"(d_vis 0) 하나로 셈.
 3 v_max  처음 볼 때 속도 v에서: 반응 0.15 s 동안 그대로, 남은 거리 l = d_vis - a/2 - 차 반길이(0.29) - 0.15 v 안에
-         (가) 비켜 지나감: 그 몫이 상자 단면에서 있을 가로 위치에서 상자 끝 + 차 반폭 + 여유까지 de를 일정 횡가속으로: a_y = 2 de v^2 / l^2.
+         (가) 비켜 지나감: 그 몫이 상자 자리에서 있을 위치에서 상자 끝 + 차 반폭 + 여유까지 de를 일정 횡가속으로: a_y = 2 de v^2 / l^2.
              마찰원 |v^2 k + s a_y| <= mu g, 조향 |k + s 2 de / l^2| <= tan(24 deg) / 0.33, 길 자체 v^2 |k| <= mu g
-             (k = 그 길의 상자 앞 min(d_vis, 2 m) 안 최대 곡률 -- 비키는 곳; 더 상류의 코너는 원래 도는 몫, s = 옮기는 쪽).
+             (k = 그 길의 상자 앞 min(d_vis, 2 m) 안 최대 곡률(0.75 m 간격 세 점) -- 비키는 곳; 더 상류의 코너는 원래 도는 몫,
+             s = 옮기는 쪽).
          (나) 그 앞에 섬: 0.15 v + v^2 / (2 a_b) <= d_vis - a/2 - 0.29, a_b = min(5.1, sqrt((mu g)^2 - (v^2 k)^2)).
          v_max = 두 쪽 비켜 감과 섬 중 가장 큰 v(이분법).
 4 결과   v_best = 접근 상태 중 가장 큰 v_max(가장 유리하게 와도 이보다 빠르면 처음 보고는 못 피함), v_worst = 가장 작은 것, 민감도 = 차,
@@ -24,7 +26,7 @@ phi가 1 오르는 자리(끊는 선)는 셈을 적는 곳일 뿐 결과를 바�
          d_vis 최댓값.
 근사: 접근 = 같은 몫을 따라오는 길(몫 사이를 가로지르는 길은 안 봄), 방향 theta는 시야에만 넣음(비킴은 길과 나란히 시작), 상자는 표적이지
 가림이 아님, 차는 점(옆 여유로 폭을 넣음), 마찰원은 앞뒤 같은 mu, 저항 없음, 일정 횡가속 비킴(감속과 섞기·다시 펴기는 안 봄),
-단면 0.25 m·몫 9개·방향 5개로 띄엄띄엄 봄."""
+띠 0.25 m·몫 9개·방향 5개로 띄엄띄엄 봄, 날카로운 안쪽 모서리 바로 뒤 1 m쯤은 몫이 둥글게 돎."""
 from __future__ import annotations
 
 import argparse
@@ -34,7 +36,7 @@ import os
 import sys
 import time
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple
 
 import numpy as np
 
@@ -111,12 +113,18 @@ def grid_from_track(track, cell: float) -> Grid:
     return Grid(free=e > 0.0, edt=e, origin=o.copy(), cell=cell)
 
 
-def progress_field(grid: Grid, cut: np.ndarray, heading: np.ndarray) -> Tuple[np.ndarray, float]:
-    """([m] (H, W) progress, lap length [m]) from walls only: the potential phi of a flow through the corridor (Laplace's
-    equation on the free cells, no flow through the walls, phi rises by 1 per lap: the cut through `cut` across `heading` is only
-    where that jump is booked and moves nothing). Its level lines are the cross-sections; they meet the walls at right angles.
-    Progress = distance between level lines (d phi / median |grad phi| over each level band). NaN off the lap's free space."""
-    from scipy.ndimage import label
+def progress_field(grid: Grid, cut: np.ndarray, heading: np.ndarray, clear: float = 0.5, still: float = 0.05,
+                   keep: Optional[np.ndarray] = None):
+    """(progress [m] (H, W), lap length [m], forward direction gx, gy (H, W)) from walls only.
+    The flow's room: free cells at least `clear` from every wall, the piece that holds `cut` (gaps narrower than 2 clear -- e.g.
+    between the blocks of a dotted boundary -- are shut, as in the reward's distance field). On it the potential phi of a flow
+    round the lap (Laplace's equation, no flow through the walls, phi rises by 1 per lap: the cut through `cut` across `heading`
+    is only where that jump is booked and moves nothing). Its level lines are the cross-sections; they meet the walls at right
+    angles. Where the flow stands still (|grad phi| < `still` x its band's median: dead ends, the room behind a dotted boundary)
+    is not the lap. Cells nearer than `clear` to a wall take the value of the nearest room cell straight off that wall (not one
+    across a thin wall). Progress = distance between level lines (d phi / median |grad phi| over each level band). NaN off the
+    lap. `keep` (H, W): limit the room to these cells (a second pass without a parallel way the course does not take)."""
+    from scipy.ndimage import distance_transform_edt, label
     from scipy.sparse import coo_matrix
     from scipy.sparse.linalg import spsolve
     H, W = grid.free.shape
@@ -127,7 +135,7 @@ def progress_field(grid: Grid, cut: np.ndarray, heading: np.ndarray) -> Tuple[np
     nrm = np.array([-heading[1], heading[0]])
     wl = float(march(grid, cut[None], nrm[None], 6.0)[0]); wr = float(march(grid, cut[None], -nrm[None], 6.0)[0])
     seam = (across <= wl + grid.cell) & (across >= -wr - grid.cell) & (np.abs(along) <= 2 * grid.cell)
-    lab, _ = label(grid.free)
+    lab, _ = label(grid.free & (grid.edt >= clear) & (True if keep is None else keep))
     cr, cc = grid.to_rc(cut)
     ok = lab == lab[int(cr), int(cc)]
     idx = -np.ones((H, W), np.int64)
@@ -155,26 +163,44 @@ def progress_field(grid: Grid, cut: np.ndarray, heading: np.ndarray) -> Tuple[np
     phi = np.mod(spsolve(A, rhs), 1.0)
     full = np.full((H, W), np.nan)
     full[ok] = phi
-    z = np.exp(2j * np.pi * full)
+    dist, (ri, ci) = distance_transform_edt(~ok, return_indices=True)
+    z = np.exp(2j * np.pi * full[ri, ci])                 # held constant off the room, so its edge cells get a gradient too
     gzy, gzx = np.gradient(z, grid.cell)
-    gmag = np.hypot(np.imag(np.conj(z) * gzx), np.imag(np.conj(z) * gzy)) / (2 * np.pi)
+    gx = np.imag(np.conj(z) * gzx) / (2 * np.pi); gy = np.imag(np.conj(z) * gzy) / (2 * np.pi)
+    gx = np.where(ok, gx, np.nan); gy = np.where(ok, gy, np.nan)
+    gmag = np.hypot(gx, gy)
     nb = max(200, n // 40)
     b = np.minimum((phi * nb).astype(int), nb - 1)
-    gm = gmag[ok]
-    good = np.isfinite(gm) & (gm > 0)
-    med = np.full(nb, np.nan)
-    order = np.argsort(b[good], kind="stable")
-    bs = b[good][order]; gs = gm[good][order]
-    edges = np.searchsorted(bs, np.arange(nb + 1))
-    for q in range(nb):
-        if edges[q + 1] > edges[q]:
-            med[q] = np.median(gs[edges[q]:edges[q + 1]])
-    have = np.isfinite(med)
-    med = np.interp(np.arange(nb), np.nonzero(have)[0], med[have])
+
+    def band_median(sel):
+        gm = gmag[ok]
+        good = sel & np.isfinite(gm) & (gm > 0)
+        med = np.full(nb, np.nan)
+        order = np.argsort(b[good], kind="stable")
+        bs = b[good][order]; gs = gm[good][order]
+        edges = np.searchsorted(bs, np.arange(nb + 1))
+        for q in range(nb):
+            if edges[q + 1] > edges[q]:
+                med[q] = np.median(gs[edges[q]:edges[q + 1]])
+        have = np.isfinite(med)
+        return np.interp(np.arange(nb), np.nonzero(have)[0], med[have])
+    med = band_median(np.ones(n, bool))
+    moving = ~(gmag[ok] < still * med[b])                 # NaN gradients (one-cell slivers) count as moving
+    med = band_median(moving)
     s_edge = np.concatenate([[0.0], np.cumsum((1.0 / nb) / med)])
+    lap = np.zeros((H, W), bool)
+    lap[ok] = moving
     out = np.full((H, W), np.nan)
-    out[ok] = np.interp(phi, np.arange(nb + 1) / nb, s_edge)
-    return out, float(s_edge[-1])
+    out[lap] = np.interp(phi[moving], np.arange(nb + 1) / nb, s_edge)
+    # cells nearer than `clear` to a wall: the nearest room cell's values (if that one is on the lap)
+    near = grid.free & (grid.edt < clear)
+    take = near & lap[ri, ci] & (dist * grid.cell <= clear - grid.edt + 2.5 * grid.cell)
+    for f in (out, gx, gy):
+        f[take] = f[ri[take], ci[take]]
+    inc = lap | take
+    gx = np.where(inc, gx, np.nan); gy = np.where(inc, gy, np.nan)
+    out = np.where(inc, out, np.nan)
+    return out, float(s_edge[-1]), gx, gy
 
 
 @dataclass
@@ -190,18 +216,17 @@ class Sections:
     L: float
 
 
-def sections(grid: Grid, prog: np.ndarray, L: float, sec: float, cells_idx: np.ndarray) -> Sections:
-    """cross-sections: free cells binned by progress, each band's mean forward direction (the progress gradient, taken on the
-    lap's phase so the cut leaves no seam), the cells' positions across it, its main contiguous run"""
-    H, W = grid.free.shape
-    z = np.exp(2j * np.pi * np.where(np.isfinite(prog), prog, np.nan) / L)
-    gzy, gzx = np.gradient(z, grid.cell)
-    gx = np.imag(np.conj(z) * gzx) * L / (2 * np.pi); gy = np.imag(np.conj(z) * gzy) * L / (2 * np.pi)
+def sections(grid: Grid, prog: np.ndarray, L: float, gx: np.ndarray, gy: np.ndarray, sec: float, cells_idx: np.ndarray,
+             loop: Optional[np.ndarray] = None) -> Sections:
+    """cross-sections: lap cells binned by progress (K equal bands of about `sec`), each band's mean forward direction (the
+    flow's), the cells' positions across it, its main contiguous run: where the band crosses two separate ways (a wall between
+    them), the one the course's own loop `loop` runs through, else the widest"""
     X = grid.centers().reshape(-1, 2)[cells_idx]
     pv = prog.ravel()[cells_idx]
     gxv = gx.ravel()[cells_idx]; gyv = gy.ravel()[cells_idx]
     okg = np.isfinite(pv) & np.isfinite(gxv) & np.isfinite(gyv)
-    K = int(math.ceil(L / sec))
+    K = max(4, int(round(L / sec)))
+    sec = L / K
     k = np.where(np.isfinite(pv), np.clip((pv / sec).astype(int), 0, K - 1), -1)
     cen = np.zeros((K, 2)); dd = np.zeros((K, 2)); nn = np.zeros((K, 2)); ylo = np.zeros(K); yhi = np.zeros(K)
     y_of = np.zeros(len(cells_idx)); main = np.zeros(len(cells_idx), bool)
@@ -222,6 +247,15 @@ def sections(grid: Grid, prog: np.ndarray, L: float, sec: float, cells_idx: np.n
         gaps = np.nonzero(np.diff(y[o]) > 2.5 * grid.cell)[0]
         starts = np.concatenate([[0], gaps + 1]); ends = np.concatenate([gaps + 1, [len(o)]])
         big = int(np.argmax(ends - starts))
+        if loop is not None and len(starts) > 1:
+            lr, lc = grid.to_rc(loop)
+            Hh, Ww = grid.free.shape
+            inb = (lr >= 0) & (lr < Hh) & (lc >= 0) & (lc < Ww)
+            lid = lr[inb] * Ww + lc[inb]
+            on = np.isin(cells_idx[mem[o]], lid)                     # members (sorted across) the loop passes over
+            votes = np.array([on[a_:b_].sum() for a_, b_ in zip(starts, ends)])
+            if votes.max() > 0:
+                big = int(np.argmax(votes))
         run = o[starts[big]:ends[big]]
         cen[kk] = c; dd[kk] = dv; nn[kk] = nv
         ylo[kk] = y[run].min() - 0.5 * grid.cell; yhi[kk] = y[run].max() + 0.5 * grid.cell
@@ -248,24 +282,64 @@ def circ_smooth(x: np.ndarray, w: int) -> np.ndarray:
     return np.apply_along_axis(lambda v: np.convolve(v, k, "valid"), 0, pad)
 
 
-def lanes(S: Sections, P: Params, smooth: int = 3):
-    """(K, n_lanes, 2) the lane points: the band where the car's centre keeps c_m from the walls, divided evenly, on cross-
-    sections whose centre and direction are smoothed over +-smooth sections (a band's own centre and mean direction jitter by a
-    cell); the band's ends are carried over into the smoothed frame"""
+def across(lap: np.ndarray, grid: Grid, X: np.ndarray, nrm: np.ndarray, reach: float = 6.0, chunk: int = 6000):
+    """(left, right) [m]: from each point along +-nrm (the flow's left normal) to the first cell off the lap (wall, a gap of a
+    dotted boundary, the floor behind it)"""
+    step = 0.5 * grid.cell
+    r = np.arange(step, reach + 1e-9, step)
+    H, W = lap.shape
+    out = []
+    for sgn in (1.0, -1.0):
+        d = np.empty(len(X))
+        for i in range(0, len(X), chunk):
+            pts = X[i:i + chunk, None, :] + sgn * r[None, :, None] * nrm[i:i + chunk, None, :]
+            rr, cc = grid.to_rc(pts)
+            ok = (rr >= 0) & (rr < H) & (cc >= 0) & (cc < W)
+            on = np.zeros(rr.shape, bool)
+            on[ok] = lap[rr[ok], cc[ok]]
+            off = ~on
+            first = np.where(off.any(1), off.argmax(1), len(r) - 1)
+            d[i:i + chunk] = r[first] - 0.5 * step
+        out.append(d)
+    return out[0], out[1]
+
+
+def lanes(X: np.ndarray, k_of: np.ndarray, d_r: np.ndarray, w_band: np.ndarray, K: int, P: Params, smooth: int = 2):
+    """(K, n_lanes, 2) lane points: lane j keeps c_m + f_j (w - 2 c_m) from the right wall (f_j = (j + 0.5) / n_lanes, w = the
+    band's corridor width), i.e. the band where the car's centre keeps c_m from the walls divided evenly; its point in band k =
+    where the band's cells reach that distance from the right wall (a straight-line fit of position against distance through
+    the cells near it). Also tangents, distance along each lane from band 0, lane lengths."""
     f = (np.arange(P.n_lanes) + 0.5) / P.n_lanes
-    c_s = circ_smooth(S.centroid, smooth)
-    d_s = circ_smooth(S.d, smooth); d_s = d_s / np.maximum(np.linalg.norm(d_s, axis=1, keepdims=True), 1e-9)
-    n_s = np.stack([-d_s[:, 1], d_s[:, 0]], 1)
-    e_lo = S.centroid + S.y_lo[:, None] * S.n; e_hi = S.centroid + S.y_hi[:, None] * S.n
-    ylo = ((e_lo - c_s) * n_s).sum(1); yhi = ((e_hi - c_s) * n_s).sum(1)
-    lo = ylo + P.c_m; hi = yhi - P.c_m
-    y = lo[:, None] + f[None, :] * np.maximum(hi - lo, 0.0)[:, None]
-    pts = c_s[:, None, :] + y[..., None] * n_s[:, None, :]
+    pts = np.full((K, P.n_lanes, 2), np.nan)
+    order = np.argsort(k_of, kind="stable")
+    bounds = np.searchsorted(k_of[order], np.arange(K + 1))
+    for kk in range(K):
+        mem = order[bounds[kk]:bounds[kk + 1]]
+        if len(mem) == 0:
+            continue
+        span = max(w_band[kk] - 2 * P.c_m, 0.0)
+        tol = max(span / P.n_lanes, 1.5 * P.cell)
+        for j in range(P.n_lanes):
+            dev = d_r[mem] - (P.c_m + f[j] * span)
+            sel = np.abs(dev) <= tol
+            if sel.sum() >= 4 and np.ptp(dev[sel]) > 1e-6:
+                A = np.stack([np.ones(int(sel.sum())), dev[sel]], 1)
+                coef, *_ = np.linalg.lstsq(A, X[mem[sel]], rcond=None)
+                pts[kk, j] = coef[0]
+            else:
+                pts[kk, j] = X[mem[np.argmin(np.abs(dev))]]
+    for j in range(P.n_lanes):                              # an empty band: from its neighbours
+        for c in range(2):
+            v = pts[:, j, c]; good = np.isfinite(v)
+            if not good.all():
+                idx = np.arange(K)
+                pts[:, j, c] = np.interp(idx, idx[good], v[good], period=K)
+    pts = circ_smooth(pts, smooth)
     tan = np.roll(pts, -1, 0) - np.roll(pts, 1, 0)
     tan = tan / np.maximum(np.linalg.norm(tan, axis=-1, keepdims=True), 1e-9)
-    seg = np.linalg.norm(np.roll(pts, -1, 0) - pts, axis=-1)                     # (K, NL) to the next section
+    seg = np.linalg.norm(np.roll(pts, -1, 0) - pts, axis=-1)                     # (K, NL) to the next band
     s_lane = np.concatenate([np.zeros((1, P.n_lanes)), np.cumsum(seg, 0)[:-1]], 0)
-    return pts, y, f, tan, s_lane, seg.sum(0)
+    return pts, f, tan, s_lane, seg.sum(0)
 
 
 def wrap_angle(a):
@@ -273,7 +347,7 @@ def wrap_angle(a):
 
 
 def first_sight(grid: Grid, S: Sections, P: Params, cells_xy: np.ndarray, cell_k: np.ndarray, lane_pts: np.ndarray, lane_tan,
-                s_lane, L_lane, sizes):
+                s_lane, L_lane, w_band, sizes):
     """d_vis (n_cells, n_lanes, n_headings) per box size: from the farthest upstream pose of each lane / heading that sees the
     box, the distance along that lane to the box's cross-section"""
     from scipy.ndimage import maximum_filter
@@ -290,7 +364,7 @@ def first_sight(grid: Grid, S: Sections, P: Params, cells_xy: np.ndarray, cell_k
     exists = np.zeros((len(cells_xy), NL, len(th)), bool)          # the approach pose exists upstream (room, not into a wall)
     fov = math.radians(0.5 * P.fov_deg)
     for kk in range(K):
-        if S.y_hi[kk] - S.y_lo[kk] < 2 * P.c_m:
+        if w_band[kk] < 2 * P.c_m:
             continue
         ahead = np.mod(p_cell - S.p[kk], S.L)
         near = np.nonzero((ahead > 0.0) & (ahead <= P.reach))[0]
@@ -369,6 +443,15 @@ def v_limits(dvis, de, side, kap, a, mu, P: Params):
     return vp, vs
 
 
+def dense_loop(track, step: float) -> np.ndarray:
+    """the course's stored loop at `step` spacing -- used only to tell which way is the course where its free space splits into
+    two separate ways (e.g. the floor behind a dotted boundary); never as a line to drive or measure from"""
+    cl = np.asarray(track.centerline, np.float64)
+    nxt = np.roll(cl, -1, 0)
+    pts = [a + (b - a) * t for a, b in zip(cl, nxt) for t in np.arange(0.0, 1.0, step / max(np.linalg.norm(b - a), 1e-9))]
+    return np.asarray(pts)
+
+
 def cut_of(track) -> Tuple[np.ndarray, np.ndarray]:
     """where the lap is cut for the progress field and which way it is driven: the map's own direction (its stored loop's order),
     cut where that loop is straightest (any place gives the same result; a straight one keeps the cut's barrier thin)"""
@@ -384,29 +467,40 @@ def analyse(track, P: Params, log=print) -> dict:
     t0 = time.time()
     grid = grid_from_track(track, P.cell)
     cut_xy, cut_dir = cut_of(track)
-    prog, L = progress_field(grid, cut_xy, cut_dir)
+    loop = dense_loop(track, P.cell)
+    prog, L, gx, gy = progress_field(grid, cut_xy, cut_dir)
     cells = np.nonzero(grid.free.ravel() & np.isfinite(prog.ravel()))[0]
-    S = sections(grid, prog, L, P.section, cells)
-    log(f"[box_difficulty] 진행 거리 한 바퀴 {S.L:.2f} m, 단면 {len(S.p)}개, 빈 칸 {len(cells)}개 ({time.time() - t0:.0f} s)")
-    keep = (S.k_of >= 0) & S.main
-    cells, k_of, y_of = cells[keep], S.k_of[keep], S.y_of[keep]
+    S = sections(grid, prog, L, gx, gy, P.section, cells, loop=loop)
+    keep = np.zeros(grid.free.size, bool); keep[cells[S.main]] = True
+    prog, L, gx, gy = progress_field(grid, cut_xy, cut_dir, keep=keep.reshape(grid.free.shape))
+    cells = np.nonzero(grid.free.ravel() & np.isfinite(prog.ravel()))[0]
+    S = sections(grid, prog, L, gx, gy, P.section, cells, loop=loop)
+    log(f"[box_difficulty] 진행 거리 한 바퀴 {S.L:.2f} m, 단면 {len(S.p)}개, 빈 칸 {int(grid.free.sum())}개 중 랩 {len(cells)}개 "
+        f"({time.time() - t0:.0f} s)")
+    k_of = S.k_of
     X = grid.centers().reshape(-1, 2)[cells]
     edt_c = grid.edt.ravel()[cells]
-    lane_pts, lane_y, lane_f, lane_tan, s_lane, L_lane = lanes(S, P)
+    K = len(S.p)
+    # across the corridor at each cell: along the flow's normal to the first cell off the lap, left and right
+    g = np.stack([gx.ravel()[cells], gy.ravel()[cells]], 1)
+    g = g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-12)
+    lap = np.zeros(grid.free.size, bool); lap[cells] = True
+    d_l, d_r = across(lap.reshape(grid.free.shape), grid, X, np.stack([-g[:, 1], g[:, 0]], 1))
+    w = d_l + d_r
+    w_band = circ_smooth(np.bincount(k_of, weights=w, minlength=K) / np.maximum(np.bincount(k_of, minlength=K), 1), 2)
+    lane_pts, lane_f, lane_tan, s_lane, L_lane = lanes(X, k_of, d_r, w_band, K, P)
     # each lane's curvature (left +), from its points in consecutive sections
-    a_ = np.roll(lane_pts, 2, 0); b_ = lane_pts; c_ = np.roll(lane_pts, -2, 0)          # a 0.5 m stencil
+    a_ = np.roll(lane_pts, 3, 0); b_ = lane_pts; c_ = np.roll(lane_pts, -3, 0)          # a 0.75 m stencil
     ab = b_ - a_; bc = c_ - b_; ac = c_ - a_
     cross = ab[..., 0] * bc[..., 1] - ab[..., 1] * bc[..., 0]
     lane_k = 2.0 * cross / np.maximum(np.linalg.norm(ab, axis=-1) * np.linalg.norm(bc, axis=-1) * np.linalg.norm(ac, axis=-1), 1e-9)
     lane_k = circ_smooth(np.clip(lane_k, -P.k_max * 3, P.k_max * 3), 2)
-    dvis, exists = first_sight(grid, S, P, X, k_of, lane_pts, lane_tan, s_lane, L_lane, P.sizes)
+    dvis, exists = first_sight(grid, S, P, X, k_of, lane_pts, lane_tan, s_lane, L_lane, w_band, P.sizes)
     log(f"[box_difficulty] 처음 보이는 거리 끝 ({time.time() - t0:.0f} s)")
-    K = len(S.p)
     out = dict(cells=cells, xy=X, shape=np.array(grid.free.shape), origin=grid.origin, cell=np.array(P.cell), free=grid.free)
     th = np.radians(np.asarray(P.headings_deg))
     for a in P.sizes:
-        ylo, yhi = S.y_lo[k_of], S.y_hi[k_of]
-        gl = yhi - (y_of + 0.5 * a); gr = (y_of - 0.5 * a) - ylo
+        gl = d_l - 0.5 * a; gr = d_r - 0.5 * a
         fits = (gl >= 0) & (gr >= 0) & (edt_c >= 0.5 * a)
         need = P.car_w + 2 * P.margin
         opl, opr = (gl >= need) & fits, (gr >= need) & fits
@@ -423,11 +517,12 @@ def analyse(track, P: Params, log=print) -> dict:
             kk = (k_of - d) % K
             m = d <= span
             kwin = np.where(m & (np.abs(lane_k[kk]) > np.abs(kwin)), lane_k[kk], kwin)
-        # where each lane / heading would be at the box's section without steering, and the shifts to clear the box
-        y_lane = (ylo + P.c_m)[:, None] + lane_f[None, :] * np.maximum((yhi - ylo) - 2 * P.c_m, 0.0)[:, None]
-        y_ext = np.repeat(y_lane[..., None], len(th), 2)                       # the shift starts parallel to the corridor
-        de_l = np.maximum(0.0, (y_of + 0.5 * a + P.c_m)[:, None, None] - y_ext)
-        de_r = np.maximum(0.0, y_ext - (y_of - 0.5 * a - P.c_m)[:, None, None])
+        # each lane's distance from the right wall where the box stands, and the shifts to clear the box (the shift starts
+        # parallel to the corridor, whatever the heading)
+        r_lane = P.c_m + lane_f[None, :] * np.maximum(w_band[k_of] - 2 * P.c_m, 0.0)[:, None]
+        r_ext = np.repeat(r_lane[..., None], len(th), 2)
+        de_l = np.maximum(0.0, (d_r + 0.5 * a + P.c_m)[:, None, None] - r_ext)
+        de_r = np.maximum(0.0, r_ext - (d_r - 0.5 * a - P.c_m)[:, None, None])
         kap = np.repeat(kwin[..., None], len(th), 2)
         for mu in P.mus:
             vl, sl = v_limits(dv, de_l, 1.0, kap, a, mu, P)
