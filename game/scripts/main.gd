@@ -1339,6 +1339,8 @@ func _probe(tag: String) -> void:
 			out["view"] = train.watch_cam
 			if train.fleet != null:
 				out["fleet"] = train.fleet.perf()
+			out["courses"] = (train.fleet_last.get("courses", []) as Array).map(
+				func(c): return "%s:%d" % [String(c.get("id", "")), int(c.get("n", 0))])
 			out["ck"] = train.ck_u
 	var armed: Array = []
 	for c in _screen_root().find_children("*", "Button", true, false):

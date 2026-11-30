@@ -381,6 +381,7 @@ const NEW_DETAILS := TRAIN_DETAILS
 # ---- 훈련 · 관전 ----
 const WATCH_CUR := CUR_LAP
 const WATCH_CONTACT := CONTACT
+const WATCH_COURSE := COURSE                   # (12-01) 여러 지도 학습: 지금 보는 지도(코스)
 const WATCH_RUN := "학습"
 const WATCH_UPDATE := "업데이트"
 const WATCH_CAR := CAR

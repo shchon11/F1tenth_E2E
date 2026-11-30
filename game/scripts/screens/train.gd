@@ -479,7 +479,8 @@ func _build_watch() -> void:
 	_w_contact.add_theme_font_override("font", Look.font(700))
 	_w_contact.size_flags_vertical = Control.SIZE_SHRINK_END
 	tl.add_child(_w_contact)
-	_w_vals = Kit.top_right(pw, [[Copy.WATCH_RUN, "run"], [Copy.WATCH_UPDATE, "upd"], [Copy.WATCH_CAR, "car"]])
+	_w_vals = Kit.top_right(pw, [[Copy.WATCH_COURSE, "course"], [Copy.WATCH_RUN, "run"], [Copy.WATCH_UPDATE, "upd"],
+		[Copy.WATCH_CAR, "car"]])
 	var sp := HBoxContainer.new()
 	sp.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	sp.offset_left = -300
@@ -2313,7 +2314,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_handled()
 			return
 		if ev.is_action_pressed("ui_up") or ev.is_action_pressed("ui_down"):
-			_step_view(-1 if ev.is_action_pressed("ui_up") else 1)
+			# ↑↓: 여러 지도에서 학습하는 실행이면 지도(코스) 바꾸기, 한 지도면 시점(시점은 C·오른쪽 누름으로도)
+			var d := -1 if ev.is_action_pressed("ui_up") else 1
+			if (fleet_last.get("courses", []) as Array).size() > 1:
+				_step_course(d)
+			else:
+				_step_view(d)
 			_handled()
 			return
 		if ev.is_action_pressed("camera_next"):
@@ -2355,6 +2361,7 @@ func _open_spectate() -> void:
 	if not cs.is_empty():
 		_emit_scene(String(cs[0]))
 	_w_vals.run.text = name
+	_w_vals.course.text = "—"
 	NumRoll.show(_w_vals.upd, null, Callable())      # 앞 관전의 값에서 굴러가지 않게
 	_w_vals.car.text = "—"
 	_w_speed.text = "—"
@@ -2558,6 +2565,7 @@ func _on_fleet(m: Dictionary) -> void:
 	NumRoll.show(_w_vals.upd, int(m.get("update", 0)), func(x: float) -> String: return "u%d" % roundi(x))
 	_watch_trend_now(int(m.get("update", 0)))
 	_w_vals.car.text = ("%d / %d" % [cands.find(rep) + 1, cands.size()]) if k >= 0 else ("— / %d" % cands.size())
+	_w_vals.course.text = watch_course_text(m)
 	if k < 0:
 		return
 	# 따라가는 차: 진짜 모형(재생 시계로 보간). 판이 새로 시작해 크게 뛰었거나 차를 바꿨으면 바로 그 자리
@@ -2680,6 +2688,17 @@ func _step_rep(d: int) -> void:
 		_step_course(1 if n >= cands.size() else -1)
 		return
 	_set_rep(int(cands[posmod(n, cands.size())]))
+
+
+## 관전 오른쪽 위 '코스': 지금 보는 지도의 이름(여러 지도면 + 몇 번째 / 모두). 차 수는 옆 '차'의 분모(그 지도의 차)
+static func watch_course_text(m: Dictionary) -> String:
+	var cs: Array = m.get("courses", [])
+	var cur := String(m.get("course", ""))
+	for i in cs.size():
+		if String(cs[i].get("id", "")) == cur:
+			var nm := String(cs[i].get("name", cur))
+			return nm if cs.size() < 2 else "%s  %d / %d" % [nm, i + 1, cs.size()]
+	return "—"
 
 
 func _step_course(d: int) -> void:
