@@ -5,7 +5,8 @@ readable -> r = 0); 4. causality (slots written after t - exclude do not move de
 the past); 5. gradients (query, keys, values, age tables, trunk -- none into the stored numbers); 6. the rollout's read and the
 update's re-read from the store the rollout left are the same (an episode ending inside, the ring wrapped); 7. a toy with
 hand-set weights finds the past slot of the same representation; 8. the recipes p1_m1 / p1_s19 differ from p1_a10 only where
-they say. CPU."""
+they say (p1_m1: the read only, the steering lock as p1_a10's); 9. at the same seed an actor with it starts as the one without
+(every other weight, and the CPU random state after it -- p1m1 against p1n1). CPU."""
 import argparse
 import json
 import math
@@ -210,11 +211,41 @@ def test_recipes_p1_m1_and_p1_s19():
     base = {k: v for k, v in vars(res["p1_a10"]).items() if k not in skip}
     for n in ("p1_s19", "p1_m1"):
         assert {k: v for k, v in vars(res[n]).items() if k not in skip} == base
-        assert res[n].vehicle == {"s_max": 0.333}
+    assert res["p1_s19"].vehicle == {"s_max": 0.333} and res["p1_m1"].vehicle is None
     assert res["p1_a10"].vehicle is None and res["p1_a10"].epi_mem is None and res["p1_s19"].epi_mem is None
     assert res["p1_m1"].epi_mem == epi_config({"d": 32}) == {**EPI_DEFAULT, "read": [0, 5, 10]}
     allr = json.load(open(RECIPES))
-    assert set(allr["p1_s19"]) == {"_doc", "extends", "vehicle"} and set(allr["p1_m1"]) == {"_doc", "extends", "net", "vehicle"}
+    assert set(allr["p1_s19"]) == {"_doc", "extends", "vehicle"} and set(allr["p1_m1"]) == {"_doc", "extends", "net"}
+
+
+def test_same_seed_same_start_but_the_read():
+    a, b = actors()
+    ra = torch.rand(5)                                                   # the CPU stream after the actor (the critic's start)
+    torch.manual_seed(0)
+    Actor2(BEAMS, memory=128, mem_front=True, epi_mem={"cap": 64})
+    assert torch.equal(torch.rand(5), ra)
+    sa, sb = a.state_dict(), b.state_dict()
+    out = b.epi["out"]
+    for k, v in sa.items():
+        if k == "trunk.0.weight":
+            assert torch.equal(sb[k][:, :-out], v) and torch.count_nonzero(sb[k][:, -out:]) == 0
+        else:
+            assert torch.equal(sb[k], v), k
+    assert [k for k in sa] == [k for k in sb if not k.startswith("epi_")]
+    # the read's own weights are drawn (not zero) and differ between seeds
+    torch.manual_seed(1)
+    c = Actor2(BEAMS, memory=128, mem_front=True, epi_mem={"cap": 64})
+    assert torch.count_nonzero(b.epi_q.weight) > 0 and not torch.equal(b.epi_q.weight, c.epi_q.weight)
+    # the same seed: the same plan at the start (the read's columns zero), with something in the store to read
+    bank = EpiBank(2, 64, b.epi_dim, "cpu")
+    ha = hb = torch.zeros(2, 128)
+    for k in range(40):
+        sc, st = inputs(2, seed=k)
+        ma, _, va = a(sc, st, ha)
+        mb, _, vb = b(sc, st, hb, bank=bank)
+        bank.push(b.epi_e_out); ha, hb = a.h_out, b.h_out
+        assert torch.equal(ma, mb) and torch.equal(va, vb)
+    assert float(b.epi_r_out.abs().max()) > 0
 
 
 def test_vehicle_setting_reaches_the_config():

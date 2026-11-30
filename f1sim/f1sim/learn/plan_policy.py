@@ -1212,7 +1212,6 @@ class Actor2(nn.Module):
             raise ValueError("epi_mem needs a memory with mem_front (its keys hold the memory's state)")
         if self.epi is not None and (pred_opp or pred_clear):
             raise ValueError("epi_mem with pred_opp / pred_clear: not supported (their trunk columns are counted from the end)")
-        n_epi = self.epi["out"] if self.epi is not None else 0
         self.branches = int(branches)
         # (2026-11-29, architecture review) the scan encoder's kind (SCAN_ENCODERS): "conv" every run before, "res" the light
         # residual 1-D CNN -- same input and 256 outputs, so nothing after it changes; a checkpoint says which by its keys
@@ -1305,7 +1304,8 @@ class Actor2(nn.Module):
             self.register_buffer("pc_geom", torch.tensor(self.pc_dims, dtype=torch.float32))
         n_pc = PC_N if self.pred_clear else 0
         self.pc_out = None
-        self.trunk = nn.Sequential(nn.Linear(256 + sd + ((int(memory) + self.box_memory + n_ai + n_pr + n_pc + n_epi) if self.mem_front else 0), hidden), nn.Tanh(),
+        # (11-30) epi_mem's columns are added last (below), so the trunk draws its start as without it
+        self.trunk = nn.Sequential(nn.Linear(256 + sd + ((int(memory) + self.box_memory + n_ai + n_pr + n_pc) if self.mem_front else 0), hidden), nn.Tanh(),
                                    nn.Linear(hidden, hidden), nn.Tanh())
         self.pred = None
         self.pred_out = None
@@ -1384,22 +1384,27 @@ class Actor2(nn.Module):
         if self.mean_bound > 0:
             _B = self.mean_bound
             self.pi.register_forward_hook(lambda _m, _i, out: _B * torch.tanh(out / _B))
-        # (11-30) `epi_mem`, made last (an actor without it draws its start exactly as before): the trunk's columns for `r`
-        # (its last inputs) start at zero, the read's own weights as built (both at zero would leave each other's gradient 0)
+        # (11-30) `epi_mem`, made last: the trunk's columns for `r` (its last inputs) appended as zeros, the read's own weights
+        # as built (both at zero would leave each other's gradient 0) from their own random stream -- every other weight, and
+        # the CPU random state after the actor (the critic's start), are those of the same actor without it at the same seed
+        # (p1m1 against p1n1: the same start but for the read)
         self.epi_e_out = self.epi_diag = self.epi_r_out = None
         if self.epi is not None:
             c = self.epi
             D = 256 + self.memory
             self.epi_dim = D
-            self.epi_q = nn.Linear(D, c["heads"] * c["d"])
-            self.epi_k = nn.Linear(D, c["heads"] * c["d"])
-            self.epi_v = nn.ModuleList([nn.Linear(D, c["out"], bias=(j == 0)) for j in range(len(c["read"]))])
-            if c["age"]:
-                self.epi_age_bias = nn.Embedding(c["age_buckets"], c["heads"])
-                self.epi_age_val = nn.Embedding(c["age_buckets"], c["out"])
-                nn.init.zeros_(self.epi_age_bias.weight); nn.init.zeros_(self.epi_age_val.weight)
-            with torch.no_grad():
-                self.trunk[0].weight[:, -c["out"]:] = 0.0
+            lin = self.trunk[0]
+            lin.weight = nn.Parameter(torch.cat([lin.weight.detach(), lin.weight.new_zeros(lin.out_features, c["out"])], 1))
+            lin.in_features += c["out"]
+            with torch.random.fork_rng(devices=[]):
+                torch.default_generator.manual_seed(torch.initial_seed() + 7919)
+                self.epi_q = nn.Linear(D, c["heads"] * c["d"])
+                self.epi_k = nn.Linear(D, c["heads"] * c["d"])
+                self.epi_v = nn.ModuleList([nn.Linear(D, c["out"], bias=(j == 0)) for j in range(len(c["read"]))])
+                if c["age"]:
+                    self.epi_age_bias = nn.Embedding(c["age_buckets"], c["heads"])
+                    self.epi_age_val = nn.Embedding(c["age_buckets"], c["out"])
+                    nn.init.zeros_(self.epi_age_bias.weight); nn.init.zeros_(self.epi_age_val.weight)
 
     #: sharpness of the "softplus" floor: log std = floor + softplus(K (p - floor)) / K. K = 4 keeps the std within ~5 % of the
     #: parameter's own once it is 0.4 above the floor in log (the 0.6 start over a 0.3 / 0.4 floor drives 0.61 / 0.63), and the
