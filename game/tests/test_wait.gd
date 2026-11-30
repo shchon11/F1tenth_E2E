@@ -365,7 +365,7 @@ func test_train_list_hub_trend_and_go() -> void:
 		"trend": {"update": [1, 2], "laps_per_min": [0.1, 0.2]}}), 0.5, "추이")
 	near(tw.position.x, t.SIDE_X, 0.5, "자리 = 그림 자리")
 	t._on_focus("ACE", "p1c")
-	fs.reply("train_trend", {"source": "ACE", "name": "p1c", "error": "허브에 닿지 않음(http://100.99.253.65:47900)"})
+	fs.reply("train_trend", {"source": "ACE", "name": "p1c", "error": "허브에 닿지 않음(http://100.64.0.1:47900)"})
 	check(tw.failed() and tw.reason.begins_with("허브에 닿지 않음"), "추이를 못 읽음: 그 자리에 까닭 + 다시")
 	# 달려 보기(원격 = 받는 중, 받은 바이트)
 	t._on_focus("ACE", "p1c")

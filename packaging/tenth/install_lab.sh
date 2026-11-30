@@ -7,11 +7,12 @@
 # 터널은 6~9 MB/s, ssh를 한꺼번에 12개 넘게 열면 끊긴다 -> rsync 한 줄씩, 끊기면 이어받기(--partial)로 3번까지.
 # 다른 PC(12-01, update.sh <이름>|all): LAB_NAME·LAB_H(ssh 대상)·LAB_PY(그 PC의 서버 파이썬)·LAB_MEM(서버 메모리 상한)·LAB_GPU,
 # LAB_PCFG=0이면 연구실 PC 전용 훈련 원격 설정(hops: ACE)을 쓰지 않는다. 값은 사용자 설정 ~/.config/tenth/hosts에서(update.sh).
+# 연구실 PC도 그 파일의 "lab" 줄(ssh 대상·서버 파이썬·메모리 상한)에서 온다. 주소·계정은 저장소에 두지 않는다.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 DIST="$REPO/game/build/dist/TENTH"
-H="${LAB_H:-shchon11@10.100.0.2}"
+H="${LAB_H:?LAB_H(ssh 대상)가 없습니다: ~/.config/tenth/hosts의 lab 줄을 쓰는 update.sh lab 으로 부르십시오}"
 NAME="${LAB_NAME:-lab}"; RPY="${LAB_PY:-~/F1tenth/.venv/bin/python}"; RMEM="${LAB_MEM:-10G}"; RGPU="${LAB_GPU:-0}"
 PCFG="${LAB_PCFG:-1}"
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15"
@@ -53,8 +54,8 @@ $SSH "$H" 'bash ~/Applications/TENTH/install.sh --python '"$RPY"' --gpu '"$RGPU"
   --data ~/F1tenth/tenth/data --external ~/F1tenth/tenth/external --server-home ~/F1tenth/tenth \
   --server-mem '"$RMEM"' --min-free 4 --bank-root "$HOME/F1tenth/tenth/banks"'"${HUB_URL:+ --hub $HUB_URL}"
 
-# 훈련 화면의 원격: 공용 library/training.yaml의 ACE 경유(shchon11@10.100.0.2 -> ACE)는 이 PC 기준이다. 연구실 PC에서는
-# 첫 칸이 자기 자신(10.100.0.2 = 연구실 PC의 터널 주소)이라 바로 `ssh ACE`. 진짜 홈의 ~/.config/tenth/training.yaml이
+# 훈련 화면의 원격: 이 PC의 ACE 경유(<연구실 PC> -> ACE)는 이 PC 기준이다. 연구실 PC에서는
+# 첫 칸이 자기 자신(연구실 PC의 터널 주소)이라 바로 `ssh ACE`. 진짜 홈의 ~/.config/tenth/training.yaml이
 # 공용 설정을 덮어쓴다(서버가 HOME을 server_home으로 바꿔 돌아도 진짜 홈에서 읽음). 이미 있으면 건드리지 않는다.
 [ "$PCFG" = 1 ] || { say "끝"; exit 0; }
 say "연구실 PC의 훈련 원격 설정(~/.config/tenth/training.yaml)"

@@ -36,7 +36,7 @@
 결정이 몰려 오고 끊긴다: 받은 묶음을 쌓아 두고 지난 60 s의 평균 빠르기로 고르게 내보낸다(0.2~10 Hz, 늦어도 20 s치까지만).
 
 PC마다 다른 것(11-29 연구실 PC에서 ACE가 "닿지 않음"이던 원인):
-- 경유 대상의 첫 칸이 그 PC 자신일 수 있다(`shchon11@10.100.0.2`는 연구실 PC의 터널 주소). 앞쪽의 자기 자신 칸은 건너뛴다
+- 경유 대상의 첫 칸이 그 PC 자신일 수 있다(예: 연구실 PC 자신의 터널 주소 `me@192.0.2.2`). 앞쪽의 자기 자신 칸은 건너뛴다
   (`self_hop`: 그 PC의 IP·호스트 이름과 비교).
 - PC마다 원격 설정을 덮어쓰는 파일: 진짜 홈의 `~/.config/tenth/training.yaml`(환경 변수 TENTH_TRAINING_PC로 바꿀 수 있음).
   remote는 이름이 같은 항목의 키만 바꾸고(없는 이름은 덧붙임, `drop: true`면 뺌), 다른 최상위 키(local 등)는 통째로 바꾼다.
@@ -360,7 +360,7 @@ def self_hop(hop: str, ips: Optional[Iterable[str]] = None, names: Optional[Iter
 
 
 def effective_hops(rem: dict, **kw) -> List[str]:
-    """설정의 hops에서 앞쪽의 자기 자신 칸을 뺀 것(연구실 PC에서 `shchon11@10.100.0.2`를 거치지 않고 바로 `ssh ACE`)."""
+    """설정의 hops에서 앞쪽의 자기 자신 칸을 뺀 것(연구실 PC에서 자기 터널 주소를 거치지 않고 바로 `ssh ACE`)."""
     hops = [str(h) for h in (rem.get("hops") or [])]
     while hops and self_hop(hops[0], **kw):
         hops.pop(0)

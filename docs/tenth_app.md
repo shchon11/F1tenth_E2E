@@ -1,6 +1,6 @@
 # TENTH 앱 (설치본)
 
-이 PC와 연구실 PC(10.100.0.2)에 설치돼 있다. 옛 콘솔(f1sim Console AppImage와 그 아이콘)은 그대로 있다.
+이 PC와 연구실 PC에 설치돼 있다. 옛 콘솔(f1sim Console AppImage와 그 아이콘)은 그대로 있다.
 
 ## 실행
 
@@ -170,6 +170,7 @@ packaging/tenth/update.sh --worktree # 커밋 안 한 변경까지 넣음(시험
   - 처음 한 번 받아 `game/.godot_bin/xdg_data/`(git 무시)에 리눅스 x86_64 두 개만 푼다.
 - **다른 PC**: 사용자 설정 `~/.config/tenth/hosts`에 한 줄씩 둔다(`<이름> <ssh 대상> <그 PC의 서버 파이썬> <서버 메모리 상한>`).
   주소·계정은 저장소에 두지 않는다. 설치 방식은 연구실 PC와 같다(`install_lab.sh`, 서버 자료는 `~/F1tenth/tenth/`).
+  연구실 PC도 이 파일의 `lab` 줄에서 읽는다(그 PC 전용 훈련 원격 설정을 더 씀).
 - **torch·triton 판 확인**: 설치 끝에 서버 파이썬이 `REQUIRES.json`(`packaging/tenth/requires.json`)을 채우는지 보인다
   (`tenth-launch requires`). 시뮬의 triton 커널은 torch 2.10 + triton 3.6 이상이 필요하다. 모자라면 주의 줄을 낸다(설치는 막지 않는다).
 - **상자 배치 은행**: 런 설정에 박힌 학습 PC의 절대 경로가 없으면, 서버 HOME(서버 자료 폴더)의 `f1sim_runs/<같은 이름>`을 쓴다.

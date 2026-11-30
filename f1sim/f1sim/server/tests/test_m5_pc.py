@@ -1,5 +1,5 @@
 """M5 서버 시험(PC마다 다른 것, 11-29 연구실 PC에서 ACE "닿지 않음"·빈 목록이던 원인들):
-- 경유 대상의 첫 칸이 그 PC 자신이면 건너뜀(연구실 PC의 터널 주소 10.100.0.2),
+- 경유 대상의 첫 칸이 그 PC 자신이면 건너뜀(연구실 PC의 터널 주소 192.0.2.2),
 - 진짜 홈의 ~/.config/tenth/training.yaml이 공용 training.yaml의 remote를 덮어씀,
 - ssh subprocess는 서버의 HOME(server_home)이 아니라 진짜 홈으로,
 - 없는 이 PC 실행 폴더(/data/p1runs가 없는 PC)는 오류 없이 건너뜀.
@@ -34,31 +34,31 @@ class _Srv:
 
 
 COMMON = {"local": [{"path": "/data/p1runs"}],
-          "remote": [{"name": "ACE", "hops": ["shchon11@10.100.0.2", "ACE"], "runs": "/data1/x/p1runs", "python": "python"}]}
+          "remote": [{"name": "ACE", "hops": ["me@192.0.2.2", "ACE"], "runs": "/data1/x/p1runs", "python": "python"}]}
 
 
 # ------------------------------------------------------------------ 자기 자신 칸
 def test_self_hop_skipped():
-    lab = dict(ips={"10.100.0.2", "192.168.0.2", "fd7a:115c:a1e0::23a:646b"}, names={"shchon11-system-product-name"},
-               user="shchon11")
-    assert TR.self_hop("shchon11@10.100.0.2", **lab)
-    assert TR.self_hop("10.100.0.2", **lab)                                   # 사용자 없음 = 지금 사용자
-    assert TR.self_hop("shchon11-System-Product-Name", **lab)                 # 호스트 이름(대소문자 무시)
-    assert TR.self_hop("[fd7a:115c:a1e0:0::23a:646b]", **lab)                 # IPv6(다른 표기)
-    assert not TR.self_hop("other@10.100.0.2", **lab)                         # 다른 사용자로는 의미가 있음: 그대로
-    assert not TR.self_hop("ACE", **lab) and not TR.self_hop("shchon11@10.100.0.3", **lab)
+    lab = dict(ips={"192.0.2.2", "192.168.0.2", "fd7a:115c:a1e0::1:2"}, names={"lab-pc"},
+               user="me")
+    assert TR.self_hop("me@192.0.2.2", **lab)
+    assert TR.self_hop("192.0.2.2", **lab)                                   # 사용자 없음 = 지금 사용자
+    assert TR.self_hop("Lab-PC", **lab)                 # 호스트 이름(대소문자 무시)
+    assert TR.self_hop("[fd7a:115c:a1e0:0::1:2]", **lab)                 # IPv6(다른 표기)
+    assert not TR.self_hop("other@192.0.2.2", **lab)                         # 다른 사용자로는 의미가 있음: 그대로
+    assert not TR.self_hop("ACE", **lab) and not TR.self_hop("me@192.0.2.3", **lab)
     rem = COMMON["remote"][0]
     # 연구실 PC: 첫 칸(자기 자신)을 빼고 바로 ssh ACE
     argv = TR.remote_argv(rem, "echo hi", **lab)
     assert argv == ["ssh"] + TR.SSH_OPTS + ["ACE", "echo hi"]
     assert TR.effective_hops(rem, **lab) == ["ACE"]
-    # 이 PC(10.100.0.2가 아님): 그대로 연구실 PC를 거쳐 ACE
-    home = dict(ips={"192.168.0.5"}, names={"desk"}, user="shchon11")
+    # 이 PC(192.0.2.2가 아님): 그대로 연구실 PC를 거쳐 ACE
+    home = dict(ips={"192.168.0.5"}, names={"desk"}, user="me")
     argv = TR.remote_argv(rem, "echo hi", **home)
-    assert argv[:-2] == ["ssh"] + TR.SSH_OPTS and argv[-2] == "shchon11@10.100.0.2"
+    assert argv[:-2] == ["ssh"] + TR.SSH_OPTS and argv[-2] == "me@192.0.2.2"
     assert argv[-1].startswith("ssh ") and " ACE " in argv[-1] and argv[-1].endswith("'echo hi'")
     # 대상이 자기 자신뿐이면 이 PC의 셸
-    assert TR.remote_argv({"hops": ["shchon11@10.100.0.2"]}, "true", **lab) == ["bash", "-c", "true"]
+    assert TR.remote_argv({"hops": ["me@192.0.2.2"]}, "true", **lab) == ["bash", "-c", "true"]
     # 새 실행 명령(화면에 보이는 것)도 같은 규칙
     assert TR.remote_argv(rem, "bash -s", **lab)[-2:] == ["ACE", "bash -s"]
 
@@ -93,7 +93,7 @@ def test_pc_override(tmp_path, monkeypatch):
     pc.write_text("remote:\n  - name: ACE\n    drop: true\n")
     assert TR.load_config(str(common), pc=str(pc))["remote"] == []
     # 덮어쓰기 파일이 없으면 공용 그대로
-    assert TR.load_config(str(common), pc=str(tmp_path / "none.yaml"))["remote"][0]["hops"][0] == "shchon11@10.100.0.2"
+    assert TR.load_config(str(common), pc=str(tmp_path / "none.yaml"))["remote"][0]["hops"][0] == "me@192.0.2.2"
     # path를 준 시험은 이 PC 파일을 읽지 않음(이 PC에 덮어쓰기가 있어도 시험이 흔들리지 않게)
     monkeypatch.setenv("TENTH_TRAINING_PC", str(pc))
     assert TR.load_config(str(common))["remote"][0]["name"] == "ACE"

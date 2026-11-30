@@ -2,9 +2,11 @@
 만들기, 학습된 드라이버만 파일이 있어야 함, 코스 지도는 library 먼저, 저장된 배치 은행이 없으면 알림, 훈련 접근 경로는 사용자
 설정(빈 예시 값은 읽지 않음), 설치의 옮기기. GPU 없이. 실행: python3 game/tools/tenth.py test
 """
+import getpass
 import importlib.util
 import json
 import os
+import re
 
 import yaml
 
@@ -12,6 +14,10 @@ from f1sim.server import data_paths as DP
 from f1sim.server import host as HOST
 from f1sim.server import library as LIB
 from f1sim.server import training as TR
+
+
+#: 저장소에 두지 않는 주소(사설 10/8·172.16/12·192.168/16, Tailscale 100.64/10). 주소·계정은 사용자 설정에만
+PRIVATE_ADDR = re.compile(r"\b(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b")
 
 
 def test_host_checkpoint_from_contract(tmp_path):
@@ -32,7 +38,7 @@ def test_host_checkpoint_from_contract(tmp_path):
     real = tmp_path / "real.pt"
     real.write_bytes(b"x")
     assert HOST.resolve(str(real), cache=str(tmp_path / "host")) == str(real)
-    assert "shchon11" not in open(HOST.CONTRACT, encoding="utf-8").read()
+    assert getpass.getuser() not in open(HOST.CONTRACT, encoding="utf-8").read()       # 이 PC의 계정 이름이 없음
 
 
 def test_catalog_baselines_need_no_checkpoint(monkeypatch, tmp_path):
@@ -85,8 +91,9 @@ def test_training_access_paths_from_user_config(tmp_path):
     repo = yaml.safe_load(open(os.path.join(LIB.LIBRARY, "training.yaml"), encoding="utf-8"))
     assert repo["local"] == [] and repo["remote"] == []
     text = open(os.path.join(LIB.LIBRARY, "training.yaml"), encoding="utf-8").read()
-    for bad in ("shchon11", "/data1", "10.100.0.2", "docs/pm"):
+    for bad in (getpass.getuser() + "@", "/data1", "docs/pm"):
         assert bad not in text, bad
+    assert not PRIVATE_ADDR.search(text), PRIVATE_ADDR.search(text)                 # 사설·Tailscale 주소 없음
     ex = os.path.join(LIB.LIBRARY, "training.example.yaml")
     c = TR.load_config(os.path.join(LIB.LIBRARY, "training.yaml"), pc=ex)
     assert c["local"] == [] and c["remote"] == []
