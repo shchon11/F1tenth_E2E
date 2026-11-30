@@ -1,8 +1,9 @@
 ## 훈련 목록 오른쪽의 추이 그래프(12-01): 고른 실행의 업데이트마다 학습 값(progress.jsonl, 서버 train_trend).
-## 그림 넷, 모두 위가 좋음(작을수록 좋은 값은 뒤집어 그림). 범례·축 상자·눈금 없음, 선 끝에 값.
+## 그림 넷, 모두 아래가 0(작은 값)이고 위로 커진다(12-01 책임자: 접촉·멈춤만 위가 0이라 헷갈렸다). 단위는 그림 이름에. 선 끝에 값.
 ##   1 분당 바퀴             (랩 시간 보상 실행: 깨끗한 랩 시간 = 굵은 선 + 분당 바퀴 = 옅은 선, 채점의 최고 랩 = 점(같은 s 축))
 ##   2 평균 속도 m/s
-##   3 분당 접촉(벽 + 상자)  (랩 시간 보상 실행: + 깨끗한 랩 % = 옅은 선)
+##   3 분당 접촉(벽 + 상자, 학습 기록 contacts_wall_per_min + contacts_prop_per_min) 로그 눈금 0 ~ 30
+##                           (12-01: 0 ~ 2 눈금이라 학습 초반 25/분이 잘려 1.98에서 평평해 보였다)  (랩 시간 보상: + 깨끗한 랩 %)
 ##   4 멈춤 %(0.3 m/s 아래인 결정의 몫)
 ## 선 = 최근 SMOOTH 업데이트 평균(업데이트마다 값은 흔들림이 커서). 올려 둔 자리의 값은 그 업데이트의 값 그대로.
 ## 축은 실행을 바꿔도 같다(12-01 책임자: 실행마다 자기 값 범위로 맞추면 기록이 짧은 실행의 작은 흔들림이 크게 보였다):
@@ -28,16 +29,23 @@ const SECOND_A := 0.45
 const DRAW_IN_S := 0.4
 ## 지표마다 고정 세로 눈금 [아래, 위, 눈금 값들](배율을 곱한 값: 멈춤·깨끗한 랩은 %). 허브의 실행 17개(2,980 업데이트)에서
 ## 분당 바퀴 p99 6.9(최대 7.6) · 속도 최대 4.9 m/s · 접촉 중앙 0.39(학습 끝 무렵 0.1~1.6) · 깨끗한 랩 시간 8.4~14.9 s(p1~p99)
+## 네 번째 값 "log" = 로그 눈금(log(1 + v)): 학습 초반 수십 /분에서 끝 무렵 0.1 /분까지 한 그림에
 const SCALES := {
 	"laps_per_min": [0.0, 8.0, [0.0, 4.0, 8.0]],
 	"speed": [0.0, 6.0, [0.0, 3.0, 6.0]],
-	"contacts_per_min": [0.0, 2.0, [0.0, 1.0, 2.0]],
+	"contacts_per_min": [0.0, 30.0, [0.0, 1.0, 10.0, 30.0], "log"],
 	"stopped": [0.0, 100.0, [0.0, 50.0, 100.0]],
 	"lap_clean_time_med": [6.0, 14.0, [6.0, 10.0, 14.0]],
 	"lap_clean_share": [80.0, 100.0, []],
 }
-## 눈금 값의 단위(위쪽 눈금에만)
-const UNITS := {"speed": " m/s", "stopped": " %", "lap_clean_time_med": " s"}
+## 0 ~ 1: 그 지표의 눈금에서 값의 높이(눈금 밖은 끝에 붙임)
+static func norm(key: String, v: float) -> float:
+	var sc: Array = SCALES[key]
+	var lo := float(sc[0])
+	var hi := float(sc[1])
+	if sc.size() > 3 and String(sc[3]) == "log":
+		return clampf(log(1.0 + maxf(v - lo, 0.0)) / log(1.0 + hi - lo), 0.0, 1.0)
+	return clampf((v - lo) / maxf(hi - lo, 1e-9), 0.0, 1.0)
 ## 고정 눈금이 없는 열(앞으로 더해질 값)의 범위에서 뺄 이어 받은 직후 업데이트 수(차를 전부 새로 놓아 낮게 찍힘)
 const SKIP_AFTER_FORK := 2
 
@@ -93,14 +101,14 @@ func lap_run() -> bool:
 ## 그림 넷: [이름, [[열, 형식, 배율, 뒤집음(작을수록 좋음), 굵은 선인가], ...], 점(채점)을 그 그림의 첫 선 축에]
 func specs() -> Array:
 	var g1: Array = ["분당 바퀴", [["laps_per_min", "%.2f", 1.0, false, true]], false]
-	var g3: Array = ["분당 접촉", [["contacts_per_min", "%.2f", 1.0, true, true]], false]
+	var g3: Array = ["분당 접촉", [["contacts_per_min", "%.2f", 1.0, false, true]], false]
 	if lap_run():
-		g1 = ["깨끗한 랩 시간 · 분당 바퀴", [["lap_clean_time_med", "%.2f s", 1.0, true, true],
+		g1 = ["깨끗한 랩 시간 s · 분당 바퀴", [["lap_clean_time_med", "%.2f s", 1.0, false, true],
 			["laps_per_min", "%.2f", 1.0, false, false]], true]
-		g3 = ["분당 접촉 · 깨끗한 랩", [["contacts_per_min", "%.2f", 1.0, true, true],
+		g3 = ["분당 접촉 · 깨끗한 랩", [["contacts_per_min", "%.2f", 1.0, false, true],
 			["lap_clean_share", "%.0f %%", 100.0, false, false]], false]
-	return [g1, ["평균 속도", [["speed", "%.2f m/s", 1.0, false, true]], false], g3,
-		["멈춤", [["stopped", "%.1f %%", 100.0, true, true]], false]]
+	return [g1, ["평균 속도 m/s", [["speed", "%.2f m/s", 1.0, false, true]], false], g3,
+		["멈춤 %", [["stopped", "%.1f %%", 100.0, false, true]], false]]
 
 
 ## 가로축: 늘 u1부터(이어 받은 실행은 부모 구간이 앞에)
@@ -215,7 +223,7 @@ func _draw() -> void:
 			var r := _scale_of(key, vals)
 			var y0 := top + GTOP
 			var yf := func(v: float) -> float:
-				var k := clampf((v - r.x) / maxf(r.y - r.x, 1e-9), 0.0, 1.0)
+				var k := TrendGraphs.norm(key, v) if SCALES.has(key) else clampf((v - r.x) / maxf(r.y - r.x, 1e-9), 0.0, 1.0)
 				return (y0 + GH * k) if inv else (y0 + GH - GH * k)
 			if main:
 				_ticks(key, yf, inv)
@@ -237,6 +245,10 @@ func _draw() -> void:
 				for p in pp:
 					if p != null:
 						last = p
+			# 눈금 위로 넘은 끝 값: 선 끝 위에 작은 ▲(값은 옆 글에 그대로)
+			if last != null and frac >= 1.0 and SCALES.has(key) and (last as Vector2).y > float(SCALES[key][1]):
+				var ax := x_of((last as Vector2).x)
+				draw_colored_polygon(PackedVector2Array([Vector2(ax - 7, y0 - 4), Vector2(ax + 7, y0 - 4), Vector2(ax, y0 - 16)]), col)
 			if last != null and frac >= 1.0:
 				ends.append([yf.call((last as Vector2).y), String(ln[1]) % (last as Vector2).y, col, main,
 					minf(x_of((last as Vector2).x) + 16.0, PX1 + 18.0)])      # 선이 끝난 바로 오른쪽(가로축이 고정이라 선이 중간에서 끝남)
@@ -302,8 +314,6 @@ func _ticks(key: String, yf: Callable, inv: bool) -> void:
 		if is_equal_approx(float(v), bottom_v):
 			continue
 		var txt := ("%d" % int(v)) if is_equal_approx(float(v), roundf(float(v))) else "%.1f" % float(v)
-		if is_equal_approx(float(v), top_v):
-			txt += String(UNITS.get(key, ""))
 		draw_string(_font, Vector2(PX0 - 132.0, y + 8.0), txt, HORIZONTAL_ALIGNMENT_RIGHT, 120, 22, Color(Look.WHITE, 0.60))
 
 

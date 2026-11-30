@@ -153,6 +153,9 @@ var _watch_alive := 0.0
 var _watch_input: Control
 var _w_vals := {}                    # 오른쪽 위: run · upd · car
 var _w_speed: Label
+var _w_trend: TrendStrip                 # (12-01) 관전 화면 아래의 학습 추이 넷(G · '추이'로 보이기/숨기기, 설정에 기억)
+var _w_trend_words: MarginContainer
+var _trend_ask_t := -INF
 var _w_lap: Label
 var _w_best: Label
 var _w_contact: Label
@@ -489,6 +492,15 @@ func _build_watch() -> void:
 	_w_next.name = "NextCar"
 	_w_next.pressed.connect(func(): _step_rep(1))
 	pw.add_child(_w_next)
+	_w_trend = TrendStrip.new()
+	_w_trend.name = "Trends"
+	pw.add_child(_w_trend)
+	_w_trend.position = Vector2((1920.0 - _w_trend.size.x) / 2.0, 868.0)
+	_w_trend.visible = bool(Gfx.get_value("watch_trends"))
+	_w_trend_words = Kit.words(["추이"])
+	_w_trend_words.position = Vector2(Kit.COL_X, 1092)
+	pw.add_child(_w_trend_words)
+	Kit.word_button(_w_trend_words, "추이").pressed.connect(func(): _toggle_trends())
 
 
 func _big_arrow(text: String, pos: Vector2) -> Button:
@@ -659,6 +671,8 @@ func _on_data(kind: String, m: Dictionary) -> void:
 				trend_wait.done()
 			if key2 == _key() or key2 == _parent_key():
 				_refresh_side()
+			if page == "watch":
+				_watch_trend_refresh()
 		"train_registered":
 			var dname := String(m.get("name", ""))
 			busy = ""
@@ -2094,6 +2108,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_step_view(1)
 			_handled()
 			return
+		if ev is InputEventKey and (ev as InputEventKey).pressed and not (ev as InputEventKey).echo \
+				and (ev as InputEventKey).keycode == KEY_G:
+			_toggle_trends()
+			_handled()
+			return
 	if ev.is_action_pressed("ui_cancel"):
 		_back()
 		_handled()
@@ -2118,6 +2137,10 @@ func _open_spectate() -> void:
 	_w_lap.text = "—"
 	_w_best.text = "—"
 	_rep_seen = false
+	_w_trend.now_u = 0
+	_w_trend.visible = bool(Gfx.get_value("watch_trends"))
+	_need(src, name)
+	_watch_trend_refresh()
 	watch_wait.begin("연결 중", ["train_watch"], -1.0, 20.0)     # 학습 차의 첫 묶음이 올 때까지
 
 
@@ -2231,6 +2254,47 @@ func _cands(m: Dictionary = {}) -> Array:
 	return out
 
 
+## (12-01) 관전 화면 아래의 학습 추이: 보이기/숨기기(G · '추이'), 설정 파일에 기억
+func _toggle_trends() -> void:
+	var on := not bool(Gfx.get_value("watch_trends"))
+	Gfx.set_value("watch_trends", on)
+	_w_trend.visible = on
+	if on:
+		_watch_trend_refresh()
+
+
+## 보는 실행의 추이(목록과 같은 값; 부모 구간 포함)를 관전 화면 아래에
+func _watch_trend_refresh() -> void:
+	if _w_trend == null or watch.is_empty():
+		return
+	var src := String(watch.get("source", ""))
+	var name := String(watch.get("name", ""))
+	var r := _find(src, name)
+	var par: Dictionary = {}
+	var pu := 0
+	var p2 = r.get("parent")
+	if p2 is Dictionary:
+		par = trends.get(src + ":" + String(p2.get("name", "")), {}).get("trend", {})
+		pu = int(p2.get("update", 0))
+		_need(src, String(p2.get("name", "")))
+	_w_trend.set_run(trends.get(src + ":" + name, {}).get("trend", {}), par, pu, int(r.get("update", 0)), int(r.get("updates", 0)))
+
+
+## 학습 차 묶음의 update가 바뀌면 세로선을 바로 옮기고, 값은 다시 물음(허브가 모으는 대로; 10 s에 한 번까지)
+func _watch_trend_now(u: int) -> void:
+	if _w_trend == null:
+		return
+	var grew := u > _w_trend.now_u
+	_w_trend.set_now(u)
+	var now := App.elapsed_s()
+	if grew and now - _trend_ask_t > 10.0 and not watch.is_empty():
+		_trend_ask_t = now
+		var k := String(watch.get("source", "")) + ":" + String(watch.get("name", ""))
+		if trends.has(k):
+			trends[k].t = -INF
+		_need(String(watch.get("source", "")), String(watch.get("name", "")))
+
+
 func _on_fleet(m: Dictionary) -> void:
 	if String(m.get("name", "")) != String(watch.get("name", "")):
 		return
@@ -2268,6 +2332,7 @@ func _on_fleet(m: Dictionary) -> void:
 			k = i
 			break
 	NumRoll.show(_w_vals.upd, int(m.get("update", 0)), func(x: float) -> String: return "u%d" % roundi(x))
+	_watch_trend_now(int(m.get("update", 0)))
 	_w_vals.car.text = ("%d / %d" % [cands.find(rep) + 1, cands.size()]) if k >= 0 else ("— / %d" % cands.size())
 	if k < 0:
 		return

@@ -50,7 +50,15 @@ func test_fixed_vertical_scale_and_ticks() -> void:
 	eq(g._scale_of("lap_clean_time_med", calm), Vector2(6, 14), "깨끗한 랩 시간 6 ~ 14 s")
 	for k in ["laps_per_min", "speed", "contacts_per_min", "stopped", "lap_clean_time_med"]:
 		var ts: Array = TrendGraphs.SCALES[k][2]
-		check(ts.size() >= 2 and ts.size() <= 3, "%s: 눈금 값 두세 개" % k)
+		check(ts.size() >= 2 and ts.size() <= 4, "%s: 눈금 값 두세 개(+ 아래 0)" % k)
+	# (12-01) 분당 접촉: 로그 눈금 0 ~ 30, 학습 초반 25/분과 끝 무렵 1/분이 한 그림에서 구분(예전 0 ~ 2 눈금은 잘려 평평)
+	check(TrendGraphs.norm("contacts_per_min", 25.0) > 0.9 and TrendGraphs.norm("contacts_per_min", 1.0) < 0.3,
+		"접촉 25/분은 위쪽, 1/분은 아래쪽")
+	check(TrendGraphs.norm("contacts_per_min", 1.98) < TrendGraphs.norm("contacts_per_min", 3.0), "2와 3이 구분됨")
+	# 모두 아래가 0(뒤집지 않음)
+	for gs in g.specs():
+		for ln in gs[1]:
+			check(not bool(ln[3]), "%s: 위아래를 뒤집지 않음" % ln[0])
 	g.free()
 
 
@@ -83,4 +91,28 @@ func test_train_axis_end_is_common() -> void:
 	t.sources = [{"id": "ACE", "runs": [{"name": "p1n1", "update": 470, "updates": 1000}, {"name": "smoke", "update": 25, "updates": 25}]},
 		{"id": "local", "runs": [{"name": "x", "update": 1200, "updates": 0}]}]
 	eq(t._x_end(), 1200, "가로축 끝 = 목록의 실행들 가운데 가장 큰 목표(지금이 더 크면 지금)")
+	t.free()
+
+
+## (12-01) 관전 화면 아래의 학습 추이 넷: 보는 실행의 추이(목록과 같은 값), 학습 차 묶음의 update에 세로선, G · '추이'로 보이기/숨기기
+func test_watch_trend_strip() -> void:
+	Gfx._loaded = false
+	Gfx.ensure_loaded()
+	var t := Control.new()
+	t.set_script(load("res://scripts/screens/train.gd"))
+	(Engine.get_main_loop() as SceneTree).root.add_child(t)
+	t._build()
+	t.sources = [{"id": "ACE", "runs": [{"name": "p1m1", "update": 40, "updates": 1000}]}]
+	t.watch = {"source": "ACE", "name": "p1m1"}
+	t.trends["ACE:p1m1"] = {"trend": _tr(1, 40, 3.0, 2.0), "t": 0.0}
+	t._watch_trend_refresh()
+	var st: TrendStrip = t._w_trend
+	check(st != null and st.position.y + st.size.y < 1030.0, "속도 표시 위(아래 막 안)")
+	eq((st.own.get("update", []) as Array).size(), 40, "보는 실행의 추이")
+	t._watch_trend_now(42)
+	eq(st.now_u, 42, "학습 차 묶음의 update에 세로선")
+	var was := st.visible
+	t._toggle_trends()
+	check(st.visible != was and bool(Gfx.get_value("watch_trends")) == st.visible, "보이기/숨기기 + 설정에 기억")
+	t._toggle_trends()
 	t.free()

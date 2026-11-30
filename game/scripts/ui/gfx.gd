@@ -30,7 +30,7 @@ const FPS_CAPS := [30, 60, 120, 0]           # 0 = 없음(수직 동기면 화�
 const DOWN_MS := 17.5                         # 최근 2 s 평균 화면 간격이 이를 넘으면(60 fps를 못 지킴, 한 번 끊김에는 5 % 여유)
 const DOWN_HOLD_S := 4.0                      # 그 상태가 이만큼 이어지면 한 단계 내림
 const DEFAULTS := {"quality": "auto", "auto_level": "", "auto_gpu": "", "items": {}, "countdown": true, "auto_update": null,
-	"fps_cap": 0, "vsync": true, "window": "window"}
+	"fps_cap": 0, "vsync": true, "window": "window", "watch_trends": true}
 
 static var data := {}
 static var _loaded := false

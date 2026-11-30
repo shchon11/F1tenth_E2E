@@ -217,8 +217,8 @@ func test_trend_graphs_series_hover_and_pick() -> void:
 		tr.lap_clean_share.append(null if u < 304 else 0.95)
 	g.set_run(tr, par, 300, [{"u": 320, "best": 8.3}], [150, 300, 320], 300, 320, 1000, false)
 	var sp: Array = g.specs()
-	eq(String(sp[0][0]), "깨끗한 랩 시간 · 분당 바퀴", "랩 시간 보상 실행: 깨끗한 랩 시간 + 분당 바퀴")
-	check(bool(sp[0][2]) and bool(sp[0][1][0][3]), "첫 그림의 점 = 채점 최고 랩(같은 s 축), 작을수록 위")
+	eq(String(sp[0][0]), "깨끗한 랩 시간 s · 분당 바퀴", "랩 시간 보상 실행: 깨끗한 랩 시간 + 분당 바퀴")
+	check(bool(sp[0][2]) and not bool(sp[0][1][0][3]), "첫 그림의 점 = 채점 최고 랩(같은 s 축), 모두 아래가 작은 값(12-01)")
 	eq(String(sp[2][1][1][0]), "lap_clean_share", "접촉 그림에 깨끗한 랩 몫")
 	eq(TrendGraphs.raw_at(tr, "speed", 310), 2.5, "올려 둔 자리의 값 = 그 업데이트 그대로")
 	# 올림: 값만 보임(고른 지점 그대로), 누름: 가장 가까운 지점
