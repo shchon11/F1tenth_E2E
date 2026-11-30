@@ -156,10 +156,15 @@ def write_file(rem: Optional[dict], path: str, body: str) -> None:
     run_on(rem, f"cat > {q}.tmp && mv {q}.tmp {q} && echo WROTE", stdin=body, timeout=30.0)
 
 
-def launch(rem: Optional[dict], script: str, env: Dict[str, str]) -> int:
-    """launch_run.sh를 env로 부르고 학습 pid를 돌려줌. 스크립트가 거절하면 그 까닭으로 RuntimeError."""
+def launch(rem: Optional[dict], script: str, env: Dict[str, str], info: Optional[dict] = None) -> int:
+    """launch_run.sh를 env로 부르고 학습 pid를 돌려줌. 스크립트가 거절하면(인자 검사 포함) 그 까닭으로 RuntimeError.
+    info가 있으면 info["dropped"] = 구성이 정해서 뺀 표준 인자들(예 ["--plan-hit-share"])."""
     assign = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items())
-    out = run_on(rem, f"{assign} bash {shlex.quote(script)} 2>&1", timeout=60.0)
+    # 인자 미리 검사(plan_rl --check-args, 구성과 겹치면 다시)가 그 서버에서 몇 번 돌 수 있어 넉넉히
+    out = run_on(rem, f"{assign} bash {shlex.quote(script)} 2>&1", timeout=240.0)
+    dropped = [ln.split()[1] for ln in out.splitlines() if ln.startswith("DROPPED ") and len(ln.split()) > 1]
+    if info is not None:
+        info["dropped"] = dropped
     for ln in out.splitlines():
         if ln.startswith("STARTED "):
             return int(ln.split()[-1])

@@ -3,8 +3,10 @@
 # 사용자 설정 remote.scripts, 예 /data1/shchon11_f1sim/pm/tenth) 환경 변수로 부른다. 원본: f1sim/f1sim/server/remote/launch_run.sh.
 #   필수: NAME RECIPE WORLD CODE RUNS GPU ENVS ARGS(표준 학습 인자, library/training.yaml standard_args)
 #   선택: QUESTION INIT UPDATES(1000) SAVE_EVERY(50) SEED(1) PY(python) ENV_SH(먼저 source) SCORER(채점기 스크립트) SCORER_MAPS SCORER_EVERY
+#         SCORER_FALLBACK_GPU(채점기가 빈 GPU를 못 찾을 때 쓸 GPU; 비우면 채점기 기본값) CHECK_ARGS(0 = 인자 미리 검사 끔, 시험용)
 #   WORLD가 이름만이면 $CODE/f1sim/f1sim/learn/configs/ 안의 파일.
-# 하는 일: 같은 이름이 있으면 거절 -> 질문을 로그 첫 줄에 -> setsid nohup nice -n 10 학습 -> pid 파일 -> 최대 GPU 메모리 기록기
+# 하는 일: 같은 이름이 있으면 거절 -> 인자 미리 검사(plan_rl --check-args: 구성(recipe)이 정하는 인자는 ARGS에서 빼고 "DROPPED <인자>",
+# 다른 거절은 시작 전에 "FAIL 인자 검사: <까닭>") -> 질문을 로그 첫 줄에 -> setsid nohup nice -n 10 학습 -> pid 파일 -> 최대 GPU 메모리 기록기
 # (<실행 폴더>/<이름>.gpu_mem.json, 다음 '예상 메모리'에 씀) -> 채점기(있으면, 기존 p1 실행과 같은 시험) -> "STARTED <이름> <pid>".
 # 쓰는 곳은 RUNS 아래만. 다른 프로세스는 건드리지 않는다.
 if [ "$1" = "__mem" ]; then
@@ -37,12 +39,48 @@ case "$WORLD" in /*) ;; *) WORLD=$CODE/f1sim/f1sim/learn/configs/$WORLD ;; esac
 [ -d "$CODE/f1sim" ] || { echo "FAIL 코드 사본 없음: $CODE"; exit 4; }
 export PYTHONPATH=$CODE/f1sim CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=$GPU
 cd "$CODE"
+EXTRA=""
+[ -n "$INIT" ] && EXTRA="--init $INIT --init-critic --lr-warmup 10"
+# (12-01) 인자 미리 검사: 표준 인자 가운데 구성이 정하는 것(예 p1_m2의 --plan-hit-share)은 구성에 맡긴다(ARGS에서 뺌). 학습 코드가
+# 말하는 거절("--recipe R sets --X = v; the command line gave w (leave it to the recipe)")을 그대로 읽으므로 그 서버의 코드 사본 기준.
+drop_flag() {   # drop_flag --x 인자들... -> --x(와 그 값)를 뺀 인자들
+  local f=$1 out=()
+  shift
+  while [ $# -gt 0 ]; do
+    if [ "$1" = "$f" ]; then
+      shift
+      case "${1:-}" in --*|"") ;; *) shift ;; esac
+      continue
+    fi
+    case "$1" in "$f="*) shift; continue ;; esac
+    out+=("$1")
+    shift
+  done
+  echo "${out[*]}"
+}
+if [ "${CHECK_ARGS:-1}" != 0 ]; then
+  ok=""
+  for _ in 1 2 3 4 5 6 7 8; do
+    # shellcheck disable=SC2086
+    if why=$("$PY" -W ignore -m f1sim.learn.plan_rl --check-args --name "$NAME" --runs "$RUNS" --recipe "$RECIPE" --world "$WORLD" \
+      --envs "$ENVS" --updates "${UPDATES:-1000}" --save-every "${SAVE_EVERY:-50}" --seed "${SEED:-1}" $ARGS $EXTRA 2>&1 >/dev/null); then
+      ok=1; break
+    fi
+    why=$(printf '%s\n' "$why" | grep -v '^[[:space:]]*$' | tail -n 1)
+    flag=$(printf '%s' "$why" | sed -n 's/.* sets \(--[A-Za-z0-9-]*\) = .*leave it to the recipe.*/\1/p')
+    if [ -z "$flag" ]; then
+      echo "FAIL 인자 검사: $why"; exit 5
+    fi
+    # shellcheck disable=SC2086
+    ARGS=$(drop_flag "$flag" $ARGS)
+    echo "DROPPED $flag"
+  done
+  [ -n "$ok" ] || { echo "FAIL 인자 검사: 구성과 겹치는 인자가 너무 많음"; exit 5; }
+fi
 LOG=$RUNS/$NAME.log
 printf '%s\n' "${QUESTION:-질문: (없음)}" > "$LOG"
 printf '%s\n' "${QUESTION:-질문: (없음)}" > "$RUNS/$NAME.question.txt"
 echo "code: $(cat "$CODE/SYNCED" 2>/dev/null || echo "$CODE") world: $WORLD gpu: $GPU envs: $ENVS init: ${INIT:-none} by: tenth" >> "$LOG"
-EXTRA=""
-[ -n "$INIT" ] && EXTRA="--init $INIT --init-critic --lr-warmup 10"
 # shellcheck disable=SC2086
 setsid nohup nice -n 10 "$PY" -u -W ignore -m f1sim.learn.plan_rl --name "$NAME" --runs "$RUNS" --recipe "$RECIPE" --world "$WORLD" \
   --envs "$ENVS" --updates "${UPDATES:-1000}" --save-every "${SAVE_EVERY:-50}" --seed "${SEED:-1}" $ARGS $EXTRA \
@@ -52,7 +90,8 @@ echo "$P" > "$RUNS/$NAME.pid"
 INFO="\"name\": \"$NAME\", \"recipe\": \"$RECIPE\", \"envs\": $ENVS, \"gpu\": \"$GPU\""
 setsid nohup nice -n 19 bash "$0" __mem "$P" "$RUNS/$NAME.gpu_mem.json" "$INFO" > /dev/null 2>&1 < /dev/null &
 if [ -n "$SCORER" ] && [ -f "$SCORER" ]; then
-  NAME=$NAME MAPS=${SCORER_MAPS:-ifac} EVERY=${SCORER_EVERY:-50} CODE=$CODE TRAIN_GPUS="$GPU" \
+  env NAME="$NAME" MAPS="${SCORER_MAPS:-ifac}" EVERY="${SCORER_EVERY:-50}" CODE="$CODE" TRAIN_GPUS="$GPU" \
+    ${SCORER_FALLBACK_GPU:+FALLBACK_GPU="$SCORER_FALLBACK_GPU"} \
     setsid nohup nice -n 10 bash "$SCORER" > "$RUNS/$NAME.scorer.log" 2>&1 < /dev/null &
   echo $! > "$RUNS/$NAME.scorer.pid"
 fi

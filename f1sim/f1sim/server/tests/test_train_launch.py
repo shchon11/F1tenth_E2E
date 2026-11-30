@@ -10,8 +10,15 @@ import pytest
 from f1sim.server import train_launch as TL
 
 FAKE_PY = """#!/bin/bash
-# 가짜 학습: 인자에서 --runs, --name을 읽어 첫 update 줄을 쓰고 잠깐 산다(MODE=die면 첫 update 전에 끝남)
-while [ $# -gt 0 ]; do case "$1" in --runs) R=$2; shift;; --name) N=$2; shift;; esac; shift; done
+# 가짜 학습: 인자에서 --runs, --name을 읽어 첫 update 줄을 쓰고 잠깐 산다(MODE=die면 첫 update 전에 끝남).
+# 구성 p1_m2에 --plan-hit-share를 주면 진짜 학습처럼 거절(--check-args면 검사만, 아니면 시작하자마자 끝남).
+CHECK=""; HIT=""
+while [ $# -gt 0 ]; do case "$1" in --runs) R=$2; shift;; --name) N=$2; shift;; --recipe) RC=$2; shift;;
+  --check-args) CHECK=1;; --plan-hit-share) HIT=$2; shift;; esac; shift; done
+if [ "$RC" = p1_m2 ] && [ -n "$HIT" ]; then
+  echo "--recipe p1_m2 sets --plan-hit-share = 0.025; the command line gave $HIT (leave it to the recipe)" >&2; exit 1
+fi
+[ -n "$CHECK" ] && { echo '{"ok": true}'; exit 0; }
 echo "plan_rl fake start $N"
 if [ "$MODE" = die ]; then echo "Traceback: boom"; exit 1; fi
 sleep 0.5; mkdir -p "$R/$N"; echo '{"update": 1, "laps_per_min": 0.1}' > "$R/$N/progress.jsonl"
@@ -193,3 +200,70 @@ def test_launch_on_second_server(tmp_path, monkeypatch):
     assert "gpu: 2" in log and "envs: 16" in log
     rem = next(r for r in t.cfg["remote"] if r["name"] == "NEO")
     TL.stop(rem, int(last["pid"]))
+
+
+def _wait_launch(t, n=150):
+    evs = []
+    for _ in range(n):
+        evs += t.launches[-1]["events"]
+        t.launches[-1]["events"].clear()
+        if any(e["state"] in ("started", "failed") for e in evs):
+            break
+        time.sleep(0.1)
+    return evs
+
+
+def test_recipe_args_left_to_recipe(tmp_path, monkeypatch):
+    """(12-01 버그) 표준 인자의 --plan-hit-share 0.0을 구성 p1_m2가 정함: 띄우기 스크립트가 미리 검사해 그 인자를 빼고 띄운다
+    (화면 알림에 뺀 인자). 검사를 끄면(예전 동작) 학습이 곧 끝나고, 앱은 '시작됨' 대신 실패 + 로그 끝 줄(그 까닭)."""
+    from f1sim.server import training as TR
+    from test_m5 import _Srv
+    cfg, neo_runs = _two_servers(tmp_path, neo={"scorer_fallback_gpu": "train"})
+    monkeypatch.setattr(TR, "LAUNCH_POLL_S", 0.2)
+    os.environ["MODE"] = ""
+    t = TR.Training(_Srv(), cfg)
+    t.cfg["standard_args"] = "--x 1 --plan-hit-share 0.0 --y"
+    # 가짜 채점기: 받은 환경을 적음(NEO = 학습 GPU를 FALLBACK_GPU로)
+    scorer = tmp_path / "scorer.sh"
+    scorer.write_text('echo "CODE=$CODE FALLBACK_GPU=$FALLBACK_GPU TRAIN_GPUS=$TRAIN_GPUS" > "$(dirname "$0")/scorer_env.txt"\n')
+    next(r for r in t.cfg["remote"] if r["name"] == "NEO")["scorer"] = str(scorer)
+    t.start_launch(None, {"name": "m2a", "question": "시험", "recipe": "p1_m2", "courses": ["kr26-hall"], "updates": 1,
+                          "where": {"kind": "remote", "source": "NEO", "gpu": 1}})
+    evs = _wait_launch(t)
+    assert evs[-1]["state"] == "started", evs
+    assert any(e.get("dropped") == ["--plan-hit-share"] and "--plan-hit-share" in e["note"] for e in evs)
+    for _ in range(20):
+        if (tmp_path / "scorer_env.txt").exists():
+            break
+        time.sleep(0.1)
+    assert (tmp_path / "scorer_env.txt").read_text().split() == [f"CODE={tmp_path / 'code'}", "FALLBACK_GPU=1", "TRAIN_GPUS=1"]
+    rem = next(r for r in t.cfg["remote"] if r["name"] == "NEO")
+    TL.stop(rem, int(evs[-1]["pid"]))
+    # 검사를 끈 띄우기: 학습이 그 까닭으로 곧 끝남 -> 실패(시작됨 아님) + 로그 끝 줄
+    monkeypatch.setattr(TL, "launch", lambda rem, script, env, info=None, _f=TL.launch: _f(rem, script, dict(env, CHECK_ARGS="0"), info))
+    t.start_launch(None, {"name": "m2b", "question": "시험", "recipe": "p1_m2", "courses": ["kr26-hall"], "updates": 1,
+                          "where": {"kind": "remote", "source": "NEO", "gpu": 1}, "no_scorer": True})
+    evs = _wait_launch(t)
+    assert evs[-1]["state"] == "failed" and evs[-1]["note"] == "첫 update 전에 끝남", evs
+    assert any("leave it to the recipe" in ln for ln in evs[-1]["tail"])
+
+
+def test_other_arg_refusal_before_start(tmp_path, monkeypatch):
+    """구성과 겹치는 것이 아닌 거절(예 세계 파일 없음 -> 학습 코드의 --check-args)은 시작 전에 그 까닭으로 실패(학습을 띄우지 않음).
+    진짜 학습 코드(이 저장소)의 --check-args로 본다(아무것도 만들지 않고 GPU도 쓰지 않음)."""
+    import sys
+    from f1sim.server.library import REPO
+    runs = tmp_path / "runs"
+    py = tmp_path / "py"
+    py.write_text(f'#!/bin/bash\nfor a in "$@"; do [ "$a" = --check-args ] && exec {sys.executable} "$@"; done\n'
+                  'echo "학습을 띄우면 안 됨" >&2; exit 9\n')
+    py.chmod(0o755)
+    world = tmp_path / "w.json"
+    world.write_text("{}")
+    env = {"NAME": "c1", "RECIPE": "p1_m2", "WORLD": str(world), "CODE": REPO, "RUNS": str(runs), "GPU": "0", "ENVS": "16",
+           "PY": str(py), "ARGS": "--plan-hit-share 0.0 --init /nonexistent/plan_u1.pt", "UPDATES": "1"}
+    script = TL.ensure_script(None, str(tmp_path / "scripts"))
+    info = {}
+    with pytest.raises(RuntimeError, match=r"인자 검사: .*/nonexistent/plan_u1\.pt"):
+        TL.launch(None, script, env, info)
+    assert info["dropped"] == ["--plan-hit-share"] and not (runs / "c1.pid").exists()

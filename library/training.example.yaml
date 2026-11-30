@@ -22,6 +22,7 @@ remote:
     env_sh: ""         # 학습 전에 source할 환경 파일
     envs: 1536         # 새 실행의 차 수
     scorer: ""         # 같이 띄울 채점기 스크립트(원격 경로, 비우면 없음)
+    scorer_fallback_gpu: ""  # 채점기가 빈 GPU를 못 찾을 때 쓸 GPU(train = 학습 GPU, 비우면 채점기 기본값)
     ours: ""           # 우리 프로세스를 알아보는 폴더(비우면 runs의 두 단계 위)
 worlds:
   - courses: [kr26-hall]

@@ -143,6 +143,9 @@
   nice, 표준 학습 인자(library/training.yaml `standard_args`), 채점기(`remote.scorer`, 기존 p1 실행과 같은 시험), 최대 GPU 메모리
   기록기를 같이 띄운다. '시작됨'은 학습 pid가 살아 있고 progress.jsonl의 첫 줄(update 1)이 찍힌 뒤에만. 그 전에 끝나면 까닭과
   로그 끝 몇 줄, 40분 안에 첫 update가 없어도 실패.
+- **인자 미리 검사**(12-01): 띄우기 전에 그 서버의 학습 코드로 `plan_rl --check-args`. 표준 인자 가운데 구성이 정하는 것
+  (예 `p1_m2`의 `--plan-hit-share`)은 구성에 맡기고 빼며(알림에 '구성이 정해서 뺀 인자'), 다른 거절(세계·체크포인트 없음 등)은
+  학습을 띄우지 않고 그 까닭으로 실패. 채점기가 빈 GPU를 못 찾을 때 쓸 GPU는 서버마다 `remote.scorer_fallback_gpu`(NEO: `train` = 학습 GPU).
 
 ## 화면 문구
 

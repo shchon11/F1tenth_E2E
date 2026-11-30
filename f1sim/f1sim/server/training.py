@@ -1497,6 +1497,9 @@ class Training:
                     env_sh = str(rem.get("env_sh") or "")
                     envs = int(spec.get("envs") or rem.get("envs") or 1536)
                     scorer = str(rem.get("scorer") or "") if not spec.get("no_scorer") else ""
+                    # 채점기가 빈 GPU를 못 찾을 때 쓸 GPU(NEO: 학습 GPU = "train"; 비우면 채점기 기본값)
+                    fb = str(rem.get("scorer_fallback_gpu") if rem.get("scorer_fallback_gpu") is not None else "").strip()
+                    scorer_fb = str(where.get("gpu", "")) if fb == "train" else fb
                 else:
                     loc = (self.cfg.get("local") or [{}])[0]
                     # 이 PC: 저장소 사본(설정 local.code·local.python; 설치본 안의 서버 사본은 학습 코드 자리 모양이 달라 쓰지 않음)
@@ -1505,6 +1508,7 @@ class Training:
                     env_sh = ""
                     envs = int(spec.get("envs") or loc.get("envs") or 768)
                     scorer = str(loc.get("scorer") or "") if not spec.get("no_scorer") else ""
+                    scorer_fb = ""
                 if not code:
                     say("failed", note="설정에 코드 사본 자리(code)가 없음")
                     return
@@ -1514,13 +1518,16 @@ class Training:
                        "QUESTION": q if q.startswith("질문") else "질문: " + q,
                        "ARGS": " ".join(str(self.cfg.get("standard_args", "")).split()),
                        "UPDATES": str(int(spec.get("updates") or 1000)), "SAVE_EVERY": str(int(spec.get("save_every") or 50)),
-                       "SEED": str(int(spec.get("seed") or 1)), "SCORER": scorer}
+                       "SEED": str(int(spec.get("seed") or 1)), "SCORER": scorer, "SCORER_FALLBACK_GPU": scorer_fb}
                 init = spec.get("init") or None
                 if isinstance(init, dict) and init.get("path"):
                     env["INIT"] = str(init["path"])
-                say("starting", note="띄우는 중")
-                pid = TL.launch(rem, script, env)
-                say("starting", pid=pid, note="첫 update를 기다림")
+                say("starting", note="인자 확인 · 띄우는 중")
+                info = {}
+                pid = TL.launch(rem, script, env, info)
+                dropped = list(info.get("dropped") or [])
+                say("starting", pid=pid, note="첫 update를 기다림" + (f" (구성이 정해서 뺀 인자: {' '.join(dropped)})" if dropped else ""),
+                    dropped=dropped)
                 t0 = time.time()
                 while time.time() - t0 < TL.FIRST_UPDATE_S:
                     time.sleep(LAUNCH_POLL_S)
