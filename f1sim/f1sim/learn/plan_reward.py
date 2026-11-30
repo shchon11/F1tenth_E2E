@@ -43,6 +43,7 @@ CONTACT_S = 0.5           # [s] every contact
 CONTACT_S_PER_MPS = 1.0   # [s per m/s of impact normal speed]
 SEEN_S = 1.0              # [s] a car contact counts if a beam hit a car this recently
 PLAN_HIT_SHARE = 0.1      # a plan that hits something: this share of the contact it plans
+LAP_BIN_S, LAP_HIST_S = 0.05, 30.0   # (11-30) the clean laps' time histogram for the log: 0.05 s bins up to 30 s
 CACHE = os.path.expanduser("~/.cache/f1sim/goal_field")
 CLEAR = 0.5               # [m] the distance field's route keeps this far from the walls (`_field_one`)
 # (11-25, plan_rl --wrong-way-cost K [laps/m]) facing backwards and driving: the heading more than 90 deg from the distance
@@ -384,6 +385,10 @@ class PlanReward:
     control steps are done `decision(pts)` with the plan just driven (its 10 points in the world); `plan_cost(...)` prices
     a plan when it is drawn. `decision` returns the reward (B_l,) and its parts."""
 
+    #: (11-30) class defaults of the lap reward's switches (`set_lap_reward`): +1 a crossing of the map's finish line
+    lap_mode = "count"
+    own_line = False
+
     def __init__(self, env, gamma: float, device):
         self.env, self.gamma = env, float(gamma)
         self.lid = env.learner_ids
@@ -452,7 +457,72 @@ class PlanReward:
         self.ww_on = False
         self.ww_k = 0.0
         self.ww_since = torch.full((Bl,), 1e9, device=device)
+        #: (11-30, recipe reward.lap_value / reward.line; `set_lap_reward`) the lap's worth when the car crosses its line:
+        #: "count" = +1 (every run before), "laptime" = (t_ref / T)^p capped at `lap_cap`, 0 for a lap with a box contact (the
+        #: competition: a lap touching a box does not count; the ranking is the fastest lap). `own_line`: the lap is counted from
+        #: where the car began (`begin`), not the map's finish line -- the same walls-only distance field, each car's start value
+        #: its line, so the reward does not always fall at the same place on the track
+        self.lap_mode = "count"
+        self.own_line = False
+        self.lap_p, self.lap_cap = 4.0, 2.0
+        self.lap_tref = None                                   # (tracks,) [s] the reference lap of each track
+        self.line_d0 = torch.zeros(Bl, device=device)          # [m] the walls-only distance left where the car began
+        self.lap_t = torch.zeros(Bl, device=device)            # [s] driven in this lap
+        self.dec_t = torch.zeros(Bl, device=device)            # [s] driven since the last decision
+        self.lap_dirty = torch.zeros(Bl, dtype=torch.bool, device=device)   # a box contact this lap
+        self.lap_first = torch.ones(Bl, dtype=torch.bool, device=device)    # the first (partial) lap of a fixed line
+        self.first_frac = torch.ones(Bl, device=device)        # ... its share of a lap
+        # the last lap credited (a backward crossing takes it back: worth, time, box contact, first) and the crossings owed
+        self.prev_val = torch.zeros(Bl, device=device)
+        self.prev_t = torch.zeros(Bl, device=device)
+        self.prev_dirty = torch.zeros(Bl, dtype=torch.bool, device=device)
+        self.prev_first = torch.zeros(Bl, dtype=torch.bool, device=device)
+        self.prev_ok = torch.zeros(Bl, dtype=torch.bool, device=device)
+        self.debt = torch.zeros(Bl, device=device)
+        #: completed laps since `lap_stats_reset`: [laps, clean laps, worth summed], and the clean whole laps' times
+        self.lap_n = torch.zeros(3, device=device)
+        self.clean_hist = torch.zeros(int(LAP_HIST_S / LAP_BIN_S), device=device)
         self.begin(torch.arange(Bl, device=device))
+
+    def set_lap_reward(self, mode: str, own_line: bool = False, t_ref_s: float = 7.5, ref_m: Optional[float] = None,
+                       p: float = 4.0, cap: float = 2.0) -> None:
+        """(11-30) the lap's worth (see `lap_mode`): t_ref_s [s] the reference lap of a track `ref_m` long (each track's is
+        t_ref_s x its length / ref_m; None = every track t_ref_s)"""
+        if mode not in ("count", "laptime"):
+            raise ValueError(f"lap reward mode 'count' or 'laptime', not {mode!r}")
+        if not (p > 0 and cap > 0 and t_ref_s > 0):
+            raise ValueError("lap reward: p, cap and t_ref_s > 0")
+        self.lap_mode, self.own_line = mode, bool(own_line)
+        self.lap_p, self.lap_cap = float(p), float(cap)
+        L = self.goal.lap.float()
+        self.lap_tref = float(t_ref_s) * (L / float(ref_m) if ref_m else torch.ones_like(L))
+        self.begin(torch.arange(int(self.lid.numel()), device=self.phi.device))
+
+    def lap_stats_reset(self) -> Dict[str, float]:
+        """the completed laps since the last call: the share without a box contact, the clean laps' median time, the mean
+        worth of a completed lap"""
+        n, c, w = (float(x) for x in self.lap_n)
+        h = self.clean_hist.cpu()
+        med = float("nan")
+        if float(h.sum()) > 0:
+            k = int(torch.searchsorted(torch.cumsum(h, 0), 0.5 * float(h.sum())))
+            med = (k + 0.5) * LAP_BIN_S
+        out = {"lap_clean_share": c / n if n > 0 else float("nan"), "lap_clean_time_med": med,
+               "lap_value_mean": w / n if n > 0 else float("nan"), "laps_completed": n}
+        self.lap_n.zero_(); self.clean_hist.zero_()
+        return out
+
+    def _line(self, d: torch.Tensor, L: torch.Tensor, d0: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """the distance left to the line the laps are counted from: the map's finish line, or (`own_line`) the place the car
+        began -- the same field shifted by its start value, in (0, L]; a non-finite reading stays non-finite"""
+        if not self.own_line:
+            return d
+        d0 = self.line_d0 if d0 is None else d0
+        if d.dim() == 2:
+            d0, L = d0[:, None], L[:, None]
+        r = torch.remainder(d - d0, L)
+        r = torch.where(r <= 0.0, L.expand_as(r) if torch.is_tensor(L) else torch.full_like(r, float(L)), r)
+        return torch.where(torch.isfinite(d), r, d)
 
     def _d_car(self) -> torch.Tensor:
         st = self.env.sim.state[self.lid]
@@ -466,7 +536,7 @@ class PlanReward:
         L = self.goal.lap[tid]
         if self.phi_car:                                       # --commit-plan: the car's own progress
             return -d_car / L
-        d = self.goal.remaining(pts, tid[:, None].expand(-1, pts.shape[1]))
+        d = self._line(self.goal.remaining(pts, tid[:, None].expand(-1, pts.shape[1])), L)
         prev = d_car
         cols = []
         for k in range(d.shape[1]):
@@ -483,8 +553,15 @@ class PlanReward:
         d = self._d_car()[rows]
         L = self.goal.lap[self.env.sim.tid[self.lid][rows]]
         d = torch.where(torch.isfinite(d), d, L)
+        if self.own_line:                                      # (11-30) this car's line is where it begins: a lap ahead
+            self.line_d0[rows] = d
+            d = L.clone()
         self.d_prev[rows] = d
         self.phi[rows] = -d / L
+        self.lap_t[rows] = 0.0; self.dec_t[rows] = 0.0; self.debt[rows] = 0.0
+        self.lap_dirty[rows] = False; self.prev_ok[rows] = False
+        self.lap_first[rows] = not self.own_line
+        self.first_frac[rows] = d / L
         self.cost[rows] = 0.0
         self.cost_kind[rows] = 0.0
         self.seen_t[rows] = 1e9
@@ -502,12 +579,16 @@ class PlanReward:
             self._stall(dt, restarted)
         self.seen_t = self.seen_t + dt
         self.ww_since = self.ww_since + dt
+        if self.lap_mode == "laptime":
+            self.lap_t = self.lap_t + dt; self.dec_t = self.dec_t + dt
         if seen_car is not None:
             self.seen_t = torch.where(seen_car, torch.zeros_like(self.seen_t), self.seen_t)
         r = env.last_result
         if r is None or r.contact_onsets is None:
             return
         on = r.contact_onsets[self.lid].float()                # (B_l, 3) wall, prop, car
+        if self.lap_mode == "laptime":                         # any box contact, light or hard, voids this lap
+            self.lap_dirty = self.lap_dirty | (on[:, 1] > 0)
         imp = r.contact_impacts[self.lid].float().clamp_min(0.0)
         charge = on.clone()
         charge[:, 2] = charge[:, 2] * (self.seen_t <= SEEN_S).float()
@@ -604,15 +685,61 @@ class PlanReward:
             price = price * self.cond
         return {"hit": any_, "first": first, "price": price}
 
+    def _lap_value(self, lap: torch.Tensor, d: torch.Tensor, adv: torch.Tensor, L: torch.Tensor,
+                   tid: torch.Tensor) -> torch.Tensor:
+        """(11-30, `lap_mode` "laptime") the worth of this decision's line crossings, and the lap bookkeeping. `lap` (B_l,)
+        +1 / -1 / 0 the crossing, `d` the distance left to the line now, `adv` [m] along the track this decision.
+        - forwards, completing a lap: (t_ref / T)^p capped at `lap_cap`, T = the lap's time with the part of this decision
+          already past the line taken off (its overshoot at this decision's mean speed); 0 if the lap touched a box. The
+          first lap of a fixed line (from where the car began): its share of a lap x 1, 0 with a box contact.
+        - backwards: the last lap credited is taken back (minus its worth; its time and box contact go on into the lap
+          being driven, so crossing forwards again pays that whole lap once); with nothing to take back the crossing is
+          owed, and the next forward crossing pays nothing and does not end the lap.
+        Rows reset this decision come with `lap` 0 (`begin` starts them again)."""
+        fwd, back = lap > 0, lap < 0
+        # (no host syncs here: every row computed, the masks applied with where)
+        over = (L - d).clamp_min(0.0)                          # [m] past the line at the decision's end
+        spd = (adv / self.dec_t.clamp_min(1e-6)).clamp_min(1e-3)
+        t_past = torch.where(fwd, torch.minimum(over / spd, self.dec_t), torch.zeros_like(self.lap_t))
+        T = (self.lap_t - t_past).clamp_min(1e-3)
+        f = ((self.lap_tref[tid] / T) ** self.lap_p).clamp(max=self.lap_cap)
+        f = torch.where(self.lap_first, self.first_frac, f)
+        f = torch.where(self.lap_dirty, torch.zeros_like(f), f)
+        owed = self.debt > 0
+        new = fwd & ~owed
+        undo = back & self.prev_ok
+        val = torch.where(new, f, torch.where(undo, -self.prev_val, torch.zeros_like(f)))
+        # the log: completed laps, clean ones, the worth, and the clean whole laps' times (a 0.05 s histogram)
+        newf = new.float()
+        self.lap_n += torch.stack([newf.sum(), (newf * (~self.lap_dirty).float()).sum(), (newf * f).sum()])
+        ok_t = (new & ~self.lap_dirty & ~self.lap_first).float()
+        self.clean_hist.index_add_(0, (T / LAP_BIN_S).long().clamp(0, self.clean_hist.numel() - 1), ok_t)
+        # bookkeeping: a completed lap is remembered (to be taken back) and the next starts with the overshoot's time
+        self.prev_val = torch.where(new, f, self.prev_val)
+        self.prev_t = torch.where(new, T, self.prev_t)
+        self.prev_dirty = torch.where(new, self.lap_dirty, self.prev_dirty)
+        self.prev_first = torch.where(new, self.lap_first, self.prev_first)
+        lap_t = torch.where(new, t_past, self.lap_t)
+        dirty = torch.where(new, torch.zeros_like(self.lap_dirty), self.lap_dirty)
+        first = torch.where(new, torch.zeros_like(self.lap_first), self.lap_first)
+        # a lap taken back: its time and contact go on into this one
+        lap_t = torch.where(undo, self.prev_t + lap_t, lap_t)
+        dirty = torch.where(undo, self.prev_dirty | dirty, dirty)
+        first = torch.where(undo, self.prev_first, first)
+        self.lap_t, self.lap_dirty, self.lap_first = lap_t, dirty, first
+        self.prev_ok = torch.where(new, torch.ones_like(self.prev_ok), torch.where(undo, torch.zeros_like(self.prev_ok), self.prev_ok))
+        self.debt = self.debt + (back & ~undo).float() - (fwd & owed).float()
+        return val
+
     def decision(self, pts: torch.Tensor, plan_price: Optional[torch.Tensor] = None,
                  restarted: Optional[torch.Tensor] = None) -> Dict[str, torch.Tensor]:
         """The reward of the decision just driven. `pts` (B_l, 10, 2): the plan driven, its points in the world (it is
         the state's plan now). `plan_price` (B_l,) [laps] from `plan_cost` when it was drawn. `restarted` (B_l,) bool:
         rows reset during it -- no shaping across an episode boundary (their Phi starts again from where they stand),
         their costs still charged."""
-        d = self._d_car()
         tid = self.env.sim.tid[self.lid]
         L = self.goal.lap[tid]
+        d = self._line(self._d_car(), L)                       # (11-30) to this car's own line with `own_line`
         d = torch.where(torch.isfinite(d), d, self.d_prev)      # inside a wall for a moment: hold the last reading
         jump = d - self.d_prev
         lap = (jump > 0.5 * L).float() - (jump < -0.5 * L).float()   # the car crossed the line forwards / backwards
@@ -638,12 +765,15 @@ class PlanReward:
                 ok = ok & ~restarted
             ww = wrong_way_cost(-adv, cos_h, known, st[:, IVX].float(), self.ww_k, ok)
         wc = ww["cost"] if ww is not None else torch.zeros_like(adv)
-        out = {"lap": lap, "shaping": shaping, "contact": -self.cost, "plan_hit": -pp,
-               "reward": lap + shaping - self.cost - pp - wc, "progress": adv, "wrong_way": -wc}
+        val = self._lap_value(lap, d, adv, L, tid) if self.lap_mode == "laptime" else lap
+        out = {"lap": lap, "lap_value": val, "shaping": shaping, "contact": -self.cost, "plan_hit": -pp,
+               "reward": val + shaping - self.cost - pp - wc, "progress": adv, "wrong_way": -wc}
         if ww is not None:                                     # charged at full K (whatever K is this update)
             out["ww_hit"] = ((ww["metres"] > 0) | ww["head"]).float()
             out["ww_m"] = ww["metres"]
         self.phi, self.d_prev = phi, d
+        if self.lap_mode == "laptime":
+            self.dec_t = torch.zeros_like(self.dec_t)
         self.cost = torch.zeros_like(self.cost)
         out["contact_kind"] = -self.cost_kind                  # (B_l, 4) wall, box, car, stall [laps]; sums to "contact"
         self.cost_kind = torch.zeros_like(self.cost_kind)

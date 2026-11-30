@@ -758,7 +758,7 @@ class Driver:
             # (exactly 1 where L is the reference lap itself: (1 - 1) x ... adds 0)
             sc_ = self.pr.goal.lap[env.sim.tid[lid]].float() / self.lap_ref
             self.lap_scale = sc_
-            out["reward"] = out["reward"] + (sc_ - 1.0) * (out["lap"] + out["shaping"])
+            out["reward"] = out["reward"] + (sc_ - 1.0) * (out["lap_value"] + out["shaping"])
             out["shaping"] = out["shaping"] * sc_
         out["plan_hit_price"] = out.pop("plan_hit")
         out["plan_hit"] = hit
@@ -1043,6 +1043,15 @@ def apply_recipe(args, ap=None) -> str:
         rw = dict(rec["reward"])
         if str(rw.get("lap", "lap")) not in ("lap", "distance"):
             return f"--recipe {name}: reward.lap 'lap' or 'distance'"
+        # (11-30) the lap's worth: "count" = +1 (before), "laptime" = (t_ref / T)^p capped, 0 for a lap that touched a box
+        # (`PlanReward.set_lap_reward`); reward.line "car" = laps counted from where each car began, not the finish line
+        if str(rw.get("lap_value", "count")) not in ("count", "laptime") or str(rw.get("line", "fixed")) not in ("fixed", "car"):
+            return f"--recipe {name}: reward.lap_value 'count' or 'laptime', reward.line 'fixed' or 'car'"
+        if (rw.get("lap_value", "count") != "count" or rw.get("line", "fixed") != "fixed") and rw.get("lap") != "distance":
+            return f"--recipe {name}: reward.lap_value / line need reward.lap 'distance' (its ref_m scales each track's reference lap)"
+        if rw.get("lap_value") == "laptime" and not (float(rw.get("t_ref_s", 0)) > 0 and float(rw.get("p", 0)) > 0
+                                                    and float(rw.get("cap", 0)) > 0):
+            return f"--recipe {name}: reward.lap_value 'laptime' needs t_ref_s, p and cap > 0"
         args.lap_reward = rw if rw.get("lap") == "distance" else None
     if rec.get("monitor"):
         args.monitor = dict(rec["monitor"])
@@ -2371,6 +2380,27 @@ def main(argv=None):
         print(f"[plan_rl] 바퀴 보상 거리 비례(--recipe): {drv.lap_ref:g} m당 +1 -> 지도별 한 바퀴 "
               + ", ".join(f"{float(x_):.1f} m = {float(x_) / drv.lap_ref:.3f}" for x_ in _Ls[:6])
               + (" ..." if _Ls.numel() > 6 else "") + "; 접촉 비용·끊기는 같은 기준 바퀴 단위", flush=True)
+        _lv, _ln = str(args.lap_reward.get("lap_value", "count")), str(args.lap_reward.get("line", "fixed"))
+        if _lv != "count" or _ln != "fixed":
+            # (11-30) the lap's worth by its time, clean laps only, and / or each car's own line
+            pr.set_lap_reward(_lv, own_line=(_ln == "car"), t_ref_s=float(args.lap_reward.get("t_ref_s", T_REF)),
+                              ref_m=drv.lap_ref, p=float(args.lap_reward.get("p", 4.0)), cap=float(args.lap_reward.get("cap", 2.0)))
+            if _ln == "car":
+                obs.line_d0 = pr.line_d0                         # the critic's 'distance left to the line': this car's line
+            print(f"[plan_rl] 바퀴 보상(--recipe): {_lv}"
+                  + (f" = (기준 랩 / 랩타임)^{pr.lap_p:g}, 상한 {pr.lap_cap:g}, 상자에 닿은 바퀴 0; 기준 랩 "
+                     + ", ".join(f"{float(t_):.2f} s" for t_ in pr.lap_tref[:6]) + (" ..." if pr.lap_tref.numel() > 6 else "")
+                     if _lv == "laptime" else "")
+                  + ("; 바퀴는 차마다 판을 시작한 자리(그 차의 선)에서 셈" if _ln == "car" else "; 바퀴는 지도의 결승선에서 셈"), flush=True)
+            if _lv == "laptime":
+                # the critic only: this lap's time so far (in reference laps) and whether it touched a box -- the lap's worth
+                # depends on both; never an actor input
+                _priv_lt = priv_h
+
+                def priv_h():
+                    tr_ = pr.lap_tref[env.sim.tid[lid]]
+                    return torch.cat([_priv_lt(), (pr.lap_t / tr_)[:, None], pr.lap_dirty.float()[:, None]], 1)
+                print("[plan_rl] critic 전용 입력 추가: 이번 바퀴 경과 시간(기준 랩 단위), 이번 바퀴 상자 접촉 여부", flush=True)
     clg = None                                                     # (recipe) wall / box contact rates as constraints
     if args.contact_lg is not None:
         if not hce_on:
@@ -2899,7 +2929,7 @@ def main(argv=None):
 
     def tap_parts(out_, q_):
         """(11-24) row q_'s reward terms this decision, in `tap_names`' order"""
-        xs_ = [out_["lap"][q_:q_ + 1], out_["shaping"][q_:q_ + 1], out_["contact_kind"][q_, tap_kinds_t]]
+        xs_ = [out_["lap_value"][q_:q_ + 1], out_["shaping"][q_:q_ + 1], out_["contact_kind"][q_, tap_kinds_t]]
         if tap_ph:
             xs_.append(out_["plan_hit_price"][q_:q_ + 1])
         if cm_on:                                                   # (11-25) --commit-plan's cost
@@ -3499,7 +3529,7 @@ def main(argv=None):
                     pr.cond = torch.where(out["restarted"], cc_draw(Bl), pr.cond)
                     obs.cond = pr.cond.log()
                 if term_on:
-                    TSR["lap"].append(out["lap"] + out["shaping"]); TSR["con"].append(out["contact"] + out["plan_hit_price"])
+                    TSR["lap"].append(out["lap_value"] + out["shaping"]); TSR["con"].append(out["contact"] + out["plan_hit_price"])
                 if car_on:
                     # the plan just driven, its 10 points (pose, world velocity) after our car at the decision; distance to go
                     if car_kofs is None:
@@ -4807,6 +4837,9 @@ def main(argv=None):
                # the share of decisions closing on such a box) and how the re-encounter / wedged scenes went
                "box_hist": (bh.stats() if bh is not None else None),
                "monitor": (mon.stats() if mon is not None else None),
+               # (11-30, recipe reward.lap_value "laptime") completed laps: the share without a box contact, the clean laps'
+               # median time, a completed lap's mean worth
+               "lap_reward": (pr.lap_stats_reset() if pr.lap_mode == "laptime" else None),
                "contact_lagrange": (clg.update(float(bh.n_enc)) if clg is not None else None),
                "reenc": ({k_: v_ for k_, v_ in RE.items() if k_ != "k"} if reenc is not None else None),
                "aux_loss": (sum(als) / len(als)) if als else None, "aux_acc": (sum(aac) / len(aac)) if aac else None,

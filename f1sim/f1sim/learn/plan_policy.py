@@ -273,6 +273,9 @@ class PlanObs:
 
     def __init__(self, env, lim: PS.Limits, goal=None, rows: Optional[torch.Tensor] = None):
         self.env, self.lim, self.goal = env, lim, goal
+        #: (11-30, recipe reward.line "car") (B_l,) [m] the walls-only distance left where each car began -- its own line; the
+        #: critic's 'distance left to the line' is then to that line. None = the map's finish line
+        self.line_d0 = None
         self.lid = env.learner_ids if rows is None else rows       # `rows`: other cars' rows (a policy-driven opponent)
         Bl = int(self.lid.numel())
         self.beams = int(env.sim.lidar.angles.numel())
@@ -357,6 +360,9 @@ class PlanObs:
             tid = env.sim.tid[self.lid]
             d = self.goal.remaining(env.sim.state[self.lid, :2], tid)
             L = self.goal.lap[tid]
+            if self.line_d0 is not None:                       # (11-30) to this car's own line, in (0, L]
+                r_ = torch.remainder(d - self.line_d0, L)
+                d = torch.where(torch.isfinite(d), torch.where(r_ <= 0.0, L, r_), d)
             extra.append(torch.where(torch.isfinite(d), d / L, torch.ones_like(d))[:, None])
         t_left = 1.0 - env.ep_step[self.lid].float() / float(env.ecfg.max_steps)
         extra.append(t_left[:, None])
