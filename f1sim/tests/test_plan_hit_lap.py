@@ -3,7 +3,7 @@ its own driving. On a ring course (lane 3.6-4.4 m from the centre, driven counte
 the first lap a plan through a box hidden behind the island pays nothing, (b) after a lap the same plan pays, (c) driving
 back and forth over a stretch counts it once, (d) a restart begins the count at 0, (e) a removed box is never priced and a
 box placed later counts from its placement, (f) a plan that only grazes a wall pays nothing, (g) without the option the
-price is the old one, and the recipe p1_m2 is p1_m1 with exactly the option and the 0.1 share. The view test of the log
+price is the old one, and the recipe p1_m2 is p1_m1 with exactly the option and the 0.025 share. The view test of the log
 (`boxes_in_view`) and the first-hit slots (`first_hit_slots`) on the same ring. Env-free (CPU): the real `PlanReward`
 (`plan_cost`, `decision`'s progress) and `TrackTensors.sample_edt` on ring grids, boxes as axis-aligned rectangles."""
 import json
@@ -262,7 +262,7 @@ def test_recipe_p1_m2_is_p1_m1_with_the_option_and_the_share(capsys):
     b = json.loads(out)["args"]
     diff = {k for k in set(a) | set(b) if a.get(k) != b.get(k)} - {"recipe_dict"}
     assert diff == {"recipe", "plan_hit_lap", "plan_hit_share"}
-    assert (a["plan_hit_lap"], a["plan_hit_share"]) == (False, 0.0) and (b["plan_hit_lap"], b["plan_hit_share"]) == (True, 0.1)
+    assert (a["plan_hit_lap"], a["plan_hit_share"]) == (False, 0.0) and (b["plan_hit_lap"], b["plan_hit_share"]) == (True, 0.025)
     assert b["plan_hit_ramp"] == ""                                   # no ramp: the first lap is the gentle start
     code, _ = check_args(capsys, "--recipe", "p1_m2", "--plan-hit-share", "0.0")   # the recipe is the one place
     assert "leave it to the recipe" in str(code)
