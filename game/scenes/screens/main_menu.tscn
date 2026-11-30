@@ -97,9 +97,9 @@ offset_bottom = 920.0
 theme_override_constants/separation = 8
 
 [node name="Settings" type="Button" parent="Sub"]
+unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"Word"
-disabled = true
 text = "설정"
 
 [node name="Quit" type="Button" parent="Sub"]

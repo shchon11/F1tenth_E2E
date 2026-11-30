@@ -7,6 +7,7 @@ signal courses_pressed
 signal garage_pressed
 signal records_pressed
 signal training_pressed
+signal settings_pressed
 
 
 func _ready() -> void:
@@ -16,6 +17,7 @@ func _ready() -> void:
 	$Menu/Records.pressed.connect(func(): records_pressed.emit())    # M3: 기록
 	$Menu/Training.pressed.connect(func(): training_pressed.emit())  # M5: 훈련
 	%Quit.pressed.connect(func(): quit_pressed.emit())
+	%Settings.pressed.connect(func(): settings_pressed.emit())   # (12-01) 설정: 그래픽 품질·앱 설정
 	# 실행기(tenth-launch)의 자동 갱신 결과 한 줄(--update-note): "새 판 확인 못 함", "새 판에 필요: torch 2.10 이상 ..."
 	set_note(String(App.arg("update-note", "")))
 

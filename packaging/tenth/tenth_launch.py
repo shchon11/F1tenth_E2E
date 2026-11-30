@@ -454,6 +454,10 @@ def version_id(d: str = APP_DIR) -> str:
 
 
 def auto_update_on(cfg: dict) -> bool:
+    """앱의 설정 화면 값(~/.config/tenth/settings.json auto_update)이 있으면 그것, 없으면 config.yaml, 둘 다 없으면 켬(허브 PC는 끔)."""
+    s = _read_json(os.path.join(os.path.dirname(CONFIG), "settings.json"))
+    if s.get("auto_update") is not None:
+        return bool(s["auto_update"])
     v = cfg.get("auto_update")
     if v is None or str(v).strip() == "":
         return not os.path.isfile(os.path.expanduser("~/.config/tenth/hub.yaml"))    # 허브 PC는 update.sh가 까는 곳

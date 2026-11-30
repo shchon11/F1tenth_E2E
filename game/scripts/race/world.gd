@@ -258,15 +258,8 @@ func set_camera(mode: String, instant: bool = false, blend_s: float = 0.4) -> vo
 	plan_view.clock_from = cam.follow if cam.follow != null else car_view
 	# 위에서 보기는 정사영이라 거리 안개를 끄고, 천장(홀)을 숨기고, 바닥 격자를 보인다(재기 좋게)
 	var plan := mode in ["top", "plan", "bev"]            # 직교 투영(위에서): 안개·화면 공간 효과·그림자 끔
-	$WorldEnvironment.environment.fog_enabled = not plan
-	# 정사영에서 SSR·SSAO·글로우는 화면 공간 얼룩만 만든다(11-29 캡처: 위에서 보는 화면에 회색 구름·네모 얼룩)
-	$WorldEnvironment.environment.ssr_enabled = not plan
-	$WorldEnvironment.environment.ssao_enabled = not plan
-	$WorldEnvironment.environment.glow_enabled = not plan
-	# 해 그림자: 카메라에서 그림자 거리 끝에 바닥이 걸리면 그림자 지도 타일이 네모 얼룩으로 보인다(위에서 보는 화면은
-	# 카메라가 30 m 위). 위에서 보는 화면은 끄고, 코스 전체를 보는 높은 구도는 거리를 늘린다
-	var sun := $Sun as DirectionalLight3D
-	sun.shadow_enabled = not plan
+	_plan_view_mode = plan
+	_scene_fx(plan)
 	_fit_to_course(mode)
 	# 홀(벽·천장 조명)은 홀 안의 낮은 시점에서만: 코스 전체를 높이서 보는 구도는 천장 위에 있다
 	$Hall.visible = mode in ["follow", "rival", "chase", "show", "result"] and not in_garage
@@ -274,6 +267,27 @@ func set_camera(mode: String, instant: bool = false, blend_s: float = 0.4) -> vo
 	if lidar_view.material_override:
 		lidar_view.material_override.point_size = 4.0 if mode == "bev" else (3.0 if mode != "top" else 2.0)
 	cloud_view.set_point_size(3.0 if mode == "bev" else 2.0)
+
+
+var _plan_view_mode := false
+
+
+## 장면 효과: 위에서 보는 화면(정사영)은 안개·SSR·SSAO·글로우·해 그림자를 끈다(11-29 캡처: 회색 구름·네모 얼룩; 그림자 지도 타일이
+## 바닥에 네모 얼룩). 그 밖에는 켜되 그래픽 품질(Gfx)이 허락하는 만큼만
+func _scene_fx(plan: bool) -> void:
+	var env: Environment = $WorldEnvironment.environment
+	env.fog_enabled = not plan
+	env.ssr_enabled = not plan
+	env.ssao_enabled = not plan
+	env.glow_enabled = not plan
+	var sun := $Sun as DirectionalLight3D
+	sun.shadow_enabled = not plan
+	Gfx.limit_scene(env, sun)
+
+
+## 그래픽 품질이 바뀌면(설정·자동) 지금 시점 그대로 장면 효과를 다시
+func apply_gfx() -> void:
+	_scene_fx(_plan_view_mode)
 
 
 ## 코스 크기에 맞춘 안개·그림자·가시 거리(11-29 PM: 26 m 넘는 코스(IROS 2026 43.9 × 23.5 m)가 코스 고르기·레이스 준비에서
@@ -307,6 +321,8 @@ func begin_prep_camera(T: float) -> void:
 	env.ssao_enabled = true
 	env.glow_enabled = true
 	($Sun as DirectionalLight3D).shadow_enabled = true
+	_plan_view_mode = false
+	Gfx.limit_scene(env, $Sun as DirectionalLight3D)
 	track_view.set_grid(0.0)
 	cam.begin_prep(T)
 

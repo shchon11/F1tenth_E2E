@@ -513,12 +513,13 @@ func _rebuild_race_laps() -> void:
 
 
 # ------------------------------------------------------------------ 출발 숫자(4차 SPEC §1.3)
+## (12-01) 설정 화면과 같은 값(~/.config/tenth/settings.json, Gfx): 멈춤 메뉴에서 바꿔도 설정 화면에 보인다
 func countdown_enabled() -> bool:
-	return bool(Prefs.get_value("countdown", true))
+	return bool(Gfx.get_value("countdown"))
 
 
 func set_countdown_enabled(on: bool) -> void:
-	Prefs.set_value("countdown", on)
+	Gfx.set_value("countdown", on)
 	_apply_layers()
 
 

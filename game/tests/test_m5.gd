@@ -435,7 +435,7 @@ func test_fleet_view_instances_and_styles() -> void:
 	b = f._mmi.multimesh.buffer
 	check(absf(b[16 + 12]) < 1e-6 and absf(b[16 + 13]) < 1e-6, "1.5 m 넘게 뛴 차(2)는 이어 그리지 않음")
 	f.set_style("trail")
-	f._seg = Vector2(-1, -1)
+	f._seg = [-1.0, -1.0]
 	f._draw_at(10.5)
 	eq(f._trail.multimesh.instance_count, 2 * FleetView.SEGS, "꼬리 토막: 그리는 차마다 SEGS개")
 	var tb := f._trail.multimesh.buffer
@@ -444,6 +444,33 @@ func test_fleet_view_instances_and_styles() -> void:
 	eq(tb[16 * 4 + 13], 0.0, "아직 없는 구간은 끔")
 	f.set_style("cars")
 	check(not f._trail.visible, "입체만")
+	f.queue_free()
+
+
+## (12-01 책임자 "툭툭 끊기네") 학습 PC 벽시계(약 1.8e9 s)로 재생해도 구간이 바뀌면 다시 채운다: 예전엔 구간 열쇠가 32비트라
+## 다음 구간으로 넘어가도 같은 열쇠 -> 차가 앞 묶음 자리로 되돌아갔다가(0.35 s마다) 다음 묶음이 오면 뛰었다
+func test_fleet_segments_with_wall_clock_times() -> void:
+	var f := FleetView.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(f)
+	var clk := PlayClock.new()
+	clk.fake_wall = 50.0
+	f.clock = clk
+	var t0 := 1796045012.649
+	var y := PackedFloat32Array([0.0])
+	var yaw := PackedFloat32Array([0.0])
+	var ids := PackedInt32Array([0])
+	for k in 4:
+		clk.push(t0 + 0.35 * k)
+		f.push_at(t0 + 0.35 * k, PackedFloat32Array([1.0 * k]), y, yaw, ids)
+	var last := -1.0
+	for j in 60:                                   # 묶음 0 -> 3 사이를 고르게
+		var T := t0 + 0.0175 * j
+		f._draw_at(T)
+		var b := f._mmi.multimesh.buffer
+		var x := b[3] + float(f._mat.get_shader_parameter("phase")) * b[12]
+		near(x, (T - t0) / 0.35, 1e-3, "그린 자리 = 시각 비례(%.3f s)" % (T - t0))
+		check(x >= last - 1e-6, "되돌아가지 않음")
+		last = x
 	f.queue_free()
 
 
@@ -459,7 +486,7 @@ func test_fleet_draws_every_car() -> void:
 	for mul in [1.0, 0.6]:
 		f.set_view(mul)
 		eq(f._pick(x, y).size(), 40, "40대 모두(%.1f)" % mul)
-	# 그리기: MODEL_MAX대까지 실제 모형, 넘으면 같은 자리에 차 크기 상자(가장 약한 PC의 무게)
+	# 그리기: 그래픽 품질의 '관전 차' = 모형 / 단순화 모형 / 상자(같은 자리 + 윤곽선)
 	var ids := PackedInt32Array()
 	var yaw := PackedFloat32Array()
 	for k in 40:
@@ -467,22 +494,23 @@ func test_fleet_draws_every_car() -> void:
 		yaw.append(0.0)
 	f.push_at(1.0, x, y, yaw, ids)
 	f._draw_at(1.0)
-	check(f._mmi.multimesh.instance_count == 40 and f._bmi.multimesh.instance_count == 0, "40대: 실제 모형")
-	var n := FleetView.MODEL_MAX + 1
-	var bx := PackedFloat32Array()
-	var by := PackedFloat32Array()
-	var byaw := PackedFloat32Array()
-	var bids := PackedInt32Array()
-	for k in n:
-		bx.append(0.3 * k)
-		by.append(0.0)
-		byaw.append(0.0)
-		bids.append(k)
-	f.clear()
-	f.push_at(2.0, bx, by, byaw, bids)
-	f._draw_at(2.0)
-	check(f._bmi.multimesh.instance_count == n and f._mmi.multimesh.instance_count == 0, "%d대: 상자" % n)
+	f.set_mode("model")
+	f._draw_at(1.0)
+	check(f._mmi.multimesh.instance_count == 40 and f._bmi.multimesh.instance_count == 0, "모형 40대")
+	f.set_mode("box")
+	f._draw_at(1.0)
+	check(f._bmi.multimesh.instance_count == 40 and f._emi.multimesh.instance_count == 40 and f._mmi.multimesh.instance_count == 0,
+		"설정 box: 상자 40대 + 윤곽선")
+	check(absf(f._bmi.multimesh.buffer[15] - FleetView.ALPHA_CAR * f.alpha_mul * FleetView.BOX_ALPHA) < 1e-6, "상자는 더 옅게")
 	eq(f.perf()["mode"], "box", "프로브: 상자")
+	f.set_mode("lite")
+	f._draw_at(1.0)
+	check(f._lmi.multimesh.instance_count == 40 and f._bmi.multimesh.instance_count == 0 and f._mmi.multimesh.instance_count == 0,
+		"단순화 모형 40대")
+	check(FleetView.car_mesh(FleetView.LITE_TRIS).get_faces().size() / 3 < FleetView.car_mesh_tris, "단순화 모형이 더 가벼움")
+	f.set_mode("model")
+	f._draw_at(1.0)
+	check(f._mmi.multimesh.instance_count == 40 and f._bmi.multimesh.instance_count == 0, "다시 모형")
 	f.queue_free()
 
 
@@ -501,4 +529,5 @@ func test_fleet_mesh_is_the_real_model() -> void:
 	var tris := FleetView.car_mesh_tris
 	check(tris >= FleetView.LOD_TRIS and tris < 20000, "단순화 단계 삼각형 %d(모형 47,748)" % tris)
 	check(f._dmat.next_pass == f._mat and f._dmat.render_priority < f._mat.render_priority, "깊이 먼저, 그다음 색(맨 앞 면만)")
+	eq(FleetView.edge_mesh().surface_get_array_len(0), 24, "상자 윤곽선 12개")
 	f.free()

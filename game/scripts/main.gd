@@ -24,6 +24,7 @@ extends Node
 @onready var new_course: Control = $UI/NewCourse
 @onready var bag_import: Control = $UI/BagImport
 @onready var train: Control = $UI/Train
+@onready var settings: Control = $UI/Settings
 
 var screen := ""
 var last_spec: Dictionary = {}
@@ -64,7 +65,7 @@ const SCENE_SCREENS := ["main", "setup", "courses", "records", "edit"]
 
 func _ready() -> void:
 	get_tree().root.theme = Look.theme()
-	for c in [menu, setup, live, result_screen, courses, editor, replay, garage, records, new_course, bag_import, train]:
+	for c in [menu, setup, live, result_screen, courses, editor, replay, garage, records, new_course, bag_import, train, settings]:
 		(c as Control).theme = Look.theme()
 	Keys.install()
 	# (12-01 사용성) 누를 수 있는 것은 손 모양 커서, 낱말 목록·메뉴 줄은 초점 모양을 따라감(Kit.refresh_lit)
@@ -93,6 +94,9 @@ func _ready() -> void:
 	# M5: 훈련 -> 실행 하나 -> 체크포인트를 드라이버로 등록하면(원격은 받은 뒤) 그 실행의 코스·그 드라이버로 곧바로 달리기 준비
 	# (4차 설계 §1.5 '받는 중': 다 받으면 드라이버로 등록하고 곧바로 달리기 준비로)
 	menu.training_pressed.connect(func(): show_screen("train"))
+	menu.settings_pressed.connect(func(): show_screen("settings"))
+	settings.back_pressed.connect(func(): show_screen("main"))
+	_gfx_start()
 	train.back_pressed.connect(func(): show_screen("main"))
 	train.world = world
 	train.scene_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
@@ -276,6 +280,7 @@ func show_screen(name: String) -> void:
 	new_course.visible = name == "new"
 	bag_import.visible = name == "bag"
 	train.visible = name == "train"
+	settings.visible = name == "settings"
 	if not (name in ["edit", "new"]) and world.hose_editing:
 		world.edit_hoses(false)                   # 앱이 그리던 호스를 거두고 서버 기하로
 	if name != "garage":
@@ -298,6 +303,9 @@ func show_screen(name: String) -> void:
 				world.set_camera("overview")
 				_reload_preview()
 				setup.focus_default()
+		"settings":
+			settings.open()
+			settings.focus_default()
 		"courses":
 			world.set_camera("overview")
 			# 편집·새로 만들기·bag에서 돌아오면 거기 가기 전에 고른 코스 그대로(12-01), 메뉴에서 오면 지금 달리기 코스
@@ -814,11 +822,31 @@ func _keep_focus() -> void:
 		"new": new_course.focus_default()
 		"bag": bag_import.focus_default()
 		"train": train.focus_default()
+		"settings": settings.focus_default()
 		"live": live._show_pause(live.pause_mode())
+
+
+## (12-01) 그래픽 품질: 저장된 설정(~/.config/tenth/settings.json) -> 자동이면 GPU 이름으로 단계(처음·GPU가 바뀌었을 때) ->
+## 적용. 실행 인자 --gfx=low|mid|high(측정·캡처)는 저장하지 않고 덮는다. 바뀌면 장면 효과·관전 차를 다시
+func _gfx_start() -> void:
+	Gfx.ensure_loaded()
+	Gfx.auto_pick(RenderingServer.get_video_adapter_name())
+	var g := String(App.arg("gfx", ""))
+	if g in Gfx.LEVELS:
+		Gfx.override = (Gfx.PRESETS[g] as Dictionary).duplicate()
+	Gfx.changed_cb.append(func():
+		world.apply_gfx()
+		var fv: Variant = train.get("fleet")
+		if fv != null and is_instance_valid(fv):
+			fv.set_mode(String(Gfx.item("fleet"))))
+	Gfx.apply()
 
 
 func _process(_dt: float) -> void:
 	_keep_focus()
+	# (12-01) 자동 품질: 주행·관전 중 화면이 계속 60 fps 아래면 한 단계 내림(Gfx.watch_frame)
+	if screen == "live" or (screen == "train" and String(train.get("page")) == "watch"):
+		Gfx.watch_frame(Time.get_ticks_usec(), _dt * 1000.0)
 	if not _prep.is_empty():
 		var now := App.elapsed_s()
 		if not bool(_prep.shown) and now - float(_prep.t0) >= PREP_SHOW_S and not bool(_prep.ready):
@@ -861,6 +889,8 @@ func _primary() -> Button:
 			return bag_import.primary_button()
 		"train":
 			return train.primary_button()
+		"settings":
+			return settings.primary_button()
 	return null
 
 
@@ -1037,6 +1067,10 @@ func _run_steps() -> void:
 		setup.apply_spec(s.spec)
 	elif s.has("fleet_style"):
 		train.set_fleet_style(String(s.fleet_style))
+	elif s.has("gfx"):
+		# (12-01) 그래픽 품질(측정·캡처): 단계 이름("low" | "mid" | "high") 또는 항목 {열쇠: 값}. 저장하지 않음
+		Gfx.override = Gfx.PRESETS.get(String(s.gfx), {}).duplicate() if typeof(s.gfx) == TYPE_STRING else (s.gfx as Dictionary).duplicate()
+		Gfx.apply()
 	elif s.has("train_view"):
 		train.set_watch_camera(String(s.train_view))     # (12-01) 관전 시점(다음 관전도 이 시점으로 시작)
 	elif s.has("train_click_car"):
@@ -1256,4 +1290,6 @@ func _probe(tag: String) -> void:
 		if c is ValueRow and (c as ValueRow).get("armed") == true:
 			armed.append((c as ValueRow).key)
 	out["armed"] = armed
+	out["gfx"] = {"quality": Gfx.get_value("quality"), "level": Gfx.level(), "override": Gfx.override,
+		"recent": App.recent_stats(4.0), "adapter": RenderingServer.get_video_adapter_name()}
 	print("TENTH_PROBE ", JSON.stringify(out))

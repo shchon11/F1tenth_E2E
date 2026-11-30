@@ -17,6 +17,8 @@ var _t0_ms := 0
 var _captured := false
 var _fps_samples: Array = []
 var _frame_ms: Array = []
+var _gpu_ms: Array = []       # (12-01) 화면 한 장을 그리는 GPU 시간 [ms] (RenderingServer 잼)
+var _tick_us: Array = []      # 그 화면의 시각 [µs] (최근 구간 통계)
 var _last_tick := 0
 var _inject: Array = []      # [[동작, 초], ...] 남은 입력 주입
 var _plan: Array = []        # [[화면, 초, 찍음], ...]
@@ -95,6 +97,13 @@ func _process(_dt: float) -> void:
 		if _frame_ms.size() > 20000:
 			_frame_ms.remove_at(0)
 	_last_tick = now
+	var vp := get_tree().root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	_gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+	_tick_us.append(now)
+	if _gpu_ms.size() > 20000:
+		_gpu_ms.remove_at(0)
+		_tick_us.remove_at(0)
 	var t := elapsed_s()
 	while not _inject.is_empty() and t >= float(_inject[0][1]):
 		var name: String = _inject.pop_front()[0]
@@ -239,6 +248,7 @@ func finish() -> void:
 			"seq_gaps": SimLink.stats.seq_gaps, "torn": SimLink.stats.torn,
 			"ack_ms": SimLink.stats.ack_ms, "cmd_to_state_ms": SimLink.stats.cmd_to_state_ms,
 			"apply_ms_p50": SimLink.percentile(get_meta("apply_ms", []), 0.5) if has_meta("apply_ms") else NAN,
+			"gpu_ms_p50": SimLink.percentile(_gpu_ms, 0.5), "gpu_ms_p95": SimLink.percentile(_gpu_ms, 0.95),
 			"adapter": RenderingServer.get_video_adapter_name(),
 			"driver": RenderingServer.get_current_rendering_driver_name(),
 			"method": RenderingServer.get_current_rendering_method(),
@@ -252,6 +262,22 @@ func finish() -> void:
 		f.close()
 		print("TENTH_METRICS " + JSON.stringify(m))
 	get_tree().quit()
+
+
+## 최근 s초의 화면 간격·GPU 시간(가운데·95 %) [ms]: 측정 흐름의 프로브
+func recent_stats(s: float) -> Dictionary:
+	var now := Time.get_ticks_usec()
+	var fr: Array = []
+	var gp: Array = []
+	var n := mini(_tick_us.size(), _frame_ms.size())
+	for i in range(n - 1, -1, -1):
+		if now - int(_tick_us[_tick_us.size() - n + i]) > int(s * 1e6):
+			break
+		fr.append(_frame_ms[_frame_ms.size() - n + i])
+		gp.append(_gpu_ms[_gpu_ms.size() - n + i])
+	return {"frames": fr.size(), "frame_ms_p50": snappedf(SimLink.percentile(fr, 0.5), 0.01),
+		"frame_ms_p95": snappedf(SimLink.percentile(fr, 0.95), 0.01), "gpu_ms_p50": snappedf(SimLink.percentile(gp, 0.5), 0.01),
+		"gpu_ms_p95": snappedf(SimLink.percentile(gp, 0.95), 0.01)}
 
 
 func record_apply_ms(v: float) -> void:
