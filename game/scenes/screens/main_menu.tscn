@@ -58,7 +58,7 @@ custom_minimum_size = Vector2(330, 108)
 layout_mode = 2
 theme_type_variation = &"MenuItem"
 alignment = 0
-text = "달리기"
+text = "주행"
 
 [node name="Garage" type="Button" parent="Menu"]
 custom_minimum_size = Vector2(330, 108)

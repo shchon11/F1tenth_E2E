@@ -5,16 +5,16 @@
   session    세션 준비   release spec course boxes car import driver_file sim_map raceline sim warmup drivers compile graph
                          boxes_place car_apply lut drivers geometry restart send (실제로 하는 차례 그대로; 없는 일은 건너뜀)
   start      출발        first_step(출발 뒤 첫 제어 주기)
-  train_list 훈련 목록 읽기  local(이 PC 실행 폴더) remote(원격, ssh)
+  train_list 훈련 목록 불러오기  local(이 PC 학습 폴더) remote(원격, ssh)
   download   체크포인트 내려받기  fetch(받기: 크기를 알면 받은 바이트 비율) register(드라이버 등록)
   course_gen 코스 자동 생성  generate(무작위 트랙 찾기: 시도 비율) turn_check(차가 돌 수 있는지) check(호스 검사)
-  replay     다시 보기 불러오기  read(기록 파일 읽기) send(보내기)
+  replay     리플레이 불러오기  read(기록 불러오기) send(전송)
 
 쓰는 법
   job = hub.begin("session", key=...)     # 일 시작: {code: job, stage: "세션 준비", state: start, expect: 지난번 단계 표,
                                           #          values: 줄 -> 값(아직 단계가 오지 않은 줄도 처음부터 이름을 보이게)}
   with job.active():                      # 이 스레드에서 아래가 부르는 step / progress / value가 이 일로 감
-      step("course")                      # 앞 단계를 끝내고 "코스 지도 읽기" 시작(지난번 시간 last_dt를 함께)
+      step("course")                      # 앞 단계를 끝내고 "코스 맵 불러오기" 시작(지난번 시간 last_dt를 함께)
       progress(0.5)                       # 지금 단계 진행 비율(0..1)
   job.finish()                            # 마지막 단계 끝 + 일 끝(단계마다 걸린 시간 timing) + 이 조합의 시간을 저장
 
@@ -35,23 +35,23 @@ import threading
 import time
 from typing import Callable, Deque, Dict, List, Optional
 
-#: 일 이름(앱에 보이는 이름)
-JOBS = {"session": "세션 준비", "start": "출발", "train_list": "훈련 목록 읽기", "download": "체크포인트 내려받기",
-        "course_gen": "코스 자동 생성", "replay": "다시 보기 불러오기"}
+#: 일 이름(앱에 보이는 이름). 앱 문구 표(docs/pm/sim-copy-2026-11-30/COPY.md)의 준비·로딩·실패 줄과 1:1
+JOBS = {"session": "세션 준비", "start": "출발", "train_list": "훈련 목록 불러오기", "download": "체크포인트 내려받기",
+        "course_gen": "코스 자동 생성", "replay": "리플레이 불러오기"}
 
 #: 단계 코드 -> 이름(하는 일 그대로, 짧게)
 STAGES = {
     # 세션 준비(server.py / quali.py / race.py / engine.py, 실행기 viewer/sim_worker.build_session의 단계)
-    "release": "앞 세션 정리",
+    "release": "이전 세션 정리",
     "spec": "구성 확인",                  # 코스·드라이버·차·규칙 자료 맞추기, 차-드라이버 호환
-    "course": "코스 지도 읽기",           # 지도 파일 -> 매끄러운 벽 격자(처음 한 번, 다음부터 메모리)
-    "boxes": "상자 배치",                 # 배치 고르기(사람 배치 | 무작위 #), 출발선, 배치 검사
-    "car": "차 자료 읽기",                # 차고의 차 -> 시뮬 설정 값
+    "course": "코스 맵 불러오기",           # 지도 파일 -> 매끄러운 벽 격자(처음 한 번, 다음부터 메모리)
+    "boxes": "장애물 배치",               # 배치 고르기(사람 배치 | 무작위 #), 출발선, 배치 검사
+    "car": "차 데이터 불러오기",           # 차고의 차 -> 시뮬 설정 값
     "import": "시뮬 코드 불러오기",        # 서버를 띄운 뒤 첫 세션만(미리 준비가 끝났으면 거의 0)
-    "preload_wait": "미리 준비 마치기",    # 서버가 띄우자마자 시작한 미리 준비(코드·CUDA·물리 커널)가 아직이면 끝나기를 기다림
-    "driver_file": "드라이버 저장 파일 읽기",
-    "sim_map": "시뮬 지도 준비",           # 실행기가 지도를 가져옴(코스 지도 읽기에서 읽은 것을 그대로)
-    "raceline": "레이싱 라인 읽기",
+    "preload_wait": "사전 준비 완료 대기",    # 서버가 띄우자마자 시작한 미리 준비(코드·CUDA·물리 커널)가 아직이면 끝나기를 기다림
+    "driver_file": "드라이버 파일 불러오기",
+    "sim_map": "시뮬 맵 준비",             # 실행기가 지도를 가져옴(코스 지도 읽기에서 읽은 것을 그대로)
+    "raceline": "레이싱 라인 불러오기",
     "sim": "시뮬레이터 만들기",            # 물리·LiDAR·조향표·상자 자리, 첫 리셋(프로세스에서 처음이면 물리 커널 컴파일 포함)
     "warmup": "시뮬 예열",                 # IMU 단계마다 버리는 주기 한 번(상태는 되돌림)
     "drivers": "드라이버 불러오기",        # 정책 실행기(본선: 행마다 자기 저장 파일의 실행기)
@@ -59,32 +59,32 @@ STAGES = {
     "graph": "CUDA 그래프 캡처",           # 인자 기록 -> 물리(IMU 단계마다) -> 계획 솔버 -> 상자 접촉 -> 상자 LiDAR
     "controller": "제어기 설치",
     "ros2": "ROS2 연결",
-    "boxes_place": "상자 놓기",            # 사람이 놓은 상자를 시뮬의 상자 자리에 정확한 크기로
+    "boxes_place": "장애물 놓기",          # 사람이 놓은 상자를 시뮬의 상자 자리에 정확한 크기로
     "car_apply": "차 설정 적용",           # 시뮬이 가진 값 확인, 스캔 모형·관측 지연
     "lut": "상대 차 조향표 만들기",
-    "geometry": "코스 기하 만들기",        # 화면용 관·벽·바닥 + 계시선
-    "restart": "출발 자리에 놓기",         # 리셋, 계시·채점 준비
-    "send": "보내기",
+    "geometry": "코스 형상 만들기",        # 화면용 관·벽·바닥 + 계시선
+    "restart": "출발 위치로 이동",         # 리셋, 계시·채점 준비
+    "send": "전송",
     # 출발
     "first_step": "첫 제어 주기",
     # 훈련 목록
-    "local": "이 PC 실행 폴더 읽기",
-    "remote": "원격 실행 읽기",
+    "local": "이 PC 학습 폴더 불러오기",
+    "remote": "원격 학습 불러오기",
     # 체크포인트 내려받기
-    "fetch": "저장 파일 받기",
+    "fetch": "체크포인트 받기",
     "register": "드라이버 등록",
     # 코스 자동 생성
     "generate": "무작위 트랙 찾기",
-    "turn_check": "차가 돌 수 있는지 보기",
+    "turn_check": "회전 가능 여부 확인",
     "check": "호스 검사",
     # 다시 보기
-    "read": "기록 파일 읽기",
+    "read": "기록 불러오기",
 }
 
 #: 단계 코드 -> 그 단계가 만드는 대상(준비 화면의 줄 이름). 없는 코드는 줄 없음(앞 줄이 이어짐)
 ROWS = {
     "course": "코스", "sim_map": "코스", "raceline": "코스", "geometry": "코스",
-    "boxes": "상자", "boxes_place": "상자",
+    "boxes": "장애물", "boxes_place": "장애물",
     "car": "차", "car_apply": "차",
     "import": "시뮬", "preload_wait": "시뮬", "sim": "시뮬", "warmup": "시뮬", "graph": "시뮬", "controller": "시뮬",
     "ros2": "시뮬", "restart": "시뮬",
@@ -201,7 +201,9 @@ class Job:
         self.done = False
         self.ok: Optional[bool] = None
         prev = hub.expected(self.key)
-        self.expect: List[dict] = list((prev or {}).get("stages") or [])
+        # 지난번 표의 이름·줄은 지금 표로(이름을 바꾼 뒤에도 옛 이름 줄이 생기지 않게)
+        self.expect: List[dict] = [dict(r, stage=STAGES.get(r.get("code"), r.get("stage", "")), row=ROWS.get(r.get("code"), ""))
+                                   for r in ((prev or {}).get("stages") or [])]
         self._last = {}
         for r in self.expect:
             self._last[r["code"]] = round(self._last.get(r["code"], 0.0) + float(r["dt"]), 3)

@@ -74,7 +74,7 @@ func _slow(w: WaitMark, word: String, answer: Callable, at: float = 0.5, msg: St
 func test_threshold_and_minimum() -> void:
 	var w := WaitMark.make("t", Vector2(96, 200))
 	_root().add_child(w)
-	w.begin("읽는 중", [], 10.0)
+	w.begin(Copy.LOADING, [], 10.0)
 	w.tick(10.29)
 	check(not w.visible, "0.29 s: 보이지 않음")
 	w.tick(10.30)
@@ -85,7 +85,7 @@ func test_threshold_and_minimum() -> void:
 	w.tick(10.91)
 	check(not w.visible and w.phase == "idle", "0.9 s 뒤 사라짐")
 	# 0.3 s 안에 끝남 = 아무것도 보이지 않음
-	w.begin("읽는 중", [], 20.0)
+	w.begin(Copy.LOADING, [], 20.0)
 	w.tick(20.2)
 	near(w.done(20.25), 0.0, 1e-6, "빨리 끝남: 더 보일 시간 없음")
 	check(not w.visible and w.phase == "idle", "빨리 끝나면 표시 없음")
@@ -115,20 +115,20 @@ func test_failure_reason_retry_and_routing() -> void:
 	_root().add_child(w)
 	var retried := [0]
 	w.retry_pressed.connect(func(): retried[0] += 1)
-	w.begin("읽는 중", ["records"], 0.0)
+	w.begin(Copy.LOADING, ["records"], 0.0)
 	SimLink.request_error.emit("layouts", "다른 요청의 오류")
 	check(w.is_waiting(), "다른 요청의 서버 오류는 이 기다림과 상관없음")
 	SimLink.request_error.emit("records", "기록 폴더를 읽지 못했습니다")
 	check(w.failed() and w.visible, "그 요청의 서버 오류 = 실패, 곧바로 보임(0.3 s를 기다리지 않음)")
 	eq(w.reason, "기록 폴더를 읽지 못했습니다", "까닭 한 줄 = 서버 글 그대로")
-	check(w._fail.visible and w._again.visible and w._again.text == "다시", "그 자리에 '다시'")
+	check(w._fail.visible and w._again.visible and w._again.text == Copy.RETRY, "그 자리에 '다시 시도'")
 	w._again.emit_signal("pressed")
 	check(retried[0] == 1 and w.is_waiting() and w.visible, "다시 = 요청을 다시(보이는 채로, 깜빡이지 않음)")
 	# 끊김 = 서버 응답 없음
 	SimLink.disconnected.emit("서버와 연결이 끊겼습니다")
 	check(w.failed() and w.reason == WaitMark.NOREPLY, "끊김 = '서버 응답 없음'")
 	# 오래 답이 없음
-	w.begin("읽는 중", [], 100.0, 5.0)
+	w.begin(Copy.LOADING, [], 100.0, 5.0)
 	w.tick(105.1)
 	check(w.failed() and w.reason == WaitMark.LATE, "정한 시간 동안 답이 없음 = '응답 없음'")
 	w.clear()
@@ -220,14 +220,14 @@ func test_records_list_and_replay() -> void:
 	r.open()
 	check("records" in fs.ops(), "목록을 물음")
 	var lw: WaitMark = r.list_wait
-	_slow(lw, "읽는 중", func(): fs.reply("records", {"items": [{"id": "s1", "when": "11-30 10:00", "driver": "ftg",
+	_slow(lw, Copy.LOADING, func(): fs.reply("records", {"items": [{"id": "s1", "when": "11-30 10:00", "driver": "ftg",
 		"best_lap": 8.1, "course_id": "kr26-hall", "course": "IFAC 2026", "replay": true}], "courses": [], "drivers": []}), 0.5, "기록 목록")
 	check(lw.anchor_label == r._title and lw.position.x > Kit.TEXT_X and absf(lw.position.y - 150.0) < 40.0,
 		"자리 = 제목 '기록' 옆: %s" % lw.position)
 	eq(r._btns.size(), 1, "답이 오면 줄")
 	# 다시 보기(주 버튼 자리, 서버 replay 일의 단계 1 / 2)
 	var rw: WaitMark = r.replay_wait
-	rw.begin("읽는 중", ["replay"])
+	rw.begin(Copy.LOADING, ["replay"])
 	rw.job_stage({"job": "replay", "id": 3, "code": "job", "state": "start", "expect": [{"code": "read"}, {"code": "send"}]})
 	rw.job_stage({"job": "replay", "id": 3, "code": "read", "state": "start"})
 	rw.tick(rw.t0 + 0.35)
@@ -248,7 +248,7 @@ func test_garage_parts_and_save() -> void:
 	var car := {"id": "c1", "name": "차 1", "builtin": false, "parts": {"chassis": "Traxxas"}, "branches": [
 		{"id": "chassis", "rows": [{"key": "chassis.mass", "label": "무게", "kind": "num", "v": 3.5, "text": "3.50 kg", "unit": "kg",
 			"scale": 1.0, "step": 0.1, "dec": 2, "lo": 1.0, "hi": 9.0, "readonly": false, "detail": []}]}]}
-	_slow(g.car_wait, "읽는 중", func(): fs.reply("car", {"car": car, "compat": {}}), 0.6, "차고 부품")
+	_slow(g.car_wait, Copy.LOADING, func(): fs.reply("car", {"car": car, "compat": {}}), 0.6, "차고 부품")
 	eq(g._parts.chassis.text, "Traxxas", "답이 오면 부품 값")
 	g.open_branch("chassis")
 	g.step("chassis.mass", 1)
@@ -293,7 +293,7 @@ func test_course_edit_open_and_save() -> void:
 	var e := _mount("res://scripts/screens/course_edit.gd")
 	e.open({"id": "kr26-hall", "name": "IFAC 2026"}, 50.0)
 	check("layouts" in fs.ops(), "배치 목록을 물음")
-	_slow(e.edit_wait, "읽는 중", func(): fs.reply("layouts", {"course": "kr26-hall", "items": []}), 0.5, "코스 열기")
+	_slow(e.edit_wait, Copy.LOADING, func(): fs.reply("layouts", {"course": "kr26-hall", "items": []}), 0.5, "코스 열기")
 	e.save_as("배치 1")
 	check("layout_save" in fs.ops(), "저장을 보냄")
 	_slow(e.save_wait, "저장 중", func(): fs.reply("layout", {"course": "kr26-hall", "saved": true,
@@ -306,7 +306,7 @@ func test_bag_import_uses_prep_display() -> void:
 	var fs := FakeServer.new()
 	var b := _mount("res://scripts/screens/bag_import.gd")
 	b.open([])
-	_slow(b.list_wait, "읽는 중", func(): fs.reply("bag_list", {"items": [{"path": "/x/0928_2"}]}), 0.5, "bag 목록")
+	_slow(b.list_wait, Copy.LOADING, func(): fs.reply("bag_list", {"items": [{"path": "/x/0928_2"}]}), 0.5, "bag 목록")
 	b.choose("/x/0928_2")
 	b._on_start()
 	check("bag_start" in fs.ops(), "가져오기를 보냄")
@@ -315,7 +315,8 @@ func test_bag_import_uses_prep_display() -> void:
 	b._process(0.0)
 	eq(b.page, "running", "0.3 s 뒤 가져오는 중")
 	check(b.prep.visible, "세션 준비와 같은 준비 표시")
-	eq(b.prep.model.rows.map(func(x): return String(x.row)), ["읽기", "차 값", "타이어", "LiDAR", "지도", "정리"], "여섯 단계 줄")
+	eq(b.prep.model.rows.map(func(x): return String(x.row)), [Copy.BAG_STEP_READ, Copy.BAG_STEP_CAR, Copy.BAG_STEP_TIRES,
+		Copy.BAG_STEP_LIDAR, Copy.BAG_STEP_MAP, Copy.BAG_STEP_WRITE], "여섯 단계 줄")
 	eq(b.prep._clock_label.text, "가져오기", "시계 이름")
 	fs.reply("bag_status", {"state": "running", "stage": "타이어", "seconds": 40.0, "name": "0928_2"})
 	eq(String(b.prep.model.cur_row), "타이어", "지금 줄 = 서버 단계")
@@ -348,12 +349,12 @@ func test_train_list_hub_trend_and_go() -> void:
 	t.open()
 	check("train_list" in fs.ops(), "목록을 물음")
 	var lw: WaitMark = t.list_wait
-	_slow(lw, "읽는 중", func(): fs.reply("train_list", _train_list(["허브"], [_run("p1a8")])), 0.5, "훈련 목록")
+	_slow(lw, Copy.LOADING, func(): fs.reply("train_list", _train_list(["허브"], [_run("p1a8")])), 0.5, "훈련 목록")
 	# 허브를 처음 읽는 중: 아직 목록에 없는 '허브' 묶음 이름 + 읽는 중
 	check(t._list.has_node("Group_허브"), "처음 읽는 허브: 그 묶음 이름을 먼저")
 	var hw: WaitMark = t._group_waits.get("허브")
 	check(hw != null and hw.is_waiting(), "허브 묶음 옆 기다림")
-	_slow(hw, "읽는 중", func(): fs.reply("train_list", {"sources": [
+	_slow(hw, Copy.LOADING, func(): fs.reply("train_list", {"sources": [
 		{"id": "local", "name": "이 PC", "kind": "local", "reachable": true, "runs": [_run("p1a8")]},
 		{"id": "ACE", "name": "ACE", "kind": "remote", "via": "hub", "reachable": true, "runs": [_run("p1c")]}], "pending": []}),
 		0.5, "허브 묶음")
@@ -361,7 +362,7 @@ func test_train_list_hub_trend_and_go() -> void:
 	t._on_focus("local", "p1a8")
 	check("train_trend" in fs.ops(), "추이를 물음")
 	var tw: WaitMark = t.trend_wait
-	_slow(tw, "읽는 중", func(): fs.reply("train_trend", {"source": "local", "name": "p1a8",
+	_slow(tw, Copy.LOADING, func(): fs.reply("train_trend", {"source": "local", "name": "p1a8",
 		"trend": {"update": [1, 2], "laps_per_min": [0.1, 0.2]}}), 0.5, "추이")
 	near(tw.position.x, t.SIDE_X, 0.5, "자리 = 그림 자리")
 	t._on_focus("ACE", "p1c")
@@ -460,9 +461,9 @@ func test_live_end_and_result_replay() -> void:
 	h.free()
 	var r := _mount("res://scripts/screens/result.gd")
 	var rw: WaitMark = r.replay_wait
-	rw.begin("읽는 중", ["replay"])
+	rw.begin(Copy.LOADING, ["replay"])
 	rw.tick(rw.t0 + 0.35)
-	check(rw.is_shown() and Kit.word_button(r._words, "다시 보기").modulate.a < 0.01, "다시 보기 낱말 자리")
+	check(rw.is_shown() and Kit.word_button(r._words, Copy.RESULT_REPLAY).modulate.a < 0.01, "다시 보기 낱말 자리")
 	rw.clear()
 	r.free()
 
@@ -516,7 +517,7 @@ func test_main_connect_and_scene() -> void:
 	# 끊김: 연결 자리에 까닭 + 다시(메인 화면의 알림 줄은 비움)
 	main._on_disconnected("서버와 연결이 끊겼습니다")
 	check(cw.failed() and cw.visible and cw.reason == "서버와 연결이 끊겼습니다", "끊김: 연결 자리에 까닭 + 다시")
-	check(cw._again.text == "다시", "'다시'")
+	check(cw._again.text == Copy.RETRY, "'다시 시도'")
 	eq((main.menu as StubMenu).msg, "", "같은 글을 두 번 쓰지 않음")
 	cw.clear()
 	# 장면 읽기(미리 보기): 오른쪽 아래, 여럿이면 다 올 때까지
@@ -524,7 +525,7 @@ func test_main_connect_and_scene() -> void:
 	near(sw.position.x, 1920.0 - Kit.TEXT_X, 0.5, "장면 = 오른쪽 아래")
 	main._on_requested("preview", {"course": "kr26-hall"})
 	main._on_requested("preview", {"course": "kr22-hall"})
-	_slow(sw, "읽는 중", func():
+	_slow(sw, Copy.LOADING, func():
 		main._on_preview({"course": "kr26-hall"})
 		check(sw.is_waiting(), "둘째 답이 아직이면 그대로")
 		main._on_preview({"course": "kr22-hall"}), 0.5, "미리 보기 둘")

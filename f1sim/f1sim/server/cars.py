@@ -87,30 +87,30 @@ _f("tires.wheel_radius", "tires", "바퀴 반지름", "mm", 1000, 1, 0.5, 30, 90
 
 _f("drive.accel_max", "drive", "가속 한계", "m/s²", 1, 2, 0.1, 0.5, 15.0, ["vehicle.a_max"])
 _f("drive.brake_max", "drive", "제동 한계", "m/s²", 1, 2, 0.1, 0.5, 15.0, ["vehicle.a_brake"])
-_f("drive.power_speed", "drive", "출력 한계 시작", "m/s", 1, 1, 0.5, 1.0, 15.0, ["vehicle.v_switch"])
+_f("drive.power_speed", "drive", "출력 제한 시작 속도", "m/s", 1, 1, 0.5, 1.0, 15.0, ["vehicle.v_switch"])
 _f("drive.top_speed", "drive", "최고 속도", "m/s", 1, 1, 0.5, 2.0, 20.0, ["vehicle.v_max"])
 # 속도 응답(M7-C): 모형이 둘. "ramp_2lag"(실측: 대회 bag 08-26~27 맞춤, PM 확정 11-30) = 지연(명령 -> 바퀴 속도 전체) -> VESC 설정값
 # 기울기 제한 -> 1차 지연 두 단(각 τ). "p_loop"(옛 차 파일) = 지연(명령 지연 위에 더하는 몫) -> 1차 지연 한 단. 시뮬로 옮기는 법은
 # `speed_response`
-_f("drive.speed_model", "drive", "속도 응답 모형", kind="text", ro="모형 구조는 실측이 정함(값만 고침)")
+_f("drive.speed_model", "drive", "속도 응답 모델", kind="text", ro="모형 구조는 실측이 정함(값만 고침)")
 _f("drive.speed_tau", "drive", "속도 루프 응답", "s", 1, 3, 0.005, 0.01, 1.0, ["actuator.motor_tau"])
 _f("drive.speed_delay", "drive", "속도 지연", "s", 1, 3, 0.005, 0.0, 0.5, ["actuator.motor_delay"])
 _f("drive.speed_ramp_up", "drive", "가속 기울기", "m/s²", 1, 2, 0.1, 0.0, 15.0)
 _f("drive.speed_ramp_down", "drive", "감속 기울기", "m/s²", 1, 2, 0.1, 0.0, 15.0)
-_f("drive.erpm_gain", "drive", "ERPM 이득", "ERPM/(m/s)", 1, 0,
+_f("drive.erpm_gain", "drive", "ERPM 게인", "ERPM/(m/s)", 1, 0,
    ro="시뮬은 속도(m/s)로 명령하므로 모터 회전수 변환이 없음")
 _f("drive.esc", "drive", "모터 제어기", kind="text", ro="기록용(시뮬은 속도 응답 줄로 흉내 냄)")
 _f("drive.battery", "drive", "배터리", kind="text", ro="기록용(시뮬은 전압을 모름: 가속·제동 한계에 들어 있음)")
 
-_f("steering.servo_window", "steering", "서보 창", "rad", 1, 3, kind="window",
+_f("steering.servo_window", "steering", "서보 범위", "rad", 1, 3, kind="window",
    ro="시뮬의 조향 한계는 좌우 대칭 하나(s_max)뿐이라 치우친 창을 넣을 수 없음")
 _f("steering.max_angle", "steering", "조향 한계", "rad", 1, 3, 0.005, 0.1, 0.7, ["vehicle.s_max"])
 _f("steering.cmd_delay", "steering", "명령 지연", "s", 1, 3, 0.001, 0.0, 0.2, ["actuator.cmd_delay"])
 _f("steering.servo_tau", "steering", "서보 응답", "s", 1, 3, 0.001, 0.0, 0.3, ["actuator.servo_tau"])
 _f("steering.rate_limit", "steering", "조향 속도 한계", "rad/s", 1, 1, 0.1, 0.5, 20.0, ["vehicle.sv_max"])
 _f("steering.trim", "steering", "트림", "rad", 1, 3, 0.001, -0.1, 0.1, ["actuator.steer_bias"])
-_f("steering.gain", "steering", "조향 이득", "", 1, 3, 0.005, 0.5, 1.5, ["actuator.steer_gain"])
-_f("steering.servo_center", "steering", "서보 직진 값", "", 1, 3,
+_f("steering.gain", "steering", "조향 게인", "", 1, 3, 0.005, 0.5, 1.5, ["actuator.steer_gain"])
+_f("steering.servo_center", "steering", "서보 중립값", "", 1, 3,
    ro="시뮬은 바퀴 각(rad)으로 명령함: 직진 치우침은 트림·조향 이득(주행 식별 값)이 맡음")
 _f("steering.pwm_wait", "steering", "PWM 대기", "ms", 1000, 0, kind="range",
    ro="평균(약 10 ms)이 명령 지연 0.033 s 안에 들어 있음. 따로 흔들림으로 넣으면 두 번 셈")
@@ -121,15 +121,15 @@ _f("lidar.kind", "sensors", "종류", kind="text", cfg=["lidar.kind"], ro="LiDAR
 _f("lidar.fov", "sensors", "시야", "°", 180 / math.pi, 0, 5.0, 90.0, 360.0, ["lidar.fov"])
 _f("lidar.fov_v_min", "sensors", "세로 시야 아래", "°", 180 / math.pi, 1, cfg=["lidar.fov_v_min"], ro="LiDAR 기종이 정함")
 _f("lidar.fov_v_max", "sensors", "세로 시야 위", "°", 180 / math.pi, 1, cfg=["lidar.fov_v_max"], ro="LiDAR 기종이 정함")
-_f("lidar.pattern", "sensors", "주사 방식", kind="text", cfg=["lidar.pattern"], ro="LiDAR 기종이 정함")
+_f("lidar.pattern", "sensors", "스캔 방식", kind="text", cfg=["lidar.pattern"], ro="LiDAR 기종이 정함")
 _f("lidar.channels", "sensors", "채널", "", 1, 0, cfg=["lidar.channels"], ro="LiDAR 기종이 정함")
-_f("lidar.scan_lines", "sensors", "세로 주사 / 프레임", "", 1, 1, cfg=["lidar.scan_lines"], ro="LiDAR 기종이 정함")
+_f("lidar.scan_lines", "sensors", "세로 스캔 / 프레임", "", 1, 1, cfg=["lidar.scan_lines"], ro="LiDAR 기종이 정함")
 _f("lidar.points_per_s", "sensors", "점 / 초", "", 1, 0, ro="LiDAR 기종이 정함(빔 x 주기)")
 _f("lidar.beams", "sensors", "빔", "", 1, 0, cfg=["lidar.n_beams"], ro="LiDAR 기종이 정함")
 _f("lidar.rate", "sensors", "주기", "Hz", 1, 1, cfg=["lidar.rate"], ro="LiDAR 기종이 정함")
 _f("lidar.range_max", "sensors", "거리", "m", 1, 1, 0.5, 2.0, 30.0, ["lidar.range_max"])
 _f("lidar.range_min", "sensors", "최소 거리", "m", 1, 2, 0.01, 0.0, 1.0, ["lidar.range_min"])
-_f("lidar.min_mode", "sensors", "최소 거리 안", kind="text", cfg=["lidar.min_mode"], ro="LiDAR 기종이 정함")
+_f("lidar.min_mode", "sensors", "최소 거리 이내 처리", kind="text", cfg=["lidar.min_mode"], ro="LiDAR 기종이 정함")
 _f("lidar.mount_x", "sensors", "장착 위치", "m", 1, 3, 0.005, -0.3, 0.35, ["lidar.mount_x"])
 _f("lidar.mount_z", "sensors", "장착 높이", "m", 1, 3, 0.005, 0.03, 0.4, ["lidar.mount_z"])
 _f("lidar.mount_pitch", "sensors", "장착 기울기", "°", 180 / math.pi, 1, 0.5, -15.0, 15.0, ["lidar.mount_pitch"])
@@ -1035,7 +1035,7 @@ def presets_view() -> Dict[str, list]:
                 if imu.get("mount"):
                     iv["mount"] = dict(imu["mount"], frame="lidar")
                 rows.update(rows_of("imu", iv))
-                rows["imu.model"] = {"v": imu["name"], "range": None, "text": imu["name"], "detail": [["출처", "규격"]]}
+                rows["imu.model"] = {"v": imu["name"], "range": None, "text": imu["name"], "detail": [["출처", SOURCES["spec"]]]}
             lst.append({"name": p["name"], "rows": rows})
         out[key] = lst
     return out

@@ -214,7 +214,7 @@
   "shot": "a9_garage_back_confirm"
  },
  {
-  "click": "저장 안 함 · 한 번 더",
+  "click": "저장 안 하고 나가기",
   "then": 1.5
  },
  {

@@ -21,7 +21,7 @@
       "detail": [
        [
         "출처",
-        "규격"
+        "제원"
        ]
       ],
       "readonly": false,
@@ -49,7 +49,7 @@
        ],
        [
         "출처",
-        "규격"
+        "제원"
        ]
       ],
       "readonly": false,
@@ -73,7 +73,7 @@
       "detail": [
        [
         "출처",
-        "규격"
+        "제원"
        ]
       ],
       "readonly": false,
@@ -97,7 +97,7 @@
       "detail": [
        [
         "출처",
-        "규격"
+        "제원"
        ]
       ],
       "readonly": false,
@@ -460,7 +460,7 @@
      },
      {
       "key": "drive.power_speed",
-      "label": "출력 한계 시작",
+      "label": "출력 제한 시작 속도",
       "text": "7.0 m/s",
       "detail": [
        [
@@ -560,7 +560,7 @@
      },
      {
       "key": "drive.erpm_gain",
-      "label": "ERPM 이득",
+      "label": "ERPM 게인",
       "text": "4204 ERPM/(m/s)",
       "detail": [
        [
@@ -594,7 +594,7 @@
     "rows": [
      {
       "key": "steering.servo_window",
-      "label": "서보 창",
+      "label": "서보 범위",
       "text": "−0.254 / +0.412 rad",
       "detail": [
        [
@@ -757,7 +757,7 @@
      },
      {
       "key": "steering.gain",
-      "label": "조향 이득",
+      "label": "조향 게인",
       "text": "1.035",
       "detail": [
        [
@@ -827,7 +827,7 @@
       "detail": [
        [
         "출처",
-        "규격"
+        "제원"
        ],
        [
         "시뮬",
@@ -855,7 +855,7 @@
       "detail": [
        [
         "출처",
-        "규격"
+        "제원"
        ]
       ],
       "readonly": false,
@@ -907,7 +907,7 @@
       "detail": [
        [
         "출처",
-        "규격"
+        "제원"
        ],
        [
         "시뮬",
@@ -1175,7 +1175,7 @@
       "detail": [
        [
         "출처",
-        "규격"
+        "제원"
        ]
       ],
       "readonly": false,
@@ -1253,7 +1253,7 @@
       "detail": [
        [
         "출처",
-        "규격"
+        "제원"
        ],
        [
         "시뮬",
@@ -1287,7 +1287,7 @@
       "detail": [
        [
         "출처",
-        "규격"
+        "제원"
        ],
        [
         "시뮬",

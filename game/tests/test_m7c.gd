@@ -41,5 +41,5 @@ func test_compare_shows_car_setting_row() -> void:
 	r._on_data("lap_compare", {"course": "IFAC 2026", "sides": [_side("a", ""), _side("b", "")], "sector_diff": [],
 		"lap_diff": null})
 	var row2 := _car_row(r)
-	check(row2 != null and row2.value_text() == "모름", "차 설정 없는 비교 = 모름")
+	check(row2 != null and row2.value_text() == Copy.REC_UNKNOWN, "차 설정 없는 비교 = 알 수 없음")
 	r.queue_free()

@@ -203,7 +203,7 @@ def test_cpu_session_car_response(tmp_path, monkeypatch):
     assert resp is not None and abs(resp.v_la - 0.141) < 1e-9
     f = q.engine.facts()
     assert f["exec"] == "response" and f["response_source"] == E.RESPONSE_CONFIG and "0.141" in f["response"]
-    assert q.labels()["exec_label"] == "차의 응답"
+    assert q.labels()["exec_label"] == "차 반응 포함"
     dist, t_prev = 0.0, 0.0
     while not q.done:
         q.step()
@@ -215,5 +215,5 @@ def test_cpu_session_car_response(tmp_path, monkeypatch):
     res = q.result()
     paths = q.save(res)
     import json
-    assert json.load(open(paths["json"]))["labels"]["exec_label"] == "차의 응답"
+    assert json.load(open(paths["json"]))["labels"]["exec_label"] == "차 반응 포함"
     q.close()

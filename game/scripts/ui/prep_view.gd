@@ -18,7 +18,7 @@ const DETAIL_H := 92.0
 
 var model := PrepModel.new()
 var job_name := "session"
-var clock_name := "준비"
+var clock_name := Copy.PREP_CLOCK
 var _clock_label: Label
 var t_start := 0.0               # '출발'을 누른 앱 시각
 var overdue := false
@@ -82,19 +82,19 @@ func _build() -> void:
 	_rows_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_col.add_child(_rows_box)
 	_col.add_child(Kit.gap(30))
-	_retry = Kit.primary("다시")
+	_retry = Kit.primary(Copy.PREP_RETRY)
 	_retry.pressed.connect(func(): retry_pressed.emit())
 	_col.add_child(_retry)
 	var g2 := Kit.gap(30)
 	g2.name = "GapFail"
 	_col.add_child(g2)
-	_words_wait = Kit.words(["그만"])
+	_words_wait = Kit.words([Copy.PREP_CANCEL])
 	_col.add_child(_words_wait)
-	_stop = Kit.word_button(_words_wait, "그만")
+	_stop = Kit.word_button(_words_wait, Copy.PREP_CANCEL)
 	_stop.pressed.connect(func(): cancel_pressed.emit())
-	_words_fail = Kit.words(["뒤로"])
+	_words_fail = Kit.words([Copy.BACK])
 	_col.add_child(_words_fail)
-	_back = Kit.word_button(_words_fail, "뒤로")
+	_back = Kit.word_button(_words_fail, Copy.BACK)
 	_back.pressed.connect(func(): back_pressed.emit())
 	visible = false
 
@@ -207,9 +207,9 @@ func _sync_rows() -> void:
 		_style_row(p, st, val, many, fail_here)
 	# 실패한 단계에 줄(대상)이 없으면(구성 확인 등) 서버의 단계 이름으로 줄 하나
 	if failed() and String(model.failed.get("row", "")) == "":
-		var nm := String(model.failed.get("stage", "준비"))
+		var nm := String(model.failed.get("stage", Copy.PREP_CLOCK))
 		if nm == "":
-			nm = "준비"
+			nm = Copy.PREP_CLOCK
 		keep["_fail"] = true
 		var pf: Panel = _row_nodes.get("_fail")
 		if pf == null:
@@ -290,9 +290,9 @@ func _style_row(p: Panel, st: String, value: String, small: bool, open: bool) ->
 		d.offset_top = h0 - 16
 		var why := model.error if model.error != "" else String(model.failed.get("stage", ""))
 		var file := model.fail_file()
-		d.add_child(_pair("까닭", why, true))
+		d.add_child(_pair(Copy.PREP_WHY, why, true))
 		if file != "":
-			d.add_child(_pair("파일", file, false))
+			d.add_child(_pair(Copy.PREP_FILE, file, false))
 	p.custom_minimum_size = Vector2(Kit.COL_W, h0 + (DETAIL_H if open else 0.0))
 
 

@@ -151,7 +151,7 @@ class Courses:
         name = maps.smooth_name(course["track"])
         if self._track_key != name:
             from . import stages as ST
-            ST.step("course")                 # (11-30) 세션 준비 중이면 "코스 지도 읽기"(일 밖이면 아무것도 안 함)
+            ST.step("course")                 # (11-30) 세션 준비 중이면 "코스 맵 불러오기"(일 밖이면 아무것도 안 함)
             # 앞 코스 지도를 놓는다(maps의 프로세스 캐시까지): 세션이 쓰는 지도는 세션이 다시 읽는다
             if self._track_key is not None:
                 for k in [k for k in list(maps._BASE_CACHE) if k[0] == self._track_key]:

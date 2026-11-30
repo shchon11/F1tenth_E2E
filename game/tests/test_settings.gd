@@ -88,7 +88,7 @@ func test_settings_screen_rows() -> void:
 	eq((sc._rows["quality"] as ValueRow).value_text(), "높음", "품질 줄 값")
 	sc._on_step("fleet", -1)
 	eq((sc._rows["quality"] as ValueRow).value_text(), "사용자 지정", "항목을 바꾸면 품질 줄이 사용자 지정")
-	eq((sc._rows["fleet"] as ValueRow).value_text(), "단순화 모형", "관전 차 한 칸 내림")
+	eq((sc._rows["fleet"] as ValueRow).value_text(), Copy.FLEET_LITE, "관전 차량 한 칸 내림")
 	var cd := bool(Gfx.get_value("countdown"))
 	sc._on_step("countdown", 1)
 	eq(bool(Gfx.get_value("countdown")), not cd, "출발 3·2·1 켜고 끄기")

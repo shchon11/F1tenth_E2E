@@ -108,7 +108,7 @@ def pair_problems(host: dict, guest: dict, exec_mode: str = "real") -> List[str]
     if exec_mode == "response":
         from .engine import response_config
         if not _same(response_config(pa)["config"], response_config(pb)["config"]):
-            out.append(f"'차의 응답'에서 두 드라이버의 응답 설정이 다릅니다(시뮬 한 벌에 하나)")
+            out.append("'차 반응 포함'은 두 드라이버의 반응 설정이 같아야 함")
     return out
 
 

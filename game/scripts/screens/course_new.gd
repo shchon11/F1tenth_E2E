@@ -39,26 +39,27 @@ func _build() -> void:
 	_built = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Kit.veil(self, 0.46)
-	Kit.title(self, "새로 만들기")
+	Kit.title(self, Copy.COURSES_NEW)
 	var col := Kit.column(self, 260, 6)
-	for kv in [["mode", "시작"], ["width_m", "가로"], ["height_m", "세로"], ["length_m", "길이"], ["widths", "폭"], ["hairpins", "헤어핀"]]:
+	for kv in [["mode", Copy.NEW_COURSE_MODE], ["width_m", Copy.NEW_COURSE_W], ["height_m", Copy.NEW_COURSE_H],
+		["length_m", Copy.COURSE_LENGTH], ["widths", Copy.NEW_COURSE_WIDTHS], ["hairpins", Copy.NEW_COURSE_HAIRPINS]]:
 		var r := Kit.value_row(kv[0], kv[1])
 		r.stepped.connect(_on_step)
 		r.typed.connect(_on_typed)
 		col.add_child(r)
 		_rows[kv[0]] = r
 	col.add_child(Kit.gap(44))
-	_go = Kit.primary("편집")
+	_go = Kit.primary(Copy.COURSES_EDIT)
 	_go.pressed.connect(_on_go)
 	col.add_child(_go)
 	col.add_child(Kit.gap(42))
-	_words = Kit.words(["다시 뽑기", "뒤로"])
+	_words = Kit.words([Copy.NEW_COURSE_REROLL, Copy.BACK])
 	col.add_child(_words)
-	Kit.word_button(_words, "다시 뽑기").pressed.connect(func(): reroll())
-	Kit.word_button(_words, "뒤로").pressed.connect(func():
+	Kit.word_button(_words, Copy.NEW_COURSE_REROLL).pressed.connect(func(): reroll())
+	Kit.word_button(_words, Copy.BACK).pressed.connect(func():
 		gen_wait.clear()
 		back_pressed.emit())
-	_vals = Kit.top_right(self, [["길이", "length"], ["최소 폭", "width"], ["헤어핀", "hairpins"]])
+	_vals = Kit.top_right(self, [[Copy.COURSE_LENGTH, "length"], [Copy.COURSE_MIN_WIDTH, "width"], [Copy.NEW_COURSE_HAIRPINS, "hairpins"]])
 	gen_wait = WaitMark.make("course_gen", Vector2.ZERO).attach(_go)
 	gen_wait.use_ratio = false
 	gen_wait.retry_pressed.connect(func():
@@ -91,7 +92,7 @@ func primary_button() -> Button:
 
 func _refresh() -> void:
 	var g := mode == "gen"
-	_rows.mode.set_value("자동 생성" if g else "빈 바닥")
+	_rows.mode.set_value(Copy.NEW_COURSE_AUTO if g else Copy.NEW_COURSE_BLANK)
 	_rows.width_m.set_value("%d m" % int(params.width_m))
 	_rows.height_m.set_value("%d m" % int(params.height_m))
 	_rows.length_m.set_value("%d m" % int(params.length_m))
@@ -99,7 +100,7 @@ func _refresh() -> void:
 	_rows.hairpins.set_value(str(int(params.hairpins)))
 	for k in ["length_m", "widths", "hairpins"]:
 		(_rows[k] as Control).visible = g
-	Kit.word_button(_words, "다시 뽑기").visible = g
+	Kit.word_button(_words, Copy.NEW_COURSE_REROLL).visible = g
 	var st: Dictionary = gen.get("stats", {})
 	if g and not st.is_empty() and not _waiting:
 		_vals.length.text = "%.1f m" % float(st.get("length_m", 0.0))
@@ -178,7 +179,7 @@ func _request() -> void:
 	_waiting = true
 	_refresh()
 	_gen_out += 1
-	gen_wait.begin("만드는 중", ["course_gen"], -1.0, 90.0)
+	gen_wait.begin(Copy.MAKING, ["course_gen"], -1.0, 90.0)
 	SimLink.request("course_gen", {"params": params, "seed": seed})
 
 

@@ -112,7 +112,7 @@ func test_failure_names_row_reason_and_file() -> void:
 		"error": "[Errno 2] No such file or directory: '/home/u/f1sim_runs/p1a8/plan_u250.pt'",
 		"failed": {"code": "driver_file", "stage": "드라이버 저장 파일 읽기", "row": "드라이버", "dt": 0.1}}, 0.7)
 	eq(m.phase, "failed", "실패")
-	eq(m.fail_word(), "불러오지 못함", "파일을 읽는 단계 = 불러오지 못함")
+	eq(m.fail_word(), Copy.PREP_LOAD_FAIL, "파일을 읽는 단계 = 불러오지 못함")
 	eq(m.fail_file(), "p1a8/plan_u250.pt", "까닭 안의 파일: 폴더/이름")
 	eq(m.cur_row, "드라이버", "실패한 줄이 지금 줄로 남음")
 	var m2 := PrepModel.new()
@@ -120,7 +120,7 @@ func test_failure_names_row_reason_and_file() -> void:
 	_st(m2, "graph", "시뮬", 0.5)
 	m2.on_msg({"job": "session", "id": 7, "code": "job", "state": "end", "ok": false, "error": "CUDA error",
 		"failed": {"code": "graph", "stage": "CUDA 그래프 캡처", "row": "시뮬"}}, 0.7)
-	eq(m2.fail_word(), "만들지 못함", "만드는 단계 = 만들지 못함")
+	eq(m2.fail_word(), Copy.PREP_MAKE_FAIL, "만드는 단계 = 만들지 못함")
 	eq(m2.fail_file(), "", "파일 없음")
 	var m3 := PrepModel.new()
 	_start(m3)
@@ -156,7 +156,7 @@ func test_prep_view_rows_and_words() -> void:
 	check(v._retry.visible and v._words_fail.visible and not v._words_wait.visible, "실패: 다시 + 뒤로")
 	eq(v.focus_target(), v._retry, "실패: 초점 = 다시")
 	var p: Panel = v._row_nodes["코스"]
-	eq((p.get_node("H/Value") as Label).text, "불러오지 못함", "실패 줄의 값 = 사유")
+	eq((p.get_node("H/Value") as Label).text, Copy.PREP_LOAD_FAIL, "실패 줄의 값 = 사유")
 	check((p.get_node("Detail") as Control).visible, "실패 줄이 열려 까닭")
 	v.queue_free()
 

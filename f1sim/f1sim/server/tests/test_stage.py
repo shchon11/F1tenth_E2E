@@ -35,7 +35,7 @@ def test_job_order_and_fields(tmp_path):
         ST.step("course")
         ST.step("course")                     # 같은 코드: 새 단계 아님
         ST.step("boxes")
-        ST.value("상자", "3개")
+        ST.value(ST.ROWS["boxes"], "3개")
         ST.progress(0.5, note="반")
     job.finish(ok=True)
     ms = _stage_msgs(out)
@@ -46,7 +46,7 @@ def test_job_order_and_fields(tmp_path):
     assert ms[0]["stage"] == "세션 준비" and ms[0]["expect"] == []
     assert ms[0]["values"] == {"코스": "IFAC 2026"}          # 일 시작에 아는 줄 값(아직 오지 않은 줄도 이름을 보이게)
     c = ms[1]
-    assert c["stage"] == "코스 지도 읽기" and c["row"] == "코스" and c["value"] == "IFAC 2026" and "last_dt" not in c
+    assert c["stage"] == "코스 맵 불러오기" and c["row"] == "코스" and c["value"] == "IFAC 2026" and "last_dt" not in c
     assert ms[4]["value"] == "3개" and ms[5]["ratio"] == 0.5 and ms[5]["note"] == "반"
     assert ms[6]["ratio"] == 1.0 and ms[6]["dt"] >= 0.0
     end = ms[-1]
@@ -100,7 +100,7 @@ def test_failure_reports_stage_without_end():
 
 
 def test_outside_a_job_is_silent():
-    ST.step("course"); ST.progress(0.3); ST.value("상자", "1개"); ST.legacy("env", "")
+    ST.step("course"); ST.progress(0.3); ST.value(ST.ROWS["boxes"], "1개"); ST.legacy("env", "")
     assert ST.current() is None
 
 
@@ -108,7 +108,7 @@ def test_legacy_names_map_to_stages():
     hub, out = _hub()
     job = hub.begin("session")
     with job.active():
-        ST.legacy("layout", "상자 배치")             # -> 코스 지도 읽기(그 뒤 첫 일)
+        ST.legacy("layout", "상자 배치")             # -> 코스 맵 불러오기(그 뒤 첫 일)
         ST.legacy("engine", "세션 만들기")           # -> 시뮬 코드 불러오기
         ST.legacy("checkpoint", "")
         ST.legacy("map", "real/x")
@@ -199,7 +199,7 @@ class _FakeSession:
     def __init__(self, lib, spec, device, stage=None, courses=None):
         stage("layout", "상자 배치")
         ST.step("boxes")
-        ST.value("상자", "없음")
+        ST.value(ST.ROWS["boxes"], "없음")
         if self.fail_at == "boxes":
             raise ValueError("상자 배치가 틀림")
         stage("engine", "세션 만들기")
@@ -264,9 +264,9 @@ def test_server_session_job(srv):
     assert codes == ["job", "spec", "course", "boxes", "import", "sim", "graph", "geometry", "send"]
     assert ms[0]["gen"] == srv.gen and ms[0]["stage"] == "세션 준비"
     v0 = ms[0]["values"]                                        # 준비 화면 줄 값: 코스·드라이버·차·시뮬(실행 방식)
-    assert v0["코스"] == srv.lib.courses[0]["name"] and v0["시뮬"] == "실차 방식" and v0.get("드라이버")
+    assert v0["코스"] == srv.lib.courses[0]["name"] and v0["시뮬"] == "실차" and v0.get("드라이버")
     assert ms[-1]["code"] == "job" and ms[-1]["state"] == "end" and ms[-1]["ok"] is True
-    assert any(m.get("value") == "없음" for m in ms if m.get("row") == "상자")
+    assert any(m.get("value") == "없음" for m in ms if m.get("row") == ST.ROWS["boxes"])
     assert any(m.get("value") == srv.lib.courses[0]["name"] for m in ms if m.get("row") == "코스")
     sess = [m for m in srv.tr.msgs if m.get("k") == "session"][-1]
     assert [r["code"] for r in sess["timing"]] == codes[1:-1]          # 보내기 앞까지

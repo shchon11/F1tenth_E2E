@@ -14,7 +14,7 @@
 자동 갱신(run·check·flow·update): 시작할 때 훈련 허브(training_hub)의 /v1/app을 읽어 자기 VERSION과 다르면 받는다 ->
   sha256 확인 -> 임시 폴더에 풀고 파일마다 확인 -> 서버 파이썬 요구·새 실행기·새 서버 모듈 확인 -> 사용자 파일(library에 더하거나
   고친 코스·차, logs/run/data)을 옮김 -> 바꿔 닮(옛 판은 .TENTH-prev로) -> 새 실행기로 이어서 띄움. 어느 단계든 실패하면 지금 판
-  그대로 띄우고 메인 화면 구석에 "새 판 확인 못 함". 설정(~/.config/tenth/*)·체크포인트·기록은 건드리지 않는다. 앱이 열려 있는
+  그대로 띄우고 메인 화면 구석에 "업데이트 확인 실패". 설정(~/.config/tenth/*)·체크포인트·기록은 건드리지 않는다. 앱이 열려 있는
   동안(잠금)에는 바꾸지 않는다. 설정 auto_update: false로 끔(허브 PC = 이 PC에서 update.sh로 까는 PC는 기본 꺼짐).
 설정: ~/.config/tenth/config.yaml 한 곳(파이썬 venv, GPU, 자료·체크포인트·결과 위치, 메모리 상한, 훈련 허브 주소).
 로그: 설정의 log_dir(기본 <설치 폴더>/logs): launcher.log, server-<시각>.log, app-<시각>.log
@@ -421,8 +421,20 @@ def app_argv(cfg: dict, pre: list, user: list, exe: str = "") -> list:
 UPD_MSS = 1100
 #: 그 PC에서 생긴 폴더: 바꿔 달 때 새 판으로 옮긴다(로그·잠금·설치본 안 자료)
 KEEP_DIRS = ("logs", "run", "data")
-NOTE_FAIL = "새 판 확인 못 함"
-NOTE_BAD = "새 판 실패"
+#: 화면 문구(메인 화면 구석 한 줄 · 진행 창 · 오류 창). 앱 문구 표(docs/pm/sim-copy-2026-11-30/COPY.md)의 업데이트·실행기 줄과 1:1
+NOTE_FAIL = "업데이트 확인 실패"
+NOTE_BAD = "업데이트 실패 · 이전 버전 실행"
+NOTE_NEEDS = "업데이트에 필요: %s"
+NOTE_DISK = "업데이트에 디스크 %.1f GB 필요"
+SAY_DOWNLOAD = "업데이트 받는 중  %.0f / %.0f MB"
+SAY_CHECK = "확인 중"
+SAY_INSTALL = "설치 중"
+SAY_SERVER = "서버 시작 중"
+ERR_CANT_START = "시작할 수 없습니다"
+ERR_SERVER_DOWN = "시뮬 서버를 시작하지 못했습니다"
+ERR_APP_EXIT = "앱이 시작하자마자 종료됐습니다"
+ERR_SERVER_ENDED = "시뮬 서버가 종료됐습니다"
+ERR_LAUNCHER = "런처 오류"
 
 
 class Cancelled(Exception):
@@ -593,7 +605,7 @@ class UpdateUI:
             pass
 
     def bytes(self, got: int, total: int) -> None:
-        self.say(f"업데이트 받는 중  {got / 1e6:.0f} / {total / 1e6:.0f} MB", 100.0 * got / max(1, total))
+        self.say(SAY_DOWNLOAD % (got / 1e6, total / 1e6), 100.0 * got / max(1, total))
 
     def cancelled(self) -> bool:
         if self.p is None or self.p.poll() is None:
@@ -652,7 +664,7 @@ def download_bundle(hub: str, app: dict, part: str, ui: UpdateUI, timeout: float
             c.close()
     if have != size:
         raise RuntimeError(f"받다 끊김({have / 1e6:.1f} / {size / 1e6:.1f} MB, 다음에 이어받음)")
-    ui.say("확인하는 중", 99, force=True)
+    ui.say(SAY_CHECK, 99, force=True)
     if _sha256(part) != app["sha256"]:
         os.remove(part)
         raise RuntimeError("묶음 sha256이 다름(지움)")
@@ -692,7 +704,7 @@ def unpack_bundle(bundle: str, new_dir: str, data_dir: str, ui: UpdateUI) -> dic
                 raise RuntimeError(f"파일 확인 실패: {name}")
             os.chmod(dst, int(ent.get("mode") or 0o644))
             seen.add(name)
-            ui.say("확인하는 중", 99)
+            ui.say(SAY_CHECK, 99)
     if man is None:
         raise RuntimeError("묶음에 MANIFEST.json이 없음")
     missing = set(man.get("files") or {}) - seen
@@ -869,7 +881,7 @@ def auto_update(cfg: dict, log: Log, show: bool = True, dry: bool = False) -> di
         return dict(res, state="bad", note=NOTE_BAD)
     need = requires_missing(cfg.get("python") or "", app.get("requires") or {})
     if need:
-        note = "새 판에 필요: " + ", ".join(need)
+        note = NOTE_NEEDS % ", ".join(need)
         log(f"새 판 {res['to']}을 받지 않음(서버 파이썬 {cfg.get('python')}): {note}")
         return dict(res, state="blocked", note=note, needs=need)
     if dry:
@@ -881,7 +893,7 @@ def auto_update(cfg: dict, log: Log, show: bool = True, dry: bool = False) -> di
     except OSError as exc:
         return dict(res, state="failed", note=NOTE_FAIL, why=str(exc))
     if free < need_b:
-        note = f"새 판: 디스크 {need_b / 1e9:.1f} GB 필요"
+        note = NOTE_DISK % (need_b / 1e9)
         log(f"{note} (남은 {free / 1e9:.1f} GB, {work})")
         return dict(res, state="failed", note=note, why="disk")
     ui = UpdateUI(show)
@@ -903,7 +915,7 @@ def auto_update(cfg: dict, log: Log, show: bool = True, dry: bool = False) -> di
         if why:
             raise RuntimeError(why)
         added, replaced = install_server_data(data_dir, man, cfg, log)
-        ui.say("바꾸는 중", 99, force=True)
+        ui.say(SAY_INSTALL, 99, force=True)
         prev = side_dir("prev")
         shutil.rmtree(prev, ignore_errors=True)
         swap_dirs(APP_DIR, new_dir)
@@ -965,12 +977,12 @@ def cmd_run(cfg: dict, log: Log, note: str = "") -> int:
     err = check_setup(cfg)
     if err:
         log("설정 문제: " + err)
-        error_box("시작할 수 없습니다", err + f"\n\n로그: {log.path}")
+        error_box(ERR_CANT_START, err + f"\n\n로그: {log.path}")
         return 1
     stamp = time.strftime("%Y%m%d-%H%M%S")
     port = free_port(int(cfg["port"]))
     srv = start_server(cfg, port, stamp, log)
-    prog = Progress("서버 띄우는 중")
+    prog = Progress(SAY_SERVER)
     ready, why = wait_ready(srv, float(cfg["ready_timeout_s"]), prog)
     prog.close()
     if not ready:
@@ -980,7 +992,7 @@ def cmd_run(cfg: dict, log: Log, note: str = "") -> int:
             return 0
         log("서버 실패: " + why)
         maybe_rollback(log, why)
-        error_box("시뮬 서버가 뜨지 않았습니다", f"{why}\n\n서버 로그: {srv.log_path}")
+        error_box(ERR_SERVER_DOWN, f"{why}\n\n서버 로그: {srv.log_path}")
         return 1
     log("서버 준비: " + json.dumps(ready, ensure_ascii=False))
     cpu_fallback(cfg, ready, log)
@@ -997,14 +1009,14 @@ def cmd_run(cfg: dict, log: Log, note: str = "") -> int:
             log("주행 중 서버가 끝남: " + why)
             if not NO_DIALOG and shutil.which("zenity"):
                 subprocess.Popen(["zenity", "--error", "--no-wrap", "--title=TENTH",
-                                  f"--text=<b>시뮬 서버가 끝났습니다</b>\n\n{_esc(why)}\n\n서버 로그: {_esc(srv.log_path)}"],
+                                  f"--text=<b>{ERR_SERVER_ENDED}</b>\n\n{_esc(why)}\n\n서버 로그: {_esc(srv.log_path)}"],
                                  env=_gui_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         time.sleep(0.5)
     rc = app.p.returncode
     log(f"앱 종료(코드 {rc}, {time.time() - t0:.0f} s) -> 서버 정리")
     srv.stop()
     if rc not in (0, None) and time.time() - t0 < 10:
-        error_box("앱이 바로 끝났습니다", reason_of(app.text(), rc, app.memory_max) + f"\n\n앱 로그: {app.log_path}")
+        error_box(ERR_APP_EXIT, reason_of(app.text(), rc, app.memory_max) + f"\n\n앱 로그: {app.log_path}")
         return 1
     return 0
 
@@ -1240,7 +1252,7 @@ def main(argv=None) -> int:
         return cmd_run(cfg, log, note)
     except Exception as exc:          # 예상 못 한 오류도 사용자에게 한 줄로
         log(f"실행기 오류: {exc!r}")
-        error_box("실행기 오류", f"{exc}\n\n로그: {log.path}")
+        error_box(ERR_LAUNCHER, f"{exc}\n\n로그: {log.path}")
         return 1
     finally:
         stop_all()

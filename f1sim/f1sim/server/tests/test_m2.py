@@ -209,7 +209,7 @@ def test_course_names_unique_and_registered():
     assert "korea26_scan" in ifac["detail"]["track"]
     shorts = [r["short"] for r in cat["rules"] if r["available"] and r["format"] == "qualifier"]
     assert len(shorts) == len(set(shorts)) and "예선" in shorts            # 방식 줄 표기가 겹치지 않게
-    assert [e["name"] for e in cat["execs"]] == ["이상 실행", "차의 응답", "실차 방식"]
+    assert [e["name"] for e in cat["execs"]] == ["궤적 그대로", "차 반응 포함", "실차"]
     phys = next(p for p in cat["physics"] if p["default"])
     assert phys["car_label"] == "Traxxas Slash 4x4"
 

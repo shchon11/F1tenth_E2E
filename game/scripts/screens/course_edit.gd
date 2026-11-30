@@ -149,13 +149,13 @@ func _build() -> void:
 	_name_edit.text_submitted.connect(func(t): _finish_naming(t))
 	add_child(_name_edit)
 	var col := Kit.column(self, 236, 6)
-	_layout_row = Kit.value_row("layout", "배치")
+	_layout_row = Kit.value_row("layout", Copy.EDIT_LAYOUT)
 	_layout_row.stepped.connect(func(_k, d): _cycle_layout(d))
 	col.add_child(_layout_row)
 	_tool_box = VBoxContainer.new()
 	_tool_box.add_theme_constant_override("separation", 0)
 	col.add_child(_tool_box)
-	for t in [["hose", "호스"], ["box", "상자"], ["start", "출발선"]]:
+	for t in [["hose", Copy.EDIT_HOSE], ["box", Copy.EDIT_BOX], ["start", Copy.EDIT_START]]:
 		var b := Kit.word(t[1], 92)
 		b.add_theme_font_size_override("font_size", 52)
 		b.set_meta("tool", t[0])
@@ -163,7 +163,7 @@ func _build() -> void:
 		_tool_box.add_child(b)
 		_tools.append(b)
 	# 방향 뒤집기(11-29 PM: 일부 코스는 주행 방향 근거가 없음): 출발선 옆. 누르면 바로 코스 파일에 반영(서버가 지도 이름에 ~rev)
-	_rev_btn = Kit.word("방향 뒤집기", 92)
+	_rev_btn = Kit.word(Copy.EDIT_REVERSE, 92)
 	_rev_btn.add_theme_font_size_override("font_size", 52)
 	_rev_btn.pressed.connect(func():
 		if draft or (hd != null and hdirty):
@@ -181,7 +181,8 @@ func _build() -> void:
 	_box_box.add_theme_constant_override("separation", 4)
 	_box_box.visible = false
 	col.add_child(_box_box)
-	for kv in [["size", "크기"], ["w", "가로"], ["d", "세로"], ["h", "높이"], ["yaw", "방향"], ["on", "놓임"], ["off", "치움"]]:
+	for kv in [["size", Copy.EDIT_SIZE], ["w", Copy.EDIT_W], ["d", Copy.EDIT_D], ["h", Copy.EDIT_H],
+		["yaw", Copy.EDIT_YAW], ["on", Copy.EDIT_ON], ["off", Copy.EDIT_OFF]]:
 		var r := Kit.value_row(kv[0], kv[1])
 		r.custom_minimum_size.y = 72
 		r.stepped.connect(_on_box_step)
@@ -192,21 +193,21 @@ func _build() -> void:
 	_hose_box.add_theme_constant_override("separation", 4)
 	_hose_box.visible = false
 	col.add_child(_hose_box)
-	var dr := Kit.value_row("hose_d", "굵기")
+	var dr := Kit.value_row("hose_d", Copy.EDIT_HOSE_D)
 	dr.stepped.connect(func(_k, d): _hose_step_d(d))
 	dr.typed.connect(func(_k, t): _hose_typed_d(t))
 	_hose_box.add_child(dr)
 	_hrows["d"] = dr
-	var hlen := Kit.value_row("hose_len", "호스 길이")
+	var hlen := Kit.value_row("hose_len", Copy.EDIT_HOSE_LEN)
 	hlen.focus_mode = Control.FOCUS_NONE
 	_hose_box.add_child(hlen)
 	_hrows["len"] = hlen
 	_hose_box.add_child(Kit.gap(18))
-	var hw := Kit.words(["끊기", "잇기", "지우기"])
+	var hw := Kit.words([Copy.EDIT_CUT, Copy.EDIT_JOIN, Copy.EDIT_ERASE])
 	_hose_box.add_child(hw)
-	Kit.word_button(hw, "끊기").pressed.connect(func(): hose_split())
-	Kit.word_button(hw, "잇기").pressed.connect(func(): hose_join())
-	Kit.word_button(hw, "지우기").pressed.connect(func(): hose_delete())
+	Kit.word_button(hw, Copy.EDIT_CUT).pressed.connect(func(): hose_split())
+	Kit.word_button(hw, Copy.EDIT_JOIN).pressed.connect(func(): hose_join())
+	Kit.word_button(hw, Copy.EDIT_ERASE).pressed.connect(func(): hose_delete())
 	_hrows["words"] = hw
 	col.add_child(Kit.gap(24))
 	_measures = HBoxContainer.new()
@@ -214,42 +215,42 @@ func _build() -> void:
 	var pad := Control.new()
 	pad.custom_minimum_size = Vector2(Kit.TEXT_X - Kit.COL_X - 64, 0)
 	_measures.add_child(pad)
-	var a := Kit.stat("길이", &"Measure", &"Label22")
-	var b2 := Kit.stat("최소 폭", &"Measure", &"Label22")
+	var a := Kit.stat(Copy.EDIT_LENGTH, &"Measure", &"Label22")
+	var b2 := Kit.stat(Copy.EDIT_MIN_WIDTH, &"Measure", &"Label22")
 	_len_l = a[1]
 	_wid_l = b2[1]
 	_measures.add_child(a[0])
 	_measures.add_child(b2[0])
 	col.add_child(_measures)
 	col.add_child(Kit.gap(44))
-	_go = Kit.primary("시험 주행")
+	_go = Kit.primary(Copy.EDIT_TEST)
 	_go.pressed.connect(_on_go)
 	col.add_child(_go)
 	col.add_child(Kit.gap(42))
-	_words = Kit.words(["저장", "복제", "삭제", "뒤로"])
+	_words = Kit.words([Copy.SAVE, Copy.DUPLICATE, Copy.DELETE, Copy.BACK])
 	col.add_child(_words)
-	Kit.word_button(_words, "저장").pressed.connect(_on_save)
-	Kit.word_button(_words, "복제").pressed.connect(_on_copy)
-	_del_btn = Kit.word_button(_words, "삭제")
+	Kit.word_button(_words, Copy.SAVE).pressed.connect(_on_save)
+	Kit.word_button(_words, Copy.DUPLICATE).pressed.connect(_on_copy)
+	_del_btn = Kit.word_button(_words, Copy.DELETE)
 	_del_btn.pressed.connect(_on_delete)
-	Kit.word_button(_words, "뒤로").pressed.connect(func(): _back_asked())
-	_hwords = Kit.words(["저장", "되돌리기", "다시 하기", "뒤로"])
+	Kit.word_button(_words, Copy.BACK).pressed.connect(func(): _back_asked())
+	_hwords = Kit.words([Copy.SAVE, Copy.EDIT_UNDO, Copy.EDIT_REDO, Copy.BACK])
 	_hwords.visible = false
 	col.add_child(_hwords)
-	Kit.word_button(_hwords, "저장").pressed.connect(func(): _on_save())
-	Kit.word_button(_hwords, "되돌리기").pressed.connect(func(): hose_undo())
-	Kit.word_button(_hwords, "다시 하기").pressed.connect(func(): hose_redo())
-	Kit.word_button(_hwords, "뒤로").pressed.connect(func(): _back_asked())
-	_status = Kit.top_right(self, [["상자", "n"], ["좁은 틈", "gap"], ["상태", "state"]])
-	_hstatus = Kit.top_right(self, [["고리", "loop"], ["좁은 곳", "narrow"], ["최소 반지름", "radius"]])
+	Kit.word_button(_hwords, Copy.SAVE).pressed.connect(func(): _on_save())
+	Kit.word_button(_hwords, Copy.EDIT_UNDO).pressed.connect(func(): hose_undo())
+	Kit.word_button(_hwords, Copy.EDIT_REDO).pressed.connect(func(): hose_redo())
+	Kit.word_button(_hwords, Copy.BACK).pressed.connect(func(): _back_asked())
+	_status = Kit.top_right(self, [[Copy.EDIT_BOX_COUNT, "n"], [Copy.EDIT_GAP, "gap"], [Copy.EDIT_STATE, "state"]])
+	_hstatus = Kit.top_right(self, [[Copy.EDIT_LOOP, "loop"], [Copy.EDIT_NARROW, "narrow"], [Copy.EDIT_RADIUS, "radius"]])
 	(_hstatus.loop.get_meta("box") as Control).get_parent().visible = false
 	edit_wait = WaitMark.make("edit", Vector2.ZERO).beside(_title)
 	edit_wait.retry_pressed.connect(_edit_again)
 	add_child(edit_wait)
-	save_wait = WaitMark.make("layout_save", Vector2.ZERO).attach(Kit.word_button(_words, "저장"))
+	save_wait = WaitMark.make("layout_save", Vector2.ZERO).attach(Kit.word_button(_words, Copy.SAVE))
 	save_wait.retry_pressed.connect(func(): _save())
 	add_child(save_wait)
-	hsave_wait = WaitMark.make("course_save", Vector2.ZERO).attach(Kit.word_button(_hwords, "저장"))
+	hsave_wait = WaitMark.make("course_save", Vector2.ZERO).attach(Kit.word_button(_hwords, Copy.SAVE))
 	hsave_wait.retry_pressed.connect(func(): _save_hoses(_last_hname))
 	add_child(hsave_wait)
 	SimLink.data_received.connect(_on_data)
@@ -258,7 +259,7 @@ func _build() -> void:
 ## 읽기를 기다림(제목 옆 '읽는 중'): 여럿이면 다 올 때까지
 func _ewait(kind: String) -> void:
 	_edit_pending[kind] = true
-	edit_wait.begin("읽는 중", ["layouts", "layout_get", "hoses_get", "layout_copy"])
+	edit_wait.begin(Copy.LOADING, ["layouts", "layout_get", "hoses_get", "layout_copy"])
 
 
 func _eanswer(kind: String) -> void:
@@ -312,10 +313,10 @@ func open(p_course: Dictionary, p_rule_remove: float, layout_id: String = "") ->
 ## 새 코스(M4): 저장 전 코스(빈 바닥 또는 자동 생성). 호스 도구로 바로 시작. how = drawn | generated
 func open_draft(doc: Dictionary, how: String = "drawn") -> void:
 	_build()
-	course = {"id": "", "name": "새로 만들기", "user": true}
+	course = {"id": "", "name": Copy.EDIT_NEW_COURSE, "user": true}
 	draft = true
 	made_how = how
-	_title.text = "새로 만들기"
+	_title.text = Copy.EDIT_NEW_COURSE
 	doc_reset_boxes()
 	_hose_reset()
 	hd = HoseDoc.from_dict(doc)
@@ -441,7 +442,7 @@ func _ids() -> Array:
 func _refresh() -> void:
 	if course.is_empty():
 		return
-	_layout_row.set_value(String(doc.name) if String(doc.name) != "" else "새 배치", true)
+	_layout_row.set_value(String(doc.name) if String(doc.name) != "" else Copy.EDIT_NEW_LAYOUT, true)
 	var has_sel: bool = sel >= 0 and sel < doc.boxes.size() and tool != "hose"
 	var hmode := tool == "hose"
 	var has_hsel: bool = hmode and hd != null and hsel >= 0 and hsel < hd.hoses.size()
@@ -467,18 +468,18 @@ func _refresh() -> void:
 		_rows.h.set_value("%.2f m" % float(b.h))
 		var deg: int = int(round(rad_to_deg(wrapf(float(b.yaw), 0.0, TAU))))
 		_rows.yaw.set_value("%d°" % (deg % 360))
-		_rows.on.set_value("%d초" % int(b.get("on", 0.0)))
+		_rows.on.set_value(Copy.SECONDS_N % int(b.get("on", 0.0)))
 		var off = b.get("off", "rule")
 		var off_text := ""
 		if str(off) == "rule":
-			off_text = "%d초" % int(rule_remove) if rule_remove > 0.0 else "치우지 않음"
+			off_text = Copy.SECONDS_N % int(rule_remove) if rule_remove > 0.0 else Copy.EDIT_NO_OFF
 		elif str(off) == "never":
-			off_text = "치우지 않음"
+			off_text = Copy.EDIT_NO_OFF
 		else:
-			off_text = "%d초" % int(float(off))
+			off_text = Copy.SECONDS_N % int(float(off))
 		_rows.off.set_value(off_text)
 	_del_btn.disabled = String(doc.id) == ""
-	Kit.word_button(_words, "복제").disabled = String(doc.id) == ""
+	Kit.word_button(_words, Copy.DUPLICATE).disabled = String(doc.id) == ""
 	_rev_btn.visible = true
 	_refresh_status()
 	_overlay.queue_redraw()
@@ -493,7 +494,7 @@ func _refresh_status() -> void:
 	var gap = check.get("min_gap_m")
 	_status.gap.text = ("%.2f m" % float(gap)) if gap != null else "—"
 	var st := String(check.get("status", ""))
-	_status.state.text = "막힘" if st == "blocked" else ("통과" if doc.boxes.size() > 0 and st == "ok" else "—")
+	_status.state.text = Copy.EDIT_BLOCKED if st == "blocked" else (Copy.EDIT_PASSABLE if doc.boxes.size() > 0 and st == "ok" else "—")
 
 
 func _cycle_layout(d: int) -> void:
@@ -1021,11 +1022,11 @@ func _process(_dt: float) -> void:
 		_request_hcheck(true)
 	if _delete_armed > 0.0 and App.elapsed_s() > _delete_armed:
 		_delete_armed = 0.0
-		_del_btn.text = "삭제"
+		_del_btn.text = Copy.DELETE
 	if _back_armed > 0.0 and App.elapsed_s() > _back_armed:
 		_back_armed = 0.0
 		for w in [_words, _hwords]:
-			Kit.word_button(w, "뒤로").text = "뒤로"
+			Kit.word_button(w, Copy.BACK).text = Copy.BACK
 	if in_map:
 		var ax := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), -Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
 		if ax.length() > 0.2:
@@ -1175,17 +1176,17 @@ func _refresh_hose() -> void:
 	var W = hcheck.get("min_width_m")
 	_len_l.text = ("%.1f m" % float(L)) if L != null else "—"
 	_wid_l.text = ("%.2f m" % float(W)) if W != null else "—"
-	_hstatus.loop.text = "닫힘" if bool(hcheck.get("closed", false)) else "열림"
+	_hstatus.loop.text = Copy.EDIT_CLOSED if bool(hcheck.get("closed", false)) else Copy.EDIT_OPEN
 	_hstatus.narrow.text = str(hcheck.get("narrow", []).size()) if bool(hcheck.get("closed", false)) else "—"
 	var R = hcheck.get("radius_m")
 	_hstatus.radius.text = ("%.2f m" % float(R)) if R != null else "—"
 	if hsel >= 0 and hsel < hd.hoses.size():
 		_hrows.d.set_value("%.2f m" % float(hd.hoses[hsel].d))
 		_hrows.len.set_value("%.1f m" % hd.curve_length(hsel), false)
-		Kit.word_button(_hrows.words, "끊기").disabled = psel < 0
-		Kit.word_button(_hrows.words, "잇기").disabled = not hd.is_end(hsel, psel)
-	Kit.word_button(_hwords, "되돌리기").disabled = not hd.can_undo()
-	Kit.word_button(_hwords, "다시 하기").disabled = not hd.can_redo()
+		Kit.word_button(_hrows.words, Copy.EDIT_CUT).disabled = psel < 0
+		Kit.word_button(_hrows.words, Copy.EDIT_JOIN).disabled = not hd.is_end(hsel, psel)
+	Kit.word_button(_hwords, Copy.EDIT_UNDO).disabled = not hd.can_undo()
+	Kit.word_button(_hwords, Copy.EDIT_REDO).disabled = not hd.can_redo()
 
 
 ## 호스를 바꾼 뒤: 장면을 바로 다시 그리고, 0.2 s 뒤 빠른 검사, 1.2 s 뒤 최소 반지름까지
@@ -1481,7 +1482,7 @@ func _save_hoses(name: String) -> void:
 	if hd == null:
 		return
 	_last_hname = name
-	hsave_wait.begin("저장 중", ["course_save"])
+	hsave_wait.begin(Copy.SAVING, ["course_save"])
 	SimLink.request("course_save", {"course": "" if draft else String(course.get("id", "")), "doc": hd.to_dict(),
 		"name": name, "how": made_how if draft else ("edited" if not bool(course.get("user", false)) else "edited")})
 
@@ -1539,7 +1540,7 @@ func _save() -> void:
 	var m := {"course": String(course.id), "layout": {"id": String(doc.id), "name": String(doc.name), "boxes": doc.boxes}}
 	if start_dirty:
 		m["start"] = {"x": start_xy.x, "y": start_xy.y}
-	save_wait.begin("저장 중", ["layout_save"])
+	save_wait.begin(Copy.SAVING, ["layout_save"])
 	SimLink.request("layout_save", m)
 
 
@@ -1554,9 +1555,9 @@ func _start_naming() -> void:
 		return
 	var n: int = layouts.get("items", []).size() + 1
 	var names: Array = layouts.get("items", []).map(func(it): return String(it.name))
-	while names.has("배치 %d" % n):
+	while names.has(Copy.EDIT_LAYOUT_N % n):
 		n += 1
-	_name_edit.text = String(doc.name) if String(doc.name) != "" else "배치 %d" % n
+	_name_edit.text = String(doc.name) if String(doc.name) != "" else Copy.EDIT_LAYOUT_N % n
 	_name_edit.grab_focus()
 	_name_edit.select_all()
 
@@ -1571,11 +1572,11 @@ func _finish_naming(text: String) -> void:
 		return
 	if tool == "hose" or (hd != null and hdirty):
 		_save_hoses(text.strip_edges())
-		Kit.word_button(_hwords, "저장").grab_focus()
+		Kit.word_button(_hwords, Copy.SAVE).grab_focus()
 		return
 	doc.name = text.strip_edges()
 	_save()
-	Kit.word_button(_words, "저장").grab_focus()
+	Kit.word_button(_words, Copy.SAVE).grab_focus()
 
 
 ## 시험 자동 흐름용: 이름을 바로 넣고 저장
@@ -1594,10 +1595,10 @@ func _on_delete() -> void:
 	if String(doc.id) == "":
 		return
 	if _delete_armed <= 0.0:
-		_del_btn.text = "한 번 더"
+		_del_btn.text = Copy.EDIT_DELETE_CONFIRM
 		_delete_armed = App.elapsed_s() + 3.0
 		return
-	_del_btn.text = "삭제"
+	_del_btn.text = Copy.DELETE
 	_delete_armed = 0.0
 	SimLink.request("layout_delete", {"course": String(course.id), "id": String(doc.id)})
 	doc = {"id": "", "name": "", "boxes": []}
@@ -1619,9 +1620,9 @@ func _on_go() -> void:
 	if String(doc.name) == "":
 		var n: int = layouts.get("items", []).size() + 1
 		var names: Array = layouts.get("items", []).map(func(it): return String(it.name))
-		while names.has("배치 %d" % n):
+		while names.has(Copy.EDIT_LAYOUT_N % n):
 			n += 1
-		doc.name = "배치 %d" % n
+		doc.name = Copy.EDIT_LAYOUT_N % n
 	if dirty or String(doc.id) == "":
 		_pending_go = true
 		_save()
@@ -1652,12 +1653,12 @@ func _back_asked() -> void:
 	if not unsaved or (_back_armed > 0.0 and App.elapsed_s() <= _back_armed):
 		_back_armed = 0.0
 		for w in [_words, _hwords]:
-			Kit.word_button(w, "뒤로").text = "뒤로"
+			Kit.word_button(w, Copy.BACK).text = Copy.BACK
 		_back()
 		return
 	_back_armed = App.elapsed_s() + 3.0
 	for w in [_words, _hwords]:
-		Kit.word_button(w, "뒤로").text = "저장 안 함 · 한 번 더"
+		Kit.word_button(w, Copy.BACK).text = Copy.EDIT_LEAVE
 
 
 func _back() -> void:

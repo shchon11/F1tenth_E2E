@@ -44,7 +44,7 @@ func test_garage_branches_and_rows() -> void:
 	g.step("steering.cmd_delay", 1)
 	eq(cd.value_text(), "0.034 s", "오른쪽 한 칸 = 1 ms")
 	check(g._save_btn.visible, "바꾼 값이 생기면 저장 버튼")
-	eq(g._detail_of(g._row_data("steering.cmd_delay")), [["출처", "가정"]], "손으로 고친 값의 출처 = 가정")
+	eq(g._detail_of(g._row_data("steering.cmd_delay")), [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_ASSUMED]], "손으로 고친 값의 출처 = 추정")
 	g.step("steering.servo_window", 1)
 	check(not g.pending.has("steering.servo_window"), "읽기 전용 줄은 바뀌지 않음")
 	g.queue_free()
@@ -120,7 +120,7 @@ func test_setup_car_row_blocks_incompatible_driver() -> void:
 	s._on_step("car", 1)
 	eq(String(s.pick.car), "wide", "차 바꿈")
 	check(s.get_node("%Go").disabled, "고른 드라이버가 이 차의 센서로 학습되지 않았으면 출발 흐리게")
-	check(String(s.rows.driver.value_text()).ends_with("센서 다름"), "드라이버 값에 사실 한 낱말")
+	check(String(s.rows.driver.value_text()).ends_with(Copy.SETUP_SENSOR_DIFF), "드라이버 값에 사실 한 낱말")
 	s._on_step("driver", 1)
 	eq(String(s.pick.driver), "ftg", "드라이버 좌우 = 이 차로 달릴 수 있는 드라이버만")
 	eq(String(s.spec().car), "wide", "구성에 차")
@@ -147,7 +147,7 @@ func test_garage_compat_row_shows_the_adapt_reason() -> void:
 	g._refresh_compat_row()
 	var det: Array = (g._rows["compat"] as ValueRow)._detail
 	check(det.any(func(p): return String(p[1]) == "수평 단면 ±5 cm"), "FTG 칸 = 서버가 준 바꿔 읽는 방법")
-	check(det.any(func(p): return String(p[1]) == "고를 수 없음"), "학습된 드라이버 = 고를 수 없음")
+	check(det.any(func(p): return String(p[1]) == Copy.GARAGE_NO_PICK), "학습된 드라이버 = 고를 수 없음")
 	g.queue_free()
 
 

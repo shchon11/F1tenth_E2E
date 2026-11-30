@@ -203,7 +203,7 @@ def test_race_check(car_lib):
 
 
 def test_race_problems_response_speed(monkeypatch):
-    """(M7-C) '차의 응답'은 속도 응답 설정이 시뮬 한 벌에 하나: 두 차의 값이 다르면 거절, 실차 방식이면 됨(행마다 VESC 기울기)"""
+    """(M7-C) '차 반응 포함'은 속도 응답 설정이 시뮬 한 벌에 하나: 두 차의 값이 다르면 거절, 실차 방식이면 됨(행마다 VESC 기울기)"""
     from f1sim.server import cars as CARS
     from f1sim.server import race as RA
     rts = {"a": {"response_speed": {"loop_tau": 0.097}}, "b": {"response_speed": {"loop_tau": 0.09}}}
@@ -214,7 +214,7 @@ def test_race_problems_response_speed(monkeypatch):
     r = {"driver": learned, "car": {"id": "a", "name": "A"}, "driver_b": ftg, "car_b": {"id": "b", "name": "B"}}
     assert RA.race_problems(r, "real") == []
     why = RA.race_problems(r, "response")
-    assert [w["row"] for w in why] == ["car_b"] and "속도 응답이 다릅니다" in why[0]["text"]
+    assert [w["row"] for w in why] == ["car_b"] and "속도 반응이 같아야" in why[0]["text"]
     assert RA.race_problems(dict(r, driver=ftg), "response") == []          # 학습된 드라이버가 없으면 실행 방식은 실차 방식뿐
 
 

@@ -67,16 +67,16 @@ func _build() -> void:
 	_overlay.draw.connect(_draw_lines)
 	add_child(_overlay)
 	Kit.veil(self, 0.48)
-	_title = Kit.title(self, "기록")
+	_title = Kit.title(self, Copy.REC_TITLE)
 	_list_page = Control.new()
 	_list_page.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_list_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_list_page)
 	var col := Kit.column(_list_page, 262, 6)
-	_course_row = Kit.value_row("course", "코스")
+	_course_row = Kit.value_row("course", Copy.COURSE)
 	_course_row.stepped.connect(func(_k, d): _cycle_filter("course", d))
 	col.add_child(_course_row)
-	_driver_row = Kit.value_row("driver", "드라이버")
+	_driver_row = Kit.value_row("driver", Copy.DRIVER)
 	_driver_row.stepped.connect(func(_k, d): _cycle_filter("driver", d))
 	col.add_child(_driver_row)
 	_scroll = Kit.list_scroll(_list_page, Vector2(Kit.COL_X, 470), Vector2(Kit.COL_W, ROW_H * WINDOW_ROWS + 4 * (WINDOW_ROWS - 1)))
@@ -85,24 +85,25 @@ func _build() -> void:
 	_list.custom_minimum_size = Vector2(Kit.COL_W, 0)
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scroll.add_child(_list)
-	_empty = Kit.label("기록 없음", &"Row26", Look.DIM)
+	_empty = Kit.label(Copy.REC_EMPTY, &"Row26", Look.DIM)
 	_empty.position = Vector2(Kit.TEXT_X, 490)
 	_empty.visible = false
 	_list_page.add_child(_empty)
 	var bcol := Kit.column(_list_page, 470 + ROW_H * WINDOW_ROWS + 4 * (WINDOW_ROWS - 1) + 44, 0)
 	bcol.name = "BCol"
-	_replay_btn = Kit.primary("다시 보기")
+	_replay_btn = Kit.primary(Copy.REC_REPLAY)
 	_replay_btn.pressed.connect(func(): if focused != "" and not replay_wait.is_waiting(): replay.emit(focused))
 	bcol.add_child(_replay_btn)
 	bcol.add_child(Kit.gap(42))
-	_words = Kit.words(["랩 비교", "삭제", "뒤로"])
+	_words = Kit.words([Copy.REC_COMPARE, Copy.DELETE, Copy.BACK])
 	bcol.add_child(_words)
-	_cmp_btn = Kit.word_button(_words, "랩 비교")
+	_cmp_btn = Kit.word_button(_words, Copy.REC_COMPARE)
 	_cmp_btn.pressed.connect(_on_compare_word)
-	_del_btn = Kit.word_button(_words, "삭제")
+	_del_btn = Kit.word_button(_words, Copy.DELETE)
 	_del_btn.pressed.connect(_on_delete)
-	Kit.word_button(_words, "뒤로").pressed.connect(_on_back)
-	_vals = Kit.top_right(_list_page, [["코스", "course"], ["차", "car"], ["시간", "dur"], ["무충돌 연속", "streak"], ["최고 랩", "best"]])
+	Kit.word_button(_words, Copy.BACK).pressed.connect(_on_back)
+	_vals = Kit.top_right(_list_page, [[Copy.COURSE, "course"], [Copy.CAR, "car"], [Copy.REC_DURATION, "dur"],
+		[Copy.REC_STREAK, "streak"], [Copy.REC_BEST, "best"]])
 	# 랩 비교
 	_cmp_page = Control.new()
 	_cmp_page.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -110,7 +111,7 @@ func _build() -> void:
 	_cmp_page.visible = false
 	add_child(_cmp_page)
 	_cmp_rows = Kit.column(_cmp_page, 280, 6)
-	_cmp_vals = Kit.top_right(_cmp_page, [["흰 선", "a"], ["흐린 선", "b"]])
+	_cmp_vals = Kit.top_right(_cmp_page, [[Copy.REC_LINE_A, "a"], [Copy.REC_LINE_B, "b"]])
 	list_wait = WaitMark.make("records", Vector2.ZERO).beside(_title)
 	list_wait.retry_pressed.connect(_again)
 	add_child(list_wait)
@@ -130,7 +131,7 @@ func open() -> void:
 
 func request() -> void:
 	_wait_for = ["list"]
-	list_wait.begin("읽는 중", ["records"])
+	list_wait.begin(Copy.LOADING, ["records"])
 	SimLink.request("records", {"course": course_f, "driver": driver_f, "limit": 400})
 
 
@@ -178,8 +179,8 @@ func _cycle_filter(which: String, d: int) -> void:
 
 
 func _rebuild() -> void:
-	_course_row.set_value(course_f if course_f != "" else "전체", data.get("courses", []).size() > 0)
-	_driver_row.set_value(driver_f if driver_f != "" else "전체", data.get("drivers", []).size() > 0)
+	_course_row.set_value(course_f if course_f != "" else Copy.REC_ALL, data.get("courses", []).size() > 0)
+	_driver_row.set_value(driver_f if driver_f != "" else Copy.REC_ALL, data.get("drivers", []).size() > 0)
 	var keep := focused
 	for b in _btns:
 		_list.remove_child(b)
@@ -236,7 +237,7 @@ func _row(it: Dictionary) -> Button:
 	# (M7-A) 본선 기록: 두 드라이버(내 차 대 상대)
 	var dtext := String(it.driver)
 	if String(it.get("format", "")) == "head_to_head":
-		dtext = "%s 대 %s" % [String(it.driver), String(it.get("driver_b", "—"))]
+		dtext = Copy.REC_VS % [String(it.driver), String(it.get("driver_b", "—"))]
 	var d := Kit.label(dtext, &"Row26")
 	d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -278,7 +279,7 @@ func _on_pick(rid: String) -> void:
 		return                                  # 여는 중(두 번 누름이 두 번 오지 않게)
 	if compare_a != "":
 		_wait_for = ["compare", compare_a, rid]
-		list_wait.begin("읽는 중", ["lap_compare"])
+		list_wait.begin(Copy.LOADING, ["lap_compare"])
 		SimLink.request("lap_compare", {"a": compare_a, "b": rid})
 		return
 	_wait_for = ["open", rid]
@@ -289,13 +290,13 @@ func _refresh_vals() -> void:
 	var it := _item(focused)
 	_vals.course.text = String(it.get("course", "—"))
 	_vals.car.text = String(it.get("car", "—"))
-	_vals.dur.text = ("%d초" % int(round(float(it.duration_s)))) if it.get("duration_s") != null else "—"
+	_vals.dur.text = (Copy.SECONDS_N % int(round(float(it.duration_s)))) if it.get("duration_s") != null else "—"
 	_vals.streak.text = str(int(it.get("best_streak", 0))) if not it.is_empty() else "—"
 	_vals.best.text = Fmt.lap(it.get("best_lap")) if not it.is_empty() else "—"
 	_replay_btn.disabled = not bool(it.get("replay", false))
 	_cmp_btn.disabled = it.is_empty()
 	_del_btn.disabled = it.is_empty() or compare_a != ""
-	_title.text = "랩 비교" if compare_a != "" else "기록"
+	_title.text = Copy.REC_COMPARE if compare_a != "" else Copy.REC_TITLE
 
 
 func _on_compare_word() -> void:
@@ -303,10 +304,10 @@ func _on_compare_word() -> void:
 		if focused == "":
 			return
 		compare_a = focused
-		_cmp_btn.text = "비교 취소"
+		_cmp_btn.text = Copy.REC_COMPARE_CANCEL
 	else:
 		compare_a = ""
-		_cmp_btn.text = "랩 비교"
+		_cmp_btn.text = Copy.REC_COMPARE
 	_rebuild()
 	_refresh_vals()
 
@@ -316,10 +317,10 @@ func _on_delete() -> void:
 		return
 	if _delete_armed <= 0.0 or App.elapsed_s() > _delete_armed:
 		_delete_armed = App.elapsed_s() + 3.0
-		_del_btn.text = "한 번 더"
+		_del_btn.text = Copy.REC_DELETE_CONFIRM
 		return
 	_delete_armed = 0.0
-	_del_btn.text = "삭제"
+	_del_btn.text = Copy.DELETE
 	var i := 0
 	for k in _btns.size():
 		if String(_btns[k].get_meta("id")) == focused:
@@ -327,7 +328,7 @@ func _on_delete() -> void:
 	var gone := focused
 	focused = String(_btns[i + 1].get_meta("id")) if i + 1 < _btns.size() else (String(_btns[i - 1].get_meta("id")) if i > 0 else "")
 	_wait_for = ["list"]
-	list_wait.begin("읽는 중", ["record_delete"])
+	list_wait.begin(Copy.LOADING, ["record_delete"])
 	SimLink.request("record_delete", {"id": gone, "course": course_f, "driver": driver_f})
 
 
@@ -347,7 +348,7 @@ func _show_page() -> void:
 	_list_page.visible = page == "list"
 	_cmp_page.visible = page == "compare"
 	if page == "compare":
-		_title.text = "랩 비교"
+		_title.text = Copy.REC_COMPARE
 		_build_compare()
 	else:
 		_refresh_vals()
@@ -371,26 +372,26 @@ func _build_compare() -> void:
 	var first: Control = null
 	var diffs: Array = cmp.get("sector_diff", [])
 	for i in diffs.size():
-		var r := Kit.value_row("s%d" % (i + 1), "구간 %d" % (i + 1))
+		var r := Kit.value_row("s%d" % (i + 1), Copy.REC_SECTOR % (i + 1))
 		r.set_value(Fmt.signed(float(diffs[i]), 3), false)
-		r.set_detail([["흰 선", "%.3f" % float(a.sectors[i])], ["흐린 선", "%.3f" % float(b.sectors[i])]])
+		r.set_detail([[Copy.REC_LINE_A, "%.3f" % float(a.sectors[i])], [Copy.REC_LINE_B, "%.3f" % float(b.sectors[i])]])
 		_cmp_rows.add_child(r)
 		if first == null:
 			first = r
-	var lr := Kit.value_row("lap", "한 바퀴")
+	var lr := Kit.value_row("lap", Copy.REC_LAP_TIME)
 	lr.set_value(Fmt.signed(float(cmp.lap_diff), 3) if cmp.get("lap_diff") != null else "—", false)
-	lr.set_detail([["흰 선", Fmt.lap(a.best)], ["흐린 선", Fmt.lap(b.best)]])
+	lr.set_detail([[Copy.REC_LINE_A, Fmt.lap(a.best)], [Copy.REC_LINE_B, Fmt.lap(b.best)]])
 	_cmp_rows.add_child(lr)
 	# (11-30) 차 설정: 두 기록의 지문(시뮬에 들어간 값 묶음)이 같음 / 다름 / 모름(지문 전의 기록). 값은 서버가 정한 글
 	var cs: Dictionary = cmp.get("car_setting", {})
-	var cr := Kit.value_row("car_setting", "차 설정")
-	cr.set_value(String(cs.get("text", "모름")), false)
-	cr.set_detail([["흰 선", _fp_text(a)], ["흐린 선", _fp_text(b)]])
+	var cr := Kit.value_row("car_setting", Copy.REC_CAR_SETTING)
+	cr.set_value(String(cs.get("text", Copy.REC_UNKNOWN)), false)
+	cr.set_detail([[Copy.REC_LINE_A, _fp_text(a)], [Copy.REC_LINE_B, _fp_text(b)]])
 	_cmp_rows.add_child(cr)
 	_cmp_rows.add_child(Kit.gap(36))
-	var w := Kit.words(["뒤로"])
+	var w := Kit.words([Copy.BACK])
 	_cmp_rows.add_child(w)
-	Kit.word_button(w, "뒤로").pressed.connect(_on_back)
+	Kit.word_button(w, Copy.BACK).pressed.connect(_on_back)
 	if first != null and is_inside_tree():
 		first.grab_focus()
 

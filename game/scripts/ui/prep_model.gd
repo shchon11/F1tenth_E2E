@@ -127,10 +127,10 @@ func _set_cur(row: String) -> void:
 func fail_word() -> String:
 	var c := String(failed.get("code", ""))
 	if c == "_noreply":
-		return "서버 응답 없음"
+		return Copy.PREP_NO_REPLY
 	if c in ["course", "car", "driver_file", "raceline", "sim_map", "import", "read", "_read"]:
-		return "불러오지 못함"
-	return "만들지 못함"
+		return Copy.PREP_LOAD_FAIL
+	return Copy.PREP_MAKE_FAIL
 
 
 ## 실패 까닭에 들어 있는 파일 경로(있으면 '폴더/이름', 없으면 "")

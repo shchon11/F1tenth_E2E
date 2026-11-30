@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 
 from . import layouts as LY
-from .library import DATA_ROOT, LIBRARY as LIBRARY_DIR, Library, LibraryError
+from .library import DATA_ROOT, EXEC_NAMES, LIBRARY as LIBRARY_DIR, Library, LibraryError
 from .rules import QualiScorer, describe_rules
 
 RESULTS = os.path.join(DATA_ROOT, "results")
@@ -149,11 +149,11 @@ def resolve_spec(lib: Library, spec: dict, formats: tuple = ("qualifier",)) -> d
 
 def resolve_boxes(lib: Library, course: dict, choice: dict, track) -> dict:
     """{boxes: [{x, y, yaw, w, d, h, on, off}], name, source}: 사람이 놓은 배치 또는 무작위 #번호.
-    (11-30) 세션 준비 중이면 단계 "상자 배치"와 그 줄의 값(상자 수)을 알린다(`stages.py`; 미리 보기에서는 아무것도 안 함)."""
+    (11-30) 세션 준비 중이면 단계 "장애물 배치"와 그 줄의 값(상자 수)을 알린다(`stages.py`; 미리 보기에서는 아무것도 안 함)."""
     from . import stages as ST
     ST.step("boxes")
     out = _resolve_boxes(lib, course, choice, track)
-    ST.value("상자", f"{len(out['boxes'])}개" if out["boxes"] else "없음")
+    ST.value(ST.ROWS["boxes"], f"{len(out['boxes'])}개" if out["boxes"] else "없음")
     return out
 
 
@@ -565,9 +565,8 @@ class QualiSession:
     # ------------------------------------------------------------------ 앱에 보낼 것
     def labels(self) -> dict:
         r = self.r
-        execs = {"real": "실차 방식", "ideal": "이상 실행", "response": "차의 응답"}
         drv = r["driver"]
-        exec_label = execs[r["exec"]] if drv["kind"] == "learned" else "직접 명령"
+        exec_label = EXEC_NAMES[r["exec"]] if drv["kind"] == "learned" else "직접 명령"
         return {"course": r["course"]["name"], "driver": drv["name"], "driver_kind": drv["kind"],
                 "driver_summary": drv.get("summary", ""), "exec": r["exec"], "exec_label": exec_label,
                 "physics": r["physics"]["name"] if r["car"] is None else "",

@@ -88,7 +88,7 @@ func open(p_transport: String, p_host: String, p_port: int) -> void:
 			_tcp = StreamPeerTCP.new()
 			var err := _tcp.connect_to_host(host, port)
 			if err != OK:
-				_fail("TCP 연결을 시작하지 못했습니다 (%s)" % error_string(err))
+				_fail(Copy.LINK_TCP_FAIL % error_string(err))
 		"ws":
 			_ws = WebSocketPeer.new()
 			_ws.inbound_buffer_size = 1 << 23
@@ -96,7 +96,7 @@ func open(p_transport: String, p_host: String, p_port: int) -> void:
 			_ws.max_queued_packets = 4096
 			var err := _ws.connect_to_url("ws://%s:%d" % [host, port])
 			if err != OK:
-				_fail("WebSocket 연결을 시작하지 못했습니다 (%s)" % error_string(err))
+				_fail(Copy.LINK_WS_FAIL % error_string(err))
 		"udp":
 			_udp = PacketPeerUDP.new()
 			_udp.set_dest_address(host, port)
@@ -105,7 +105,7 @@ func open(p_transport: String, p_host: String, p_port: int) -> void:
 		"shm":
 			_shm_open()
 		_:
-			_fail("모르는 전송 %s" % transport)
+			_fail(Copy.LINK_UNKNOWN % transport)
 
 
 func close() -> void:
@@ -207,7 +207,7 @@ func _poll_tcp() -> void:
 			_buf = _buf.slice(4 + ln)
 			_on_payload(payload)
 	elif st == StreamPeerTCP.STATUS_ERROR or (st == StreamPeerTCP.STATUS_NONE and status == "connected"):
-		_fail("서버와 연결이 끊겼습니다")
+		_fail(Copy.LINK_LOST)
 
 
 func _poll_ws() -> void:
@@ -223,7 +223,7 @@ func _poll_ws() -> void:
 			stats.bytes += p.size()
 			_on_payload(p)
 	elif st == WebSocketPeer.STATE_CLOSED and status == "connected":
-		_fail("WebSocket이 닫혔습니다 (%d)" % _ws.get_close_code())
+		_fail(Copy.LINK_WS_CLOSED % _ws.get_close_code())
 
 
 func _poll_udp() -> void:
@@ -314,7 +314,7 @@ func _handle(p: PackedByteArray) -> void:
 		push_warning("SimLink: 메시지를 읽지 못했습니다: %s" % [m])
 		return
 	if m.get("v", -1) != SCHEMA_VERSION:
-		_fail("스키마 버전이 다릅니다: 서버 %s, 앱 %d" % [m.get("v"), SCHEMA_VERSION])
+		_fail(Copy.LINK_SCHEMA % [m.get("v"), SCHEMA_VERSION])
 		return
 	match m.get("k", ""):
 		"hello":

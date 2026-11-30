@@ -61,8 +61,10 @@ var _bag_shown_at := -1.0
 var _bag_stage := ""
 var _bag_done := {}                  # 끝난 결과를 0.6 s 채운 뒤 보이려고 잠깐 둠
 var _last_save := {}
-const BAG_ROWS := ["읽기", "차 값", "타이어", "LiDAR", "지도", "정리"]
-const BAG_CODES := {"읽기": "_read", "차 값": "car_values", "타이어": "tires", "LiDAR": "lidar", "지도": "map", "정리": "write"}
+const BAG_ROWS := [Copy.BAG_STEP_READ, Copy.BAG_STEP_CAR, Copy.BAG_STEP_TIRES, Copy.BAG_STEP_LIDAR, Copy.BAG_STEP_MAP,
+	Copy.BAG_STEP_WRITE]
+const BAG_CODES := {Copy.BAG_STEP_READ: "_read", Copy.BAG_STEP_CAR: "car_values", Copy.BAG_STEP_TIRES: "tires",
+	Copy.BAG_STEP_LIDAR: "lidar", Copy.BAG_STEP_MAP: "map", Copy.BAG_STEP_WRITE: "write"}
 
 
 func _ready() -> void:
@@ -85,7 +87,7 @@ func _build() -> void:
 	_built = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Kit.veil(self, 0.50)
-	_title = Kit.title(self, "가져오기")
+	_title = Kit.title(self, Copy.BAG_TITLE)
 	_name_edit = LineEdit.new()
 	_name_edit.position = Vector2(Kit.TEXT_X - 12, Kit.TITLE_Y)
 	_name_edit.size = Vector2(620, 90)
@@ -130,20 +132,20 @@ func _build() -> void:
 		_start_btn.grab_focus())
 	pc.add_child(_path_edit)
 	pc.add_child(Kit.gap(44))
-	_start_btn = Kit.primary("가져오기")
+	_start_btn = Kit.primary(Copy.BAG_TITLE)
 	_start_btn.pressed.connect(_on_start)
 	pc.add_child(_start_btn)
 	pc.add_child(Kit.gap(42))
-	var pw := Kit.words(["찾아보기", "뒤로"])
+	var pw := Kit.words([Copy.BAG_BROWSE, Copy.BACK])
 	pc.add_child(pw)
-	Kit.word_button(pw, "찾아보기").pressed.connect(_browse)
-	Kit.word_button(pw, "뒤로").pressed.connect(func(): back_pressed.emit())
+	Kit.word_button(pw, Copy.BAG_BROWSE).pressed.connect(_browse)
+	Kit.word_button(pw, Copy.BACK).pressed.connect(func(): back_pressed.emit())
 	# 가져오는 중: 세션 준비와 같은 준비 표시(단계 줄 + 시계)
 	_run = _page_root()
 	prep = PrepView.new()
 	prep.name = "Prep"
 	prep.job_name = "bag"
-	prep.clock_name = "가져오기"
+	prep.clock_name = Copy.BAG_TITLE
 	_run.add_child(prep)
 	prep._build()
 	prep.cancel_pressed.connect(_bag_cancel)
@@ -159,14 +161,14 @@ func _build() -> void:
 	_res_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_res_scroll.add_child(_res_box)
 	var resc := Kit.column(_res, 852, 0)
-	_save_btn = Kit.primary("저장")
+	_save_btn = Kit.primary(Copy.SAVE)
 	_save_btn.pressed.connect(func(): show_page("save"))
 	resc.add_child(_save_btn)
 	resc.add_child(Kit.gap(42))
-	_res_words = Kit.words(["못 잰 것", "뒤로"])
+	_res_words = Kit.words([Copy.BAG_UNMEASURED, Copy.BACK])
 	resc.add_child(_res_words)
-	Kit.word_button(_res_words, "못 잰 것").pressed.connect(func(): show_page("missing"))
-	Kit.word_button(_res_words, "뒤로").pressed.connect(func(): show_page("pick"))
+	Kit.word_button(_res_words, Copy.BAG_UNMEASURED).pressed.connect(func(): show_page("missing"))
+	Kit.word_button(_res_words, Copy.BACK).pressed.connect(func(): show_page("pick"))
 	# 못 잰 것
 	_miss = _page_root()
 	var msc := Kit.list_scroll(_miss, Vector2(Kit.COL_X, 262), Vector2(Kit.COL_W + 300, 700))
@@ -176,13 +178,13 @@ func _build() -> void:
 	_miss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	msc.add_child(_miss_box)
 	var mc := Kit.column(_miss, 1000, 0)
-	var mw := Kit.words(["뒤로"])
+	var mw := Kit.words([Copy.BACK])
 	mc.add_child(mw)
-	Kit.word_button(mw, "뒤로").pressed.connect(func(): show_page("result"))
+	Kit.word_button(mw, Copy.BACK).pressed.connect(func(): show_page("result"))
 	# 저장
 	_save = _page_root()
 	var sc := Kit.column(_save, 280, 6)
-	for kv in [["course", "코스"], ["car", "차"], ["place", "장소 값"]]:
+	for kv in [["course", Copy.COURSE], ["car", Copy.CAR], ["place", Copy.BAG_PLACE_VALUES]]:
 		var r := Kit.value_row(kv[0], kv[1])
 		r.stepped.connect(_on_save_step)
 		sc.add_child(r)
@@ -192,25 +194,25 @@ func _build() -> void:
 	_diff_box.visible = false
 	sc.add_child(_diff_box)
 	sc.add_child(Kit.gap(44))
-	_save_go = Kit.primary("저장")
+	_save_go = Kit.primary(Copy.SAVE)
 	_save_go.pressed.connect(_on_save)
 	sc.add_child(_save_go)
 	save_wait = WaitMark.make("bag_save", Vector2.ZERO).attach(_save_go)
 	save_wait.retry_pressed.connect(func(): if not _last_save.is_empty(): SimLink.request("bag_save", _last_save))
 	_save.add_child(save_wait)
 	sc.add_child(Kit.gap(42))
-	_save_words = Kit.words(["달리기", "뒤로"])
+	_save_words = Kit.words([Copy.BAG_DRIVE, Copy.BACK])
 	sc.add_child(_save_words)
-	Kit.word_button(_save_words, "달리기").pressed.connect(func():
+	Kit.word_button(_save_words, Copy.BAG_DRIVE).pressed.connect(func():
 		run_with.emit(String((saved.get("course") if saved.get("course") is Dictionary else {}).get("id", "")),
 			String((saved.get("car") if saved.get("car") is Dictionary else {}).get("id", ""))))
-	Kit.word_button(_save_words, "뒤로").pressed.connect(func(): show_page("result"))
+	Kit.word_button(_save_words, Copy.BACK).pressed.connect(func(): show_page("result"))
 	# 폴더 고르기 창(앱 안 창: 화면 캡처·게임패드에서도 같게)
 	_dialog = FileDialog.new()
 	_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	_dialog.use_native_dialog = false
-	_dialog.title = "bag 폴더"
+	_dialog.title = Copy.BAG_FOLDER
 	_dialog.size = Vector2i(1100, 760)
 	_dialog.dir_selected.connect(func(d):
 		bag_path = d
@@ -223,7 +225,7 @@ func _build() -> void:
 func open(cat_cars: Array) -> void:
 	_build()
 	cars = cat_cars
-	list_wait.begin("읽는 중", ["bag_list"])
+	list_wait.begin(Copy.LOADING, ["bag_list"])
 	SimLink.request("bag_list")
 	SimLink.request("bag_status")
 	show_page("pick" if result.is_empty() else "result")
@@ -237,7 +239,7 @@ func show_page(p: String) -> void:
 	_res.visible = p == "result"
 	_miss.visible = p == "missing"
 	_save.visible = p == "save"
-	_title.text = {"missing": "못 잰 것", "save": "저장"}.get(p, "가져오기")
+	_title.text = {"missing": Copy.BAG_UNMEASURED, "save": Copy.SAVE}.get(p, Copy.BAG_TITLE)
 	(_top.bag.get_meta("box") as Control).visible = p != "pick"
 	match p:
 		"pick":
@@ -327,7 +329,7 @@ func _on_start() -> void:
 	saved = {}
 	_bag_done = {}
 	SimLink.request("bag_start", {"path": bag_path})
-	status = {"state": "running", "stage": "읽기", "seconds": 0.0, "name": bag_path.get_file()}
+	status = {"state": "running", "stage": Copy.BAG_STEP_READ, "seconds": 0.0, "name": bag_path.get_file()}
 	_top.bag.text = bag_path.get_file()
 	if world != null:                       # 앞 화면의 코스를 치우고 빈 바닥(지도는 다 읽은 뒤에 놓는다)
 		world.build_blank(Rect2(-6, -4, 12, 8))
@@ -417,7 +419,7 @@ func _on_data(kind: String, m: Dictionary) -> void:
 				var was_waiting := _bag_t0 >= 0.0 or page == "running"     # 이 화면에서 기다리던 일의 실패만(옛 실패는 그대로 둠)
 				_bag_t0 = -1.0
 				if visible and was_waiting and not prep.failed():
-					var cur := _bag_stage if _bag_stage != "" else "읽기"
+					var cur := _bag_stage if _bag_stage != "" else Copy.BAG_STEP_READ
 					prep.on_stage({"job": "bag", "id": _bag_job, "code": "job", "state": "end", "ok": false,
 						"error": String(m.get("error", "")), "failed": {"code": BAG_CODES.get(cur, ""), "stage": cur, "row": cur}},
 						App.elapsed_s())
@@ -473,10 +475,10 @@ func _build_result() -> void:
 		return
 	for r in result.get("rows_map", []):
 		_res_box.add_child(_row(r))
-	_res_box.add_child(_group("차"))
+	_res_box.add_child(_group(Copy.CAR))
 	for r in result.get("rows_car", []):
 		_res_box.add_child(_row(r))
-	_res_box.add_child(_group("장소"))
+	_res_box.add_child(_group(Copy.BAG_PLACE))
 	for r in result.get("rows_place", []):
 		_res_box.add_child(_row(r))
 	_top.bag.text = String(result.get("bag", ""))
@@ -510,7 +512,7 @@ func _build_missing() -> void:
 	for c in _miss_box.get_children():
 		c.queue_free()
 	var ms: Dictionary = result.get("missing", {})
-	for grp in [["fixable", "더 녹화하면"], ["not_from_driving", "주행으로는 안 나옴"]]:
+	for grp in [["fixable", Copy.BAG_MORE_REC], ["not_from_driving", Copy.BAG_NOT_DRIVING]]:
 		var items: Array = ms.get(grp[0], [])
 		if items.is_empty():
 			continue
@@ -590,14 +592,15 @@ func _refresh_save() -> void:
 	if done:
 		var c: Variant = saved.get("course")
 		var k: Variant = saved.get("car")
-		_save_rows.course.set_value(String(c.name) if c is Dictionary else "저장 안 함", false)
-		_save_rows.car.set_value(String(k.name) if k is Dictionary else "저장 안 함", false)
-		_save_rows.place.set_value("코스에 붙임" if bool(save.place) and c is Dictionary else "붙이지 않음", false)
+		_save_rows.course.set_value(String(c.name) if c is Dictionary else Copy.BAG_NO_SAVE, false)
+		_save_rows.car.set_value(String(k.name) if k is Dictionary else Copy.BAG_NO_SAVE, false)
+		_save_rows.place.set_value(Copy.BAG_ATTACH if bool(save.place) and c is Dictionary else Copy.BAG_NO_ATTACH, false)
 	else:
-		_save_rows.course.set_value(("저장" if bool(save.course) else "저장 안 함") if has_map else "지도 없음", has_map)
+		_save_rows.course.set_value((Copy.SAVE if bool(save.course) else Copy.BAG_NO_SAVE) if has_map else Copy.BAG_NO_MAP, has_map)
 		var car := String(save.car)
-		_save_rows.car.set_value("새 차" if car == "new" else ("저장 안 함" if car == "none" else _car_name(car) + " 덮어쓰기"))
-		_save_rows.place.set_value("코스에 붙임" if bool(save.place) else "붙이지 않음", bool(save.course) and has_map)
+		_save_rows.car.set_value(Copy.BAG_NEW_CAR if car == "new" else (Copy.BAG_NO_SAVE if car == "none"
+			else Copy.BAG_OVERWRITE_X % _car_name(car)))
+		_save_rows.place.set_value(Copy.BAG_ATTACH if bool(save.place) else Copy.BAG_NO_ATTACH, bool(save.course) and has_map)
 	# 덮어쓰기: 바뀌는 값
 	for c in _diff_box.get_children():
 		c.queue_free()
@@ -614,8 +617,8 @@ func _refresh_save() -> void:
 			_save_go.disabled = true
 	_save_go.disabled = done or (over and (diff.is_empty() or bool(diff.get("builtin", false)))) or \
 		(not bool(save.course) or not has_map) and String(save.car) == "none"
-	_save_go.text = "덮어쓰기" if _confirm else "저장"
-	Kit.word_button(_save_words, "달리기").disabled = not (done and saved.get("course") is Dictionary)
+	_save_go.text = Copy.BAG_OVERWRITE if _confirm else Copy.SAVE
+	Kit.word_button(_save_words, Copy.BAG_DRIVE).disabled = not (done and saved.get("course") is Dictionary)
 	(_save_rows.place as Control).visible = has_map
 
 
@@ -637,7 +640,7 @@ func _on_save() -> void:
 
 
 func _default_car_name() -> String:
-	var base := String(cars[0].name) if not cars.is_empty() else "차"
+	var base := String(cars[0].name) if not cars.is_empty() else Copy.CAR
 	var stamp := String(result.get("bag", "")).substr(0, 15)
 	return "%s %s" % [base, stamp]
 
@@ -691,7 +694,7 @@ func _send_save() -> void:
 	elif car != "none":
 		m["car"] = {"mode": "overwrite", "id": car, "name": _car_name(car)}
 	_last_save = m
-	save_wait.begin("저장 중", ["bag_save"])
+	save_wait.begin(Copy.SAVING, ["bag_save"])
 	SimLink.request("bag_save", m)
 	_save_go.grab_focus()
 

@@ -30,7 +30,7 @@
   "probe": "hub_run"
  },
  {
-  "press": "자세히",
+  "press": "상세 정보",
   "then": 0.8
  },
  {

@@ -100,15 +100,15 @@ func lap_run() -> bool:
 
 ## 그림 넷: [이름, [[열, 형식, 배율, 뒤집음(작을수록 좋음), 굵은 선인가], ...], 점(채점)을 그 그림의 첫 선 축에]
 func specs() -> Array:
-	var g1: Array = ["분당 바퀴", [["laps_per_min", "%.2f", 1.0, false, true]], false]
-	var g3: Array = ["분당 접촉", [["contacts_per_min", "%.2f", 1.0, false, true]], false]
+	var g1: Array = [Copy.G_LAPS_PER_MIN, [["laps_per_min", "%.2f", 1.0, false, true]], false]
+	var g3: Array = [Copy.G_CONTACTS_PER_MIN, [["contacts_per_min", "%.2f", 1.0, false, true]], false]
 	if lap_run():
-		g1 = ["깨끗한 랩 시간 s · 분당 바퀴", [["lap_clean_time_med", "%.2f s", 1.0, false, true],
+		g1 = [Copy.G_CLEAN_TIME, [["lap_clean_time_med", "%.2f s", 1.0, false, true],
 			["laps_per_min", "%.2f", 1.0, false, false]], true]
-		g3 = ["분당 접촉 · 깨끗한 랩", [["contacts_per_min", "%.2f", 1.0, false, true],
+		g3 = [Copy.G_CONTACTS_CLEAN, [["contacts_per_min", "%.2f", 1.0, false, true],
 			["lap_clean_share", "%.0f %%", 100.0, false, false]], false]
-	return [g1, ["평균 속도 m/s", [["speed", "%.2f m/s", 1.0, false, true]], false], g3,
-		["멈춤 %", [["stopped", "%.1f %%", 100.0, false, true]], false]]
+	return [g1, [Copy.G_SPEED, [["speed", "%.2f m/s", 1.0, false, true]], false], g3,
+		[Copy.G_STOPPED, [["stopped", "%.1f %%", 100.0, false, true]], false]]
 
 
 ## 가로축: 늘 u1부터(이어 받은 실행은 부모 구간이 앞에)

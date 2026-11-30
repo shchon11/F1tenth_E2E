@@ -51,11 +51,11 @@ func _build() -> void:
 	bottom.add_child(h)
 	_time = Kit.label("0:00.000 / 0:00.000", &"Cell30")     # 고정폭 숫자(30/700): 지금 시각이 1/1000 s로 흘러도 폭이 그대로
 	h.add_child(_time)
-	_words = Kit.words(["멈춤", "카메라", "뒤로"])
+	_words = Kit.words([Copy.REPLAY_PAUSE, Copy.REPLAY_CAMERA, Copy.BACK])
 	h.add_child(_words)
-	Kit.word_button(_words, "멈춤").pressed.connect(func(): toggle_play())
-	Kit.word_button(_words, "카메라").pressed.connect(func(): camera_cycle.emit())
-	Kit.word_button(_words, "뒤로").pressed.connect(func(): back_pressed.emit())
+	Kit.word_button(_words, Copy.REPLAY_PAUSE).pressed.connect(func(): toggle_play())
+	Kit.word_button(_words, Copy.REPLAY_CAMERA).pressed.connect(func(): camera_cycle.emit())
+	Kit.word_button(_words, Copy.BACK).pressed.connect(func(): back_pressed.emit())
 	_bar = Control.new()
 	_bar.custom_minimum_size = Vector2(0, 40)
 	_bar.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -74,7 +74,7 @@ func open(d: Dictionary) -> void:
 	t1 = float(ts[-1]) if ts.size() > 0 else 0.0
 	seek(t0)
 	playing = true
-	Kit.word_button(_words, "뒤로").grab_focus()
+	Kit.word_button(_words, Copy.BACK).grab_focus()
 
 
 func seek(to: float) -> void:
@@ -96,9 +96,9 @@ func _process(dt: float) -> void:
 			playing = false
 	_emit()
 	_time.text = "%s / %s" % [Fmt.clock(t - t0), Fmt.clock(t1 - t0)]
-	var pb := Kit.word_button(_words, "멈춤")
+	var pb := Kit.word_button(_words, Copy.REPLAY_PAUSE)
 	if pb != null:
-		pb.text = "멈춤" if playing else "재생"
+		pb.text = Copy.REPLAY_PAUSE if playing else Copy.REPLAY_PLAY
 	_bar.queue_redraw()
 
 

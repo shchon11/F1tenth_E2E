@@ -12,7 +12,7 @@ class_name Gfx
 extends RefCounted
 
 const LEVELS := ["low", "mid", "high"]
-const LEVEL_NAMES := {"auto": "자동", "low": "낮음", "mid": "중간", "high": "높음", "custom": "사용자 지정"}
+const LEVEL_NAMES := {"auto": Copy.Q_AUTO, "low": Copy.Q_LOW, "mid": Copy.Q_MID, "high": Copy.Q_HIGH, "custom": Copy.Q_CUSTOM}
 const PRESETS := {
 	"low": {"scale": 0.67, "shadows": "off", "aa": "off", "effects": "off", "fleet": "box"},
 	"mid": {"scale": 0.85, "shadows": "low", "aa": "2x", "effects": "on", "fleet": "lite"},
@@ -20,11 +20,11 @@ const PRESETS := {
 }
 ## [열쇠, 이름, 값들, 값 이름들]
 const ITEMS := [
-	["scale", "렌더 배율", [0.5, 0.67, 0.85, 1.0], ["50 %", "67 %", "85 %", "100 %"]],
-	["shadows", "그림자", ["off", "low", "high"], ["끔", "낮음", "높음"]],
-	["aa", "안티에일리어싱", ["off", "2x", "4x"], ["끔", "2×", "4×"]],
-	["effects", "화면 효과", ["off", "on"], ["끔", "켬"]],
-	["fleet", "관전 차", ["box", "lite", "model"], ["상자", "단순화 모형", "모형"]],
+	["scale", Copy.GFX_SCALE, [0.5, 0.67, 0.85, 1.0], ["50 %", "67 %", "85 %", "100 %"]],
+	["shadows", Copy.GFX_SHADOWS, ["off", "low", "high"], [Copy.OFF, Copy.Q_LOW, Copy.Q_HIGH]],
+	["aa", Copy.GFX_AA, ["off", "2x", "4x"], [Copy.OFF, "2×", "4×"]],
+	["effects", Copy.GFX_EFFECTS, ["off", "on"], [Copy.OFF, Copy.ON]],
+	["fleet", Copy.GFX_FLEET, ["box", "lite", "model"], [Copy.FLEET_BOX, Copy.FLEET_LITE, Copy.FLEET_MODEL]],
 ]
 const FPS_CAPS := [30, 60, 120, 0]           # 0 = 없음(수직 동기면 화면 주기)
 const DOWN_MS := 17.5                         # 최근 2 s 평균 화면 간격이 이를 넘으면(60 fps를 못 지킴, 한 번 끊김에는 5 % 여유)
@@ -263,7 +263,7 @@ static func quality_text() -> String:
 	ensure_loaded()
 	var q := String(data.get("quality", "auto"))
 	if q == "auto":
-		return "자동 · " + String(LEVEL_NAMES.get(level(), ""))
+		return Copy.Q_AUTO_AS % String(LEVEL_NAMES.get(level(), ""))
 	return String(LEVEL_NAMES.get(q, q))
 
 

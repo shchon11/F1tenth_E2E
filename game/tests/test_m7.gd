@@ -43,14 +43,14 @@ func test_setup_race_rows_and_spec() -> void:
 	check(not s.spec().has("driver_b"), "예선 구성에는 상대 없음")
 	s.apply_spec({"rules": "kr-event-h2h"})
 	check(s.is_race(), "방식 = 본선")
-	eq(String(s.rows.rules.value_text()), "본선", "방식 줄의 값 = 본선")
+	eq(String(s.rows.rules.value_text()), Copy.SETUP_H2H, "모드 줄의 값 = 1대1")
 	for k in ["driver_b", "car_b", "laps"]:
 		check((s.rows[k] as Control).visible, "본선 줄 보임: " + k)
 	var sp: Dictionary = s.spec()
 	eq(String(sp.driver_b), "scan31b-u475", "상대 기본 = 내 드라이버(같은 드라이버끼리는 늘 됨)")
 	eq(String(sp.car_b), "traxxas-slash-4x4", "상대 차 기본 = 내 차")
 	eq(int(sp.laps), 10, "목표 바퀴 기본 = 규칙 파일 win.first_to_laps")
-	eq(String(s.rows.laps.value_text()), "10바퀴", "목표 바퀴 표기")
+	eq(String(s.rows.laps.value_text()), Copy.SETUP_LAPS_N % 10, "랩 수 표기")
 	# (M7-X) 서로 다른 학습된 드라이버도 상대로 고른다(행마다 자기 실행기; 못 들어가는 짝은 서버 검사가 알림 -> test_m7x)
 	check(s.opp_runnable("hs43b-u900"), "다른 학습된 드라이버도 상대로 고름")
 	check(s.opp_runnable("ftg"), "기준선은 상대로 고름")
@@ -122,7 +122,7 @@ func _race_result() -> Dictionary:
 	var laps_b := [{"n": 1, "time": 10.294, "contacts": 0, "t_end": 11.0}, {"n": 2, "time": 9.322, "contacts": 0, "t_end": 20.0}]
 	return {"format": "head_to_head", "winner": 0, "laps_target": 4, "margin_text": "22.0 m",
 		"labels": {"course": "IFAC 2026", "driver": "scan31b u475", "driver_b": "HYU_WS 5398fba", "car": "Traxxas Slash 4x4",
-			"exec_label": "실차 방식"},
+			"exec_label": "실차"},
 		"score": {"best_clean_streak": 2, "best_lap": 7.584}, "files": {"replay": "/x.tenthrec"},
 		"track_xy": {"x": [0, 1, 2], "y": [0, 0, 0], "lap": [1, 1, 2], "x_b": [5, 6, 7], "y_b": [1, 1, 1], "lap_b": [1, 1, 1]},
 		"cars": [
@@ -154,7 +154,7 @@ func test_result_race_winner_and_two_tables() -> void:
 	# 예선 결과를 다시 넣으면 예선 모양
 	r.bind({"score": {"best_clean_streak": 2, "best_lap": 7.5}, "labels": {}, "laps": [], "contacts": []})
 	check(not r.race and not (r._s3[0] as Control).visible, "예선 결과에는 차이 없음")
-	eq((r._s1[2] as Label).text, "무충돌 연속", "예선 이름표로 돌아옴")
+	eq((r._s1[2] as Label).text, Copy.RESULT_STREAK, "예선 이름표로 돌아옴")
 	r.queue_free()
 
 

@@ -26,7 +26,9 @@ REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 LIBRARY = os.environ.get("TENTH_LIBRARY", os.path.join(REPO, "library"))
 DATA_ROOT = os.environ.get("TENTH_DATA", "/data/tenth")
 
-SOURCES = {"measured": "실측", "estimated": "추정", "spec": "규격", "assumed": "가정", "lower_bound": "하한만"}
+#: 실행 방식 이름(주행 준비의 '주행 조건' 값 · 결과·기록의 이름표). 앱 문구 표(docs/pm/sim-copy-2026-11-30/COPY.md)와 같게
+EXEC_NAMES = {"ideal": "궤적 그대로", "response": "차 반응 포함", "real": "실차"}
+SOURCES = {"measured": "실측", "estimated": "추정", "spec": "제원", "assumed": "가정", "lower_bound": "하한만"}
 STATUSES = {"measured": "측정됨", "lower_bound": "하한만", "not_identified": "식별 안 됨", "not_applied": "시뮬에 없음",
             "unverified": "미확인"}       # 미확인(M6-S): 규격서 PDF와 대조하지 못한 규격 값
 KINDS = {"course": "tenth.course/1", "rules": "tenth.rules/1", "driver": "tenth.driver/1", "physics": "tenth.physics/1"}
@@ -274,14 +276,15 @@ class Library:
                 "detail": {"profile": p.get("profile"), "file": p["_file"], "ref": p.get("ref", ""),
                            "unapplied": s.get("unapplied", [])},
             })
-        # 순서(M5): 이상 실행 / 차의 응답 / 실차 방식 -- 레이스 준비의 '실행' 줄이 이 순서로 넘긴다
+        # 순서(M5): 이상 실행 / 차의 응답 / 실차 방식 -- 주행 준비의 '주행 조건' 줄이 이 순서로 넘긴다.
+        # 이름 = 앱 문구 표(docs/pm/sim-copy-2026-11-30/COPY.md, 12-01): 궤적 그대로 / 차 반응 포함 / 실차
         execs = [
-            {"id": "ideal", "name": "이상 실행", "long": "이상 실행", "default": False,
+            {"id": "ideal", "name": EXEC_NAMES["ideal"], "long": EXEC_NAMES["ideal"], "default": False,
              "reference_only": True,
              "summary": "궤적을 계획대로 정확히 달립니다. 훈련 조건이며 실차에서는 일어나지 않으므로 참고용입니다."},
-            {"id": "response", "name": "차의 응답", "long": "차의 응답", "default": False,
+            {"id": "response", "name": EXEC_NAMES["response"], "long": EXEC_NAMES["response"], "default": False,
              "summary": "궤적의 명령이 학습 환경과 같은 차의 응답(조향·속도 지연과 응답, 속도 앞섬 0.141 s, 관측 지연)을 거쳐 실행됩니다."},
-            {"id": "real", "name": "실차 방식", "long": "실차 방식", "default": True,
+            {"id": "real", "name": EXEC_NAMES["real"], "long": EXEC_NAMES["real"], "default": True,
              "summary": "드라이버가 낸 궤적을 실차와 같은 추종기(지도 기반 추종, MAP)가 따라가고, 차는 타이어·지연·서보가 있는 동역학으로 움직입니다."},
         ]
         # 차(M3): 차고의 차 자료 + 드라이버마다 호환(ok | warn | no). 기본 차 파일이 없으면 프로필에서 만든다

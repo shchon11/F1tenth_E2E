@@ -265,7 +265,7 @@ def parse(out: str, bag_name: str) -> dict:
     n_cmd = int(calib.get("servo_fit_n") or 0)
     clamp = calib.get("clamp_frac")
     rows_car = [
-        _qrow("servo_window", "서보 창", C.get("steer_window"), "rad", 3,
+        _qrow("servo_window", "서보 범위", C.get("steer_window"), "rad", 3,
               basis=(f"명령 {100 * float(clamp):.1f} % 잘림" if clamp is not None else "")),
         _qrow("brake_max", "제동 한계", V.get("a_brake"), "m/s²", 2, basis="회생 전류 한계 구간"),
         _qrow("accel_max", "가속 한계", V.get("a_max"), "m/s²", 2, basis="전류 한계 구간"),

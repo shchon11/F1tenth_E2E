@@ -225,7 +225,7 @@ def test_new_run_command_only(tmp_path):
     t.handle(1, {"op": "train_command", "name": "p9y", "question": "덜 박는가", "courses": ["kr26-hall", "iv2024"],
                  "recipe": "p1_a3", "init": {"path": f"{root}/p9x/plan_u50.pt"}, "where": {"kind": "local", "gpu": 0}})
     c = srv.sent[-1]
-    assert not c["problems"] and c["mode"] == "기반" and c["world_new"] and "real:iv2024+smooth" in c["command"]
+    assert not c["problems"] and c["mode"] == "범용" and c["world_new"] and "real:iv2024+smooth" in c["command"]
     assert "--recipe p1_a3" in c["command"] and "--init" in c["command"] and "CUDA_VISIBLE_DEVICES=0" in c["command"]
     assert "질문: 덜 박는가" in c["command"] and "--memory 128" in c["command"]
     assert len(c["display"]) < len(c["command"]) and "real:iv2024+smooth" in c["display"]   # 화면용: 세계 본문은 한 줄로

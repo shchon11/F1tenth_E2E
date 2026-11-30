@@ -5,8 +5,8 @@
 class_name TrendStrip
 extends Control
 
-const KEYS := [["laps_per_min", "분당 바퀴", "%.2f", 1.0], ["speed", "평균 속도 m/s", "%.2f", 1.0],
-	["contacts_per_min", "분당 접촉", "%.2f", 1.0], ["stopped", "멈춤 %", "%.1f", 100.0]]
+const KEYS := [["laps_per_min", Copy.WATCH_G_LAPS_PER_MIN, "%.2f", 1.0], ["speed", Copy.WATCH_G_SPEED, "%.2f", 1.0],
+	["contacts_per_min", Copy.WATCH_G_CONTACTS_PER_MIN, "%.2f", 1.0], ["stopped", Copy.WATCH_G_STOPPED, "%.1f", 100.0]]
 const W := 360.0                     # 그림 하나의 폭
 const GAP := 40.0
 const TOP := 34.0                    # 이름 줄 아래 선이 시작하는 높이

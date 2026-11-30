@@ -15,8 +15,9 @@ signal back_pressed
 signal scene_changed(mode: String, data: Dictionary)
 signal cars_changed
 
-const BRANCHES := [["chassis", "섀시"], ["tires", "타이어"], ["drive", "구동"], ["steering", "조향"], ["sensors", "센서"],
-	["compute", "컴퓨터"], ["appearance", "외관"]]       # 서버 cars.BRANCHES와 같은 차례
+const BRANCHES := [["chassis", Copy.GARAGE_CHASSIS], ["tires", Copy.GARAGE_TIRES], ["drive", Copy.GARAGE_DRIVE],
+	["steering", Copy.GARAGE_STEERING], ["sensors", Copy.GARAGE_SENSORS],
+	["compute", Copy.GARAGE_COMPUTE], ["appearance", Copy.GARAGE_LOOKS]]       # 서버 cars.BRANCHES와 같은 차례
 
 var cars: Array = []                 # cars 메시지의 items
 var car: Dictionary = {}             # car 메시지의 car(view)
@@ -65,7 +66,7 @@ func _build() -> void:
 	_built = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Kit.veil(self, 0.50)
-	_title = Kit.title(self, "차고")
+	_title = Kit.title(self, Copy.GARAGE_TITLE)
 	_name_edit = LineEdit.new()
 	_name_edit.position = Vector2(Kit.TEXT_X - 12, Kit.TITLE_Y)
 	_name_edit.size = Vector2(620, 90)
@@ -90,7 +91,7 @@ func _build() -> void:
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_list)
 	var col := Kit.column(_list, 260, 0)
-	_car_row = Kit.value_row("car", "차")
+	_car_row = Kit.value_row("car", Copy.CAR)
 	_car_row.stepped.connect(func(_k, d): _cycle_car(d))
 	col.add_child(_car_row)
 	col.add_child(Kit.gap(14))
@@ -103,14 +104,15 @@ func _build() -> void:
 		_branch_btns.append(w)
 	Kit.fit_words(_branch_btns)
 	col.add_child(Kit.gap(34))
-	_list_words = Kit.words(["복제", "삭제", "뒤로"])
+	_list_words = Kit.words([Copy.DUPLICATE, Copy.DELETE, Copy.BACK])
 	col.add_child(_list_words)
-	_del_btn = Kit.word_button(_list_words, "삭제")
-	Kit.word_button(_list_words, "복제").pressed.connect(func(): _car_req("car", "car_copy", {"id": String(car.get("id", ""))}, "만드는 중"))
+	_del_btn = Kit.word_button(_list_words, Copy.DELETE)
+	Kit.word_button(_list_words, Copy.DUPLICATE).pressed.connect(func():
+		_car_req("car", "car_copy", {"id": String(car.get("id", ""))}, Copy.MAKING))
 	_del_btn.pressed.connect(_on_delete)
-	_back_btn = Kit.word_button(_list_words, "뒤로")
+	_back_btn = Kit.word_button(_list_words, Copy.BACK)
 	_back_btn.pressed.connect(_leave)
-	_parts = Kit.top_right(_list, [["섀시", "chassis"], ["LiDAR", "lidar"], ["컴퓨터", "compute"]])
+	_parts = Kit.top_right(_list, [[Copy.GARAGE_CHASSIS, "chassis"], ["LiDAR", "lidar"], [Copy.GARAGE_COMPUTE, "compute"]])
 	# 갈래
 	_branch = Control.new()
 	_branch.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -125,15 +127,16 @@ func _build() -> void:
 	_scroll.add_child(_rows_box)
 	var bcol := Kit.column(_branch, 1000, 0)
 	bcol.name = "BCol"
-	_save_btn = Kit.primary("저장")
+	_save_btn = Kit.primary(Copy.SAVE)
 	_save_btn.pressed.connect(_on_save)
 	bcol.add_child(_save_btn)
 	bcol.add_child(Kit.gap(34))
-	_branch_words = Kit.words(["다른 이름으로 저장", "기본값으로", "뒤로"])
+	_branch_words = Kit.words([Copy.GARAGE_SAVE_AS, Copy.GARAGE_DEFAULTS, Copy.BACK])
 	bcol.add_child(_branch_words)
-	Kit.word_button(_branch_words, "다른 이름으로 저장").pressed.connect(func(): _start_naming(true))
-	Kit.word_button(_branch_words, "기본값으로").pressed.connect(func(): _car_req("car_reset", "car_reset", {"id": String(car.get("id", ""))}))
-	Kit.word_button(_branch_words, "뒤로").pressed.connect(func(): show_list())
+	Kit.word_button(_branch_words, Copy.GARAGE_SAVE_AS).pressed.connect(func(): _start_naming(true))
+	Kit.word_button(_branch_words, Copy.GARAGE_DEFAULTS).pressed.connect(func():
+		_car_req("car_reset", "car_reset", {"id": String(car.get("id", ""))}))
+	Kit.word_button(_branch_words, Copy.BACK).pressed.connect(func(): show_list())
 	car_wait = WaitMark.make("garage", Vector2.ZERO).beside(_title)
 	car_wait.retry_pressed.connect(func():
 		if not _car_want.is_empty():
@@ -145,7 +148,7 @@ func _build() -> void:
 
 
 ## 차 값을 묻는다: 답(kind)이 올 때까지 제목 옆 기다림
-func _car_req(kind: String, op: String, fields: Dictionary, word: String = "읽는 중") -> void:
+func _car_req(kind: String, op: String, fields: Dictionary, word: String = Copy.LOADING) -> void:
 	_car_want = [kind, op, fields]
 	car_wait.begin(word, ["car_get", "car_copy", "car_delete", "car_reset"])
 	SimLink.request(op, fields)
@@ -157,7 +160,7 @@ func _send_save(fields: Dictionary, on: Button) -> void:
 		return
 	_save_req = fields
 	save_wait.attach(on)
-	save_wait.begin("저장 중", ["car_save"])
+	save_wait.begin(Copy.SAVING, ["car_save"])
 	SimLink.request("car_save", fields)
 
 
@@ -245,7 +248,7 @@ func show_list() -> void:
 	_cancel_naming()
 	_list.visible = true
 	_branch.visible = false
-	_title.text = "차고"
+	_title.text = Copy.GARAGE_TITLE
 	_refresh_list()
 	_emit_scene()
 	if is_inside_tree():
@@ -262,7 +265,7 @@ func _refresh_list() -> void:
 	_parts.compute.text = String(pending.get("compute.model", parts.get("compute", "—")))
 	_del_btn.disabled = bool(car.get("builtin", true))
 	if _delete_armed <= 0.0:
-		_del_btn.text = "삭제"
+		_del_btn.text = Copy.DELETE
 
 
 func _cycle_car(d: int) -> void:
@@ -281,11 +284,11 @@ func _cycle_car(d: int) -> void:
 func _leave() -> void:
 	if pending.is_empty() or (_back_armed > 0.0 and App.elapsed_s() <= _back_armed):
 		_back_armed = 0.0
-		_back_btn.text = "뒤로"
+		_back_btn.text = Copy.BACK
 		back_pressed.emit()
 		return
 	_back_armed = App.elapsed_s() + 3.0
-	_back_btn.text = "저장 안 함 · 한 번 더"
+	_back_btn.text = Copy.GARAGE_LEAVE
 
 
 func _process(_dt: float) -> void:
@@ -293,7 +296,7 @@ func _process(_dt: float) -> void:
 		return
 	if _back_armed > 0.0 and App.elapsed_s() > _back_armed:
 		_back_armed = 0.0
-		_back_btn.text = "뒤로"
+		_back_btn.text = Copy.BACK
 	if _saved_until > 0.0 and App.elapsed_s() >= _saved_until:
 		_saved_until = 0.0
 		if page != "list":
@@ -305,10 +308,10 @@ func _on_delete() -> void:
 		return
 	if _delete_armed <= 0.0 or App.elapsed_s() > _delete_armed:
 		_delete_armed = App.elapsed_s() + 3.0
-		_del_btn.text = "한 번 더"
+		_del_btn.text = Copy.GARAGE_DELETE_CONFIRM
 		return
 	_delete_armed = 0.0
-	_del_btn.text = "삭제"
+	_del_btn.text = Copy.DELETE
 	var gone := current_id()
 	SimLink.request("car_delete", {"id": gone})
 	for c in cars:
@@ -356,7 +359,7 @@ func _build_rows() -> void:
 		_rows_box.add_child(row)
 		_rows[String(r.key)] = row
 	if page == "sensors":
-		var cr := Kit.value_row("compat", "달릴 수 있는 드라이버")
+		var cr := Kit.value_row("compat", Copy.GARAGE_COMPAT)
 		_rows_box.add_child(cr)
 		_rows["compat"] = cr
 	_refresh_rows()
@@ -378,8 +381,8 @@ func _refresh_rows() -> void:
 	var just_saved := not dirty and App.elapsed_s() < _saved_until
 	_save_btn.visible = dirty or just_saved
 	_save_btn.disabled = just_saved
-	_save_btn.text = "저장함" if just_saved else ("저장" if not bool(car.get("builtin", true)) else "새 차로 저장")
-	Kit.word_button(_branch_words, "다른 이름으로 저장").disabled = false
+	_save_btn.text = Copy.GARAGE_SAVED if just_saved else (Copy.SAVE if not bool(car.get("builtin", true)) else Copy.GARAGE_SAVE_NEW)
+	Kit.word_button(_branch_words, Copy.GARAGE_SAVE_AS).disabled = false
 	_refresh_list()
 	_layout_branch()
 
@@ -411,9 +414,9 @@ func _refresh_compat_row() -> void:
 		if l == "adapt":
 			# (M6-S 3단계) 달리되 센서를 바꿔 읽음: 서버가 준 방법(예: 수평 단면 ±5 cm = 3D 점을 2D 1081빔 270°로)
 			var rs: Array = why.get(k, [])
-			pairs.append([names.get(k, k), String(rs[-1]) if rs.size() > 0 else "3D 단면"])
+			pairs.append([names.get(k, k), String(rs[-1]) if rs.size() > 0 else Copy.GARAGE_3D])
 		elif l != "ok":
-			pairs.append([names.get(k, k), "고를 수 없음" if l == "no" else "학습 범위 밖"])
+			pairs.append([names.get(k, k), Copy.GARAGE_NO_PICK if l == "no" else Copy.GARAGE_OUT_RANGE])
 	cr.set_detail(pairs)
 
 
@@ -451,9 +454,9 @@ func _detail_of(r: Dictionary) -> Array:
 		if p.has("pdf"):
 			return part_source(p)
 		if pending.has(key):
-			return [["출처", "규격"]]
+			return [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_SPEC]]
 	elif pending.has(key):
-		return [["출처", "가정"]]
+		return [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_ASSUMED]]
 	var out: Array = (r.get("detail", []) as Array).duplicate()
 	return out
 
@@ -472,14 +475,14 @@ func _preset_entry(key: String, name: String) -> Dictionary:
 static func part_source(p: Dictionary) -> Array:
 	var pdf := String(p.get("pdf", ""))
 	if pdf == "" or String(p.get("verdict", "")) == "no_pdf":
-		return [["출처", "규격"], ["상태", "미확인"]]
+		return [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_SPEC], [Copy.GARAGE_SRC_STATE, Copy.GARAGE_SRC_UNCONFIRMED]]
 	var doc := pdf.get_file()
 	if doc.to_lower().ends_with(".pdf"):
 		doc = doc.substr(0, doc.length() - 4)
 	var m := doc.find("_mirror-")
 	if m > 0:
 		doc = doc.substr(0, m)
-	return [["출처", "규격"], ["규격서", doc]]
+	return [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_SPEC], [Copy.GARAGE_SRC_SPEC_DOC, doc]]
 
 
 ## 좌우 한 칸(화면 단위의 step). 범위 값이면 가운데에서 시작해 한 값으로.
@@ -505,7 +508,8 @@ func step(key: String, d: int) -> void:
 		if rows.is_empty() and nxt.has("range"):          # 옛 형식(컴퓨터 기종: 이름 + 추론 시간 가정 범위)
 			var inf0 := _row_data("compute.inference")
 			if not inf0.is_empty():
-				rows = {"compute.inference": {"v": null, "range": nxt.range, "text": _fmt(inf0, nxt.range), "detail": [["출처", "가정"]]}}
+				rows = {"compute.inference": {"v": null, "range": nxt.range, "text": _fmt(inf0, nxt.range),
+					"detail": [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_ASSUMED]]}}
 		for dk in rows:
 			pending.erase(String(dk))
 			var rr := _row_data(String(dk))
@@ -600,7 +604,7 @@ func _start_naming(as_new: bool) -> void:
 	_naming_as_new = as_new
 	_title.visible = false
 	_name_edit.visible = true
-	var base := String(car.get("name", "차"))
+	var base := String(car.get("name", Copy.CAR))
 	var names: Array = cars.map(func(c): return String(c.name))
 	var n := 2
 	while names.has("%s %d" % [base, n]):
@@ -627,7 +631,7 @@ func _finish_naming(text: String) -> void:
 
 ## 자동 흐름·시험용: 이름을 바로 넣고 새 차로 저장
 func save_as(name: String) -> void:
-	var on: Button = _save_btn if _save_btn.visible else Kit.word_button(_branch_words, "다른 이름으로 저장")
+	var on: Button = _save_btn if _save_btn.visible else Kit.word_button(_branch_words, Copy.GARAGE_SAVE_AS)
 	_send_save({"id": current_id(), "name": name, "values": pending.duplicate(), "as_new": true}, on)
 	if is_inside_tree() and _save_btn.visible:
 		_save_btn.grab_focus()

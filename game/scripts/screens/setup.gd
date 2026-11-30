@@ -19,9 +19,9 @@ signal back_pressed
 signal pick_changed(pick: Dictionary)
 
 const ROW := preload("res://scenes/ui/value_row.tscn")
-const ROW_KEYS := [["course", "코스"], ["driver", "드라이버"], ["car", "차"], ["exec", "실행"], ["rules", "방식"],
-	["driver_b", "상대 드라이버"], ["car_b", "상대 차"], ["laps", "목표 바퀴"],
-	["duration", "시간"], ["layout", "상자"], ["remove", "상자 치움"]]
+const ROW_KEYS := [["course", Copy.COURSE], ["driver", Copy.DRIVER], ["car", Copy.CAR], ["exec", Copy.SETUP_EXEC], ["rules", Copy.SETUP_MODE],
+	["driver_b", Copy.SETUP_OPP_DRIVER], ["car_b", Copy.SETUP_OPP_CAR], ["laps", Copy.SETUP_LAPS],
+	["duration", Copy.SETUP_DURATION], ["layout", Copy.SETUP_LAYOUT], ["remove", Copy.SETUP_REMOVE]]
 const RACE_KEYS := ["driver_b", "car_b", "laps"]
 const LAPS_CHOICES := [3, 5, 10, 15, 20]
 const ROW_H := 84
@@ -55,6 +55,9 @@ var link_wait: WaitMark                  # 목록(catalog)을 기다림(제목 �
 
 
 func _ready() -> void:
+	$Title.text = Copy.SETUP_TITLE
+	%Go.text = Copy.SETUP_GO
+	%Back.text = Copy.BACK
 	%Go.pressed.connect(_on_go)
 	%Back.pressed.connect(func(): back_pressed.emit())
 	SimLink.data_received.connect(_on_data)
@@ -64,7 +67,7 @@ func _ready() -> void:
 	add_child(link_wait)
 	visibility_changed.connect(func():
 		if visible and catalog.is_empty() and not link_wait.is_waiting():
-			link_wait.begin("연결 중", [], -1.0, 20.0)
+			link_wait.begin(Copy.CONNECTING, [], -1.0, 20.0)
 		elif not visible:
 			link_wait.clear())
 
@@ -473,7 +476,7 @@ func _on_step(key: String, d: int) -> void:
 
 func _rule_name(r: Dictionary) -> String:
 	if String(r.get("format", "")) == "head_to_head":
-		return "본선"
+		return Copy.SETUP_H2H
 	var short := String(r.get("short", r.get("name", "—")))
 	var same := _rules_list().filter(func(x): return String(x.get("short", "")) == short).size()
 	return short if same <= 1 else String(r.get("name", short))
@@ -486,12 +489,12 @@ func _layout_text() -> String:
 			var lm: Dictionary = layouts.get(String(pick.course), {})
 			for it in lm.get("items", []):
 				if String(it.id) == String(b.get("id", "")):
-					return String(it.name) + (" · 막힘" if String(it.get("status", "ok")) == "blocked" else "")
+					return String(it.name) + (Copy.SETUP_BLOCKED if String(it.get("status", "ok")) == "blocked" else "")
 			return "—"
 		"random":
 			# (새 저장소) 저장된 배치 은행이 없는 PC: 같은 번호도 은행 배치가 아니라 무작위로 놓인다
-			return "무작위 #%d" % int(b.get("seed", 1)) + (" · 저장 배치 없음" if bool(_course().get("saved_missing", false)) else "")
-	return "없음"
+			return Copy.SETUP_RANDOM % int(b.get("seed", 1)) + (Copy.SETUP_NO_BANK if bool(_course().get("saved_missing", false)) else "")
+	return Copy.NONE
 
 
 func blocked() -> bool:
@@ -512,11 +515,11 @@ func _refresh() -> void:
 	rows.course.set_value(name_of.call(catalog.get("courses", []), pick.course))
 	var has_file := driver_has_file(String(pick.driver))
 	var car_ok := driver_runnable(String(pick.driver)) and has_file
-	var suffix := "" if driver_runnable(String(pick.driver)) else " · 센서 다름"
+	var suffix := "" if driver_runnable(String(pick.driver)) else Copy.SETUP_SENSOR_DIFF
 	if driver_level(String(pick.driver)) == "adapt":
-		suffix = " · 3D 단면"                 # (M6-S 3단계) 3D 차: 수평 단면을 2D 부채꼴로 읽어 달림
+		suffix = Copy.SETUP_3D                 # (M6-S 3단계) 3D 차: 수평 단면을 2D 부채꼴로 읽어 달림
 	if not has_file:
-		suffix = " · 체크포인트 없음"
+		suffix = Copy.SETUP_NO_CKPT
 	rows.driver.set_value(name_of.call(catalog.get("drivers", []), pick.driver) + suffix)
 	rows.driver.set_value_color(null if car_ok else Color(Look.WHITE, 0.3))
 	rows.car.set_value(name_of.call(catalog.get("cars", []), pick.car), catalog.get("cars", []).size() > 1)
@@ -538,13 +541,13 @@ func _refresh() -> void:
 		_request_race_check()
 		var b_file := driver_has_file(String(pick.driver_b))
 		opp_ok = String(pick.driver_b) != "" and opp_runnable(String(pick.driver_b)) and b_file
-		var pair_no := " · 함께 못 달림"
+		var pair_no := Copy.SETUP_PAIR_NO
 		rows.driver_b.set_value(name_of.call(catalog.get("drivers", []), pick.driver_b) + ("" if opp_ok else
-			(" · 체크포인트 없음" if not b_file else " · 센서 다름"))
+			(Copy.SETUP_NO_CKPT if not b_file else Copy.SETUP_SENSOR_DIFF))
 			+ (pair_no if opp_ok and _race_row_blocked("driver_b") else ""), _opp_drivers().size() > 1)
 		rows.car_b.set_value(name_of.call(catalog.get("cars", []), pick.car_b) + (pair_no if _race_row_blocked("car_b") else ""),
 			catalog.get("cars", []).size() > 1)
-		rows.laps.set_value("%d바퀴" % int(pick.laps))
+		rows.laps.set_value(Copy.SETUP_LAPS_N % int(pick.laps))
 	# (M7-X) 함께 못 달리는 이유: 알림 줄에(이 검사가 쓴 글만 지운다 -- 연결 끊김 같은 다른 알림은 그대로)
 	if race_blocked():
 		var texts: Array = []
@@ -555,7 +558,7 @@ func _refresh() -> void:
 	elif _race_msg:
 		set_message("")
 		_race_msg = false
-	rows.duration.set_value("%d초" % int(pick.duration_s))
+	rows.duration.set_value(Copy.SECONDS_N % int(pick.duration_s))
 	var list := _layout_choices()
 	if _choice_index(list) < 0:
 		pick.boxes = {"source": "none", "count": int(pick.boxes.get("count", 3))} if list.size() <= 1 else \
@@ -565,9 +568,9 @@ func _refresh() -> void:
 	var boxes_on := String(pick.boxes.get("source", "none")) != "none"
 	var rm = pick.remove_at_s
 	var rm_ok: bool = rm != null and float(rm) > 0.0 and float(rm) < float(pick.duration_s)
-	rows.remove.set_value(("%d초" % int(rm)) if rm_ok else "치우지 않음", boxes_on)
+	rows.remove.set_value((Copy.SECONDS_N % int(rm)) if rm_ok else Copy.SETUP_NO_REMOVE, boxes_on)
 	%Go.disabled = pick.course == "" or pick.driver == "" or not connected or not car_ok or not opp_ok or race_blocked()
-	%Go.text = "그래도 출발" if _confirm_blocked else "출발"
+	%Go.text = Copy.SETUP_GO_ANYWAY if _confirm_blocked else Copy.SETUP_GO
 	# 막힌 출발에 초점이 있으면 초점 띠(흰 채움)가 막힘 모양을 덮어 빈 흰 단추로 보였다 -> 막은 줄로 초점을 옮김
 	if %Go.disabled and %Go.has_focus():
 		_blocking_row().grab_focus()

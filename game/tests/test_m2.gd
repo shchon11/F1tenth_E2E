@@ -104,7 +104,7 @@ func test_setup_layout_choice_and_blocked_confirm() -> void:
 		"random": true, "random_n": 64})
 	s._on_step("layout", -1)
 	eq(String(s.pick.boxes.source), "layout", "무작위 #1에서 왼쪽 = 저장된 배치")
-	eq(String(s.rows.layout.value_text()), "시험 배치 · 막힘", "막힌 배치 표기")
+	eq(String(s.rows.layout.value_text()), "시험 배치" + Copy.SETUP_BLOCKED, "막힌 배치 표기")
 	var got := []
 	s.go_pressed.connect(func(sp): got.append(sp))
 	s._on_go()
@@ -133,7 +133,7 @@ func test_hud_layers_and_three_blocks() -> void:
 	eq(h._time.text, "0:34.000", "남은 시간(1/1000 s)")
 	eq(h._speed.text, "6.9", "속도")
 	h.on_event({"type": "boxes_removed"})
-	check(h._notice.visible and h._notice.text == "상자 치움", "상자 치움 알림")
+	check(h._notice.visible and h._notice.text == Copy.HUD_REMOVE, "장애물 제거 알림")
 	h.queue_free()
 
 
@@ -149,7 +149,7 @@ func test_result_laps_page() -> void:
 	eq(r._streak.text, "2", "무충돌 연속")
 	eq(r._best.text, "7.512", "최고 랩")
 	eq(r._course_l.course.text, "IFAC 2026", "오른쪽 위 코스")
-	eq(r._laps_vals.hard.text, "4바퀴", "세게 닿은 것만 셌을 때(한 단계 안쪽)")
+	eq(r._laps_vals.hard.text, Copy.RESULT_LAPS_N % 4, "세게 닿은 것만 셌을 때(한 단계 안쪽)")
 	eq(r._row_btns.size(), 3, "바퀴 줄")
 	eq(r._sel_lap, 3, "들어올 때 초점 = 최고 랩 줄")
 	r._focus_lap(2)

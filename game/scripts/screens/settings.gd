@@ -6,8 +6,9 @@ extends Control
 
 signal back_pressed
 
-const GENERAL := [["countdown", "출발 3·2·1"], ["auto_update", "자동 업데이트"], ["fps_cap", "프레임 상한"], ["vsync", "수직 동기"],
-	["window", "화면"]]
+const GENERAL := [["countdown", Copy.SET_COUNTDOWN], ["auto_update", Copy.SET_AUTO_UPDATE],
+	["fps_cap", Copy.SET_FPS_CAP], ["vsync", Copy.SET_VSYNC],
+	["window", Copy.SET_WINDOW]]
 
 var _rows := {}
 var _built := false
@@ -25,19 +26,19 @@ func _build() -> void:
 	_built = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Kit.veil(self, 0.62)
-	Kit.title(self, "설정")
+	Kit.title(self, Copy.SET_TITLE)
 	var left := Kit.column(self, Kit.CONTENT_Y - 40, 6)
-	left.add_child(Kit.label("그래픽", &"Label22"))
-	_add(left, "quality", "그래픽 품질")
+	left.add_child(Kit.label(Copy.SET_GFX, &"Label22"))
+	_add(left, "quality", Copy.SET_QUALITY)
 	for it in Gfx.ITEMS:
 		_add(left, String(it[0]), String(it[1]))
 	left.add_child(Kit.gap(40))
-	_words = Kit.words(["뒤로"])
+	_words = Kit.words([Copy.BACK])
 	left.add_child(_words)
-	Kit.word_button(_words, "뒤로").pressed.connect(func(): back_pressed.emit())
+	Kit.word_button(_words, Copy.BACK).pressed.connect(func(): back_pressed.emit())
 	var right := Kit.column(self, Kit.CONTENT_Y - 40, 6)
 	right.position.x = Kit.COL_X + Kit.COL_W + 84
-	right.add_child(Kit.label("일반", &"Label22"))
+	right.add_child(Kit.label(Copy.SET_GENERAL, &"Label22"))
 	for kv in GENERAL:
 		_add(right, String(kv[0]), String(kv[1]))
 	_auto_update_at_start = Gfx.auto_update_on()
@@ -67,13 +68,13 @@ func _refresh() -> void:
 	(_rows["quality"] as ValueRow).set_value(Gfx.quality_text())
 	for it in Gfx.ITEMS:
 		(_rows[it[0]] as ValueRow).set_value(Gfx.item_text(String(it[0])))
-	(_rows["countdown"] as ValueRow).set_value("켬" if bool(Gfx.get_value("countdown")) else "끔")
+	(_rows["countdown"] as ValueRow).set_value(Copy.ON if bool(Gfx.get_value("countdown")) else Copy.OFF)
 	var au := Gfx.auto_update_on()
-	(_rows["auto_update"] as ValueRow).set_value(("켬" if au else "끔") + ("" if au == _auto_update_at_start else " · 다음 실행부터"))
+	(_rows["auto_update"] as ValueRow).set_value((Copy.ON if au else Copy.OFF) + ("" if au == _auto_update_at_start else Copy.SET_NEXT_RUN))
 	var cap := int(Gfx.get_value("fps_cap"))
-	(_rows["fps_cap"] as ValueRow).set_value("없음" if cap <= 0 else "%d" % cap)
-	(_rows["vsync"] as ValueRow).set_value("켬" if bool(Gfx.get_value("vsync")) else "끔")
-	(_rows["window"] as ValueRow).set_value("전체 화면" if String(Gfx.get_value("window")) == "fullscreen" else "창")
+	(_rows["fps_cap"] as ValueRow).set_value(Copy.SET_NO_CAP if cap <= 0 else "%d" % cap)
+	(_rows["vsync"] as ValueRow).set_value(Copy.ON if bool(Gfx.get_value("vsync")) else Copy.OFF)
+	(_rows["window"] as ValueRow).set_value(Copy.SET_FULLSCREEN if String(Gfx.get_value("window")) == "fullscreen" else Copy.SET_WINDOWED)
 
 
 func _on_step(key: String, d: int) -> void:

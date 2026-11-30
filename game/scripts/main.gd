@@ -115,11 +115,11 @@ func _ready() -> void:
 	records.scene_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
 	records.open_result.connect(func(rid):
 		_record_open = rid
-		records.list_wait.begin("읽는 중", ["record_get"])
+		records.list_wait.begin(Copy.LOADING, ["record_get"])
 		SimLink.request("record_get", {"id": rid}))
 	records.replay.connect(func(rid):
 		_replay_from = "records"
-		records.replay_wait.begin("읽는 중", ["replay"])
+		records.replay_wait.begin(Copy.LOADING, ["replay"])
 		SimLink.request("replay", {"id": rid}))
 	menu.quit_pressed.connect(func(): App.finish())
 	setup.go_pressed.connect(go)
@@ -185,7 +185,7 @@ func _ready() -> void:
 	result_screen.laps_opened.connect(func(open): if screen == "result": world.set_camera("plan" if open else "result"))
 	result_screen.replay_pressed.connect(func():
 		_replay_from = "result"
-		result_screen.replay_wait.begin("읽는 중", ["replay"])
+		result_screen.replay_wait.begin(Copy.LOADING, ["replay"])
 		SimLink.request("replay", {"path": String((result_screen.result.get("files", {}) as Dictionary).get("replay", ""))}))
 	replay.back_pressed.connect(func():
 		if _replay_from == "records":
@@ -212,7 +212,7 @@ func _ready() -> void:
 			_steps = st
 	show_screen("main")
 	var ep := App.server_endpoint()
-	conn_wait.begin("연결 중", [], -1.0, 20.0)
+	conn_wait.begin(Copy.CONNECTING, [], -1.0, 20.0)
 	SimLink.open(String(App.arg("transport", "tcp")), ep[0], ep[1])
 
 
@@ -235,12 +235,12 @@ func _on_requested(op: String, fields: Dictionary) -> void:
 		_preview_out += 1
 		_last_preview = fields.duplicate()
 		if not scene_wait.is_waiting():
-			scene_wait.begin("읽는 중", ["preview", "record_get"])
+			scene_wait.begin(Copy.LOADING, ["preview", "record_get"])
 	elif op == "record_get" and screen == "records" and String(fields.get("id", "")) != _record_open:
 		var rid := String(fields.get("id", ""))       # 기록 화면: 고른 세션의 달린 선(장면 위)
 		_scene_recs[rid] = int(_scene_recs.get(rid, 0)) + 1
 		if not scene_wait.is_waiting():
-			scene_wait.begin("읽는 중", ["preview", "record_get"])
+			scene_wait.begin(Copy.LOADING, ["preview", "record_get"])
 
 
 func _scene_answered() -> void:
@@ -513,7 +513,7 @@ func _on_connected(_info: Dictionary) -> void:
 	menu.set_message("")
 	setup.set_connected(true)
 	if not conn_wait.is_waiting():
-		conn_wait.begin("연결 중", [], -1.0, 20.0)     # 다시 붙음: 목록(catalog)이 올 때까지
+		conn_wait.begin(Copy.CONNECTING, [], -1.0, 20.0)     # 다시 붙음: 목록(catalog)이 올 때까지
 
 
 func _on_disconnected(reason: String) -> void:

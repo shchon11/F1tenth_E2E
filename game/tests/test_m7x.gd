@@ -53,7 +53,7 @@ func test_setup_two_learned_drivers_and_race_check() -> void:
 	var why := "LiDAR 기종이 다릅니다(빔 1081 / 3200, 시야 270° / 360°): 한 시뮬에 LiDAR 한 종류"
 	s.set_race_check({"key": s._race_key, "ok": false, "reasons": [{"row": "car_b", "text": why}]})
 	check(s.race_blocked(), "못 달림 답")
-	eq(String(s.rows.car_b.value_text()), "S2 차 · 함께 못 달림", "상대 차 줄 값 뒤 표시")
+	eq(String(s.rows.car_b.value_text()), "S2 차" + Copy.SETUP_PAIR_NO, "상대 차 줄 값 뒤 표시")
 	eq(String(s.rows.driver_b.value_text()), "hs43b u900", "이유가 걸리지 않은 줄은 그대로")
 	eq(String((s.get_node("%Message") as Label).text), why, "알림 줄 = 이유 문장")
 	check((s.get_node("%Go") as Button).disabled, "출발 막힘")
@@ -61,7 +61,7 @@ func test_setup_two_learned_drivers_and_race_check() -> void:
 	s.apply_spec({"car_b": "traxxas-slash-4x4"})
 	s.set_race_check({"key": s._race_key, "ok": false,
 		"reasons": [{"row": "driver_b", "text": "hs43b u900와 scan31b u475의 계획 추종 설정이 다릅니다(decision_every)"}]})
-	eq(String(s.rows.driver_b.value_text()), "hs43b u900 · 함께 못 달림", "상대 드라이버 줄 값 뒤 표시")
+	eq(String(s.rows.driver_b.value_text()), "hs43b u900" + Copy.SETUP_PAIR_NO, "상대 드라이버 줄 값 뒤 표시")
 	eq(String(s.rows.car_b.value_text()), "Traxxas Slash 4x4", "상대 차 줄은 그대로")
 	# 됨 답이면 표시·알림을 지우고 출발
 	s.set_race_check({"key": s._race_key, "ok": true, "reasons": []})
@@ -168,7 +168,7 @@ func test_world_preview_shows_opponent_start() -> void:
 
 ## 새로 받은 저장소: 저장 파일이 없는 학습된 드라이버는 값 뒤 "체크포인트 없음"(흐림) + 출발 막힘. 긴 값은 글을 줄여 줄 안에
 ## 맞추고(줄이 넓어져 이름표가 밀리지 않게), 막힌 출발 대신 그 드라이버 줄에 초점(초점 띠가 막힌 단추를 빈 흰 단추로 덮었다).
-## 저장된 배치 은행이 없는 코스는 "무작위 #1 · 저장 배치 없음".
+## 저장된 배치 은행이 없는 코스는 (Copy.SETUP_RANDOM % 1) + Copy.SETUP_NO_BANK.
 func test_setup_fresh_clone_missing_files() -> void:
 	var cat := _catalog()
 	for d in cat.get("drivers", []):
@@ -188,7 +188,7 @@ func test_setup_fresh_clone_missing_files() -> void:
 	s.layouts["kr26-hall"] = {"course": "kr26-hall", "items": [], "random": true, "random_n": 999}
 	s.apply_spec({"rules": "kr-event-quali", "course": "kr26-hall", "driver": "scan31b-u475",
 		"boxes": {"source": "random", "seed": 1, "count": 3}})
-	eq(String(s.rows.driver.value_text()), "scan31b u475 · 체크포인트 없음", "학습된 드라이버: 체크포인트 없음")
+	eq(String(s.rows.driver.value_text()), "scan31b u475" + Copy.SETUP_NO_CKPT, "학습된 드라이버: 체크포인트 없음")
 	check((s.get_node("%Go") as Button).disabled, "출발 막힘")
 	var val := s.rows.driver.get_node("H/Value") as Label
 	var fs := val.get_theme_font_size("font_size")
@@ -201,7 +201,7 @@ func test_setup_fresh_clone_missing_files() -> void:
 	eq(s._blocking_row(), s.rows.driver, "막힌 출발 대신 초점을 둘 줄 = 드라이버 줄")
 	s.focus_default()
 	check(not (s.get_node("%Go") as Button).has_focus(), "막힌 출발에는 초점을 두지 않음")
-	eq(String(s.rows.layout.value_text()), "무작위 #1 · 저장 배치 없음", "은행 없는 코스: 무작위 + 알림")
+	eq(String(s.rows.layout.value_text()), (Copy.SETUP_RANDOM % 1) + Copy.SETUP_NO_BANK, "은행 없는 코스: 무작위 + 알림")
 	s.apply_spec({"driver": "ftg"})
 	check(not (s.get_node("%Go") as Button).disabled, "기준선은 출발 가능")
 	check(not val.has_theme_font_size_override("font_size"), "짧은 값은 원래 크기(맞춤 크기를 거둠)")

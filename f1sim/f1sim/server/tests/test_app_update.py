@@ -27,6 +27,9 @@ PKG = os.path.join(REPO, "packaging", "tenth")
 _spec = importlib.util.spec_from_file_location("tenth_publish", os.path.join(PKG, "publish.py"))
 PUB = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(PUB)
+_lspec = importlib.util.spec_from_file_location("tenth_launch_copy", os.path.join(PKG, "tenth_launch.py"))
+L = importlib.util.module_from_spec(_lspec)      # 화면 문구(NOTE_*)를 시험이 같은 값으로 읽게
+_lspec.loader.exec_module(L)
 
 STUB_BOOT = """import sys
 if sys.argv[1:2] == ["--check"]:
@@ -187,7 +190,7 @@ def test_new_version_installs_and_keeps_user_files(env):
     assert _ver(app) == "commit aaaa00000001"
     assert open(os.path.join(app, "data", "results", "r1.json")).read() == "{}"
     bad, _ = env["run"]("update")
-    assert bad["state"] == "bad" and bad["note"] == "새 판 실패"
+    assert bad["state"] == "bad" and bad["note"] == L.NOTE_BAD
 
 
 def test_no_hub_keeps_current(env):
@@ -197,7 +200,7 @@ def test_no_hub_keeps_current(env):
     s.close()                                                     # 아무도 듣지 않는 주소
     env["write_cfg"](hub_url=f"http://127.0.0.1:{port}")
     res, r = env["run"]("update")
-    assert res["state"] == "failed" and res["note"] == "새 판 확인 못 함", r.stderr
+    assert res["state"] == "failed" and res["note"] == L.NOTE_FAIL, r.stderr
     _unchanged(env)
 
 
@@ -244,7 +247,7 @@ def test_interrupted_download_resumes(env, monkeypatch):
     env["write_cfg"](hub_url=f"http://127.0.0.1:{half.server_address[1]}")
     res, r = env["run"]("update")
     half.shutdown()
-    assert res["state"] == "failed" and res["note"] == "새 판 확인 못 함", r.stderr
+    assert res["state"] == "failed" and res["note"] == L.NOTE_FAIL, r.stderr
     assert "끊김" in res["why"]
     _unchanged(env)
     part = os.path.join(env["apps"], ".TENTH-update", doc["sha256"][:16] + ".tar.gz.part")
@@ -286,7 +289,7 @@ def test_python_requirements_block(env):
     env["publish"](new)
     res, r = env["run"]("update")
     assert res["state"] == "blocked", r.stderr
-    assert res["note"].startswith("새 판에 필요: ") and "torch 99.0 이상 (지금" in res["note"]
+    assert res["note"].startswith(L.NOTE_NEEDS % "") and "torch 99.0 이상 (지금" in res["note"]
     assert "no-such-package-tenth (없음)" in res["note"]
     _unchanged(env)
     assert not os.path.isdir(os.path.join(env["apps"], ".TENTH-update")) or not os.listdir(
@@ -367,8 +370,8 @@ def test_note_reaches_app(tmp_path, monkeypatch):
     monkeypatch.setattr(L, "NO_DIALOG", True)
     cfg = dict(L.DEFAULTS, log_dir=str(tmp_path), port=47990, device="cpu")
     log = L.Log(str(tmp_path / "l.log"))
-    assert L.cmd_run(cfg, log, "새 판 확인 못 함") == 0
-    assert "--update-note=새 판 확인 못 함" in seen["app"]
+    assert L.cmd_run(cfg, log, L.NOTE_FAIL) == 0
+    assert "--update-note=" + L.NOTE_FAIL in seen["app"]
     L.cmd_run(cfg, log, "")
     assert not [a for a in seen["app"] if a.startswith("--update-note")]
 
@@ -397,4 +400,4 @@ def test_new_build_that_does_not_start_rolls_back(env):
     assert open(os.path.join(env["app"], "data", "results", "r1.json")).read() == "{}"
     assert open(os.path.join(env["app"], "library", "courses_user", "mine.course.yaml")).read() == "id: mine\n"
     again, _ = env["run"]("update")
-    assert again["state"] == "bad" and again["note"] == "새 판 실패"
+    assert again["state"] == "bad" and again["note"] == L.NOTE_BAD

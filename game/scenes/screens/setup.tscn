@@ -29,7 +29,7 @@ offset_top = 128.0
 offset_right = 696.0
 offset_bottom = 218.0
 theme_type_variation = &"Title"
-text = "달리기"
+text = "주행"
 
 [node name="Column" type="VBoxContainer" parent="."]
 layout_mode = 0

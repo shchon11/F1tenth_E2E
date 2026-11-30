@@ -581,7 +581,7 @@ def command(cfg: dict, spec: dict, lib) -> dict:
         body = json.dumps(wl["new"], ensure_ascii=False, indent=1)
         disp = disp.replace(body, "{... \"tracks\": \"" + wl["new"]["tracks"] + "\" ...}")
     return {"command": cmd, "display": disp, "world": wl["path"] or "새로 만듦", "world_new": wl["new"] is not None,
-            "mode": "특화" if len(courses) == 1 else "기반", "launchable": False, "problems": problems}
+            "mode": "특화" if len(courses) == 1 else "범용", "launchable": False, "problems": problems}
 
 
 # ------------------------------------------------------------------ 학습 차 전부 보기(M5-D)

@@ -23,7 +23,8 @@ signal layer_toggled(name: String, on: bool)
 signal exit_pressed
 signal bev_heading_changed(heading: String)
 
-const LAYERS := [["minimap", "미니맵"], ["lidar", "LiDAR"], ["plan", "드라이버 궤적"], ["gauge", "조향·가감속"], ["laps", "바퀴 기록"]]
+const LAYERS := [["minimap", Copy.LAYER_MINIMAP], ["lidar", Copy.LAYER_LIDAR], ["plan", Copy.LAYER_PLAN],
+	["gauge", Copy.LAYER_GAUGE], ["laps", Copy.LAYER_LAPS]]
 const SPEEDS := [0.5, 1.0, 2.0, 4.0, 0.0]
 const STEER_LEFT := 0.412        # 서보 창(실차 실측): 왼쪽 +0.412, 오른쪽 −0.254 rad
 const STEER_RIGHT := -0.254
@@ -82,7 +83,7 @@ var _race_lap_rows: GridContainer
 var race := false                     # 이 세션이 본선인가
 var end_wait: WaitMark                # 결과를 기다림('저장 중', 알림 자리 아래)
 var focus := 0                        # 속도·게이지가 읽는 차(카메라가 따라가는 차)
-const RACE_NAMES := ["내 차", "상대"]
+const RACE_NAMES := [Copy.HUD_ME, Copy.HUD_OPP]
 var minimap: Minimap:
 	get:
 		return _minimap
@@ -126,9 +127,9 @@ func _build() -> void:
 	h.add_theme_constant_override("separation", 0)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_left.add_child(h)
-	var a := Kit.stat("무충돌 연속", &"Hud")
-	var b := Kit.stat("최고 랩", &"Hud")
-	var c := Kit.stat("이번 랩", &"Hud")
+	var a := Kit.stat(Copy.HUD_STREAK, &"Hud")
+	var b := Kit.stat(Copy.HUD_BEST, &"Hud")
+	var c := Kit.stat(Copy.HUD_CUR, &"Hud")
 	(a[0] as Control).custom_minimum_size.x = 160
 	(b[0] as Control).custom_minimum_size.x = 234
 	for x in [a, b, c]:
@@ -144,7 +145,7 @@ func _build() -> void:
 	_top_left.add_child(_laps_box)
 	var nh := HBoxContainer.new()
 	nh.add_theme_constant_override("separation", 16)
-	nh.add_child(Kit.label("지금 연속", &"HudName"))
+	nh.add_child(Kit.label(Copy.HUD_NOW_STREAK, &"HudName"))
 	_now_streak = Kit.label("0", &"HudSmall")
 	nh.add_child(_now_streak)
 	_laps_box.add_child(nh)
@@ -165,7 +166,7 @@ func _build() -> void:
 	top.add_theme_constant_override("separation", -6)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.add_child(top)
-	var tl := Kit.label("남은 시간", &"HudName")
+	var tl := Kit.label(Copy.HUD_TIME_LEFT, &"HudName")
 	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(tl)
 	_time = Kit.label("—", &"HudTime")
@@ -176,7 +177,7 @@ func _build() -> void:
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar.draw.connect(_draw_bar)
 	top.add_child(_bar)
-	_tick_label = Kit.label("상자 치움", &"HudName")
+	_tick_label = Kit.label(Copy.HUD_REMOVE, &"HudName")
 	_tick_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tick_label.custom_minimum_size = Vector2(160, 0)
 	_tick_label.position = Vector2(0, 0)
@@ -200,8 +201,8 @@ func _build() -> void:
 	_unit.size_flags_vertical = Control.SIZE_SHRINK_END
 	sp.add_child(_unit)
 	# 조향·가감속 층: 속도 양옆
-	_gauge_l = _gauge("조향", -1)
-	_gauge_r = _gauge("가감속", 1)
+	_gauge_l = _gauge(Copy.HUD_STEER, -1)
+	_gauge_r = _gauge(Copy.HUD_ACCEL, 1)
 	# 미니맵 층: 오른쪽 위
 	_minimap = Minimap.new()
 	_minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -254,7 +255,8 @@ func _build() -> void:
 	_menu.visible = false
 	add_child(_menu)
 	var mc := Kit.column(_menu, 286, 0)
-	for it in [["resume", "계속"], ["restart", "다시 달리기"], ["layers", "표시"], ["settings", "설정"], ["exit", "나가기"]]:
+	for it in [["resume", Copy.PAUSE_RESUME], ["restart", Copy.PAUSE_RETRY], ["layers", Copy.PAUSE_LAYERS],
+		["settings", Copy.PAUSE_SETTINGS], ["exit", Copy.PAUSE_EXIT]]:
 		var wb := Kit.word(it[1])
 		wb.set_meta("id", it[0])
 		wb.pressed.connect(func(): _menu_pick(String(it[0])))
@@ -270,7 +272,7 @@ func _build() -> void:
 	rm.add_theme_constant_override("margin_left", int(Kit.TEXT_X - Kit.COL_X))
 	rm.add_child(rh)
 	mc.add_child(rm)
-	rh.add_child(Kit.label("배속", &"Label22"))
+	rh.add_child(Kit.label(Copy.HUD_SPEED_X, &"Label22"))
 	_rate = Kit.label("—", &"Value28")
 	rh.add_child(_rate)
 	_layers_screen = Control.new()
@@ -279,7 +281,7 @@ func _build() -> void:
 	_layers_screen.visible = false
 	add_child(_layers_screen)
 	Kit.veil(_layers_screen, 0.50)
-	Kit.title(_layers_screen, "표시")
+	Kit.title(_layers_screen, Copy.PAUSE_LAYERS)
 	var lc := Kit.column(_layers_screen, Kit.CONTENT_Y, 6)
 	for kv in LAYERS:
 		var r := Kit.value_row(kv[0], kv[1])
@@ -289,16 +291,16 @@ func _build() -> void:
 		lc.add_child(r)
 		_layer_rows[kv[0]] = r
 	# BEV 방위(11-29): 지도 고정(기본) / 차 기준(차가 늘 위를 보고 세상이 돎). 값은 Prefs에 남는다
-	var br := Kit.value_row("bev_heading", "BEV 방위")
+	var br := Kit.value_row("bev_heading", Copy.LAYER_BEV)
 	br.click_acts = true
 	br.stepped.connect(func(_k, _d): set_bev_heading("car" if bev_heading == "map" else "map"))
 	br.pressed.connect(func(): set_bev_heading("car" if bev_heading == "map" else "map"))
 	lc.add_child(br)
 	_layer_rows["bev_heading"] = br
 	lc.add_child(Kit.gap(30))
-	var lw := Kit.words(["뒤로"])
+	var lw := Kit.words([Copy.BACK])
 	lc.add_child(lw)
-	Kit.word_button(lw, "뒤로").pressed.connect(func(): _show_pause("menu"))
+	Kit.word_button(lw, Copy.BACK).pressed.connect(func(): _show_pause("menu"))
 	# 설정(4차 SPEC §1.3): 출발 숫자 켬 / 끔(Prefs countdown, 기본 켬)
 	_settings_screen = Control.new()
 	_settings_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -306,18 +308,18 @@ func _build() -> void:
 	_settings_screen.visible = false
 	add_child(_settings_screen)
 	Kit.veil(_settings_screen, 0.50)
-	Kit.title(_settings_screen, "설정")
+	Kit.title(_settings_screen, Copy.PAUSE_SETTINGS)
 	var sc := Kit.column(_settings_screen, Kit.CONTENT_Y, 6)
-	var cr := Kit.value_row("countdown", "출발 숫자")
+	var cr := Kit.value_row("countdown", Copy.HUD_COUNTDOWN)
 	cr.click_acts = true
 	cr.stepped.connect(func(_k, _d): set_countdown_enabled(not countdown_enabled()))
 	cr.pressed.connect(func(): set_countdown_enabled(not countdown_enabled()))
 	sc.add_child(cr)
 	_settings_rows["countdown"] = cr
 	sc.add_child(Kit.gap(30))
-	var sw := Kit.words(["뒤로"])
+	var sw := Kit.words([Copy.BACK])
 	sc.add_child(sw)
-	Kit.word_button(sw, "뒤로").pressed.connect(func(): _show_pause("menu"))
+	Kit.word_button(sw, Copy.BACK).pressed.connect(func(): _show_pause("menu"))
 	_apply_layers()
 
 
@@ -329,7 +331,7 @@ func _build_race() -> void:
 	_race_box.add_theme_constant_override("separation", 0)
 	_race_box.visible = false
 	_hud.add_child(_race_box)
-	var g := Kit.stat("간격", &"Hud")
+	var g := Kit.stat(Copy.HUD_GAP, &"Hud")
 	_race_box.add_child(g[0])
 	_race_gap = g[1]
 	_race_box.add_child(Kit.gap(14))
@@ -339,7 +341,7 @@ func _build_race() -> void:
 	grid.add_theme_constant_override("v_separation", 0)
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_race_box.add_child(grid)
-	for h in ["", "바퀴", "이번 랩", "직전", "최고"]:
+	for h in ["", Copy.HUD_H2H_LAPS, Copy.HUD_H2H_CUR, Copy.HUD_H2H_LAST, Copy.HUD_H2H_BEST]:
 		grid.add_child(Kit.label(h, &"HudName"))
 	_race_cells = []
 	_race_names = []
@@ -407,7 +409,7 @@ func bind_session(s: Dictionary) -> void:
 func begin_end_wait() -> void:
 	_build()
 	if input_enabled and not end_wait.is_waiting():
-		end_wait.begin("저장 중")
+		end_wait.begin(Copy.SAVING)
 
 
 func bind_track(t: Dictionary) -> void:
@@ -467,13 +469,13 @@ func on_event(ev: Dictionary) -> void:
 				_minimap.contacts.append({"x": ev.get("x", 0.0), "y": ev.get("y", 0.0), "hard": ev.get("hard", false)})
 				_minimap.queue_redraw()
 		"boxes_removed":
-			_notice.text = "상자 치움"
+			_notice.text = Copy.HUD_REMOVE
 			_notice.visible = true
 			_notice_until = App.elapsed_s() + 2.0
 		"race_end":
 			begin_end_wait()
 			var w = ev.get("winner")
-			_notice.text = "무승부" if w == null else "승자  " + RACE_NAMES[int(w)]
+			_notice.text = Copy.HUD_DRAW if w == null else Copy.HUD_WINNER % RACE_NAMES[int(w)]
 			_notice.visible = true
 			_notice_until = App.elapsed_s() + 3.0
 
@@ -492,7 +494,7 @@ func _rebuild_laps() -> void:
 		var col := Look.WHITE if bestrow else Look.DIM
 		_lap_rows.add_child(Kit.label(str(int(e.lap)), &"HudSmall", Look.DIM))
 		_lap_rows.add_child(Kit.label(Fmt.lap(e.time), &"HudSmall", col))
-		_lap_rows.add_child(Kit.label("" if bool(e.clean) else "접촉 %d" % int(e.contacts), &"HudName"))
+		_lap_rows.add_child(Kit.label("" if bool(e.clean) else Copy.HUD_CONTACTS_N % int(e.contacts), &"HudName"))
 
 
 ## 본선 바퀴 기록 층: 차 · 바퀴 · 시간 · 접촉(최근 8개, 그 차의 최고만 흰색)
@@ -509,7 +511,7 @@ func _rebuild_race_laps() -> void:
 		_race_lap_rows.add_child(Kit.label(RACE_NAMES[i], &"HudName"))
 		_race_lap_rows.add_child(Kit.label(str(int(e.lap)), &"HudSmall", Look.DIM))
 		_race_lap_rows.add_child(Kit.label(Fmt.lap(e.time), &"HudSmall", Look.WHITE if bestrow else Look.DIM))
-		_race_lap_rows.add_child(Kit.label("" if bool(e.clean) else "접촉 %d" % int(e.contacts), &"HudName"))
+		_race_lap_rows.add_child(Kit.label("" if bool(e.clean) else Copy.HUD_CONTACTS_N % int(e.contacts), &"HudName"))
 
 
 # ------------------------------------------------------------------ 출발 숫자(4차 SPEC §1.3)
@@ -549,7 +551,7 @@ func _go_now() -> void:
 func show_end(seconds: float = 1.0) -> void:
 	_count_left = -1.0
 	_count.visible = false
-	_notice.text = "끝"
+	_notice.text = Copy.HUD_END
 	_notice.visible = true
 	_notice_until = App.elapsed_s() + seconds
 
@@ -709,12 +711,12 @@ func _apply_layers() -> void:
 	_gauge_l.visible = bool(layers.gauge)
 	_gauge_r.visible = bool(layers.gauge)
 	if _settings_rows.has("countdown"):
-		(_settings_rows["countdown"] as ValueRow).set_value("켬" if countdown_enabled() else "끔")
+		(_settings_rows["countdown"] as ValueRow).set_value(Copy.ON if countdown_enabled() else Copy.OFF)
 	for k in _layer_rows:
 		if k == "bev_heading":
-			(_layer_rows[k] as ValueRow).set_value("지도" if bev_heading == "map" else "차")
+			(_layer_rows[k] as ValueRow).set_value(Copy.BEV_MAP if bev_heading == "map" else Copy.BEV_CAR)
 			continue
-		(_layer_rows[k] as ValueRow).set_value("켬" if bool(layers[k]) else "끔")
+		(_layer_rows[k] as ValueRow).set_value(Copy.ON if bool(layers[k]) else Copy.OFF)
 
 
 func emit_scene_layers() -> void:

@@ -34,7 +34,7 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 
 from . import race_rules as RR
-from .library import Library, LibraryError
+from .library import EXEC_NAMES, Library, LibraryError
 from .quali import (Gate, Progress, QualiSession, RESULTS, SpecError, _baseline_settings_path, _json_default, gate_ok,
                     lane_half_widths, resolve_boxes, resolve_spec, session_seed)
 from .rules import QualiScorer, describe_rules
@@ -139,7 +139,7 @@ def race_problems(r: dict, exec_mode: Optional[str] = None) -> List[dict]:
         # (M7-C) 차의 응답 방식(학습된 드라이버만): 속도 응답 설정은 시뮬 한 벌에 하나(`car_runtime.response_patch`)
         if (exec_mode or r.get("exec", "real")) == "response" and learned and \
                 (rt_a or {}).get("response_speed") != (rt_b or {}).get("response_speed"):
-            out.append({"row": "car_b", "text": "'차의 응답'에서 두 차의 속도 응답이 다릅니다: 한 시뮬에 하나"})
+            out.append({"row": "car_b", "text": "'차 반응 포함'은 두 차의 속도 반응이 같아야 함"})
     if len(learned) == 2:
         out += [{"row": "driver_b", "text": t}
                 for t in RD.pair_problems(learned[0], learned[1], exec_mode or r.get("exec", "real"))]
@@ -855,8 +855,7 @@ class RaceSession(QualiSession):
 
     def labels(self) -> dict:
         r = self.r
-        execs = {"real": "실차 방식", "ideal": "이상 실행", "response": "차의 응답"}
-        exec_label = execs[r["exec"]] if self.policy_rows else "직접 명령"
+        exec_label = EXEC_NAMES[r["exec"]] if self.policy_rows else "직접 명령"
         return {"course": r["course"]["name"], "driver": self.drivers[0]["name"], "driver_kind": self.drivers[0]["kind"],
                 "driver_b": self.drivers[1]["name"], "driver_b_kind": self.drivers[1]["kind"],
                 "driver_summary": self.drivers[0].get("summary", ""), "exec": r["exec"], "exec_label": exec_label,

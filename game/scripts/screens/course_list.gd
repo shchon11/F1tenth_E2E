@@ -40,7 +40,7 @@ func _build() -> void:
 	_built = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Kit.veil(self, 0.52)
-	Kit.title(self, "코스")
+	Kit.title(self, Copy.COURSE)
 	_scroll = Kit.list_scroll(self, Vector2(Kit.COL_X, 286), Vector2(Kit.COL_W, 540))
 	_list = VBoxContainer.new()
 	_list.add_theme_constant_override("separation", 0)
@@ -48,17 +48,17 @@ func _build() -> void:
 	_scroll.add_child(_list)
 	var col := Kit.column(self, 860, 0)
 	col.name = "BCol"
-	_go = Kit.primary("달리기")
+	_go = Kit.primary(Copy.COURSES_DRIVE)
 	_go.pressed.connect(func(): if _focused != "": picked.emit(_focused))
 	col.add_child(_go)
 	col.add_child(Kit.gap(36))
-	_words = Kit.words(["편집", "새로 만들기", "bag에서 가져오기", "뒤로"])
+	_words = Kit.words([Copy.COURSES_EDIT, Copy.COURSES_NEW, Copy.COURSES_BAG, Copy.BACK])
 	col.add_child(_words)
-	Kit.word_button(_words, "새로 만들기").pressed.connect(func(): new_pressed.emit())
-	Kit.word_button(_words, "bag에서 가져오기").pressed.connect(func(): bag_pressed.emit())
-	Kit.word_button(_words, "편집").pressed.connect(func(): edit_pressed.emit(_focused))
-	Kit.word_button(_words, "뒤로").pressed.connect(func(): back_pressed.emit())
-	_vals = Kit.top_right(self, [["길이", "length"], ["최소 폭", "width"], ["크기", "size"]])
+	Kit.word_button(_words, Copy.COURSES_NEW).pressed.connect(func(): new_pressed.emit())
+	Kit.word_button(_words, Copy.COURSES_BAG).pressed.connect(func(): bag_pressed.emit())
+	Kit.word_button(_words, Copy.COURSES_EDIT).pressed.connect(func(): edit_pressed.emit(_focused))
+	Kit.word_button(_words, Copy.BACK).pressed.connect(func(): back_pressed.emit())
+	_vals = Kit.top_right(self, [[Copy.COURSE_LENGTH, "length"], [Copy.COURSE_MIN_WIDTH, "width"], [Copy.COURSE_SIZE, "size"]])
 
 
 static func year_of(name: String) -> int:
@@ -94,7 +94,7 @@ func bind(p_courses: Array, p_current: String) -> void:
 			m.add_theme_constant_override("margin_left", int(Kit.TEXT_X - Kit.COL_X))
 			m.add_theme_constant_override("margin_top", 26)
 			m.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			m.add_child(Kit.label("만든 코스", &"Label22"))
+			m.add_child(Kit.label(Copy.COURSES_MINE, &"Label22"))
 			_list.add_child(m)
 		var b := Kit.word(String(c.name), row_h)
 		if many:

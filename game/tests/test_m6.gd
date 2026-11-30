@@ -25,17 +25,17 @@ func _car_msg(model: String) -> Dictionary:
 				r.readonly = false
 				r.v = model
 				r.text = model
-				r.detail = [["출처", "규격"]]
-		(b.rows as Array).append({"key": "lidar.occlusion", "label": "차체 가림", "text": "없음", "detail": [["출처", "규격"], ["시뮬", "읽기 전용"]],
+				r.detail = [["출처", "제원"]]
+		(b.rows as Array).append({"key": "lidar.occlusion", "label": "차체 가림", "text": "없음", "detail": [["출처", "제원"], ["시뮬", "읽기 전용"]],
 			"readonly": true, "kind": "text", "unit": "", "scale": 1.0, "dec": 3, "step": null, "lo": null, "hi": null, "v": [],
 			"range": null, "src": "spec", "edited": false})
 	var lid := [
 		{"name": "Hokuyo UST-10LX", "pdf": "UST-10LX_mirror-bremen.pdf", "verdict": "partial", "rows": {
-			"lidar.fov": {"v": 4.71238898, "range": null, "text": "270°", "detail": [["출처", "규격"]]},
-			"lidar.occlusion": {"v": [], "range": null, "text": "없음", "detail": [["출처", "규격"], ["시뮬", "읽기 전용"]]}}},
+			"lidar.fov": {"v": 4.71238898, "range": null, "text": "270°", "detail": [["출처", "제원"]]},
+			"lidar.occlusion": {"v": [], "range": null, "text": "없음", "detail": [["출처", "제원"], ["시뮬", "읽기 전용"]]}}},
 		{"name": S2, "pdf": S2_PDF, "verdict": "verified", "rows": {
-			"lidar.fov": {"v": TAU, "range": null, "text": "360°", "detail": [["출처", "규격"]]},
-			"lidar.beams": {"v": 3200.0, "range": null, "text": "3200", "detail": [["출처", "규격"], ["시뮬", "읽기 전용"]]},
+			"lidar.fov": {"v": TAU, "range": null, "text": "360°", "detail": [["출처", "제원"]]},
+			"lidar.beams": {"v": 3200.0, "range": null, "text": "3200", "detail": [["출처", "제원"], ["시뮬", "읽기 전용"]]},
 			"lidar.occlusion": {"v": OCC, "range": null, "text": "뒤 90°", "detail": [["출처", "가정"], ["시뮬", "읽기 전용"]]}}},
 		{"name": "Hokuyo UST-20LX", "pdf": "", "verdict": "no_pdf", "rows": {}}]
 	c.presets = {"compute.model": [{"name": "Jetson AGX Orin", "range": [0.003, 0.017], "rows": {}}], "lidar.model": lid}
@@ -56,27 +56,27 @@ func _garage(model: String) -> Control:
 func test_garage_model_source_follows_datasheet() -> void:
 	var g := _garage("Hokuyo UST-10LX")
 	g.open_branch("sensors")
-	eq(g._detail_of(g._row_data("lidar.model")), [["출처", "규격"], ["규격서", "UST-10LX"]], "저장된 기종: 규격 + 규격서")
+	eq(g._detail_of(g._row_data("lidar.model")), [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_SPEC], [Copy.GARAGE_SRC_SPEC_DOC, "UST-10LX"]], "저장된 기종: 규격 + 규격서")
 	g.step("lidar.model", 1)
 	eq(String(g.pending["lidar.model"]), S2, "다음 기종 = S2")
 	var det: Array = g._detail_of(g._row_data("lidar.model"))
-	eq(det, [["출처", "규격"], ["규격서", "RPLIDAR-S2M1_v2.3_en"]], "고른 기종(저장 전): 규격 + 문서 이름(.pdf·내려받은 곳 뺌)")
-	check(not det.any(func(p): return String(p[1]) == "가정"), "기종 줄에 '가정' 없음")
-	eq(g._detail_of(g._row_data("lidar.fov")), [["출처", "규격"]], "딸린 시야 = 그 기종의 규격")
+	eq(det, [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_SPEC], [Copy.GARAGE_SRC_SPEC_DOC, "RPLIDAR-S2M1_v2.3_en"]], "고른 기종(저장 전): 규격 + 문서 이름(.pdf·내려받은 곳 뺌)")
+	check(not det.any(func(p): return String(p[1]) == Copy.GARAGE_SRC_ASSUMED), "기종 줄에 '추정' 없음")
+	eq(g._detail_of(g._row_data("lidar.fov")), [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_SPEC]], "딸린 시야 = 그 기종의 규격")
 	var occ: Array = g._detail_of(g._row_data("lidar.occlusion"))
-	check(occ.any(func(p): return p[0] == "출처" and p[1] == "가정"), "차체 가림(정말 가정인 값)만 '가정'")
+	check(occ.any(func(p): return p[0] == Copy.GARAGE_SRC and p[1] == Copy.GARAGE_SRC_ASSUMED), "차체 가림(정말 가정인 값)만 '가정'")
 	var row: ValueRow = g._rows["lidar.model"]
 	check(row._detail == det, "화면 줄의 펼친 값도 같음")
 	g.step("lidar.model", 1)
-	eq(g._detail_of(g._row_data("lidar.model")), [["출처", "규격"], ["상태", "미확인"]], "규격서와 대조 못 한 기종 = 규격 + 미확인")
+	eq(g._detail_of(g._row_data("lidar.model")), [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_SPEC], [Copy.GARAGE_SRC_STATE, Copy.GARAGE_SRC_UNCONFIRMED]], "규격서와 대조 못 한 기종 = 규격 + 미확인")
 	g.typed("lidar.range_max", "12")
-	eq(g._detail_of(g._row_data("lidar.range_max")), [["출처", "가정"]], "손으로 바꾼 값은 여전히 가정")
+	eq(g._detail_of(g._row_data("lidar.range_max")), [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_ASSUMED]], "손으로 바꾼 값은 여전히 가정")
 	# 저장 뒤: 서버가 보낸 차(lidar.model = S2, saved)도 같은 출처 줄
 	var m := _car_msg(S2)
 	m["saved"] = true
 	g._on_data("car", m)
 	check(g.pending.is_empty(), "저장되면 바꾼 값 없음")
-	eq(g._detail_of(g._row_data("lidar.model")), [["출처", "규격"], ["규격서", "RPLIDAR-S2M1_v2.3_en"]], "저장된 S2: 규격 + 규격서")
+	eq(g._detail_of(g._row_data("lidar.model")), [[Copy.GARAGE_SRC, Copy.GARAGE_SRC_SPEC], [Copy.GARAGE_SRC_SPEC_DOC, "RPLIDAR-S2M1_v2.3_en"]], "저장된 S2: 규격 + 규격서")
 	g.queue_free()
 
 

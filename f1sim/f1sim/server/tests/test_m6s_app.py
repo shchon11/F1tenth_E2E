@@ -46,7 +46,7 @@ def test_car_view_carries_datasheet_per_part(lib):
     assert "pdf" not in v["presets"]["compute.model"][0]           # 컴퓨터 기종은 부품 목록이 아님
     # 고른 기종의 딸린 줄 출처는 서버 그대로: 가림만 가정
     rows = lid["Test 360"]["rows"]
-    assert ["출처", "가정"] in rows["lidar.occlusion"]["detail"] and ["출처", "규격"] in rows["lidar.fov"]["detail"]
+    assert ["출처", "가정"] in rows["lidar.occlusion"]["detail"] and ["출처", "제원"] in rows["lidar.fov"]["detail"]
 
 
 def _clocked_sim():

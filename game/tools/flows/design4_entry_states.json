@@ -77,7 +77,7 @@
   "shot": "e06_result"
  },
  {
-  "press": "다시 달리기",
+  "press": "재시도",
   "then": 0.05
  },
  {
@@ -153,7 +153,7 @@
   "shot": "e10_cancel_before"
  },
  {
-  "press": "그만",
+  "press": "취소",
   "then": 0.7
  },
  {

@@ -141,7 +141,7 @@ class RaceServer:
             if rules.get("format") == "head_to_head":
                 out["상대"] = self.lib.get("driver", spec.get("driver_b") or d["id"])["name"]
             if (dict(spec.get("boxes") or {}).get("source")) == "none":
-                out["상자"] = "없음"
+                out[ST.ROWS["boxes"]] = "없음"
             from . import cars as CARS
             out["차"] = (CARS.get(str(spec["car"])) if spec.get("car") else CARS.default())["name"]
         except Exception:
@@ -276,7 +276,7 @@ class RaceServer:
     @staticmethod
     def _car_view(doc: dict) -> dict:
         """차고에 보낼 차 view + (M6-S) 기종 고르기(LiDAR·IMU)의 고를 것마다 규격서 이름(pdf)과 대조 결과(verdict).
-        앱은 기종 줄의 출처를 이것으로 쓴다: 규격서가 있으면 "규격" + 그 문서, 없으면(no_pdf) "규격" + "미확인"."""
+        앱은 기종 줄의 출처를 이것으로 쓴다: 규격서가 있으면 "제원" + 그 문서, 없으면(no_pdf) "제원" + "미확인"."""
         from . import cars as CARS
         v = CARS.view(doc)
         for key in getattr(CARS, "PART_FILES", {}):

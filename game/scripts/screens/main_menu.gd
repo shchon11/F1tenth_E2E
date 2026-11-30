@@ -11,6 +11,7 @@ signal settings_pressed
 
 
 func _ready() -> void:
+	_texts()
 	%Run.pressed.connect(func(): run_pressed.emit())
 	$Menu/Courses.pressed.connect(func(): courses_pressed.emit())    # M2: 코스 화면이 생겨 켬
 	$Menu/Garage.pressed.connect(func(): garage_pressed.emit())      # M3: 차고
@@ -18,8 +19,22 @@ func _ready() -> void:
 	$Menu/Training.pressed.connect(func(): training_pressed.emit())  # M5: 훈련
 	%Quit.pressed.connect(func(): quit_pressed.emit())
 	%Settings.pressed.connect(func(): settings_pressed.emit())   # (12-01) 설정: 그래픽 품질·앱 설정
-	# 실행기(tenth-launch)의 자동 갱신 결과 한 줄(--update-note): "새 판 확인 못 함", "새 판에 필요: torch 2.10 이상 ..."
+	# 실행기(tenth-launch)의 자동 갱신 결과 한 줄(--update-note): "업데이트 확인 실패", "업데이트에 필요: torch 2.10 이상 ..."
 	set_note(String(App.arg("update-note", "")))
+
+
+## 글자는 문구 한 곳(Copy)에서. 장면 파일의 글자는 편집기에서 보이는 같은 값
+func _texts() -> void:
+	%Run.text = Copy.MAIN_DRIVE
+	$Menu/Garage.text = Copy.MAIN_GARAGE
+	$Menu/Courses.text = Copy.MAIN_COURSES
+	$Menu/Training.text = Copy.MAIN_TRAINING
+	$Menu/Records.text = Copy.MAIN_RECORDS
+	%Settings.text = Copy.MAIN_SETTINGS
+	%Quit.text = Copy.MAIN_QUIT
+	($Now/Car/N as Label).text = Copy.CAR
+	($Now/Course/N as Label).text = Copy.COURSE
+	($Now/Driver/N as Label).text = Copy.DRIVER
 
 
 ## 오른쪽 아래 구석 한 줄(값만). 빈 문자열이면 숨김

@@ -23,8 +23,8 @@ const TIMEOUT_S := 30.0
 const LINE_W := 96.0
 const SEG := 0.32                   # 움직이는 토막: 선 폭 대비
 const SWEEP_S := 1.1                # 토막이 한 번 지나가는 시간
-const NOREPLY := "서버 응답 없음"
-const LATE := "응답 없음"
+const NOREPLY := Copy.SERVER_NO_REPLY
+const LATE := Copy.NO_REPLY
 
 var key := ""                       # 로그 이름(TENTH_WAIT)
 var word := ""
@@ -112,7 +112,7 @@ func _build() -> void:
 	_fail.add_child(_why)
 	_again = Button.new()
 	_again.name = "Again"
-	_again.text = "다시"
+	_again.text = Copy.RETRY
 	_again.theme_type_variation = &"Word"
 	_again.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_again.pressed.connect(retry)
@@ -285,7 +285,7 @@ func retry() -> void:
 			SimLink.reopen()
 		phase = "wait"
 		reason = ""
-		word = word if word != "" else "연결 중"
+		word = word if word != "" else Copy.CONNECTING
 		t0 = now
 		timeout_s = maxf(timeout_s, 10.0)
 		_sync(now)
@@ -313,7 +313,7 @@ func failed() -> bool:
 func shown_word() -> String:
 	if phase == "fail":
 		return reason
-	return "연결 중" if SimLink.status == "connecting" else word
+	return Copy.CONNECTING if SimLink.status == "connecting" else word
 
 
 func values_text() -> String:
