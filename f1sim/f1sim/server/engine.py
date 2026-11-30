@@ -149,6 +149,43 @@ def _trained_limits(orig_fn):
     return from_trained
 
 
+def resolve_bank(path: str) -> str:
+    """(12-01) 상자 배치 은행 경로를 이 설치에 맞게: 그 경로에 은행이 있으면 그대로, 없으면 서버 HOME(설치본의 서버 자료 폴더,
+    설정 server_home)의 f1sim_runs/<같은 이름>, 그것도 없으면 "" = 은행 없이 무작위 배치(학습 생성기의 uniform).
+    런의 args.json·옛 실행기 기본값에는 학습 PC의 절대 경로(/home/<사용자>/f1sim_runs/prop_banks_box2)가 박혀 있어, 서버 자료
+    폴더가 다른 설치에서는 그 경로가 없어 예선이 시작되지 않았다(셋째 PC, 11-30)."""
+    import glob
+
+    def has(p: str) -> bool:
+        return bool(p) and (os.path.isfile(p) or bool(glob.glob(os.path.join(p, "*.pt"))))
+    p = os.path.expanduser(str(path or "").strip())
+    if not p:
+        return ""
+    if has(p):
+        return p
+    alt = os.path.join(os.path.expanduser("~"), "f1sim_runs", os.path.basename(p.rstrip("/")))
+    return alt if has(alt) else ""
+
+
+def _install_bank_resolver(W) -> None:
+    """실행기의 `procedural_settings`(런 설정·기본값에서 상자 생성기 인자)를 감싸 은행 경로만 `resolve_bank`로 바꾼다
+    (실행기는 고치지 않음). 바뀌면 출처 글에 적는다."""
+    if getattr(W.procedural_settings, "_tenth_bank", False):
+        return
+    orig = W.procedural_settings
+
+    def settings(ckpt_path, collision_mode, _orig=orig):
+        kw, src = _orig(ckpt_path, collision_mode)
+        b = str(kw.get("procedural_bank") or "")
+        r = resolve_bank(b)
+        if r != b:
+            kw["procedural_bank"] = r
+            src = f"{src} · 상자 은행 " + ("서버 자료 폴더의 것" if r else "없음 -> 무작위 배치")
+        return kw, src
+    settings._tenth_bank = True
+    W.procedural_settings = settings
+
+
 class Engine:
     """세션 하나: 만들기, 한 제어 주기 진행, 상태 읽기, 상자 치우기, 처음부터."""
 
@@ -162,6 +199,7 @@ class Engine:
         from ..learn import watch as _watch
         from ..viewer import sim_worker as W
         from ..viewer.console import protocol as CP
+        _install_bank_resolver(W)
         self.torch = torch
         if exec_mode not in EXECS:
             raise ValueError(f"실행 방식 {exec_mode!r}")

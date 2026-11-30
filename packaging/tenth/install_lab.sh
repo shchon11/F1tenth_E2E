@@ -5,14 +5,18 @@
 #     기존 ~/F1tenth/console_main, ~/F1tenth/F1tenth_E2E, ~/f1sim_runs, ~/.cache/f1sim 은 건드리지 않는다.
 #   - 서버 파이썬: 그 PC의 ~/F1tenth/.venv(torch 2.10), GPU 0(4060 Ti), 메모리 상한 10G
 # 터널은 6~9 MB/s, ssh를 한꺼번에 12개 넘게 열면 끊긴다 -> rsync 한 줄씩, 끊기면 이어받기(--partial)로 3번까지.
+# 다른 PC(12-01, update.sh <이름>|all): LAB_NAME·LAB_H(ssh 대상)·LAB_PY(그 PC의 서버 파이썬)·LAB_MEM(서버 메모리 상한)·LAB_GPU,
+# LAB_PCFG=0이면 연구실 PC 전용 훈련 원격 설정(hops: ACE)을 쓰지 않는다. 값은 사용자 설정 ~/.config/tenth/hosts에서(update.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 DIST="$REPO/game/build/dist/TENTH"
 H="${LAB_H:-shchon11@10.100.0.2}"
+NAME="${LAB_NAME:-lab}"; RPY="${LAB_PY:-~/F1tenth/.venv/bin/python}"; RMEM="${LAB_MEM:-10G}"; RGPU="${LAB_GPU:-0}"
+PCFG="${LAB_PCFG:-1}"
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15"
 [ -x "$DIST/tenth.x86_64" ] || { echo "빌드가 없습니다: $DIST (packaging/tenth/build.sh 먼저)" >&2; exit 1; }
-say() { echo "[lab $(date +%T)] $*"; }
+say() { echo "[$NAME $(date +%T)] $*"; }
 retry() { for t in 1 2 3; do "$@" && return 0; say "실패($t번째) -> 다시"; sleep 3; done; return 1; }
 
 say "연구실 PC 확인"
@@ -22,7 +26,7 @@ $SSH "$H" 'mkdir -p ~/Applications/TENTH/run ~/F1tenth/tenth/data && flock -n ~/
 # 훈련 화면의 접근 경로: 연구실 PC의 예전 설치본 library/training.yaml -> 그 PC의 ~/.config/tenth/training.yaml(설치본을 바꾸기 전에;
 # 그 PC의 원격 덮어쓰기 hops: ["ACE"]는 그대로 이김)
 say "훈련 설정 옮기기(연구실 PC)"
-$SSH "$H" 'f=~/Applications/TENTH/library/training.yaml; [ -f "$f" ] && ~/F1tenth/.venv/bin/python - "$f" ~/.config/tenth/training.yaml || true' \
+$SSH "$H" 'f=~/Applications/TENTH/library/training.yaml; [ -f "$f" ] && '"$RPY"' - "$f" ~/.config/tenth/training.yaml || true' \
   < "$HERE/migrate_training.py"
 
 say "설치본 보내기($(du -sh "$DIST" | cut -f1))"
@@ -41,13 +45,14 @@ retry rsync -a -L --partial -e "$SSH" "$STAGE/" "$H:F1tenth/tenth/"
 # 훈련 탭의 허브 주소(그 PC config.yaml의 training_hub, 없을 때만): TENTH_HUB_URL 또는 이 PC(허브 PC)의 허브 설정 주소
 HUB_URL="${TENTH_HUB_URL:-$(bash "$HERE/install_hub.sh" --url)}"
 say "연구실 PC에서 설정·앱 메뉴·바탕화면 아이콘${HUB_URL:+ (훈련 허브 $HUB_URL)}"
-$SSH "$H" 'bash ~/Applications/TENTH/install.sh --python ~/F1tenth/.venv/bin/python --gpu 0 --device cuda \
+$SSH "$H" 'bash ~/Applications/TENTH/install.sh --python '"$RPY"' --gpu '"$RGPU"' --device cuda \
   --data ~/F1tenth/tenth/data --external ~/F1tenth/tenth/external --server-home ~/F1tenth/tenth \
-  --server-mem 10G --min-free 4 --bank-root "$HOME/F1tenth/tenth/banks"'"${HUB_URL:+ --hub $HUB_URL}"
+  --server-mem '"$RMEM"' --min-free 4 --bank-root "$HOME/F1tenth/tenth/banks"'"${HUB_URL:+ --hub $HUB_URL}"
 
 # 훈련 화면의 원격: 공용 library/training.yaml의 ACE 경유(shchon11@10.100.0.2 -> ACE)는 이 PC 기준이다. 연구실 PC에서는
 # 첫 칸이 자기 자신(10.100.0.2 = 연구실 PC의 터널 주소)이라 바로 `ssh ACE`. 진짜 홈의 ~/.config/tenth/training.yaml이
 # 공용 설정을 덮어쓴다(서버가 HOME을 server_home으로 바꿔 돌아도 진짜 홈에서 읽음). 이미 있으면 건드리지 않는다.
+[ "$PCFG" = 1 ] || { say "끝"; exit 0; }
 say "연구실 PC의 훈련 원격 설정(~/.config/tenth/training.yaml)"
 $SSH "$H" 'f="$HOME/.config/tenth/training.yaml"; if [ -f "$f" ]; then echo "그대로 둠: $f"; else
   mkdir -p "$(dirname "$f")"; cat > "$f.tmp" && mv "$f.tmp" "$f" && echo "씀: $f"; fi' <<'EOF'

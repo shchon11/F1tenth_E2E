@@ -113,6 +113,8 @@
 packaging/tenth/update.sh            # 둘 다(기본)
 packaging/tenth/update.sh local      # 이 PC만
 packaging/tenth/update.sh lab        # 연구실 PC만
+packaging/tenth/update.sh all        # 이 PC + 연구실 PC + ~/.config/tenth/hosts의 PC 전부
+packaging/tenth/update.sh third      # hosts의 PC 하나(이름으로)
 packaging/tenth/update.sh --worktree # 커밋 안 한 변경까지 넣음(시험용)
 ```
 
@@ -120,6 +122,12 @@ packaging/tenth/update.sh --worktree # 커밋 안 한 변경까지 넣음(시험
 - **Godot 내보내기 템플릿**
   - 4.7.2 공식 릴리스 파일이고, SHA-512를 `build.sh`에 고정해 두었다.
   - 처음 한 번 받아 `game/.godot_bin/xdg_data/`(git 무시)에 리눅스 x86_64 두 개만 푼다.
+- **다른 PC**: 사용자 설정 `~/.config/tenth/hosts`에 한 줄씩 둔다(`<이름> <ssh 대상> <그 PC의 서버 파이썬> <서버 메모리 상한>`).
+  주소·계정은 저장소에 두지 않는다. 설치 방식은 연구실 PC와 같다(`install_lab.sh`, 서버 자료는 `~/F1tenth/tenth/`).
+- **torch·triton 판 확인**: 설치 끝에 서버 파이썬의 판을 보인다. 시뮬의 triton 커널은 torch 2.10 + triton 3.6 이상이 필요하다.
+  모자라면 주의 줄을 낸다(설치는 막지 않는다).
+- **상자 배치 은행**: 런 설정에 박힌 학습 PC의 절대 경로가 없으면, 서버 HOME(서버 자료 폴더)의 `f1sim_runs/<같은 이름>`을 쓴다.
+  그것도 없으면 은행 없이 무작위로 배치한다(`server/engine.py` `resolve_bank`).
 - **실행 중이면 멈춤**: 앱이 열려 있으면 그 PC의 설치는 바꾸지 않고 멈춘다.
 - **연구실 PC로 보내는 것**: 바뀐 파일만 rsync로 보낸다. 끊겨도 다시 돌리면 이어받는다.
   - 설치본(약 95 MB)

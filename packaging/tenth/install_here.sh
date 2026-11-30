@@ -69,6 +69,26 @@ elif grep -q '^training_hub:' "$CFG"; then
   echo "훈련 허브 주소 그대로 둠: $(sed -n 's/^training_hub:[[:space:]]*//p' "$CFG" | cut -d'#' -f1)"
 fi
 
+# 2b. 서버 파이썬의 torch·triton 판(12-01): 시뮬의 triton 커널은 torch 2.10 + triton 3.6 이상에서 돈다(이 PC 2.11, 연구실 PC 2.10).
+#     셋째 PC가 torch 2.6으로 깔려 예선이 돌지 않았다 -> 설치 끝에 판을 확인해 알린다(설치는 막지 않음)
+CPY="$(sed -n 's/^python:[[:space:]]*//p' "$CFG" | head -1 | cut -d'#' -f1 | sed 's/[[:space:]]*$//; s/^"//; s/"$//')"
+if [ -n "$CPY" ] && [ -x "${CPY/#\~/$HOME}" ]; then
+  "${CPY/#\~/$HOME}" - <<'PYV' || echo "주의: 서버 파이썬의 torch·triton 판이 맞지 않습니다(위 줄). torch 2.10 + triton 3.6 이상으로 올리십시오."
+import sys
+def v(s):
+    return tuple(int(x) for x in s.split("+")[0].split(".")[:2])
+import torch
+try:
+    import triton
+    tv = triton.__version__
+except Exception:
+    tv = "없음"
+ok = v(torch.__version__) >= (2, 10) and tv != "없음" and v(tv) >= (3, 6)
+print(f"서버 파이썬: torch {torch.__version__}, triton {tv}" + ("" if ok else "  <- torch 2.10 / triton 3.6 이상 필요"))
+sys.exit(0 if ok else 1)
+PYV
+fi
+
 # 3. 앱 메뉴 항목 + 바탕화면 아이콘(신뢰 표시). 옛 콘솔(io.f1sim.Console)은 건드리지 않는다.
 ENTRY="$HOME/.local/share/applications/tenth.desktop"
 mkdir -p "$(dirname "$ENTRY")"

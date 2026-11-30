@@ -255,3 +255,26 @@ def test_past_runs_fold():
              "rules_rows": [{"update": "scan31b_u475"}]}]
     TR.mark_past(runs)
     assert [r["name"] for r in runs if not r["past"]] == ["live", "done", "child"]
+
+
+def test_box_bank_follows_this_install(tmp_path, monkeypatch):
+    """(12-01) 상자 배치 은행: 런 설정의 절대 경로가 없으면 서버 HOME(서버 자료 폴더)의 f1sim_runs/<같은 이름>, 그것도 없으면 ""
+    (무작위 배치). 실행기의 procedural_settings를 감싸 은행만 바꾼다."""
+    from f1sim.server import engine as EN
+    home = tmp_path / "srvhome"
+    monkeypatch.setenv("HOME", str(home))
+    gone = "/nonexistent/f1sim_runs/prop_banks_box2"
+    assert EN.resolve_bank(gone) == "" and EN.resolve_bank("") == ""
+    (home / "f1sim_runs" / "prop_banks_box2").mkdir(parents=True)
+    (home / "f1sim_runs" / "prop_banks_box2" / "kr.pt").write_bytes(b"x")
+    assert EN.resolve_bank(gone) == str(home / "f1sim_runs" / "prop_banks_box2")
+    assert EN.resolve_bank(str(home / "f1sim_runs" / "prop_banks_box2")) == str(home / "f1sim_runs" / "prop_banks_box2")
+
+    class W:
+        @staticmethod
+        def procedural_settings(ckpt_path, collision_mode):
+            return {"procedural_bank": "/nonexistent/f1sim_runs/prop_banks_other", "procedural_density": 1.5}, "기본값"
+    EN._install_bank_resolver(W)
+    EN._install_bank_resolver(W)                                     # 두 번 감싸지 않음
+    kw, src = W.procedural_settings("/x/plan_u1.pt", "soft")
+    assert kw["procedural_bank"] == "" and "무작위 배치" in src and kw["procedural_density"] == 1.5
