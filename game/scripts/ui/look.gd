@@ -20,6 +20,8 @@ const LINE := Color(0.957, 0.957, 0.945, 0.18)
 # 3D·미니맵 개체(장면의 색)
 const ENT_DUCT := Color(0.66, 0.68, 0.70)
 const ENT_BOX := Color(0.72, 0.58, 0.38)
+## 코스의 블록(12-01: 대회장에 하나씩 놓인 점선 경계): 덕트와 같은 회색 계열로 코스 일부임을, 장애물 상자(갈색)와는 다르게
+const ENT_BLOCK := Color(0.50, 0.52, 0.55)
 const ENT_LIDAR := Color(0.50, 0.89, 0.95)
 const ENT_PLAN := Color(0.80, 0.86, 0.55)
 const ENT_EGO := WHITE

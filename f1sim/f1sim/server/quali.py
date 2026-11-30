@@ -639,6 +639,7 @@ class QualiSession:
         a, b = cl[0], cl[1]
         return {"name": self.r["course"]["name"], "course": self.r["course"]["id"], "length_m": float(self.L),
                 "hoses": g["hoses"], "walls_poly": g["walls"], "outline": g["outline"], "lane": g["lane"],
+                "blocks": g.get("blocks", []),
                 "sectors": g["sectors"], "duct_diameter": g["duct_diameter"], "duct_height": float(tr.duct_height),
                 "centerline": cl, "bounds": g["content_bounds"],
                 "start": self.start_message(),

@@ -169,7 +169,7 @@ class RaceServer:
         out = {"course": course["id"], "name": course["name"], "geom_key": key, "stats": v["stats"],
                "start": v["start"], "bounds": v["bounds"], "length_m": v["length_m"]}
         if m.get("have") != key:
-            out.update(hoses=v["hoses"], walls_poly=v["walls_poly"], outline=v["outline"], lane=v["lane"],
+            out.update(hoses=v["hoses"], walls_poly=v["walls_poly"], outline=v["outline"], lane=v["lane"], blocks=v.get("blocks", []),
                        duct_height=v["duct_height"], centerline=v["centerline"])
         # (M7-X) 본선 규칙을 고른 준비 화면: 상대 출발선·출발 자리(세션과 같은 함수 `Courses.opp_start`, 규칙의 반 바퀴·1 m 뒤)
         if m.get("rules"):

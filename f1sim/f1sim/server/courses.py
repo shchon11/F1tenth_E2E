@@ -19,7 +19,7 @@ import numpy as np
 from .library import DATA_ROOT
 
 CACHE = os.path.join(DATA_ROOT, "cache", "course")
-GEOM_VERSION = "m2-1"
+GEOM_VERSION = "m2-2"           # m2-2(12-01): 블록(blocks)
 
 
 def _smooth_heading(cl: np.ndarray, k: int = 6) -> np.ndarray:
@@ -220,7 +220,7 @@ class Courses:
         g = CG.build(tr, duct_diameter=float((course.get("duct_diameter") or {}).get("v", 0.30)), step=0.04)
         st = start_pose(course, tr)
         cl = np.asarray(tr.centerline, np.float32)
-        v = {"hoses": g["hoses"], "walls_poly": g["walls"], "outline": g["outline"], "lane": g["lane"],
+        v = {"hoses": g["hoses"], "walls_poly": g["walls"], "outline": g["outline"], "lane": g["lane"], "blocks": g["blocks"],
              "bounds": g["content_bounds"], "length_m": g["length_m"], "duct_height": float(tr.duct_height),
              "centerline": cl[:: max(1, len(cl) // 600)], "start": st, "stats": stats(tr, g)}
         try:

@@ -9,6 +9,9 @@
   그 두께를 지름으로 쓴다.
 - 경계 뒤가 호스 칸(`track.duct`)이 아니고 벽 칸(`track.tall`)이면 관 대신 얇은 벽판으로 보낸다.
 - 지도 밖 경계(차로가 아닌 빈 칸 주머니)는 그리지 않는다.
+- (12-01) 블록: 차로에 닿는 막힌 칸 덩어리(8방향 연결) 가운데 작은 것(방향 맞춘 가장 작은 직사각형의 긴 변 <= BLOCK_MAX_M)은
+  대회장에 하나씩 놓인 블록이다(ICRA 2026 Classic의 점선 경계). 그 둘레는 관으로 그리지 않고 덩어리 크기·방향의 상자
+  {x, y, w, d, yaw}로 보낸다(`blocks`). 그리는 것만 다르다: 물리·LiDAR·장애물 검사는 같은 막힌 칸 그대로.
 """
 from __future__ import annotations
 
@@ -16,6 +19,54 @@ import math
 from typing import Dict, List
 
 import numpy as np
+
+
+#: 블록으로 볼 덩어리의 긴 변 상한 [m]. 잰 값(12-01, `+smooth` 1.25 cm 판): Classic 점선의 블록 24개 0.30-0.45 m, 다른 코스의
+#: 가장 작은 진짜 벽 조각 2.19 m(ICCAS 2024 칸막이), Classic 안쪽 섬 3.40 m -> 그 사이
+BLOCK_MAX_M = 0.6
+
+
+def _min_rect(pts: np.ndarray, res: float):
+    """칸 중심점들을 덮는 가장 작은 직사각형(2도 간격): (중심 xy, 긴 변, 짧은 변, 긴 변 방향 yaw). 칸 한 개 폭을 더함."""
+    best = None
+    for a in np.deg2rad(np.arange(0.0, 90.0, 2.0)):
+        c, s = math.cos(a), math.sin(a)
+        u = pts @ np.array([c, s])
+        v = pts @ np.array([-s, c])
+        du, dv = float(u.max() - u.min()), float(v.max() - v.min())
+        if best is None or du * dv < best[0]:
+            mu, mv = 0.5 * (u.max() + u.min()), 0.5 * (v.max() + v.min())
+            best = (du * dv, np.array([mu * c - mv * s, mu * s + mv * c]), du + res, dv + res, a)
+    _, ctr, du, dv, a = best
+    if dv > du:                                  # 긴 변을 x 쪽으로
+        du, dv, a = dv, du, a + 0.5 * math.pi
+    return ctr, du, dv, (a + 0.5 * math.pi) % math.pi - 0.5 * math.pi      # 상자는 180도 대칭: -90..90도
+
+
+def blocks(track, lane: np.ndarray):
+    """(덩어리 번호 판, 블록 번호들, [{x, y, w, d, yaw}]): 차로에 닿는 막힌 덩어리 가운데 긴 변 <= BLOCK_MAX_M."""
+    from scipy import ndimage
+    occ = np.asarray(track.occupancy, bool)
+    res = float(track.resolution)
+    lab, n = ndimage.label(occ, structure=np.ones((3, 3), bool))
+    ids, out = set(), []
+    if n == 0:
+        return lab, ids, out
+    near = ndimage.binary_dilation(lane, iterations=2)
+    touch = np.unique(lab[near & occ])
+    sl = ndimage.find_objects(lab)
+    for k in touch[touch > 0]:
+        s = sl[int(k) - 1]
+        if max(s[0].stop - s[0].start, s[1].stop - s[1].start) * res > 1.5 * BLOCK_MAX_M:
+            continue                               # 축 맞춘 상자가 이보다 크면 긴 변도 상한보다 큼(<= √2배)
+        ii, jj = np.nonzero(lab[s] == k)
+        pts = np.stack([track.origin[0] + (jj + s[1].start + 0.5) * res, track.origin[1] + (ii + s[0].start + 0.5) * res], 1)
+        ctr, w, d, yaw = _min_rect(pts, res)
+        if w > BLOCK_MAX_M:
+            continue
+        ids.add(int(k))
+        out.append({"x": float(ctr[0]), "y": float(ctr[1]), "w": float(w), "d": float(d), "yaw": float(yaw)})
+    return lab, ids, out
 
 
 def _lane_mask(track) -> np.ndarray:
@@ -120,6 +171,8 @@ def build(track, duct_diameter: float = 0.30, step: float = 0.03, n_sectors: int
     duct = np.asarray(track.duct, bool) if track.duct is not None else occ
     free = ~occ
     hoses, walls, outline = [], [], []
+    blab, bids, blks = blocks(track, lane)
+    bid_arr = np.array(sorted(bids), dtype=blab.dtype) if bids else None
     R0 = 0.5 * float(duct_diameter)
     max_probe = int(math.ceil((2 * R0 + 0.05) / 0.01))
     for c in find_contours(np.pad(lane.astype(np.float32), 1), 0.5):
@@ -134,6 +187,17 @@ def build(track, duct_diameter: float = 0.30, step: float = 0.03, n_sectors: int
         probe = xy + 0.02 * nrm
         flip = _sample(lane, track, probe)
         nrm[flip] *= -1.0
+        if closed and bid_arr is not None:
+            # 블록 둘레(막힌 쪽이 블록 덩어리): 관 대신 상자(blocks)로 그린다. 미니맵 윤곽은 그대로
+            q = xy + 0.03 * nrm
+            res_ = float(track.resolution)
+            jq = np.clip(np.floor((q[:, 0] - track.origin[0]) / res_).astype(int), 0, blab.shape[1] - 1)
+            iq = np.clip(np.floor((q[:, 1] - track.origin[1]) / res_).astype(int), 0, blab.shape[0] - 1)
+            lq = blab[iq, jq]
+            lq = lq[lq > 0]
+            if len(lq) and float(np.isin(lq, bid_arr).mean()) > 0.6:
+                outline.append({"xy": xy[::3].astype(np.float32), "closed": closed})
+                continue
         # 경계 뒤 막힌 두께(다른 빈 칸을 만날 때까지, 최대 지름 + 5 cm)
         thick = np.full(len(xy), 2 * R0 + 0.05)
         alive = np.ones(len(xy), bool)
@@ -189,7 +253,7 @@ def build(track, duct_diameter: float = 0.30, step: float = 0.03, n_sectors: int
     xs = np.concatenate([o["xy"][:, 0] for o in outline]) if outline else cl[:, 0]
     ys = np.concatenate([o["xy"][:, 1] for o in outline]) if outline else cl[:, 1]
     return {
-        "hoses": hoses, "walls": walls, "outline": outline,
+        "hoses": hoses, "walls": walls, "outline": outline, "blocks": blks,
         "lane": {"data": lane_c.astype(np.uint8), "origin": [float(track.origin[0]), float(track.origin[1])],
                  "cell": float(res * f), "shape": [int(Hc), int(Wc)]},
         "sectors": sectors, "length_m": L,

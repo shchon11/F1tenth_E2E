@@ -7,6 +7,8 @@ const FLOOR_GRID := preload("res://scripts/race/floor_grid.gdshader")
 const FLOOR_LANE := preload("res://scripts/race/floor_lane.gdshader")
 const DUCT := preload("res://scripts/race/duct_hose.gdshader")
 const SIDES := 14
+## 블록 높이[m](그리는 것만: 물리·LiDAR는 막힌 칸 그대로)
+const BLOCK_H := 0.25
 
 var bounds := Rect2()
 var length_m := 0.0
@@ -31,6 +33,7 @@ func build(track: Dictionary) -> void:
 	length_m = float(track.get("length_m", 0.0))
 	if track.has("hoses"):
 		_build_hoses(track.get("hoses", []))
+		_build_blocks(track.get("blocks", []))
 		_build_walls(track.get("walls_poly", []), float(track.get("duct_height", 0.33)))
 		_build_floor(track.get("lane", {}))
 		_build_gates(track.get("sectors", []))
@@ -53,6 +56,37 @@ func _build_hoses(hoses: Array) -> void:
 		mi.name = "hose_%d" % get_child_count()        # 이름이 겹치면 Godot이 "@MeshInstance3D@.." 로 바꾼다(편집에서 이름으로 숨김)
 		mi.mesh = m
 		add_child(mi)
+
+
+# ------------------------------------------------------------------ 블록(12-01)
+## 대회장에 하나씩 놓인 블록(서버 course_geometry.blocks: 막힌 칸 덩어리의 크기·방향): 그 크기의 상자. 덕트 대신.
+func _build_blocks(blocks: Array) -> void:
+	if blocks.is_empty():
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Look.ENT_BLOCK
+	mat.roughness = 0.85
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	box.material = mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = box
+	mm.instance_count = blocks.size()
+	for i in blocks.size():
+		var b: Dictionary = blocks[i]
+		mm.set_instance_transform(i, block_xform(b))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "blocks"
+	mi.multimesh = mm
+	add_child(mi)
+
+
+## 블록 하나의 놓임: 시뮬 (x, y, yaw) -> Godot (x, 높이/2, -y), Y축으로 yaw, 크기 (w, 높이, d)
+static func block_xform(b: Dictionary) -> Transform3D:
+	var basis := Basis(Vector3.UP, float(b.get("yaw", 0.0))) * Basis.from_scale(
+		Vector3(float(b.get("w", 0.3)), BLOCK_H, float(b.get("d", 0.3))))
+	return Transform3D(basis, Vector3(float(b.get("x", 0.0)), 0.5 * BLOCK_H, -float(b.get("y", 0.0))))
 
 
 ## 중심선(평평한 xy, 시뮬 좌표)과 반지름 배열 -> 관 메시. 관은 바닥에 놓인다(중심 높이 = 반지름).
@@ -153,7 +187,7 @@ func _build_walls(walls: Array, height: float) -> void:
 func show_server_hoses(on: bool) -> void:
 	for c in get_children():
 		var n := String(c.name)
-		if n.begins_with("hose") or n.begins_with("wall"):
+		if n.begins_with("hose") or n.begins_with("wall") or n == "blocks":     # 호스 편집 중엔 호스 문서가 그 둘레를 그림
 			(c as Node3D).visible = on
 
 
