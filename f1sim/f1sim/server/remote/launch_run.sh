@@ -4,6 +4,9 @@
 #   필수: NAME RECIPE WORLD CODE RUNS GPU ENVS ARGS(표준 학습 인자, library/training.yaml standard_args)
 #   선택: QUESTION INIT UPDATES(1000) SAVE_EVERY(50) SEED(1) PY(python) ENV_SH(먼저 source) SCORER(채점기 스크립트) SCORER_MAPS SCORER_EVERY
 #         SCORER_FALLBACK_GPU(채점기가 빈 GPU를 못 찾을 때 쓸 GPU; 비우면 채점기 기본값) CHECK_ARGS(0 = 인자 미리 검사 끔, 시험용)
+#         RULES_SCORER(0 = 규칙 시험 채점기 안 띄움) RULES_EVERY(50)
+#   (12-01) 이 파일 옆에 rules_scorer.sh가 있으면 규칙 시험 채점기(IFAC 2026 규칙 시험, 대회 차 물리 + 고친 저속 조향)도 함께 띄운다:
+#   빈 GPU(학습 GPU 밖, < 2000 MiB) 우선, 없으면 학습 GPU(nice 19). 결과 <RUNS>/<이름>/rules_<차 표시>.tsv(허브·앱이 읽는 자리).
 #   WORLD가 이름만이면 $CODE/f1sim/f1sim/learn/configs/ 안의 파일.
 # 하는 일: 같은 이름이 있으면 거절 -> 인자 미리 검사(plan_rl --check-args: 구성(recipe)이 정하는 인자는 ARGS에서 빼고 "DROPPED <인자>",
 # 다른 거절은 시작 전에 "FAIL 인자 검사: <까닭>") -> 질문을 로그 첫 줄에 -> setsid nohup nice -n 10 학습 -> pid 파일 -> 최대 GPU 메모리 기록기
@@ -94,5 +97,11 @@ if [ -n "$SCORER" ] && [ -f "$SCORER" ]; then
     ${SCORER_FALLBACK_GPU:+FALLBACK_GPU="$SCORER_FALLBACK_GPU"} \
     setsid nohup nice -n 10 bash "$SCORER" > "$RUNS/$NAME.scorer.log" 2>&1 < /dev/null &
   echo $! > "$RUNS/$NAME.scorer.pid"
+fi
+RS=$(dirname "$0")/rules_scorer.sh
+if [ "${RULES_SCORER:-1}" != 0 ] && [ -f "$RS" ]; then
+  env NAME="$NAME" RUNS="$RUNS" CODE="$CODE" PY="$PY" EVERY="${RULES_EVERY:-50}" TRAIN_GPUS="$GPU" FALLBACK_GPU="$GPU" \
+    setsid nohup nice -n 10 bash "$RS" > "$RUNS/$NAME.rules_scorer.log" 2>&1 < /dev/null &
+  echo $! > "$RUNS/$NAME.rules_scorer.pid"
 fi
 echo "STARTED $NAME $P"

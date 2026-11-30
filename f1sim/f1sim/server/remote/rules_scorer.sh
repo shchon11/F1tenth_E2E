@@ -1,0 +1,108 @@
+#!/bin/bash
+# TENTH 규칙 시험 채점기(12-01): IFAC 2026 규칙 그대로의 예선 시험(exam_record rules_ifac2026: Q1 -> 완충 -> Q2 상자 2개 -> 완충 -> Q3
+# 60 s, exam3 은행, 세션 128개 = 차 256대, 상한 600 s, 실차 방식 MAP 추종기)을 대회 차 물리(F1SIM_EXAM_CAR)와 고친 저속 조향
+# (F1SIM_EXAM_MAP_LOWV)로, 실행의 체크포인트마다(EVERY update) 한 번씩. ACE의 docs/pm/rules-exam-2026-11-30/ace_rules_scorer.sh
+# (+ rules_queue_lowk.sh의 조건)를 서버·실행에 묶이지 않게 일반화한 것. launch_run.sh가 같은 폴더에 있는 이 파일을 학습과 함께 띄운다.
+#   필수: NAME RUNS CODE(시험 도구가 든 코드 사본: docs/research/plan-output-2026-11-01/tools, docs/pm/rules-exam-2026-11-30/rules_score.py)
+#   선택: PY(python) ENV_SH(먼저 source) EVERY(50) ENVS(256) SECS(600) CAR(comp_car_map08x23; 비우면 기본 차) LOWV(0.5; 비우면 끔)
+#         TAG(결과 표의 차 표시; 기본 <CAR>_lowv<LOWV의 숫자만>, CAR가 비면 없음) WORLD(기본 $CODE/.../plan_world_korea26scan_qual_d1.json)
+#         CKPTS(체크포인트 폴더; 기본 $RUNS/$NAME) OUT(표; 기본 $CKPTS/rules_<TAG>.tsv -- 허브·앱이 읽는 자리, 차 없으면 rules.tsv)
+#         REC(기록 폴더; 기본 $RUNS/$NAME.rules_<TAG>) GPU(고정) TRAIN_GPUS(빈 GPU 고를 때 뺄 학습 GPU) FALLBACK_GPU(빈 GPU가 없을 때;
+#         기본 TRAIN_GPUS의 첫 번호, nice 19) CONC(한 번에 도는 시험 수, 기본 1) PIDFILE(학습 pid 파일; 기본 $RUNS/$NAME.pid, 비우면
+#         안 봄) DONE(이 파일이 생기면 학습 끝으로 봄; 기본 $RUNS/$NAME.done) ONLY("이름:체크포인트" 하나만 채점하고 끝)
+# 끝: 학습이 끝나고(pid 없음 또는 DONE) 체크포인트가 모두 채점되면. 멈추기: <RUNS>/<NAME>.rules_scorer.pid의 PID에 kill(그 PID 하나;
+# 돌던 시험은 그 프로세스 묶음이라 setsid로 띄운 경우 kill -- -<PID>로 함께). 쓰는 곳은 OUT·REC뿐.
+set -u
+[ -n "${ENV_SH:-}" ] && source "$ENV_SH"
+for v in NAME RUNS CODE; do
+  [ -n "${!v:-}" ] || { echo "FAIL $v 없음"; exit 2; }
+done
+PY=${PY:-python}
+EVERY=${EVERY:-50}; ENVS=${ENVS:-256}; SECS=${SECS:-600}; CONC=${CONC:-1}
+CAR=${CAR-comp_car_map08x23}; LOWV=${LOWV-0.5}
+if [ -z "${TAG+x}" ]; then
+  TAG=""
+  [ -n "$CAR" ] && TAG=$CAR${LOWV:+_lowv$(printf '%s' "$LOWV" | tr -cd '0-9')}
+fi
+case "$TAG" in ""|comp_car*) ;; *) echo "FAIL TAG는 comp_car로 시작해야 허브가 대회 차로 읽음: $TAG"; exit 2;; esac
+WORLD=${WORLD:-$CODE/f1sim/f1sim/learn/configs/plan_world_korea26scan_qual_d1.json}
+CKPTS=${CKPTS:-$RUNS/$NAME}
+OUT=${OUT:-$CKPTS/rules${TAG:+_$TAG}.tsv}
+REC=${REC:-$RUNS/$NAME.rules${TAG:+_$TAG}}
+PIDFILE=${PIDFILE-$RUNS/$NAME.pid}; DONE=${DONE:-$RUNS/$NAME.done}
+T=$CODE/docs/research/plan-output-2026-11-01/tools
+SCORE=${RULES_SCORE:-$CODE/docs/pm/rules-exam-2026-11-30/rules_score.py}
+for f in "$T/exam_record.py" "$SCORE" "$WORLD"; do
+  [ -s "$f" ] || { echo "FAIL 없음: $f"; exit 4; }
+done
+mkdir -p "$REC" "$(dirname "$OUT")"
+rm -f "$REC"/*.running                                  # 앞서 멈춘 채점기가 남긴 표지(이 실행의 채점기는 하나)
+export PYTHONPATH=$CODE/f1sim CUDA_DEVICE_ORDER=PCI_BUS_ID F1SIM_RACELINE_CACHE_ONLY=1
+[ -s "$OUT" ] || printf "update\tsessions\tfull_autonomy_pct\tq1_pass_pct\tq1_time_med_s\tq2_pass_pct\tq2_time_med_s\tq2_box_contacts_per_session\tq3_best_lap_med_s\tq3_best_lap_min_s\tstages_3/2/1/0_pct\tunfinished\n" > "$OUT"
+
+pick_gpu() {   # -> "<GPU> <nice>": GPU가 정해졌으면 그것, 아니면 학습 GPU 밖의 빈 GPU(< 2000 MiB), 없으면 FALLBACK_GPU(nice 19)
+  if [ -n "${GPU:-}" ]; then echo "$GPU 10"; return; fi
+  local g fb
+  g=$(nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits | \
+      awk -F', ' -v t=" ${TRAIN_GPUS:-} " 'index(t, " "$1" ")==0 && $2<2000{print $1; exit}')
+  fb=${FALLBACK_GPU:-${TRAIN_GPUS%% *}}
+  if [ -n "$g" ]; then echo "$g 10"; else echo "${fb:-0} 19"; fi
+}
+
+exam() {   # 이름 체크포인트: 시험 한 판 -> 기록 $REC/<이름>.npz, 표에 한 줄
+  local u=$1 ck=$2 g pr f line
+  read -r g pr <<< "$(pick_gpu)"
+  echo "$(date +%T) $u rules_ifac2026 ${TAG:-기본 차} on GPU $g (nice $pr)"
+  f=$REC/$u.npz
+  CUDA_VISIBLE_DEVICES=$g nice -n "$pr" env F1SIM_SRC="$CODE/f1sim" F1SIM_EXAM_WORLD="$WORLD" ${CAR:+F1SIM_EXAM_CAR=$CAR} \
+    ${LOWV:+F1SIM_EXAM_MAP_LOWV=$LOWV} timeout 10800 "$PY" -u -W ignore "$T/exam_record.py" "$ck" "$f" map "$ENVS" rules_ifac2026 \
+    "$SECS" 60 > "$REC/$u.log" 2>&1
+  if [ -s "$f" ]; then
+    line="$u	$("$PY" "$SCORE" --tsv "$f" "$u" 2>>"$REC/score_err.log" | cut -f2-)"
+  else
+    line=$(printf '%s\tFAILED (see %s)' "$u" "$REC/$u.log")
+  fi
+  ( flock 9; printf '%s\n' "$line" >> "$OUT" ) 9>> "$OUT.lock"
+  echo "$(date +%T) $u done"
+  rm -f "$REC/$u.running"
+}
+
+queue() {   # 이름 체크포인트: 아직 표에 없고 돌지 않으면 (CONC 안에서) 띄움
+  local u=$1 ck=$2
+  grep -q "^$u	" "$OUT" && return 0
+  [ -e "$REC/$u.running" ] && return 0
+  [ -s "$ck" ] || return 0
+  [ $(( $(date +%s) - $(stat -c %Y "$ck") )) -ge 60 ] || return 0       # 쓰는 중일 수 있는 파일은 다음 차례에
+  while [ "$(jobs -rp | wc -l)" -ge "$CONC" ]; do sleep 10; done
+  touch "$REC/$u.running"
+  exam "$u" "$ck" &
+}
+
+if [ -n "${ONLY:-}" ]; then
+  queue "${ONLY%%:*}" "${ONLY#*:}"; wait; exit 0
+fi
+alive() {
+  [ -e "$DONE" ] && return 1
+  [ -z "$PIDFILE" ] && return 0
+  kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null
+}
+echo "$(date +%T) rules scorer for $NAME every $EVERY updates -> $OUT (${TAG:-기본 차}, 한 번에 $CONC)"
+while true; do
+  running=1; alive || running=0
+  for ck in $(ls "$CKPTS"/plan_u*.pt 2>/dev/null | sort -V -r); do      # 새 체크포인트부터: 목록에 최근 값이 먼저 뜨게
+    u=$(basename "$ck" .pt); u=${u#plan_u}
+    [ $((u % EVERY)) -eq 0 ] || continue
+    queue "$u" "$ck"
+  done
+  if [ $running = 0 ]; then
+    wait
+    left=0
+    for ck in $(ls "$CKPTS"/plan_u*.pt 2>/dev/null); do
+      u=$(basename "$ck" .pt); u=${u#plan_u}
+      [ $((u % EVERY)) -eq 0 ] || continue
+      grep -q "^$u	" "$OUT" || left=1
+    done
+    [ $left = 0 ] && { echo "$(date +%T) training gone and every checkpoint scored: stop"; break; }
+  fi
+  sleep 120
+done

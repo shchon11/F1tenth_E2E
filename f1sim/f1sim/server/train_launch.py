@@ -20,6 +20,8 @@ from typing import Dict, List, Optional
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAUNCH_SH = os.path.join(HERE, "remote", "launch_run.sh")
+#: (12-01) 규칙 시험 채점기: launch_run.sh가 같은 폴더의 이 파일을 학습과 함께 띄운다 -> 둘을 함께 둔다
+RULES_SH = os.path.join(HERE, "remote", "rules_scorer.sh")
 GPU_STATUS_PY = os.path.join(HERE, "remote", "gpu_status.py")
 #: 한 칸의 연결 제한(초). 두 칸이면 최악 두 배: 화면은 비동기로 기다림
 CONNECT_S = 4
@@ -118,31 +120,32 @@ def gpu_status(rem: Optional[dict], ours: str, runs: str, timeout: float = 20.0)
     raise RuntimeError("GPU 상태를 읽지 못함")
 
 
-def script_sha() -> str:
-    return hashlib.sha256(open(LAUNCH_SH, "rb").read()).hexdigest()
+def script_sha(src: str = LAUNCH_SH) -> str:
+    return hashlib.sha256(open(src, "rb").read()).hexdigest()
 
 
 def ensure_script(rem: Optional[dict], scripts: str) -> str:
-    """그 PC의 scripts/launch_run.sh를 이 판의 내용으로(같으면 그대로). 경로를 돌려줌."""
-    f = scripts.rstrip("/") + "/launch_run.sh"
-    if rem is None:
-        os.makedirs(scripts, exist_ok=True)
-        try:
-            same = hashlib.sha256(open(f, "rb").read()).hexdigest() == script_sha()
-        except OSError:
-            same = False
-        if not same:
-            with open(f + ".tmp", "wb") as w:
-                w.write(open(LAUNCH_SH, "rb").read())
-            os.replace(f + ".tmp", f)
-        return f
-    q = shlex.quote(f)
-    cmd = (f"mkdir -p {shlex.quote(scripts)} && if [ \"$(sha256sum {q} 2>/dev/null | cut -c1-64)\" = {script_sha()} ]; "
-           f"then cat > /dev/null; else cat > {q}.tmp && mv {q}.tmp {q}; fi && echo ENSURED")
-    out = run_on(rem, cmd, stdin=open(LAUNCH_SH, encoding="utf-8").read(), timeout=30.0)
-    if "ENSURED" not in out:
-        raise RuntimeError("실행 스크립트를 두지 못함")
-    return f
+    """그 PC의 scripts/launch_run.sh(와 그 옆의 rules_scorer.sh)를 이 판의 내용으로(같으면 그대로). launch_run.sh 경로를 돌려줌."""
+    for src in (RULES_SH, LAUNCH_SH):
+        f = scripts.rstrip("/") + "/" + os.path.basename(src)
+        if rem is None:
+            os.makedirs(scripts, exist_ok=True)
+            try:
+                same = hashlib.sha256(open(f, "rb").read()).hexdigest() == script_sha(src)
+            except OSError:
+                same = False
+            if not same:
+                with open(f + ".tmp", "wb") as w:
+                    w.write(open(src, "rb").read())
+                os.replace(f + ".tmp", f)
+            continue
+        q = shlex.quote(f)
+        cmd = (f"mkdir -p {shlex.quote(scripts)} && if [ \"$(sha256sum {q} 2>/dev/null | cut -c1-64)\" = {script_sha(src)} ]; "
+               f"then cat > /dev/null; else cat > {q}.tmp && mv {q}.tmp {q}; fi && echo ENSURED")
+        out = run_on(rem, cmd, stdin=open(src, encoding="utf-8").read(), timeout=30.0)
+        if "ENSURED" not in out:
+            raise RuntimeError("실행 스크립트를 두지 못함")
+    return scripts.rstrip("/") + "/launch_run.sh"
 
 
 def write_file(rem: Optional[dict], path: str, body: str) -> None:

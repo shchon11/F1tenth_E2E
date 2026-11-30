@@ -267,3 +267,136 @@ def test_other_arg_refusal_before_start(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match=r"인자 검사: .*/nonexistent/plan_u1\.pt"):
         TL.launch(None, script, env, info)
     assert info["dropped"] == ["--plan-hit-share"] and not (runs / "c1.pid").exists()
+
+
+# ------------------------------------------------------------------------------------- (12-01) 규칙 시험 채점기
+FAKE_EXAM_PY = """#!/bin/bash
+# 가짜 파이썬: exam_record.py면 기록 파일을 쓰고 받은 시험 조건을 적음, rules_score.py --tsv면 표 한 줄
+while [ "${1#-}" != "$1" ]; do [ "$1" = -W ] && shift; shift; done
+case "$1" in
+  *exam_record.py) echo "car=$F1SIM_EXAM_CAR lowv=$F1SIM_EXAM_MAP_LOWV gpu=$CUDA_VISIBLE_DEVICES world=$F1SIM_EXAM_WORLD ck=$2 args=$4 $5 $6 $7" \
+                     >> "$(dirname "$3")/calls.txt"; echo rec > "$3";;
+  *rules_score.py) printf '%s\\t128\\t97 [94-99]\\t100\\t26\\t95\\t27\\t1.25\\t8.10\\t7.80\\t95/0/5/0\\t0\\n' "$4";;
+esac
+"""
+
+
+def _rules_code(tmp_path):
+    code = tmp_path / "code"
+    t = code / "docs" / "research" / "plan-output-2026-11-01" / "tools"
+    t.mkdir(parents=True)
+    (t / "exam_record.py").write_text("# fake\n")
+    h = code / "docs" / "pm" / "rules-exam-2026-11-30"
+    h.mkdir(parents=True)
+    (h / "rules_score.py").write_text("# fake\n")
+    w = code / "f1sim" / "f1sim" / "learn" / "configs"
+    w.mkdir(parents=True, exist_ok=True)
+    (w / "plan_world_korea26scan_qual_d1.json").write_text("{}")
+    py = tmp_path / "exampy"
+    py.write_text(FAKE_EXAM_PY)
+    py.chmod(0o755)
+    return code, py
+
+
+def _run_rules(tmp_path, env, timeout=60):
+    import subprocess
+    full = dict(os.environ, **env)
+    return subprocess.run(["bash", str(tmp_path / "scripts" / "rules_scorer.sh")], env=full, capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def test_rules_scorer_deployed_and_scores_every_checkpoint(tmp_path):
+    """ensure_script가 rules_scorer.sh를 launch_run.sh 옆에 둔다. 채점기는 EVERY의 배수 체크포인트마다 대회 차 + 고친 저속 조향으로
+    한 번씩 시험해 허브가 읽는 자리(<실행>/rules_<차 표시>.tsv)에 한 줄씩, 학습이 끝났고 다 채점했으면 멈춘다. 쓰는 중일 수 있는
+    (60 s 안에 바뀐) 체크포인트는 다음 차례"""
+    TL.ensure_script(None, str(tmp_path / "scripts"))
+    assert open(tmp_path / "scripts" / "rules_scorer.sh", "rb").read() == open(TL.RULES_SH, "rb").read()
+    code, py = _rules_code(tmp_path)
+    runs = tmp_path / "runs"
+    run = runs / "r1"
+    run.mkdir(parents=True)
+    old = time.time() - 600
+    for u in (25, 50, 100):
+        (run / f"plan_u{u}.pt").write_text("ck")
+        os.utime(run / f"plan_u{u}.pt", (old, old))
+    (runs / "r1.pid").write_text("999999999")                           # 학습 끝남
+    r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "3"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    tsv = run / "rules_comp_car_map08x23_lowv05.tsv"
+    rows = [ln.split("\t") for ln in tsv.read_text().splitlines()]
+    assert rows[0][0] == "update" and sorted(x[0] for x in rows[1:]) == ["100", "50"]   # 25: 50의 배수 아님
+    (run / "plan_u150.pt").write_text("ck")                             # 방금 쓴 것: 이번 차례엔 안 함
+    r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "3",
+                              "ONLY": f"150:{run / 'plan_u150.pt'}"})
+    assert r.returncode == 0 and "150\t" not in tsv.read_text()
+    assert rows[1][1] == "128" and rows[1][7] == "1.25"
+    calls = (runs / "r1.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text().splitlines()
+    assert len(calls) == 2 and all("car=comp_car_map08x23 lowv=0.5 gpu=3" in c for c in calls)
+    assert all("args=map 256 rules_ifac2026 600" in c for c in calls)
+    # 허브가 읽는 모양: car = 차 표시, update 수
+    from f1sim.server import train_scan as TS
+    got = {(x["car"], x["update"]): x for x in TS.rules_rows(str(runs), "r1", leads=[])}
+    assert set(got) == {("comp_car_map08x23_lowv05", 50.0), ("comp_car_map08x23_lowv05", 100.0)}
+    assert got[("comp_car_map08x23_lowv05", 100.0)]["q2_box_contacts"] == 1.25
+    # 다시 돌리면 이미 있는 줄은 건너뜀(이제 60 s 지난 150만)
+    os.utime(run / "plan_u150.pt", (old, old))
+    r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "3"})
+    assert r.returncode == 0 and sorted(ln.split("\t")[0] for ln in tsv.read_text().splitlines()[1:]) == ["100", "150", "50"]
+
+
+def test_rules_scorer_gpu_choice_and_tag(tmp_path):
+    """GPU를 정하지 않으면 학습 GPU 밖의 빈 GPU(< 2000 MiB), 없으면 학습 GPU(nice 19). 차를 비우면 기본 차(rules.tsv). 시험 도구가
+    없으면 시작하지 않음"""
+    TL.ensure_script(None, str(tmp_path / "scripts"))
+    code, py = _rules_code(tmp_path)
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    smi = bin_ / "nvidia-smi"
+    runs = tmp_path / "runs"
+    (runs / "r2").mkdir(parents=True)
+    old = time.time() - 600
+    for k, (table, want) in enumerate((("0, 21000\n1, 300\n2, 20000\n", "gpu=1"), ("0, 21000\n1, 9000\n", "gpu=0"))):
+        smi.write_text("#!/bin/bash\nprintf '%s' '" + table + "'\n")
+        smi.chmod(0o755)
+        ck = runs / "r2" / f"plan_u{50 * (k + 1)}.pt"
+        ck.write_text("ck")
+        os.utime(ck, (old, old))
+        r = _run_rules(tmp_path, {"NAME": "r2", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "TRAIN_GPUS": "0",
+                                  "PATH": f"{bin_}:{os.environ['PATH']}", "PIDFILE": "", "DONE": str(runs / "r2.done"),
+                                  "ONLY": f"{50 * (k + 1)}:{ck}"})
+        assert r.returncode == 0, r.stderr
+        last = (runs / "r2.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text().splitlines()[-1]
+        assert want in last and ("nice 19" in r.stdout) == (want == "gpu=0"), (last, r.stdout)
+    # 기본 차: CAR·LOWV 비움 -> rules.tsv, 시험 환경에 대회 차 없음
+    ck = runs / "r2" / "plan_u200.pt"
+    ck.write_text("ck")
+    os.utime(ck, (old, old))
+    r = _run_rules(tmp_path, {"NAME": "r2", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "1", "CAR": "", "LOWV": "",
+                              "ONLY": f"200:{ck}"})
+    assert r.returncode == 0 and (runs / "r2" / "rules.tsv").read_text().splitlines()[1].startswith("200\t")
+    assert "car= lowv= gpu=1" in (runs / "r2.rules" / "calls.txt").read_text()
+    (code / "docs" / "pm" / "rules-exam-2026-11-30" / "rules_score.py").unlink()
+    r = _run_rules(tmp_path, {"NAME": "r2", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "1"})
+    assert r.returncode == 4 and "FAIL 없음" in r.stdout and "rules_score.py" in r.stdout
+
+
+def test_launch_starts_the_rules_scorer_too(tmp_path):
+    """launch_run.sh는 옆에 rules_scorer.sh가 있으면 학습과 함께 띄운다(학습 GPU = TRAIN_GPUS = FALLBACK_GPU: 빈 GPU 우선, 없으면
+    학습 GPU); RULES_SCORER=0이면 띄우지 않는다. 가짜 코드에는 시험 도구가 없어 채점기는 그 까닭을 로그에 남기고 곧 끝남"""
+    env, runs = _fake(tmp_path)
+    os.environ["MODE"] = ""
+    script = TL.ensure_script(None, str(tmp_path / "scripts"))
+    pid = TL.launch(None, script, env)
+    for _ in range(40):
+        log = runs / "t1.rules_scorer.log"
+        if log.exists() and log.read_text().strip():
+            break
+        time.sleep(0.1)
+    assert (runs / "t1.rules_scorer.pid").read_text().strip().isdigit()
+    assert "FAIL 없음" in log.read_text() and str(tmp_path / "code") in log.read_text()
+    TL.stop(None, pid)
+    env["NAME"] = "t3"
+    pid = TL.launch(None, script, dict(env, RULES_SCORER="0"))
+    time.sleep(0.5)
+    assert not (runs / "t3.rules_scorer.pid").exists()
+    TL.stop(None, pid)
