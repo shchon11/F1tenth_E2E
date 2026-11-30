@@ -4,11 +4,13 @@
 #
 #   ~/Applications/TENTH/install.sh --python P --gpu N [--device cuda] [--data D] [--external E] [--server-home H]
 #                                   [--server-mem 3G] [--app-mem 3G] [--min-free 3] [--app-gpu-index I] [--bank-root B]
+#                                   [--hub http://<주소>:<포트>]
 #   --bank-root B : library 사본의 /data/compbench/banks 경로를 B로 바꾼다(그 PC에 /data/compbench가 없을 때)
+#   --hub URL     : 훈련 탭이 읽는 훈련 허브 주소(설정의 training_hub 한 줄). 설정에 그 줄이 없을 때만 더한다(고친 값 보존)
 #   설정 파일 ~/.config/tenth/config.yaml 이 이미 있으면 건드리지 않는다(사용자가 고친 값 보존). --force-config로 새로 씀.
 set -euo pipefail
 APP="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PY=""; GPU="0"; DEVICE="cuda"; DATA="$APP/data"; EXT=""; SHOME=""; SMEM=""; AMEM=""; MINFREE="0"; AGPU=""; BANKS=""; FORCE=0
+PY=""; GPU="0"; DEVICE="cuda"; DATA="$APP/data"; EXT=""; SHOME=""; SMEM=""; AMEM=""; MINFREE="0"; AGPU=""; BANKS=""; FORCE=0; HUB=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --python) PY="$2"; shift 2 ;;
@@ -22,6 +24,7 @@ while [ $# -gt 0 ]; do
     --min-free) MINFREE="$2"; shift 2 ;;
     --app-gpu-index) AGPU="$2"; shift 2 ;;
     --bank-root) BANKS="$2"; shift 2 ;;
+    --hub) HUB="$2"; shift 2 ;;
     --force-config) FORCE=1; shift ;;
     *) echo "모르는 옵션: $1" >&2; exit 2 ;;
   esac
@@ -57,6 +60,13 @@ EOF
   echo "설정 파일 씀: $CFG"
 else
   echo "설정 파일 그대로 둠: $CFG"
+fi
+# 훈련 허브 주소(한 줄): 없을 때만 더한다. 허브 PC를 옮기면 이 줄의 주소 하나만 고친다
+if [ -n "$HUB" ] && ! grep -q '^training_hub:' "$CFG"; then
+  echo "training_hub: \"$HUB\"   # 훈련 탭이 읽는 훈련 허브(학습 상태·결과). 비우면 이 PC의 ssh 설정으로 직접" >> "$CFG"
+  echo "훈련 허브 주소 더함: $HUB"
+elif grep -q '^training_hub:' "$CFG"; then
+  echo "훈련 허브 주소 그대로 둠: $(sed -n 's/^training_hub:[[:space:]]*//p' "$CFG" | cut -d'#' -f1)"
 fi
 
 # 3. 앱 메뉴 항목 + 바탕화면 아이콘(신뢰 표시). 옛 콘솔(io.f1sim.Console)은 건드리지 않는다.

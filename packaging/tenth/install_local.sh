@@ -2,6 +2,8 @@
 # 이 PC에 설치: game/build/dist/TENTH -> ~/Applications/TENTH (앱이 열려 있으면 멈춤), 설정·앱 메뉴·바탕화면 아이콘.
 # 서버는 저장소 venv(.venv), GPU 1 = 5060(이 PC는 번호가 거꾸로: 0 = 4070), 체크포인트·캐시는 보통 홈(~/f1sim_runs, ~/.cache/f1sim),
 # 결과는 /data/tenth, 메모리 상한 3G(다른 작업과 함께 돌므로).
+# 훈련 허브: 이 PC가 허브 PC면(~/.config/tenth/hub.yaml) 설치 끝에 허브를 새 코드로 다시 띄운다. 훈련 탭의 허브 주소(config.yaml
+# training_hub)는 없을 때만 더한다: TENTH_HUB_URL 또는 이 PC의 허브 설정 주소.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -16,5 +18,9 @@ fi
 # 실행기가 쥔 잠금을 잡은 채로 바꾼다: 앱이 열려 있으면 바로 실패
 flock -n "$APP/run/launcher.lock" rsync -a --delete --exclude /logs/ --exclude /run/ --exclude /data/ "$DIST/" "$APP/" \
   || { echo "TENTH가 실행 중입니다. 앱을 닫고 다시 돌리십시오." >&2; exit 1; }
+HUB_URL="${TENTH_HUB_URL:-$(bash "$HERE/install_hub.sh" --url)}"
 "$APP/install.sh" --python "$REPO/.venv/bin/python" --gpu 1 --device cuda --data /data/tenth --external "$REPO/external" \
-  --server-mem 3G --app-mem 3G --min-free 3
+  --server-mem 3G --app-mem 3G --min-free 3 ${HUB_URL:+--hub "$HUB_URL"}
+if [ -f "$HOME/.config/tenth/hub.yaml" ]; then
+  bash "$APP/install-hub.sh"
+fi

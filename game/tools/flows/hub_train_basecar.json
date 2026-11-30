@@ -1,0 +1,61 @@
+[
+ {
+  "wait_screen": "main",
+  "then": 3.0
+ },
+ {
+  "screen": "train",
+  "then": 14.0
+ },
+ {
+  "click": "p1n1",
+  "then": 2.0
+ },
+ {
+  "key": "Enter",
+  "then": 6.0
+ },
+ {
+  "click": {
+   "row": "cond",
+   "part": "next"
+  },
+  "then": 1.5
+ },
+ {
+  "shot": "basecar_run",
+  "then": 0.0
+ },
+ {
+  "probe": "basecar_run"
+ },
+ {
+  "key": "Escape",
+  "then": 3.0
+ },
+ {
+  "click": "p1n1",
+  "then": 2.0
+ },
+ {
+  "shot": "basecar_list",
+  "then": 0.0
+ },
+ {
+  "probe": "basecar_list"
+ },
+ {
+  "key": "Enter",
+  "then": 3.0
+ },
+ {
+  "click": {
+   "row": "cond",
+   "part": "prev"
+  },
+  "then": 1.0
+ },
+ {
+  "quit": true
+ }
+]

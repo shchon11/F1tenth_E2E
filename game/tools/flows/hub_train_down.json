@@ -1,0 +1,32 @@
+[
+ {
+  "wait_screen": "main",
+  "then": 3.0
+ },
+ {
+  "screen": "train",
+  "then": 14.0
+ },
+ {
+  "click": "p1n1",
+  "then": 2.0
+ },
+ {
+  "shot": "hub_down_list",
+  "then": 0.0
+ },
+ {
+  "probe": "hub_down_list"
+ },
+ {
+  "key": "Enter",
+  "then": 4.0
+ },
+ {
+  "shot": "hub_down_run",
+  "then": 0.0
+ },
+ {
+  "quit": true
+ }
+]

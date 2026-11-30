@@ -4,10 +4,11 @@
   tenth-launch                 시뮬 서버를 띄우고, 준비되면 앱 창을 띄운다. 앱을 닫으면 서버도 끝낸다(PID로).
   tenth-launch check           서버만 띄워 준비되는지 보고 끝낸다(문제 찾기용).
   tenth-launch flow --out DIR  메인 -> 레이스 준비 -> 주행 -> 결과를 자동으로 밟고 화면마다 PNG를 남긴다.
+                               --steps FILE: 단계 파일(화면 기다리기·누르기·캡처, game/tools/flows/*.json)을 대신 밟음
                                창은 포커스를 받지 않는 8×8 창(화면을 가로채지 않음). 결과 요약: DIR/flow_summary.json
   공통: --no-dialog            오류를 창 대신 표준 오류로만(ssh에서)
 
-설정: ~/.config/tenth/config.yaml 한 곳(파이썬 venv, GPU, 자료·체크포인트·결과 위치, 메모리 상한).
+설정: ~/.config/tenth/config.yaml 한 곳(파이썬 venv, GPU, 자료·체크포인트·결과 위치, 메모리 상한, 훈련 허브 주소).
 로그: 설정의 log_dir(기본 <설치 폴더>/logs): launcher.log, server-<시각>.log, app-<시각>.log
 중복 실행은 <설치 폴더>/run/launcher.lock 으로 막는다. 프로세스는 PID로만 끝낸다(pkill 쓰지 않음).
 """
@@ -46,6 +47,7 @@ DEFAULTS = {
     "ready_timeout_s": 300,
     "log_dir": os.path.join(APP_DIR, "logs"),
     "keep_logs": 20,
+    "training_hub": "",           # 훈련 탭이 읽는 허브 주소(http://<주소>:<포트>). 비우면 이 PC의 ssh 설정(training.yaml)으로 직접
 }
 NO_DIALOG = False
 _children: list = []
@@ -317,6 +319,8 @@ def server_env(cfg: dict) -> dict:
     env["CUDA_VISIBLE_DEVICES"] = str(cfg["gpu"]) if str(cfg["device"]).startswith("cuda") else ""
     if cfg.get("external"):
         env["F1SIM_EXTERNAL"] = cfg["external"]
+    if str(cfg.get("training_hub") or "").strip():
+        env["TENTH_TRAINING_HUB"] = str(cfg["training_hub"]).strip()      # 서버 training.py가 원격을 이 허브로만 읽음
     if cfg.get("server_home"):
         # 옛 코드의 ~/.cache/f1sim, ~/f1sim_runs, ~/.f1sim/maps 를 이 폴더 안에서 찾게 한다(기존 폴더를 건드리지 않음).
         # 파이썬 사용자 패키지(~/.local, torch가 여기 있을 수 있음)는 진짜 홈의 것을 그대로 쓴다.
@@ -527,8 +531,11 @@ def cmd_flow(cfg: dict, log: Log, a) -> int:
     plan = a.plan or f"main:3,setup:3,live:{a.live1:g},live:{a.live2:g},result:4"
     x, y = primary_corner()
     metrics = os.path.join(out, "flow_metrics.json")
-    user = ["--offscreen", f"--server=127.0.0.1:{port}", "--transport=tcp", f"--spec={json.dumps(spec, ensure_ascii=False)}",
-            f"--go-after={a.go_after}", f"--capture-plan={plan}", f"--capture-dir={out}", f"--metrics={metrics}"]
+    if a.steps:                                   # 단계 파일 흐름(훈련 화면 등): 앱이 단계를 차례로 밟고 캡처
+        flow = [f"--steps={os.path.abspath(os.path.expanduser(a.steps))}"]
+    else:
+        flow = [f"--spec={json.dumps(spec, ensure_ascii=False)}", f"--go-after={a.go_after}", f"--capture-plan={plan}"]
+    user = ["--offscreen", f"--server=127.0.0.1:{port}", "--transport=tcp"] + flow + [f"--capture-dir={out}", f"--metrics={metrics}"]
     if a.camera:
         user.append("--camera=" + a.camera)
     pre = ["--position", f"{x},{y}", "--resolution", "8x8"]
@@ -578,7 +585,7 @@ def cmd_flow(cfg: dict, log: Log, a) -> int:
         json.dump(summary, f, ensure_ascii=False, indent=1)
     print(json.dumps({k: summary.get(k) for k in ("captures", "app_exit", "server_peak_rss_mb", "app_peak_rss_mb",
                                                   "rt_median", "result")}, ensure_ascii=False, indent=1))
-    if len(caps) < 3:
+    if len(caps) < (1 if a.steps else 3):
         log("캡처가 모자랍니다. 앱 로그 끝:\n" + atext[-2000:] + "\n서버 로그 끝:\n" + stext[-2000:])
         return 1
     return 0
@@ -607,6 +614,7 @@ def main(argv=None) -> int:
     f.add_argument("--live2", type=float, default=45.0)
     f.add_argument("--plan", default="")
     f.add_argument("--camera", default="")
+    f.add_argument("--steps", default="", help="단계 파일(json): 준비·주행 대신 이 단계를 밟음")
     a = ap.parse_args(argv)
     NO_DIALOG = a.no_dialog or a.cmd in ("check", "flow")
     cfg = load_config()

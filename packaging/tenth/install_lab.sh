@@ -38,10 +38,12 @@ done
 say "서버 자료 보내기($(du -shL "$STAGE" | cut -f1)) -> ~/F1tenth/tenth/"
 retry rsync -a -L --partial -e "$SSH" "$STAGE/" "$H:F1tenth/tenth/"
 
-say "연구실 PC에서 설정·앱 메뉴·바탕화면 아이콘"
+# 훈련 탭의 허브 주소(그 PC config.yaml의 training_hub, 없을 때만): TENTH_HUB_URL 또는 이 PC(허브 PC)의 허브 설정 주소
+HUB_URL="${TENTH_HUB_URL:-$(bash "$HERE/install_hub.sh" --url)}"
+say "연구실 PC에서 설정·앱 메뉴·바탕화면 아이콘${HUB_URL:+ (훈련 허브 $HUB_URL)}"
 $SSH "$H" 'bash ~/Applications/TENTH/install.sh --python ~/F1tenth/.venv/bin/python --gpu 0 --device cuda \
   --data ~/F1tenth/tenth/data --external ~/F1tenth/tenth/external --server-home ~/F1tenth/tenth \
-  --server-mem 10G --min-free 4 --bank-root "$HOME/F1tenth/tenth/banks"'
+  --server-mem 10G --min-free 4 --bank-root "$HOME/F1tenth/tenth/banks"'"${HUB_URL:+ --hub $HUB_URL}"
 
 # 훈련 화면의 원격: 공용 library/training.yaml의 ACE 경유(shchon11@10.100.0.2 -> ACE)는 이 PC 기준이다. 연구실 PC에서는
 # 첫 칸이 자기 자신(10.100.0.2 = 연구실 PC의 터널 주소)이라 바로 `ssh ACE`. 진짜 홈의 ~/.config/tenth/training.yaml이

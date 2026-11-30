@@ -6,6 +6,7 @@
 
   python3 - list <runs>                 -> {"runs": [요약...], "gpus": [...], "now": t}
   python3 - run <runs> <이름>           -> {"run": 자세히}
+  python3 - details <runs> <이름>...    -> {"runs": {이름: 자세히}} (훈련 허브가 바뀐 실행만 한 번에 읽음, `hub.py`)
 """
 import glob
 import json
@@ -35,6 +36,11 @@ REHIT_DIR = ".rehit"
 #: 120 s 채점의 덧붙임(가벼운 것 포함 상자 접촉, 5초 넘게 멈춘 세션): `<실행>/scores_extra.tsv`
 #: update map box_contacts_per_session stall5_session_pct
 EXTRA_TSV = "scores_extra.tsv"
+#: (12-01) 대회 차 물리로 잰 규칙 시험(시험 도구 F1SIM_EXAM_CAR=<프로필>): 결과 폴더 이름 끝에 _<프로필>이 붙는다 --
+#: rq_<실행>_<프로필>/rules.tsv, <실행>_<프로필>/rules.tsv, 또는 실행 폴더의 rules_<프로필>.tsv. 그 줄은 car = <프로필>,
+#: 기본 차(프로필 없음)로 잰 줄은 car = ""
+CAR_TAG = re.compile(r"^comp_car[0-9A-Za-z_]*$")
+CAR_SPLIT = re.compile(r"^(.+?)_(comp_car[0-9A-Za-z_]*)$")
 
 
 def _tail_line(path, max_bytes=65536):
@@ -166,47 +172,76 @@ def _tsv(path):
     return [dict(zip(head, r)) for r in rows[1:]]
 
 
+def _rules_files(root, name):
+    """[(car, rules.tsv 경로)] 차례: 한 번 돌린 판(rq_) -> 실행 폴더(같은 차·update는 뒤의 것), 차마다"""
+    out = [("", os.path.join(root, "rq_" + name, RULES_TSV)), ("", os.path.join(root, name, RULES_TSV))]
+    for pre in ("rq_" + name, name):
+        for d in sorted(glob.glob(os.path.join(root, glob.escape(pre) + "_*"))):
+            tag = os.path.basename(d)[len(pre) + 1:]
+            if CAR_TAG.match(tag):
+                out.append((tag, os.path.join(d, RULES_TSV)))
+    for p in sorted(glob.glob(os.path.join(root, glob.escape(name), "rules_*.tsv"))):
+        tag = os.path.basename(p)[len("rules_"):-len(".tsv")]
+        if CAR_TAG.match(tag):
+            out.append((tag, p))
+    return out
+
+
 def rules_rows(root, name):
-    """규칙 시험 표(그 실행 폴더 + 한 번 돌린 rq_<실행>): [{update(수 또는 이름), sessions, autonomy_pct, q2_pass_pct,
-    q2_box_contacts, q3_best_lap_med_s, q3_best_lap_min_s}]. 같은 update는 실행 폴더의 것. 실패 줄은 뺌"""
+    """규칙 시험 표(그 실행 폴더 + 한 번 돌린 rq_<실행>, 대회 차 판은 이름 끝 _<프로필>): [{update(수 또는 이름), car, sessions,
+    autonomy_pct, q2_pass_pct, q2_box_contacts, q3_best_lap_med_s, q3_best_lap_min_s}]. 같은 차·update는 실행 폴더의 것. 실패 줄은 뺌"""
     out = {}
-    for d in (os.path.join(root, "rq_" + name), os.path.join(root, name)):
-        for r in _tsv(os.path.join(d, RULES_TSV)):
+    for car, p in _rules_files(root, name):
+        for r in _tsv(p):
             u = r.get("update", "")
             if r.get("sessions", "").startswith("FAILED"):
                 continue
             uu = _lead_float(u)
-            out[u] = {"update": uu if uu is not None else u, "sessions": _lead_float(r.get("sessions")),
-                      "autonomy_pct": _lead_float(r.get("full_autonomy_pct")), "q2_pass_pct": _lead_float(r.get("q2_pass_pct")),
-                      "q2_box_contacts": _lead_float(r.get("q2_box_contacts_per_session")),
-                      "q3_best_lap_med_s": _lead_float(r.get("q3_best_lap_med_s")),
-                      "q3_best_lap_min_s": _lead_float(r.get("q3_best_lap_min_s"))}
+            out[(car, u)] = {"update": uu if uu is not None else u, "car": car, "sessions": _lead_float(r.get("sessions")),
+                             "autonomy_pct": _lead_float(r.get("full_autonomy_pct")),
+                             "q2_pass_pct": _lead_float(r.get("q2_pass_pct")),
+                             "q2_box_contacts": _lead_float(r.get("q2_box_contacts_per_session")),
+                             "q3_best_lap_med_s": _lead_float(r.get("q3_best_lap_med_s")),
+                             "q3_best_lap_min_s": _lead_float(r.get("q3_best_lap_min_s"))}
     return list(out.values())
 
 
 def rules_baselines(root):
-    """실행 폴더의 rq_*/rules.tsv 가운데 update 칸이 이름인 줄(기준선: scan31b_u475 ...)"""
-    out = []
+    """실행 폴더의 rq_*/rules.tsv(rq_<이름>_<대회 차 프로필> 포함) 가운데 update 칸이 이름인 줄(기준선: scan31b_u475 ...)"""
+    out, seen = [], set()
     for p in sorted(glob.glob(os.path.join(root, "rq_*", RULES_TSV))):
-        for r in rules_rows(root, os.path.basename(os.path.dirname(p))[3:]):
+        base = os.path.basename(os.path.dirname(p))[3:]
+        m = CAR_SPLIT.match(base)
+        name = m.group(1) if m else base
+        if name in seen:
+            continue
+        seen.add(name)
+        for r in rules_rows(root, name):
             if isinstance(r["update"], str):
                 out.append(r)
     return out
 
 
 def rehits(root, name):
-    """{update: rehit_rate.py --json 줄} -- 1,024세션 합산 판(<실행>.rehit/<update>.json)"""
+    """{update: rehit_rate.py --json 줄} -- 1,024세션 합산 판(<실행>.rehit/<update>.json). 대회 차 물리로 잰 판
+    (<실행>.rehit_<프로필>/<update>.json)은 열쇠 "<프로필>:<update>" """
     out = {}
-    for p in glob.glob(os.path.join(root, name + REHIT_DIR, "*.json")):
-        u = os.path.splitext(os.path.basename(p))[0]
-        if not u.isdigit():
-            continue
-        try:
-            d = json.load(open(p))
-        except (OSError, ValueError):
-            continue
-        if isinstance(d, dict):
-            out[u] = {k: d.get(k) for k in ("rate", "lo", "hi", "pairs", "rehits", "sessions")}
+    dirs = [("", os.path.join(root, name + REHIT_DIR))]
+    for d in sorted(glob.glob(os.path.join(root, glob.escape(name + REHIT_DIR) + "_*"))):
+        tag = os.path.basename(d)[len(name + REHIT_DIR) + 1:]
+        if CAR_TAG.match(tag):
+            dirs.append((tag, d))
+    for car, d0 in dirs:
+        for p in glob.glob(os.path.join(d0, "*.json")):
+            u = os.path.splitext(os.path.basename(p))[0]
+            if not u.isdigit():
+                continue
+            try:
+                d = json.load(open(p))
+            except (OSError, ValueError):
+                continue
+            if isinstance(d, dict):
+                out[(car + ":" if car else "") + u] = {k: d.get(k) for k in ("rate", "lo", "hi", "pairs", "rehits", "sessions")}
     return out
 
 
@@ -369,8 +404,17 @@ def main(argv):
                          ensure_ascii=False))
     elif len(argv) >= 3 and argv[0] == "run":
         print(json.dumps({"run": detail(argv[1], argv[2]), "now": time.time()}, ensure_ascii=False))
+    elif len(argv) >= 2 and argv[0] == "details":
+        out = {}
+        for name in argv[2:]:
+            if os.path.isfile(os.path.join(argv[1], name, "progress.jsonl")):
+                try:
+                    out[name] = detail(argv[1], name)
+                except OSError:
+                    continue
+        print(json.dumps({"runs": out, "now": time.time()}, ensure_ascii=False))
     else:
-        print(json.dumps({"error": "usage: list <runs> | run <runs> <name>"}))
+        print(json.dumps({"error": "usage: list <runs> | run <runs> <name> | details <runs> <name>..."}))
         return 2
     return 0
 

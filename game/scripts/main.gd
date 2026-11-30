@@ -1009,7 +1009,9 @@ func _screen_root() -> Control:
 func _find_button(text: String, any_state: bool = false) -> Button:
 	for c in _screen_root().find_children("*", "Button", true, false):
 		var b := c as Button
-		if b.text == text and b.is_visible_in_tree() and (any_state or not b.disabled):
+		# (12-01) 글을 자식 이름표로 그리는 줄(훈련 실행 줄: 이름 + 네 목표 + 아랫줄)은 meta "label"
+		var bt := b.text if b.text != "" else String(b.get_meta("label", ""))
+		if bt == text and b.is_visible_in_tree() and (any_state or not b.disabled):
 			return b
 	return null
 

@@ -37,6 +37,13 @@ PC마다 다른 것(11-29 연구실 PC에서 ACE가 "닿지 않음"이던 원인
   remote는 이름이 같은 항목의 키만 바꾸고(없는 이름은 덧붙임, `drop: true`면 뺌), 다른 최상위 키(local 등)는 통째로 바꾼다.
 - 설치본 서버는 HOME을 server_home으로 바꿔 돈다. ssh는 늘 진짜 홈(passwd)의 ~/.ssh(설정·키·known_hosts)를 쓰게
   그 subprocess에만 HOME을 되돌린다(`ssh_env`).
+
+훈련 허브(12-01, `hub.py`): 설정 `~/.config/tenth/config.yaml`의 `training_hub: http://<주소>:<포트>` 한 줄(실행기가 환경 변수
+TENTH_TRAINING_HUB로 넘김)이 있으면 원격을 ssh로 읽지 않고 허브의 묶음(허브 PC의 실행 + 허브가 읽는 원격)을 보인다. 이 PC의
+실행 폴더(local)는 그대로 직접 읽는다. 허브가 이 PC 자신이면(주소가 이 PC의 IP) 허브의 "host" 묶음은 빼고 이 PC 묶음(직접,
+같은 train_scan 읽기라 같은 값)을 쓴다 -- 멈춤(이 PC의 실행만)은 그대로 이 PC 묶음에서만. 허브가 닿지 않으면 허브 묶음 모두
+"닿지 않음" + 마지막으로 읽은 값(캐시 hub.json)과 그 읽은 시각. 허브는 읽기만: 멈추기·띄우기 요청은 보내지 않는다.
+목록 값은 `LIST_KEYS`만(이 PC 묶음도 같은 모양), 나머지는 실행 자세히(train_run)에서.
 """
 from __future__ import annotations
 
@@ -52,6 +59,9 @@ import socket
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from typing import Dict, Iterable, List, Optional
 
 import yaml
@@ -82,6 +92,89 @@ FLEET_KEEPALIVE_S = 2.0
 MODS = ("+smooth", "+duct", "~rev", "~mir")
 #: 이 PC 주소·이름을 다시 읽는 간격(터널이 나중에 올라올 수 있음) [s]
 LOCAL_ADDRS_EVERY_S = 60.0
+#: (12-01) 훈련 허브 주소(실행기가 config.yaml의 training_hub에서 넘김)
+HUB_ENV = "TENTH_TRAINING_HUB"
+HUB_TIMEOUT_S = 6.0
+#: 허브 목록을 다시 읽는 간격(허브는 디스크에 모아 둔 것을 보내므로 싸다; 허브 자신은 period_s마다 모음) [s]
+HUB_EVERY_S = 5.0
+#: 목록에 싣는 실행 값(앱의 목록·비교·서버의 등록이 쓰는 것만; 12-01 "쓰잘데기 없는 값" 정리). 구성·자리·update당 초·질문·
+#: 분당 바퀴·속도·그래프·채점 표 전체는 실행 자세히(train_run)에서만. 허브(/v1/sources)와 이 PC 묶음이 같은 모양
+LIST_KEYS = ("name", "root", "status", "update", "updates", "updated_at", "eta_s", "tracks", "parent", "checkpoints",
+             "score_rows", "rules_rows", "rehit", "extra_rows")
+#: 실행이 짧은 시험으로 보이는 update 수(이보다 적고 점수가 없으면 '지난 실행'으로 접음)
+SHORT_UPDATES = 50
+
+
+def list_view(run: dict) -> dict:
+    """실행 요약 -> 목록 값만(LIST_KEYS)."""
+    return {k: run[k] for k in LIST_KEYS if k in run}
+
+
+def has_scores(r: dict) -> bool:
+    """채점 결과가 하나라도 있나: 120 s 채점·규칙 시험(수 update)·재접촉·덧붙임"""
+    rules = [x for x in r.get("rules_rows") or [] if not isinstance(x.get("update"), str)]
+    return bool(r.get("score_rows") or rules or r.get("rehit") or r.get("extra_rows"))
+
+
+def mark_past(runs: List[dict]) -> List[dict]:
+    """(12-01) 목록에 보이는 실행 = 지금 도는 것 + 점수가 있는 끝난 실행. 나머지(시험 삼아 돌린 짧은 실행·죽은 실행·점수 없는
+    실행·부모로만 쓰인 중간 실행)는 past: true -> 앱이 맨 아래 '지난 실행 n개' 한 줄로 접는다."""
+    parents = {str((r.get("parent") or {}).get("name") or "") for r in runs}
+    for r in runs:
+        running = r.get("status") == "running"
+        short = int(r.get("update") or 0) < SHORT_UPDATES and not r.get("checkpoints")
+        r["past"] = not running and (bool(r.get("trial")) or short or not has_scores(r) or r.get("name") in parents)
+    return runs
+
+
+class HubClient:
+    """훈련 허브 읽기(GET만). 주소 = http://<주소>:<포트>(앞의 http://는 없어도 됨)."""
+
+    def __init__(self, url: str):
+        u = str(url).strip()
+        p = urllib.parse.urlparse(u if "://" in u else "http://" + u)
+        self.url = f"{p.scheme}://{p.netloc}"
+        self.host = p.hostname or ""
+
+    def is_self(self) -> bool:
+        """허브가 이 PC 자신인가(주소가 이 PC의 IP·이름)."""
+        return bool(self.host) and self_hop(self.host)
+
+    def _open(self, path: str, timeout: float, q: dict):
+        u = self.url + path + ("?" + urllib.parse.urlencode(q) if q else "")
+        try:
+            return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "tenth-app"}), timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            try:
+                msg = json.loads(exc.read().decode("utf-8")).get("error") or ""
+            except (ValueError, OSError):
+                msg = ""
+            raise RuntimeError(f"허브: {msg or exc}")
+        except (urllib.error.URLError, OSError) as exc:
+            raise RuntimeError(f"허브에 닿지 않음({self.url}): {getattr(exc, 'reason', exc)}")
+
+    def get(self, path: str, timeout: float = HUB_TIMEOUT_S, **q) -> dict:
+        with self._open(path, timeout, q) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def download(self, source: str, name: str, update: int, dest: str, timeout: float = 60.0) -> None:
+        """체크포인트를 dest로(받는 동안 dest.part -- 진행 표시가 그 크기를 읽음). 크기가 모자라면 실패."""
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        tmp = dest + ".part"
+        got = 0
+        with self._open("/v1/checkpoint", timeout, {"source": source, "name": name, "update": int(update)}) as r:
+            want = r.headers.get("X-Size") or r.headers.get("Content-Length")
+            with open(tmp, "wb") as f:
+                for blk in iter(lambda: r.read(1 << 20), b""):
+                    f.write(blk)
+                    got += len(blk)
+        if (want is not None and got != int(want)) or got == 0:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise RuntimeError(f"허브에서 받다 끊김({got / 1e6:.1f}" + (f" / {int(want) / 1e6:.1f}" if want else "") + " MB)")
+        os.replace(tmp, dest)
 
 
 def real_home() -> str:
@@ -531,11 +624,13 @@ finally:
 class FleetWatch:
     """한 실행의 학습 차 전부 보기. 이 PC: 파일 직접, 원격: ssh 흐름(뒤 스레드)."""
 
-    def __init__(self, cid, source: str, name: str, root: str, rem: Optional[dict], rep: int = -1, course: str = ""):
+    def __init__(self, cid, source: str, name: str, root: str, rem: Optional[dict], rep: int = -1, course: str = "",
+                 hub: Optional[HubClient] = None):
         import collections
         self.cid, self.source, self.name = cid, source, name
         self.dir = os.path.join(root, name) if root else ""
         self.rem = rem
+        self.hub = hub
         self.rep, self.course = int(rep), str(course or "")
         self.alive_at = time.time()
         self.head: Optional[dict] = None
@@ -546,8 +641,34 @@ class FleetWatch:
         self.t_want = 0.0
         self.proc = None
         self.dead = False
-        if rem is not None:
+        self.closed = False
+        if hub is not None:
+            threading.Thread(target=self._hub_loop, daemon=True).start()
+        elif rem is not None:
             self._start_remote()
+
+    # 허브: /v1/fleet를 0.25 s마다(받은 번호 뒤의 것만). 허브 시각 -> 이 PC 시각으로 옮겨 빠르기를 잼. 10 s 넘게 못 읽으면 끝
+    def _hub_loop(self) -> None:
+        import base64
+        after, t_ok = 0, time.time()
+        while not self.closed:
+            try:
+                d = self.hub.get("/v1/fleet", timeout=8.0, source=self.source, name=self.name, rep=self.rep, after=after)
+                t_ok = time.time()
+                if d.get("head") is not None:
+                    self.head = d["head"]
+                off = time.time() - float(d.get("now") or time.time())
+                for fr in d.get("frames") or []:
+                    after = max(after, int(fr.get("n", 0)))
+                    try:
+                        self._got(base64.b64decode(fr["b"]), float(fr.get("t", 0.0)) + off)
+                    except Exception:
+                        pass
+            except Exception:
+                if time.time() - t_ok > 10.0:
+                    break
+            time.sleep(0.25)
+        self.dead = True
 
     # 원격: ssh로 작은 고리를 띄우고 줄을 읽음
     def _start_remote(self) -> None:
@@ -601,10 +722,10 @@ class FleetWatch:
             self.t_want = now
             self._send_rep()
 
-    def _got(self, buf: bytes) -> None:
+    def _got(self, buf: bytes, t: Optional[float] = None) -> None:
         from ..learn.live_fleet import read
         self.frames.append(read(buf))
-        self.made.append(time.time())
+        self.made.append(time.time() if t is None else t)
 
     def poll_local(self) -> None:
         now = time.time()
@@ -648,6 +769,7 @@ class FleetWatch:
         return self.frames.popleft()
 
     def close(self) -> None:
+        self.closed = True
         p = self.proc
         if p is not None:
             # 표준 입력을 닫아 원격 고리가 want를 지우고 끝나게 한 뒤(ssh가 그 끝을 건네고 스스로 끝남), 3 s 안에 안 끝나면
@@ -665,7 +787,7 @@ class FleetWatch:
                     except OSError:
                         pass
             threading.Thread(target=end, daemon=True).start()
-        if self.rem is None and self.dir:
+        if self.rem is None and self.hub is None and self.dir:
             try:
                 os.remove(os.path.join(self.dir, "live_fleet.want"))
             except OSError:
@@ -723,9 +845,28 @@ class Training:
         self._last_remote = {}
         self._list_stage: List[tuple] = []              # (11-30) (훈련 목록 읽기 일, 아직 읽는 원격 이름들)
         self.watch: Optional[FleetWatch] = None
-        for rem in self.cfg["remote"]:
+        # (12-01) 훈련 허브: 있으면 원격은 허브로만(ssh 안 씀). 마지막으로 읽은 허브 목록은 캐시 hub.json
+        url = os.environ.get(HUB_ENV, "").strip()
+        self.hub: Optional[HubClient] = HubClient(url) if url else None
+        self.hub_state: dict = dict(self._cache_read("hub") or {"sources": [], "hub": None, "read_at": None},
+                                    reachable=None, error="")
+        for rem in self._remotes():
             c = self._cache_read(rem["name"])
             self.remote_state[rem["name"]] = dict(c or {"runs": [], "gpus": []}, reachable=None, error="")
+
+    def _remotes(self) -> List[dict]:
+        """ssh로 읽는 원격(허브가 있으면 없음: 원격은 허브가 읽는다)."""
+        return [] if self.hub is not None else list(self.cfg["remote"])
+
+    def _hub_sources(self) -> List[dict]:
+        """허브가 보낸 묶음(허브가 이 PC 자신이면 허브의 host 묶음은 빼고 이 PC 묶음을 쓴다)."""
+        if self.hub is None:
+            return []
+        me = self.hub.is_self()
+        return [s for s in self.hub_state.get("sources") or [] if not (me and s.get("kind") == "host")]
+
+    def _is_hub(self, src: str) -> bool:
+        return self.hub is not None and any(s.get("id") == src for s in self._hub_sources())
 
     # -------------------------------------------------------------- 캐시
     def _cache_path(self, name: str) -> str:
@@ -761,7 +902,10 @@ class Training:
                 print(f"[training] 이 PC 실행 폴더를 읽지 못함 {root}: {exc}", flush=True)
         return out
 
-    def _decorate(self, runs: List[dict], source: str = "local") -> List[dict]:
+    def _decorate(self, runs: List[dict], source: str = "local", full: bool = False) -> List[dict]:
+        """앱에 보낼 실행: 코스 이름·시험 실행 표시·(원격) 받아 둔 지점. full이 아니면 목록 값만(LIST_KEYS)."""
+        if not full:
+            runs = [list_view(r) for r in runs]
         for r in runs:
             cs = courses_of(self.srv.lib, r.get("tracks") or [])
             r["courses"] = [c["id"] for c in cs]
@@ -806,18 +950,34 @@ class Training:
         """실행 묶음(이 PC + 원격). 묶음마다 도는 실행 먼저, 그다음 최근 것부터(원격의 옛 캐시·옛 사본이 읽은 것도 같은 차례로)."""
         out = [{"id": "local", "name": "이 PC", "kind": "local", "reachable": True, "read_at": time.time(),
                 "runs": self._decorate(TS.order(self.local_runs())), "gpus": TS.gpus()}]
-        for rem in self.cfg["remote"]:
+        for rem in self._remotes():
             st = self.remote_state.get(rem["name"], {})
             out.append({"id": rem["name"], "name": rem["name"], "kind": "remote", "reachable": st.get("reachable"),
                         "read_at": st.get("read_at"), "error": st.get("error", ""),
                         "runs": self._decorate(TS.order(list(st.get("runs") or [])), rem["name"]),
                         "gpus": st.get("gpus") or []})
+        hs = self.hub_state
+        for s in self._hub_sources():
+            # 허브가 닿지 않으면 그 묶음 모두 닿지 않음(읽음 시각 = 허브가 그 묶음을 마지막으로 읽은 때)
+            reach = s.get("reachable") if hs.get("reachable") is not False else False
+            out.append({"id": s["id"], "name": s.get("name") or s["id"], "kind": "remote", "via": "hub", "reachable": reach,
+                        "read_at": s.get("read_at"), "error": hs.get("error") if hs.get("reachable") is False else s.get("error", ""),
+                        "runs": self._decorate(TS.order(list(s.get("runs") or [])), s["id"]), "gpus": s.get("gpus") or []})
+        for s in out:
+            s["runs"] = mark_past(s["runs"])
         return out
 
     def list_message(self) -> dict:
         """train_list: 묶음 + 아직 읽는 원격 + 기준선(목록의 작은 추이·비교 화면의 가로선, 코스마다)."""
-        return P.msg("train_list", sources=self.sources(), pending=[j["source"] for j in self.jobs if j["kind"] == "list"],
-                     baselines=self.baselines(None))
+        pend = []
+        for j in self.jobs:
+            if j["kind"] == "list":
+                pend += [s["id"] for s in self._hub_sources()] if j["source"] == "hub" else [j["source"]]
+        hub = None
+        if self.hub is not None:                           # (12-01) 허브 주소·모으는 주기·마지막으로 모은 시각(허브가 보낸 것)
+            hub = dict(self.hub_state.get("hub") or {}, url=self.hub.url, reachable=self.hub_state.get("reachable"),
+                       read_at=self.hub_state.get("read_at"))
+        return P.msg("train_list", sources=self.sources(), pending=pend, baselines=self.baselines(None), hub=hub)
 
     def _start(self, kind: str, cid, fn, **meta) -> None:
         job = dict(meta, kind=kind, cid=cid, out=None, err=None)
@@ -833,7 +993,15 @@ class Training:
         t.start()
 
     def refresh_remote(self, cid, force: bool = False) -> None:
-        for rem in self.cfg["remote"]:
+        if self.hub is not None:
+            if any(j["kind"] == "list" for j in self.jobs):
+                return
+            if not force and time.time() - self._last_remote.get("hub", 0.0) < HUB_EVERY_S:
+                return
+            self._last_remote["hub"] = time.time()
+            self._start("list", cid, lambda: self.hub.get("/v1/sources"), source="hub")
+            return
+        for rem in self._remotes():
             nm = rem["name"]
             if any(j["kind"] == "list" and j.get("source") == nm for j in self.jobs):
                 continue
@@ -851,8 +1019,8 @@ class Training:
         if op == "train_list":
             # (11-30) 단계: 이 PC 실행 폴더 읽기(곧바로) -> 원격 실행 읽기(뒤 스레드, 끝나면 tick이 일을 끝냄)
             hub = getattr(srv, "stages", None)
-            job = hub.begin("train_list", cid=cid, key="train_list|" + ",".join(r["name"] for r in self.cfg["remote"])) \
-                if hub is not None else None
+            job = hub.begin("train_list", cid=cid, key="train_list|" + (
+                "hub" if self.hub is not None else ",".join(r["name"] for r in self.cfg["remote"]))) if hub is not None else None
             with (job.active() if job is not None else _null()):
                 ST.step("local")
                 self.refresh_remote(cid, force=bool(m.get("force")))
@@ -870,15 +1038,19 @@ class Training:
                 run = self._find_local(name)
                 srv.send(P.msg("train_run", source=src, run=run, baselines=self.baselines(run)), cid)
             else:
-                rem = self._remote(src)
+                rem = None if self._is_hub(src) else self._remote(src)
                 cached = self.remote_runs.get((src, name))
                 if cached is None:
                     cached = self._run_cache_read(src, name)
                     if cached is not None:
-                        cached = self._decorate([cached], src)[0]
+                        cached = self._decorate([cached], src, full=True)[0]
                 if cached is not None:
                     srv.send(P.msg("train_run", source=src, run=cached, baselines=self.baselines(cached), stale=True), cid)
-                self._start("run", cid, lambda: run_scan_remote(rem, ["run", rem["runs"], name])["run"], source=src, name=name)
+                if self._is_hub(src):
+                    self._start("run", cid, lambda: self.hub.get("/v1/run", timeout=20.0, source=src, name=name)["run"],
+                                source=src, name=name)
+                else:
+                    self._start("run", cid, lambda: run_scan_remote(rem, ["run", rem["runs"], name])["run"], source=src, name=name)
         elif op == "train_register":
             src, name, upd = str(m.get("source") or "local"), str(m.get("name") or ""), int(m.get("update"))
             if src == "local":
@@ -888,17 +1060,22 @@ class Training:
                     raise LibraryError(f"{name} u{upd} 체크포인트가 없습니다")
                 self._registered(cid, register(srv.lib, run, upd, ck, "이 PC"))
             else:
-                rem = self._remote(src)
-                run = self.remote_runs.get((src, name)) or next(
-                    (r for r in self.remote_state.get(src, {}).get("runs", []) if r["name"] == name), None)
+                via_hub = self._is_hub(src)
+                rem = None if via_hub else self._remote(src)
+                listed = (next((x for x in self._hub_sources() if x.get("id") == src), {}) if via_hub
+                          else self.remote_state.get(src, {})).get("runs", [])
+                run = self.remote_runs.get((src, name)) or next((r for r in listed if r["name"] == name), None)
                 if run is None:
                     raise LibraryError(f"{src}의 {name}을 아직 읽지 못했습니다")
-                path = f"{rem['runs']}/{name}/plan_u{upd}.pt"
+                path = f"{rem['runs']}/{name}/plan_u{upd}.pt" if rem is not None else ""
                 dest = os.path.join(DOWNLOADS, src, name, f"plan_u{upd}.pt")
 
-                def dl(rem=rem, run=run, path=path, dest=dest, upd=upd, src=src):
+                def dl(rem=rem, run=run, path=path, dest=dest, upd=upd, src=src, name=name, via_hub=via_hub):
                     if not os.path.isfile(dest):
-                        fetch_remote_file(rem, path, dest)
+                        if via_hub:                     # (12-01) 허브가 내보내는 체크포인트(원격은 허브가 받아 두며 흘려보냄)
+                            self.hub.download(src, name, upd, dest)
+                        else:
+                            fetch_remote_file(rem, path, dest)
                     return {"run": run, "update": upd, "path": dest, "source": src}
                 # (11-30) 단계: 저장 파일 받기(받은 바이트, 크기를 알면 비율 -- tick이 .part 크기를 봄) -> 드라이버 등록
                 hub = getattr(srv, "stages", None)
@@ -917,14 +1094,17 @@ class Training:
             if w is None or w.source != src or w.name != name or w.dead:
                 if w is not None:
                     w.close()
-                root, rem = "", None
+                root, rem, hubc = "", None, None
                 if src == "local":
                     root = self._local_root(name)
                     if not root:
                         raise LibraryError(f"실행 {name}이 이 PC에 없습니다")
+                elif self._is_hub(src):
+                    hubc = self.hub
                 else:
                     rem = self._remote(src)
-                self.watch = w = FleetWatch(cid, src, name, root, rem, int(m.get("rep", -1)), str(m.get("course") or ""))
+                self.watch = w = FleetWatch(cid, src, name, root, rem, int(m.get("rep", -1)), str(m.get("course") or ""),
+                                            hub=hubc)
             w.cid = cid
             w.alive_at = time.time()
             if m.get("rep") is not None:
@@ -988,7 +1168,7 @@ class Training:
         root = self._local_root(name)
         if not root:
             raise LibraryError(f"실행 {name}이 이 PC에 없습니다")
-        return self._decorate([TS.detail(root, name)])[0]
+        return self._decorate([TS.detail(root, name)], full=True)[0]
 
     def _remote(self, name: str) -> dict:
         rem = next((r for r in self.cfg["remote"] if r.get("name") == name), None)
@@ -1014,16 +1194,19 @@ class Training:
             root = os.path.expanduser(str((loc or {}).get("path") or ""))
             if root and os.path.isdir(root):
                 rows += TS.rules_baselines(root)
-        for rem in self.cfg["remote"]:
+        for rem in self._remotes():
             rows += list(self.remote_state.get(rem["name"], {}).get("rules_baselines") or [])
+        for s in self._hub_sources():
+            rows += list(s.get("rules_baselines") or [])
         out, seen = [], set()
         for r in rows:
             name = str(r.get("update", "")).replace("_u", " u")
-            if not name or name in seen:
+            cond = "comp" if r.get("car") else "rules"          # (12-01) 대회 차 물리로 잰 판 = comp, 기본 차 = rules
+            if not name or (name, cond) in seen:
                 continue
-            seen.add(name)
+            seen.add((name, cond))
             a = r.get("autonomy_pct")
-            out.append({"name": name, "condition": "rules", "map": "kr26-hall", "box": r.get("q2_box_contacts"),
+            out.append({"name": name, "condition": cond, "map": "kr26-hall", "box": r.get("q2_box_contacts"),
                         "stall": (100.0 - float(a)) if a is not None else None, "best": r.get("q3_best_lap_med_s"),
                         "sessions": r.get("sessions")})
         return out
@@ -1087,7 +1270,9 @@ class Training:
                 w.close()
                 self.watch = None
             else:
-                if w.rem is None:
+                if w.hub is not None:
+                    pass                                  # 허브: 뒤 스레드가 읽음
+                elif w.rem is None:
                     w.poll_local()
                 else:
                     w.poll_remote()
@@ -1105,7 +1290,17 @@ class Training:
         srv = self.srv
         for j in done:
             try:
-                if j["kind"] == "list":
+                if j["kind"] == "list" and j["source"] == "hub" and self.hub is not None:
+                    self._list_done(j["source"], j["err"])
+                    hs = self.hub_state
+                    if j["err"] is None:
+                        hs.update(reachable=True, error="", read_at=time.time(), sources=list(j["out"].get("sources") or []),
+                                  hub=j["out"].get("hub"))
+                        self._cache_write("hub", {"sources": hs["sources"], "hub": hs["hub"], "read_at": hs["read_at"]})
+                    else:
+                        hs.update(reachable=False, error=j["err"])
+                    srv.send(self.list_message(), j["cid"])
+                elif j["kind"] == "list":
                     self._list_done(j["source"], j["err"])
                     st = self.remote_state.setdefault(j["source"], {"runs": [], "gpus": []})
                     if j["err"] is None:
@@ -1118,13 +1313,16 @@ class Training:
                     srv.send(self.list_message(), j["cid"])
                 elif j["kind"] == "run":
                     if j["err"] is None:
-                        run = self._decorate([j["out"]], j["source"])[0]
+                        run = self._decorate([j["out"]], j["source"], full=True)[0]
                         self.remote_runs[(j["source"], j["name"])] = run
                         self._run_cache_write(j["source"], j["name"], j["out"])
                         srv.send(P.msg("train_run", source=j["source"], run=run, baselines=self.baselines(run)), j["cid"])
                     else:
-                        st = self.remote_state.setdefault(j["source"], {"runs": [], "gpus": []})
-                        st.update(reachable=False, error=j["err"])
+                        if self._is_hub(j["source"]):
+                            self.hub_state.update(reachable=False, error=j["err"])
+                        else:
+                            st = self.remote_state.setdefault(j["source"], {"runs": [], "gpus": []})
+                            st.update(reachable=False, error=j["err"])
                         srv.send(P.msg("train_status", state="unreachable", source=j["source"], name=j["name"]), j["cid"])
                 elif j["kind"] == "download":
                     sj = j.get("stage_job")

@@ -1,0 +1,43 @@
+[
+ {
+  "wait_screen": "main",
+  "then": 3.0
+ },
+ {
+  "screen": "train",
+  "then": 14.0
+ },
+ {
+  "click": "p1n1",
+  "then": 3.0
+ },
+ {
+  "shot": "hub_list",
+  "then": 0.0
+ },
+ {
+  "probe": "hub_list"
+ },
+ {
+  "key": "Enter",
+  "then": 6.0
+ },
+ {
+  "shot": "hub_run",
+  "then": 0.0
+ },
+ {
+  "probe": "hub_run"
+ },
+ {
+  "press": "자세히",
+  "then": 0.8
+ },
+ {
+  "shot": "hub_run_more",
+  "then": 0.0
+ },
+ {
+  "quit": true
+ }
+]

@@ -8,6 +8,7 @@
 #   tenth.x86_64 + tenth.pck   Godot 4.7.2 릴리스 내보내기(템플릿 SHA-512 고정)
 #   tenth-launch               실행기(서버 -> 준비되면 앱 -> 앱을 닫으면 서버 정리)
 #   install.sh                 그 PC에서 설정 파일·앱 메뉴·바탕화면 아이콘을 마무리(install_here.sh)
+#   install-hub.sh             훈련 허브를 그 PC의 사용자 서비스로(허브 PC에서만, install_hub.sh)
 #   server/f1sim/              시뮬 서버 코드 사본(f1sim 패키지), library/ 자료 사본
 #   docs/...                   훈련 화면 기준선 채점 파일(library/training.yaml baselines[].file, 같은 상대 경로)
 #   icon.svg, icon.png, VERSION, LICENSES/
@@ -121,6 +122,7 @@ for f in "${BASEFILES[@]}"; do
 done
 install -m 755 "$HERE/tenth_launch.py" "$DIST/tenth-launch"
 install -m 755 "$HERE/install_here.sh" "$DIST/install.sh"
+install -m 755 "$HERE/install_hub.sh" "$DIST/install-hub.sh"         # 훈련 허브(허브 PC에서만)
 cp "$HERE/server_boot.py" "$DIST/server/tenth_boot.py"      # 편집 설치(f1sim -e)의 찾기 고리를 떼고 사본만 쓴다
 cp "$HERE/icon.svg" "$HERE/icon.png" "$DIST/"
 cp "$STAGE/game/assets/fonts/Pretendard-LICENSE.txt" "$DIST/LICENSES/"

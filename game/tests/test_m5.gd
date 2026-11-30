@@ -1,6 +1,6 @@
 extends TestCase
-## M5 · 4차 설계(05~10) 훈련 화면 시험(서버 없이): 목록(묶음·두 값·값 넷·닿지 않음·비어 있음), 실행 하나(지점·조건·점수·
-## 받는 중), 비교(켬/끔·기준), 새 훈련(띄우기 꺼짐, 코스 고르기), 메인 메뉴의 "훈련"이 켜짐.
+## M5 · 4차 설계(05~10) 훈련 화면 시험(서버 없이): 목록(묶음·네 목표·도는 중/update/남은 시간·닿지 않음·지난 실행 접기·
+## 비어 있음), 실행 하나(지점·조건·점수·채점 전·자세히·받는 중), 비교(켬/끔·기준), 새 훈련(띄우기 꺼짐), 메인 메뉴의 "훈련"이 켜짐.
 
 
 func _mount() -> Control:
@@ -20,7 +20,9 @@ func _list_msg() -> Dictionary:
 			 "score_rows": [{"update": "scan31b_u475", "condition": "real", "clean_streak_laps": 11.09},
 				{"update": 50.0, "condition": "real", "clean_streak_laps": 1.5, "best_lap_s": 9.5}],
 			 "rules_rows": [{"update": "scan31b_u475", "q2_box_contacts": 4.56},
-				{"update": 50.0, "sessions": 128.0, "autonomy_pct": 92.0, "q2_box_contacts": 1.58, "q3_best_lap_med_s": 8.63}],
+				{"update": 50.0, "sessions": 128.0, "autonomy_pct": 92.0, "q2_box_contacts": 1.58, "q3_best_lap_med_s": 8.63},
+				{"update": 50.0, "car": "comp_car_map08x23", "sessions": 128.0, "autonomy_pct": 95.0, "q2_box_contacts": 0.9,
+				 "q3_best_lap_med_s": 8.21}],
 			 "rehit": {"50": {"rate": 0.227, "pairs": 203, "sessions": 1024}}, "lpm_trend": [[1, 0.1], [60, 0.12]]},
 			{"name": "p1old", "status": "finished", "update": 100, "updates": 100, "courses": [], "course_names": [], "checkpoints": []}]},
 		{"id": "ACE", "name": "ACE", "kind": "remote", "reachable": false, "read_at": 1795983724.0, "runs": [
@@ -31,34 +33,40 @@ func _list_msg() -> Dictionary:
 		"baselines": [{"name": "scan31b u475", "condition": "real", "map": "kr26-hall", "clean_streak_laps": 11.09, "best_lap_s": 7.785}]}
 
 
-## 4차 설계 05: 묶음(도는 실행이 있는 묶음 먼저) · 실행 줄의 두 값 · 고른 줄 아래 값 넷 · 오른쪽 위 · 닿지 않음(10)
+## 4차 설계 05 + 12-01 정리: 묶음(도는 실행이 있는 묶음 먼저) · 실행 줄 = 이름 + 네 목표의 최신 값(점수가 없으면 '채점 전'
+## 한 칸) / 도는 중 · update · 남은 시간 · 오른쪽 위는 코스만(닿지 않으면 + 읽음) · 닿지 않음(10). 분당 바퀴·속도·구성·자리·차 없음
 func test_list_rows_values_and_unreachable_group() -> void:
 	var t := _mount()
 	t.visible = true
+	t.cond = "rules"
 	t._on_data("train_list", _list_msg())
 	eq(t._btns.size(), 3, "실행 세 줄(이 PC 둘 + ACE 마지막 값 하나)")
-	eq(String(t._btns[0].text), "p1a3cr", "실행 이름 그대로")
-	eq(String((t._btns[0].get_node("Upd") as Label).text), "60 / 1000", "지금 / 목표 업데이트")
-	eq(String((t._btns[0].get_node("Streak") as Label).text), "1.58", "최근 규칙 시험의 상자 접촉(기준선 줄은 뺌)")
-	eq(String((t._btns[1].get_node("Streak") as Label).text), "—", "채점 없음")
+	var b0: Button = t._btns[0]
+	eq(String((b0.get_node("Name") as Label).text), "p1a3cr", "실행 이름 그대로")
+	eq(String((b0.get_node("Box") as Label).text), "1.58", "상자 접촉 = 최근 규칙 시험(기준선 줄은 뺌)")
+	eq(String((b0.get_node("Rehit") as Label).text), "23 %", "또 닿음 = 1,024세션 합산 판")
+	eq(String((b0.get_node("Stall") as Label).text), "8 %", "5초 넘게 멈춘 세션 = 100 - 완전 자율")
+	eq(String((b0.get_node("Best") as Label).text), "8.63", "최고 랩 = Q3 최고 랩 중앙값")
+	eq(String((b0.get_node("Sub") as Label).text), "도는 중  ·  u60 / 1000  ·  남은 4시간 20분", "도는 중 · update · 남은 시간")
+	var b1: Button = t._btns[1]
+	eq(String((b1.get_node("Goals") as Label).text), "채점 전", "점수 없음: '—' 넷 대신 한 칸")
+	check(not b1.has_node("Box"), "점수 없는 줄에 빈 칸 없음")
+	eq(String((b1.get_node("Sub") as Label).text), "끝남  ·  u100 / 100", "끝난 실행: 남은 시간 없음")
 	var group: Control = t._list.get_node("Group_ACE")
 	eq(String((group.get_node("State") as Label).text), "닿지 않음", "닿지 않는 원격: 묶음 이름 옆")
+	eq(t._vals.keys(), ["course", "read"], "목록 오른쪽 위 = 코스(+ 닿지 않으면 읽음)")
 	t._on_focus("local", "p1a3cr")
 	eq(t._vals.course.text, "IFAC 2026", "오른쪽 위 코스")
-	eq(t._vals.recipe.text, "p1_a3", "구성")
-	eq(t._vals.place.text, "이 PC GPU 0", "자리")
-	eq(t._vals.cars.text, "768", "차(학습 차 수)")
-	eq(t._detail_vals.lpm.text, "0.12", "분당 바퀴 = 최근 5 업데이트 평균")
-	eq(t._detail_vals.speed.text, "0.70 m/s", "속도")
-	eq(t._detail_vals.best.text, "8.63 s", "최고 랩 = 최근 채점(규칙 시험: Q3 최고 랩 중앙값)")
-	eq(t._detail_vals.eta.text, "4시간 20분", "남은 시간")
-	eq(t._detail.get_parent(), t._list, "값 넷은 고른 줄 바로 아래")
-	eq(t._detail.get_index(), t._btns[0].get_index() + 1, "고른 줄 다음")
+	check(not (t._vals.read.get_meta("box") as Control).visible, "닿는 묶음: 읽음 칸 없음")
 	t._on_focus("ACE", "p1a3")
-	eq(t._detail_vals.eta.text, "—", "닿지 않는 원격: 남은 시간 —")
-	var last_name: Label = (t._vals.cars.get_meta("box") as Control).get_child(0)
-	eq(last_name.text, "읽음", "닿지 않음: 오른쪽 위 마지막 칸 = 읽음")
+	check((t._vals.read.get_meta("box") as Control).visible, "닿지 않음: 오른쪽 위 읽음 시:분")
+	check(not String((t._btns[2].get_node("Sub") as Label).text).contains("남은"), "닿지 않는 원격: 남은 시간 없음")
 	check(Kit.word_button(t._list_words, "다시 읽기").visible, "닿지 않음: 다시 읽기")
+	# 대회 차 조건(기본): car가 있는 규칙 시험 줄
+	t.cond = "comp"
+	t._rebuild()
+	eq(String((t._btns[0].get_node("Box") as Label).text), "0.90", "대회 차: 대회 차 물리로 잰 상자 접촉")
+	eq(String((t._btns[0].get_node("Rehit") as Label).text), "—", "대회 차 재접촉 판이 없으면 그 칸만 —")
 	t.queue_free()
 
 
@@ -81,25 +89,25 @@ func test_empty_state_rows_and_primary() -> void:
 	t.queue_free()
 
 
-## (M7-B) 시험 실행은 묶음 끝의 "시험 실행 N개" 한 줄로 접히고, 누르면 펼침
+## (12-01) 지난 실행(서버의 past: 짧은 시험·죽은 실행·점수 없는 실행·부모로만 쓰인 실행)은 묶음 끝의 "지난 실행 N개" 한 줄로
+## 접히고, 누르면 펼침
 func test_trial_runs_fold_and_expand() -> void:
 	var t := _mount()
 	t.visible = true
 	t._show("list")
 	var msg := _list_msg()
 	var ace: Array = msg.sources[1].runs
-	ace.append({"name": "t7_next_full", "status": "running", "update": 235, "updates": 260, "trial": true})
-	ace.append({"name": "p1a3_keep", "status": "stopped", "update": 160, "updates": 400, "trial": true})
-	ace.append({"name": "bis4_curr_safe", "status": "stopped", "update": 33, "updates": 40, "trial": true})
-	ace.append({"name": "p1a4", "status": "stopped", "update": 190, "updates": 1000})
+	ace.append({"name": "t7_next_full", "status": "stopped", "update": 235, "updates": 260, "trial": true, "past": true})
+	ace.append({"name": "p1a3_keep", "status": "stopped", "update": 160, "updates": 400, "past": true})
+	ace.append({"name": "bis4_curr_safe", "status": "stopped", "update": 33, "updates": 40, "past": true})
+	ace.append({"name": "p1a4", "status": "stopped", "update": 190, "updates": 1000, "past": false})
 	t._on_data("train_list", msg)
-	var names: Array = t._btns.map(func(b): return String(b.text))
-	eq(names, ["p1a3cr", "p1old", "p1a3", "p1a4", "시험 실행 3개"], "시험 실행은 묶음 끝 한 줄(서버 차례 그대로)")
-	var fold: Button = t._list.get_node("Fold_ACE")
-	eq(String((fold.get_node("Upd") as Label).text), "도는 중 1", "접은 줄의 값 = 그 가운데 도는 실행 수")
+	var nm := func(b): return String((b.get_node("Name") as Label).text) if b.has_node("Name") else String(b.text)
+	var names: Array = t._btns.map(nm)
+	eq(names, ["p1a3cr", "p1old", "p1a3", "p1a4", "지난 실행 3개"], "지난 실행은 묶음 끝 한 줄(서버 차례 그대로)")
 	t.toggle_fold("ACE")
-	names = t._btns.map(func(b): return String(b.text))
-	eq(names, ["p1a3cr", "p1old", "p1a3", "p1a4", "시험 실행 3개", "t7_next_full", "p1a3_keep", "bis4_curr_safe"], "누르면 그 아래에 펼침")
+	names = t._btns.map(nm)
+	eq(names, ["p1a3cr", "p1old", "p1a3", "p1a4", "지난 실행 3개", "t7_next_full", "p1a3_keep", "bis4_curr_safe"], "누르면 그 아래에 펼침")
 	eq(t.focused, {"source": "ACE", "name": "", "fold": true}, "펼친 뒤에도 접은 줄에 머묾")
 	eq(t._vals.course.text, "—", "접은 줄은 실행 값 없음")
 	t.toggle_fold("ACE")
@@ -115,7 +123,8 @@ func test_eta_format() -> void:
 	eq(T.fmt_eta(null), "—", "모름")
 	eq(T.cond_key({"map": "ifac"}), "real", "ifac = 실차 방식")
 	eq(T.cond_key({"map": "ifac+sensors"}), "real+sensors", "ifac+sensors = 실차 방식 + 센서")
-	eq(T.CONDS.keys()[0], "rules", "조건 첫째 = 규칙 시험")
+	eq(T.CONDS.keys()[0], "comp", "조건 첫째(기본) = 대회 차")
+	eq(T.CONDS["rules"], "기본 차", "기본 차로 잰 예전 점수는 따로")
 
 
 ## 4차 설계 06 + 규칙 기준(11-30 PM): 지점·조건·점수 넷(상자 접촉 · 닿은 뒤 다음 만남에 또 닿음 · 5초 넘게 멈춘 세션 · 최고 랩;
@@ -138,25 +147,33 @@ func test_run_page_checkpoint_scores_and_fetch() -> void:
 		"rehit": {"100": {"rate": 0.283, "pairs": 53, "sessions": 1024}, "50": {"rate": 0.3, "pairs": 400, "sessions": 128}},
 		"extra_rows": [{"update": 100.0, "map": "ifac", "box_contacts": 0.84, "stall5_pct": 10.2}]},
 		"baselines": [{"name": "scan31b u475", "condition": "rules", "box": 4.56, "stall": 2.0, "best": 7.72}]})
-	eq(t._q.text, "덜 박는가", "질문(로그 첫 줄)")
+	check(t._q.text.contains("자리 이 PC") and t._q.text.ends_with("질문  덜 박는가"), "자세히 = 자리 · 질문(로그 첫 줄)")
+	check(not t._q.visible, "자세히는 누르기 전에는 숨김")
+	Kit.word_button(t._run_words, "자세히").pressed.emit()
+	check(t._q.visible, "자세히: 누르면 보임")
+	eq(t._run_vals.keys(), ["course", "eta"], "오른쪽 위 = 코스 · 남은 시간만")
 	eq(t._run_rows.ck.value_text(), "u100", "지점 = 가장 최근 체크포인트")
-	eq(t._run_rows.cond.value_text(), "규칙 시험(Q1→Q2→Q3)", "조건 = 규칙 시험")
+	eq(t._run_rows.cond.value_text(), "기본 차", "조건 = 기본 차(규칙 시험)")
 	eq(t._run_rows.box.value_text(), "2.41", "상자 접촉 = Q2 세션당")
 	eq(t._run_rows.rehit.value_text(), "28.3 %", "재접촉 = 1,024세션 합산 판")
 	check(t._run_rows.rehit._value.has_theme_color_override("font_color"), "쌍이 적으면(53) 흐리게")
 	eq(t._run_rows.stall.value_text(), "9 %", "5초 넘게 멈춘 세션 = 100 - 완전 자율")
 	eq(t._run_rows.best.value_text(), "8.54 s", "최고 랩 = Q3 최고 랩 중앙값")
 	t._run_step("cond", 1)
-	eq(t._run_rows.cond.value_text(), "실차 방식", "조건 바꿈")
+	eq(t._run_rows.cond.value_text(), "기본 차 · 120 s", "조건 바꿈")
 	eq(t._run_rows.box.value_text(), "0.84", "120 s: 덧붙임 표의 상자 접촉")
 	eq(t._run_rows.stall.value_text(), "10 %", "120 s: 5초 넘게 멈춘 세션")
 	eq(t._run_rows.best.value_text(), "7.91 s", "120 s: 최고 랩")
 	t._step_ck(-1)
 	eq(t._run_rows.ck.value_text(), "u50", "지점 옮기기")
-	eq(t._run_rows.box.value_text(), "—", "채점 없는 지점")
-	eq(t._run_rows.rehit.value_text(), "—", "1,024세션이 아닌 재접촉은 보이지 않음")
+	check(t._run_rows.none.visible and not t._run_rows.box.visible, "채점 없는 지점: '—' 넷 대신 흐린 '채점 전' 한 줄")
 	check(not t._go.disabled, "채점 없는 지점도 달려 보기")
 	t._run_step("cond", -1)
+	t._run_step("cond", -1)
+	eq(t._run_rows.cond.value_text(), "대회 차", "대회 차")
+	t._step_ck(1)
+	check(t._run_rows.none.visible, "대회 차 물리 점수가 없는 실행: 채점 전")
+	t._run_step("cond", 1)
 	check(Kit.word_button(t._run_words, "멈춤").visible, "이 PC의 도는 실행: 멈춤")
 	t._on_stop()
 	check(Kit.word_button(t._run_words, "멈춤").text.contains("p1a3cr"), "멈춤 확인: 실행 이름을 보임")
