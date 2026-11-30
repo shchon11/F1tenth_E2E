@@ -338,6 +338,22 @@ class GoalField:
         return d, known
 
 
+def hard_end_shaping(phi_end: torch.Tensor, end: torch.Tensor, gamma: float, w: float,
+                     phi_zero: bool = False) -> torch.Tensor:
+    """(11-30) what is taken off the shaping of a decision whose hard contact ends the return (plan_rl --hard-contact-ends;
+    the return's next value is 0 there). `phi_end` (B_l,) the potential the decision ended at (`PlanReward.phi` after its
+    `decision`), `end` (B_l,) bool those rows, `w` the shaping's weight.
+    Default (from 11-30): nothing -- the decision keeps gamma Phi(s_T) - Phi(s_T-1), the potential of where the car really is,
+    so a segment's shaping is gamma^T Phi(s_T) - Phi(s_0): the progress it really made, and a crash earns no distance.
+    `phi_zero` (before 11-30, plan_rl's hidden --hard-end-phi-zero): gamma w Phi(s_T), i.e. Phi(s_T) = 0 -- the crash was
+    paid the whole distance left to the finish line (-Phi = d / lap) as if it had reached it, and since the car drives on
+    and the next segment starts from the same Phi, again at every crash (p1m1 u50: 0.85 laps a crash, 18 a minute, its
+    advantage -0.02 against p1n1's -1.05 -- docs/pm/memory-design-2026-11-30/reward_hole)."""
+    if not phi_zero:
+        return torch.zeros_like(phi_end)
+    return float(w) * float(gamma) * phi_end * end.float()
+
+
 def wrong_way_cost(back: torch.Tensor, cos_h: torch.Tensor, known: torch.Tensor, vx: torch.Tensor, k: float,
                    ok: Optional[torch.Tensor] = None) -> Dict[str, torch.Tensor]:
     """(11-25, plan_rl --wrong-way-cost) a decision's wrong-way cost [laps] (see WW_*). `back` (B,) [m] how much the distance

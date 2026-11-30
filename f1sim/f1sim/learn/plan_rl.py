@@ -63,7 +63,7 @@ from .plan_policy import scan_encoder_of, set_enc_chunk, RIMG
 from . import scan3d as S3
 from .. import plan_steps3 as P3
 from ..gym_env import PRIV_V2_PROP_KEYS, PRIV_V2_PROP_SLOTS
-from .plan_reward import CONTACT_S, CONTACT_S_PER_MPS, PlanReward, SEEN_S, T_REF, ww_totals
+from .plan_reward import CONTACT_S, CONTACT_S_PER_MPS, PlanReward, SEEN_S, T_REF, hard_end_shaping, ww_totals
 from .plan_policy import EpiBank
 from . import plan_car_cost as PCC
 from . import plan_grad_cost as PG
@@ -1895,8 +1895,11 @@ def main(argv=None):
     ap.add_argument("--hard-contact-ends", action="store_true",
                     help="(11-26, RQ4 'racing T-maze') a hard contact (impact >= contact_severity.HARD_MPS, the exam tables' "
                          "'세게 닿음'; a car's only when the reward charges it) ends the return: done with terminal value 0 for "
-                         "GAE (the shaping's next potential left out, so it stays exact per segment). The car drives on from "
-                         "there as the start of a new return segment; the env is not restarted and the memory is NOT reset")
+                         "GAE. (11-30) The decision keeps the potential of where the car is (plan_reward.hard_end_shaping): a "
+                         "segment's shaping is the progress it really made -- before, the potential was taken as 0 there (the "
+                         "crash paid the whole distance left to the line, at every crash). The car drives on from there as the "
+                         "start of a new return segment; the env is not restarted and the memory is NOT reset")
+    ap.add_argument("--hard-end-phi-zero", action="store_true", help=argparse.SUPPRESS)   # (11-30) the old Phi_T = 0, to reproduce runs before
     ap.add_argument("--car-lagrange", default="",
                     help="(11-27) with --hard-contact-ends: TARGET,LR,LMAX,L0 -- a hard car contact this car is charged for no "
                          "longer ends the return (walls and boxes still do); instead it costs lambda x one hard contact's time "
@@ -2200,8 +2203,9 @@ def main(argv=None):
               f"상태 마지막 입력으로 " + ("(처음부터)" if not args.init else "(--init: 부모에 없으면 그 입력 가중치 0에서 시작)"), flush=True)
     hce_on = bool(args.hard_contact_ends)              # (11-26) --hard-contact-ends: a hard contact ends the return
     if hce_on:
-        print("[plan_rl] 세게 닿으면 return 끝(--hard-contact-ends): GAE는 끝값 0, 차는 그 자리에서 계속, 기억 유지, env 다시 시작 안 함",
-              flush=True)
+        print("[plan_rl] 세게 닿으면 return 끝(--hard-contact-ends): GAE는 끝값 0, 진행 보상은 그 자리의 퍼텐셜(실제로 간 만큼)"
+              + (" -- 옛 방식(--hard-end-phi-zero): 그 자리 퍼텐셜 0 = 결승선까지 남은 거리 지급" if args.hard_end_phi_zero else "")
+              + ", 차는 그 자리에서 계속, 기억 유지, env 다시 시작 안 함", flush=True)
     lg_on = bool(args.car_lagrange)                    # (11-27) --car-lagrange: at-fault hard car contacts priced, not ended
     if lg_on:
         if not hce_on:
@@ -3589,8 +3593,8 @@ def main(argv=None):
                     clg.drive(out["progress"], ordm)
                 if hce_on:
                     # a hard contact in this decision (a car's only if the reward charges it, as the scenes count them) ends the
-                    # return: the potential after it is left out of the shaping (terminal Phi = 0 -- exact per segment); the
-                    # next decision starts a new segment from Phi there
+                    # return (its next value 0); the shaping keeps the potential of where the car is (11-30; before, Phi = 0
+                    # there paid the distance left at every crash); the next decision starts a new segment from Phi there
                     _hd = (env.sim.contact_counts[lid, 3:6] - hce0).clamp_min(0).float()
                     _hd[:, 2] = _hd[:, 2] * ((out["car_charged"] > 0) if args.car_fault else (pr.seen_t <= SEEN_S + PS.DT)).float()
                     if lg_on:                                      # (11-27) --car-lagrange: the car's priced, not ended
@@ -3610,7 +3614,8 @@ def main(argv=None):
                         clg.count(_hd[:, 0] * _ok, _hd[:, 1] * _ok, ordm)
                         _hd[:, 0] = 0.0; _hd[:, 1] = 0.0
                     _end = (_hd.sum(1) > 0) & ~out["restarted"]
-                    _phs = pr.shaping_w * args.gamma * pr.phi * _end.float()
+                    # (11-30) the potential of where the car is, not 0 (the hidden --hard-end-phi-zero: as before)
+                    _phs = hard_end_shaping(pr.phi, _end, args.gamma, pr.shaping_w, args.hard_end_phi_zero)
                     if drv.lap_scale is not None:                  # (recipe) the shaping in reference laps
                         _phs = _phs * drv.lap_scale
                     out["reward"] = out["reward"] - _phs
