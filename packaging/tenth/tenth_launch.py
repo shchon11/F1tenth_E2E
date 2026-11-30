@@ -594,7 +594,10 @@ class UpdateUI:
     def cancelled(self) -> bool:
         if self.p is None or self.p.poll() is None:
             return False
-        return self.p.returncode in (1, 252) and time.time() - self.shown > 1.0
+        if time.time() - self.shown < 1.5 or self.p.returncode not in (1, 252):
+            self.p, self.show = None, False                # 창을 띄우지 못함(화면 없음 등): 취소가 아님, 창 없이 계속
+            return False
+        return True
 
     def close(self) -> None:
         if self.p is None:

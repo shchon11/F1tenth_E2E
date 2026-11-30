@@ -106,7 +106,10 @@
   - 모은 것은 `<자료>/hub/`에 둔다. 다시 띄우면 그것부터 내보낸다.
   - 내보내기: 읽기 전용 HTTP(GET만)이고 Tailscale 주소에만 묶는다. 멈추기·띄우기는 받지 않는다.
     `/v1/sources`(목록 값만), `/v1/run`(자세히), `/v1/trend`(목록 그래프의 열만: 분당 바퀴·속도·분당 접촉·멈춤·깨끗한 랩),
-    `/v1/fleet`(학습 차 장면, `rep` = 계획을 내보낼 차), `/v1/checkpoint`(체크포인트 받기), `/v1/health`.
+    `/v1/fleet`(학습 차 장면, `rep` = 계획을 내보낼 차), `/v1/fleet/stream`(같은 장면을 끊지 않고: 묶음이 허브에 오는 즉시 한 줄씩),
+    `/v1/checkpoint`(체크포인트 받기), `/v1/app`·`/v1/app/bundle`(자동 갱신, 아래), `/v1/health`.
+  - 학습 차 장면(11-30 잼, ACE p1r4): 학습이 초당 2.84묶음(0.35 s 간격, 묶음 하나 약 28 KB)을 쓰고, PPO 갱신마다 약 30 s 멈춘다.
+    앱 서버는 스트림을 읽고(옛 허브면 0.25 s 폴링), 앱 메시지에 학습 쪽 묶음 시각 `wt`를 싣는다. 앱이 `live`로 보면 받은 즉시 넘긴다.
     응답마다 모으는 주기와 마지막으로 모은 시각이 들어 있다.
 - **허브 설정**: 허브 PC의 `~/.config/tenth/hub.yaml`(`bind` = 그 PC의 Tailscale 주소, `port`, `period_s`, `name`).
   `packaging/tenth/install_hub.sh`가 없을 때만 쓴다. 설치본에는 `install-hub.sh`로 들어 있다.
