@@ -16,7 +16,11 @@ if [ -f "$APP/library/training.yaml" ]; then
   "$REPO/.venv/bin/python" "$HERE/migrate_training.py" "$APP/library/training.yaml" "$HOME/.config/tenth/training.yaml"
 fi
 # 실행기가 쥔 잠금을 잡은 채로 바꾼다: 앱이 열려 있으면 바로 실패
-flock -n "$APP/run/launcher.lock" rsync -a --delete --exclude /logs/ --exclude /run/ --exclude /data/ "$DIST/" "$APP/" \
+# library 안의 사용자 파일(훈련 탭에서 등록한 드라이버·만든 코스·지도·차)은 --delete가 지우지 않게 지킨다(11-30: 연구실 PC의
+# drivers_user가 갱신마다 지워졌음). 자동 갱신(tenth-launch)은 MANIFEST.json으로 같은 것을 가려 옮긴다
+KEEP=(--exclude /logs/ --exclude /run/ --exclude /data/ --filter "P /library/drivers_user/" --filter "P /library/courses_user/"
+      --filter "P /library/course_maps_user/" --filter "P /library/cars/*.car.yaml")
+flock -n "$APP/run/launcher.lock" rsync -a --delete "${KEEP[@]}" "$DIST/" "$APP/" \
   || { echo "TENTH가 실행 중입니다. 앱을 닫고 다시 돌리십시오." >&2; exit 1; }
 HUB_URL="${TENTH_HUB_URL:-$(bash "$HERE/install_hub.sh" --url)}"
 "$APP/install.sh" --python "$REPO/.venv/bin/python" --gpu 1 --device cuda --data /data/tenth --external "$REPO/external" \
