@@ -30,7 +30,7 @@
   "probe": "basecar_run"
  },
  {
-  "key": "Escape",
+  "press": "뒤로",
   "then": 3.0
  },
  {
