@@ -20,8 +20,12 @@ fi
 # drivers_user가 갱신마다 지워졌음). 자동 갱신(tenth-launch)은 MANIFEST.json으로 같은 것을 가려 옮긴다
 KEEP=(--exclude /logs/ --exclude /run/ --exclude /data/ --filter "P /library/drivers_user/" --filter "P /library/courses_user/"
       --filter "P /library/course_maps_user/" --filter "P /library/cars/*.car.yaml")
-flock -n "$APP/run/launcher.lock" rsync -a --delete "${KEEP[@]}" "$DIST/" "$APP/" \
-  || { echo "TENTH가 실행 중입니다. 앱을 닫고 다시 돌리십시오." >&2; exit 1; }
+# (12-01) 앱이 열려 있으면 지금 바꾸지 않고 넘어간다(실패 아님): 이 PC도 켤 때 허브에서 새 판을 받는다(자동 갱신, 허브는
+# publish.py가 방금 올린 판). update.sh all이 여기서 멈추지 않고 연구실 PC·다른 PC로 이어 간다
+if ! flock -n "$APP/run/launcher.lock" rsync -a --delete "${KEEP[@]}" "$DIST/" "$APP/"; then
+  echo "[install] 이 PC의 TENTH가 열려 있어 지금 바꾸지 않음 -> 다음에 켤 때 허브에서 받음(자동 갱신)"
+  exit 0
+fi
 HUB_URL="${TENTH_HUB_URL:-$(bash "$HERE/install_hub.sh" --url)}"
 "$APP/install.sh" --python "$REPO/.venv/bin/python" --gpu 1 --device cuda --data /data/tenth --external "$REPO/external" \
   --server-mem 3G --app-mem 3G --min-free 3 ${HUB_URL:+--hub "$HUB_URL"}

@@ -15,7 +15,8 @@
   sha256 확인 -> 임시 폴더에 풀고 파일마다 확인 -> 서버 파이썬 요구·새 실행기·새 서버 모듈 확인 -> 사용자 파일(library에 더하거나
   고친 코스·차, logs/run/data)을 옮김 -> 바꿔 닮(옛 판은 .TENTH-prev로) -> 새 실행기로 이어서 띄움. 어느 단계든 실패하면 지금 판
   그대로 띄우고 메인 화면 구석에 "업데이트 확인 실패". 설정(~/.config/tenth/*)·체크포인트·기록은 건드리지 않는다. 앱이 열려 있는
-  동안(잠금)에는 바꾸지 않는다. 설정 auto_update: false로 끔(허브 PC = 이 PC에서 update.sh로 까는 PC는 기본 꺼짐).
+  동안(잠금)에는 바꾸지 않는다. 설정 auto_update: false로 끔. 기본은 모든 PC 켬(12-01: 허브 PC도 -- 켤 때 받음; 허브 PC는
+  바꿔 단 뒤 훈련 허브 서비스를 새 코드로 다시 띄운다).
 설정: ~/.config/tenth/config.yaml 한 곳(파이썬 venv, GPU, 자료·체크포인트·결과 위치, 메모리 상한, 훈련 허브 주소).
 로그: 설정의 log_dir(기본 <설치 폴더>/logs): launcher.log, server-<시각>.log, app-<시각>.log
 중복 실행은 <설치 폴더>/run/launcher.lock 으로 막는다. 프로세스는 PID로만 끝낸다(pkill 쓰지 않음).
@@ -61,7 +62,7 @@ DEFAULTS = {
     "log_dir": os.path.join(APP_DIR, "logs"),
     "keep_logs": 20,
     "training_hub": "",           # 훈련 탭이 읽는 허브 주소(http://<주소>:<포트>). 비우면 이 PC의 ssh 설정(training.yaml)으로 직접
-    "auto_update": None,          # 시작할 때 허브에서 새 판을 받음. 비우면 켬, 단 허브 PC(~/.config/tenth/hub.yaml)는 끔
+    "auto_update": None,          # 시작할 때 허브에서 새 판을 받음. 비우면 켬(허브 PC도)
 }
 NO_DIALOG = False
 _children: list = []
@@ -467,13 +468,15 @@ def version_id(d: str = APP_DIR) -> str:
 
 
 def auto_update_on(cfg: dict) -> bool:
-    """앱의 설정 화면 값(~/.config/tenth/settings.json auto_update)이 있으면 그것, 없으면 config.yaml, 둘 다 없으면 켬(허브 PC는 끔)."""
+    """앱의 설정 화면 값(~/.config/tenth/settings.json auto_update)이 있으면 그것, 없으면 config.yaml, 둘 다 없으면 켬.
+    (12-01) 허브 PC(이 PC에서 빌드·update.sh)도 켬: 책임자 요청 '켤 때 자동 업데이트'. 예전엔 허브 PC를 꺼서 앱이 열린 채
+    update.sh를 돌리면 그 PC만 손으로 다시 깔아야 했다. 허브 서비스는 바꿔 단 뒤 다시 띄운다(restart_hub)."""
     s = _read_json(os.path.join(os.path.dirname(CONFIG), "settings.json"))
     if s.get("auto_update") is not None:
         return bool(s["auto_update"])
     v = cfg.get("auto_update")
     if v is None or str(v).strip() == "":
-        return not os.path.isfile(os.path.expanduser("~/.config/tenth/hub.yaml"))    # 허브 PC는 update.sh가 까는 곳
+        return True
     return str(v).strip().lower() not in ("false", "0", "no", "off")
 
 
@@ -991,6 +994,20 @@ def recover_interrupted(log: Log) -> None:
         log(f"끊긴 갱신에서 {k}/를 되돌림 -> {dst}")
 
 
+def restart_hub(log: Log) -> None:
+    """(12-01) 허브 PC(~/.config/tenth/hub.yaml)에서 새 판을 바꿔 달았으면: 훈련 허브 서비스가 설치 폴더의 서버 코드로 돌므로
+    새 코드로 다시 띄운다(돌고 있을 때만, try-restart). 새 판의 실행기가 부른다(바꿔 단 뒤 이어서 띄울 때, 또는 update 명령).
+    실패해도 앱은 그대로 뜬다(허브는 옛 코드로 계속)."""
+    if not (os.path.isfile(os.path.expanduser("~/.config/tenth/hub.yaml"))
+            and os.path.isfile(os.path.expanduser("~/.config/systemd/user/tenth-hub.service"))):   # install_hub.sh가 둔 서비스
+        return
+    try:
+        r = subprocess.run(["systemctl", "--user", "try-restart", "tenth-hub.service"], capture_output=True, text=True, timeout=30)
+        log("훈련 허브 다시 띄움(새 판 코드)" if r.returncode == 0 else f"훈련 허브를 다시 띄우지 못함: {(r.stderr or '').strip()[:200]}")
+    except (OSError, subprocess.SubprocessError) as exc:
+        log(f"훈련 허브를 다시 띄우지 못함: {exc!r}")
+
+
 def auto_update(cfg: dict, log: Log, show: bool = True, dry: bool = False) -> dict:
     """허브의 최신 판과 다르면 받아 바꿔 단다. 반환 {state, from, to, note, why, ...}.
     state: off | nohub | none(허브에 배포 없음) | same | bad(여기서 뜨지 않았던 판) | blocked(파이썬 요구) | dry | cancelled |
@@ -1391,8 +1408,12 @@ def main(argv=None) -> int:
         note = os.environ.pop("TENTH_UPDATE_NOTE", "")
         if os.environ.get("TENTH_UPDATE_DONE") or a.no_update:
             os.environ.pop("TENTH_UPDATE_DONE", None)       # 이 실행기에서 띄우는 자식에게는 넘기지 않음
+            if os.environ.get("TENTH_UPDATED_FROM"):        # (되돌리기가 이 값을 씀: 빼지 않음)
+                restart_hub(log)                            # 방금 바꿔 단 판(옛 실행기가 달았어도): 허브 PC면 허브도 새 코드로
         else:
             res = auto_update(cfg, log, show=not NO_DIALOG, dry=a.cmd == "update" and a.dry_run)
+            if a.cmd == "update" and res["state"] == "installed":
+                restart_hub(log)
             if a.cmd == "update":
                 res["now"] = version_id()
                 print(json.dumps(res, ensure_ascii=False))

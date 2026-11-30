@@ -357,12 +357,13 @@ def test_off_and_hub_pc_default(env):
     env["publish"](new)
     env["write_cfg"](auto="false")
     assert env["run"]("update")[0]["state"] == "off"
-    env["write_cfg"](auto=None)                                    # 설정에 없음 + 허브 PC(hub.yaml) -> 꺼짐
+    env["write_cfg"](auto=None)                                    # 설정에 없음 + 허브 PC(hub.yaml) -> 켬(12-01)
     with open(os.path.join(env["home"], ".config", "tenth", "hub.yaml"), "w") as f:
         f.write("bind: 100.64.0.1\n")
-    assert env["run"]("update")[0]["state"] == "off"
-    os.remove(os.path.join(env["home"], ".config", "tenth", "hub.yaml"))
-    assert env["run"]("update")[0]["state"] == "installed"        # 다른 PC는 기본 켬
+    res, r = env["run"]("update")
+    assert res["state"] == "installed", r.stderr                    # 허브 PC도 켤 때 받음
+    # 허브 서비스(시험 홈엔 없음)는 건드리지 않음: 진짜 서비스를 다시 띄우지 않는다
+    assert "훈련 허브" not in open(os.path.join(env["app"], "logs", "launcher.log"), encoding="utf-8").read()
     _ = env["run"]("--no-update", "update")
 
 

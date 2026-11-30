@@ -56,7 +56,7 @@ app_memory_max: "$AMEM"
 min_free_gb: $MINFREE               # 시작 전 필요한 가용 메모리(GB)
 ready_timeout_s: 300
 log_dir: $APP/logs
-# auto_update: false        # 열 때 훈련 허브에서 새 판을 받음(기본 켬, 허브 PC는 기본 꺼짐). 끄려면 앞의 #을 지움
+# auto_update: false        # 열 때 훈련 허브에서 새 판을 받음(기본 켬, 허브 PC도). 끄려면 앞의 #을 지움
 EOF
   echo "설정 파일 씀: $CFG"
 else

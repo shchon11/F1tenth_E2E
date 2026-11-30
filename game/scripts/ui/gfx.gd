@@ -241,8 +241,8 @@ static func limit_scene(env: Environment, sun: DirectionalLight3D) -> void:
 		sun.shadow_enabled = false
 
 
-## 자동 업데이트(실행기가 시작할 때 settings.json에서 읽음): 정한 적이 없으면 실행기 기본(config.yaml auto_update, 없으면 켬 --
-## 허브 PC = ~/.config/tenth/hub.yaml이 있는 PC는 끔)
+## 자동 업데이트(실행기가 시작할 때 settings.json에서 읽음): 정한 적이 없으면 실행기 기본(config.yaml auto_update, 없으면 켬.
+## 12-01부터 허브 PC도 켬)
 static func auto_update_on() -> bool:
 	var v: Variant = get_value("auto_update")
 	if v != null:
@@ -255,7 +255,7 @@ static func auto_update_on() -> bool:
 				var t := line.substr(12).split("#")[0].strip_edges().to_lower()
 				if t != "":
 					return not (t in ["false", "0", "no", "off"])
-	return not FileAccess.file_exists(home.path_join(".config/tenth/hub.yaml"))
+	return true
 
 
 ## 설정 줄에 보일 품질 값: 자동이면 "자동 · 중간"

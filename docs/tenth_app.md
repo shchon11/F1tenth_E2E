@@ -251,7 +251,9 @@
 - **실패하면**: 어느 단계든 지금 판 그대로 띄우고 메인 화면 오른쪽 아래에 한 줄(`업데이트 확인 실패`)을 보인다. 임시 폴더는 지운다. 바꿔 단 뒤 첫 실행에서 서버가 뜨지 않으면 앞 판으로 되돌리고(`업데이트 실패 · 이전 버전 실행`) 그 판은 다시 받지 않는다.
 - **앱이 열려 있으면**: 잠금 때문에 바꾸지 않는다. 다음에 열 때 바뀐다.
 - **보이는 것**: 0.3 s 넘게 걸리면 작은 창에 `업데이트 받는 중 12 / 45 MB` → `확인 중` → `설치 중`. 창의 취소 = 그만(받은 것은 남겨 다음에 이어받음).
-- **끄기**: `config.yaml`의 `auto_update: false`. 허브 PC(`~/.config/tenth/hub.yaml`이 있는 PC)는 `update.sh`로 까는 곳이라 기본 꺼짐.
+- **끄기**: `config.yaml`의 `auto_update: false`(또는 설정 화면). 기본은 모든 PC 켬. 허브 PC(`~/.config/tenth/hub.yaml`이 있는 PC)도
+  12-01부터 켬: 앱이 열린 채 `update.sh`를 돌리면 이 PC 설치는 건너뛰고(실패 아님) 다음에 켤 때 허브에서 받는다. 바꿔 단 뒤 새 판의
+  실행기가 훈련 허브 서비스를 새 코드로 다시 띄운다(`systemctl --user try-restart tenth-hub.service`).
 - **창 없이**: `tenth-launch update`(받아 바꿔 닮), `tenth-launch update --dry-run`(확인만), `tenth-launch rollback`(앞 판으로), `tenth-launch requires`.
 
 ## 갱신
@@ -267,6 +269,7 @@ packaging/tenth/update.sh --worktree # 커밋 안 한 변경까지 넣음(시험
 ```
 
 - **배포가 먼저**: 빌드 뒤 늘 허브에 배포한다(허브 PC에서). 다른 PC가 앱을 열어 두었거나 꺼져 있어 지금 못 보내면 멈추지 않고 다음 PC로 간다. 그 PC는 다음에 열 때 허브에서 받는다.
+  이 PC(허브 PC)도 앱이 열려 있으면 같다(12-01).
 
 - **빌드 대상**: 커밋된 HEAD로 빌드한다(`build.sh`). 커밋하지 않은 변경은 빌드에 들어가지 않고, 빌드할 때 그 목록을 경고로 보여 준다.
 - **Godot 내보내기 템플릿**
@@ -338,7 +341,7 @@ packaging/tenth/update.sh --worktree # 커밋 안 한 변경까지 넣음(시험
 | `min_free_gb` | 시작 전에 필요한 가용 메모리 |
 | `port` | 서버 포트. 쓰이고 있으면 다음 빈 번호를 쓴다 |
 | `training_hub` | 훈련 탭이 읽는 훈련 허브 주소(`http://<주소>:<포트>`). 비우면 이 PC의 ssh 설정(`training.yaml`)으로 직접 읽는다. 자동 갱신도 이 허브에서 받는다 |
-| `auto_update` | 열 때 허브에서 새 판을 받음. 없으면 켬, 단 허브 PC는 끔. `false`로 끔 |
+| `auto_update` | 열 때 허브에서 새 판을 받음. 없으면 켬(허브 PC도, 12-01). `false`로 끔 |
 
 훈련 화면의 접근 경로는 `~/.config/tenth/training.yaml`에 둔다(형식: `library/training.example.yaml`).
 - 이 PC의 실행 폴더·코드 사본, 원격의 ssh 경유(연구실 PC Tailscale 주소)·칸 이름·실행 폴더·환경·실행 스크립트 자리·코드 사본·
