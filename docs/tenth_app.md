@@ -129,14 +129,16 @@
 ## 새 훈련(훈련 → 새 훈련, 12-01)
 
 - **줄**: 이름 · 질문 · 코스 · 구성(기본 = 가장 최근에 쓴 구성) · 시작 체크포인트 · 실행 위치 · 예상 메모리. 명령 원문은 '상세 정보'에서만.
-- **실행 위치**: 이 PC의 GPU와 원격(ACE)의 GPU 0~3 전부. 줄 값 = `ACE GPU 0 · 사용 40 / 48 GB · p1m1`(쓰는 사람: 우리 학습이면
-  실행 이름, 아니면 그 프로세스의 사용자). 화면을 열 때와 줄을 바꿀 때마다 새로 읽는다(`train_gpus`).
-- **경로**: ACE는 언제나 연구실 PC에서 `ssh ACE`. 다른 PC는 연구실 PC의 Tailscale 주소를 거친다(사용자 설정 `remote.hops`,
-  `hop_names`). 키만(BatchMode), 한 칸 4 s. 끊기면 그 줄은 `ACE · 연구실 PC 연결 안 됨`(또는 `ACE 연결 안 됨`)이고 학습 시작이 잠긴다.
-  이 PC의 GPU는 이 경로와 무관하게 그대로 읽는다.
+- **실행 위치**: 이 PC의 GPU와 원격 서버 목록(사용자 설정 `remote`: ACE, NEO; 12-01)의 GPU 전부. 줄 값 = `ACE GPU 0 · 사용 40 / 48 GB · p1m1`,
+  `NEO GPU 2 · 사용 0 / 48 GB`(쓰는 사람: 우리 학습이면 실행 이름, 아니면 그 프로세스의 사용자). 화면을 열 때와 줄을 바꿀 때마다
+  새로 읽는다(`train_gpus`, 서버마다 동시에).
+- **경로**: 서버는 언제나 연구실 PC에서 `ssh ACE`·`ssh NEO`(같은 공유 계정·같은 경로). 다른 PC는 연구실 PC의 Tailscale 주소를
+  거친다(서버마다 `remote.hops`, `hop_names`). 키만(BatchMode), 한 칸 4 s. 끊기면 그 서버 줄만 `NEO · 연구실 PC 연결 안 됨` 또는
+  `NEO 연결 안 됨`이고 그 서버로는 학습 시작이 잠긴다. 이 PC의 GPU는 이 경로와 무관하게 그대로 읽는다.
+- **목록·추이·관전**: 허브가 서버 목록의 실행 폴더를 서버마다 따로(동시에) 읽어 ACE 것과 같은 꼴로 낸다(묶음 = 서버 이름).
 - **예상 메모리**: 같은 구성·같은 차 수로 돈 실행의 실제 최대(지금 도는 것은 nvidia-smi, 끝난 것은 실행기가 남긴
   `<실행 폴더>/<이름>.gpu_mem.json`). 없으면 다른 기록에서 차 수 비례로 '어림'. 남은 메모리보다 크면 실행 위치 줄이 붉다(고르기는 됨).
-- **학습 시작**: 그 PC의 한 곳(ACE `remote.scripts`, 예 `/data1/shchon11_f1sim/pm/tenth/launch_run.sh`)에 실행 스크립트를 이 판의
+- **학습 시작**: 그 PC의 한 곳(서버마다 `remote.scripts`, 예 `/data1/shchon11_f1sim/pm/tenth/launch_run.sh`)에 실행 스크립트를 이 판의
   내용으로 맞춰 두고 거기서 부른다(원본 `f1sim/f1sim/server/remote/launch_run.sh`, 저장소의 docs/pm은 읽지 않음). setsid + nohup +
   nice, 표준 학습 인자(library/training.yaml `standard_args`), 채점기(`remote.scorer`, 기존 p1 실행과 같은 시험), 최대 GPU 메모리
   기록기를 같이 띄운다. '시작됨'은 학습 pid가 살아 있고 progress.jsonl의 첫 줄(update 1)이 찍힌 뒤에만. 그 전에 끝나면 까닭과

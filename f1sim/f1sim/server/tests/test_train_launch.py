@@ -119,3 +119,77 @@ def test_read_wheres_marks_broken_hop(tmp_path):
     w = t.read_wheres()
     assert {"source": "ACE", "at": "연구실 PC"} in w["down"]
     assert all(x["source"] == "local" for x in w["wheres"])
+
+
+A6000 = [{"index": i, "name": "NVIDIA RTX A6000", "used_mib": u, "total_mib": 49140, "users": us}
+         for i, (u, us) in enumerate([(41192, ["p1m1"]), (1, []), (1, []), (30000, ["minjae"])])]
+
+
+def _two_servers(tmp_path, ace=None, neo=None):
+    """서버 목록 [ACE, NEO](12-01). 가짜 서버 = 이 PC의 bash(hops 없음) + 임시 폴더. 이 PC 실행 폴더는 없음."""
+    env, _ = _fake(tmp_path)
+    neo_runs = tmp_path / "neo_runs"
+    base = {"scripts": str(tmp_path / "scripts"), "code": env["CODE"], "python": env["PY"], "envs": 16}
+    cfg = tmp_path / "training.yaml"
+    cfg.write_text(json.dumps({"local": [], "remote": [
+        dict(base, name="ACE", hops=["nobody@host.invalid", "ACE"], hop_names=["연구실 PC", "ACE"], runs="/r/runs", **(ace or {})),
+        dict(base, name="NEO", hops=[], runs=str(neo_runs), **(neo or {}))],
+        "worlds": [{"courses": ["kr26-hall"], "local": "/x/qual.json", "remote": "w.json"}], "standard_args": "--x 1"}),
+        encoding="utf-8")
+    return str(cfg), neo_runs
+
+
+def test_two_servers_rows_down_per_server(tmp_path, monkeypatch):
+    """실행 위치: 서버마다 GPU 줄('NEO GPU 2 · 사용 0 / 48 GB'), 끊김도 서버마다. 서버는 동시에 읽어 느린 서버가 다른 서버를 늦추지 않음."""
+    from f1sim.server import training as TR
+    from test_m5 import _Srv
+    cfg, _ = _two_servers(tmp_path)
+
+    def fake(rem, ours, runs, timeout=20.0):
+        time.sleep(1.0)                                                    # 서버마다 1 s(동시에 읽으면 합이 아님)
+        if rem["name"] == "ACE":
+            raise TL.Unreachable("연구실 PC")
+        return {"gpus": A6000, "mem": [{"name": "p1m1", "recipe": "p1_m1", "envs": 1536, "max_mib": 41186, "live": True}]}
+    monkeypatch.setattr(TL, "gpu_status", fake)
+    t = TR.Training(_Srv(), cfg)
+    t0 = time.time()
+    w = t.read_wheres()
+    assert time.time() - t0 < 1.8
+    assert [x["name"] for x in w["wheres"]] == ["NEO GPU 0", "NEO GPU 1", "NEO GPU 2", "NEO GPU 3"]
+    neo2 = w["wheres"][2]
+    assert neo2["source"] == "NEO" and neo2["total_mib"] == 49140 and neo2["users"] == [] and neo2["envs"] == 16
+    assert w["down"] == [{"source": "ACE", "at": "연구실 PC"}] and w["mem"][0]["source"] == "NEO"
+
+    def fake2(rem, ours, runs, timeout=20.0):
+        if rem["name"] == "NEO":
+            raise TL.Unreachable("NEO")                                    # 연구실 PC는 닿고 NEO에서 끊김
+        return {"gpus": A6000, "mem": []}
+    monkeypatch.setattr(TL, "gpu_status", fake2)
+    w = t.read_wheres()
+    assert [x["name"] for x in w["wheres"]][:1] == ["ACE GPU 0"] and w["down"] == [{"source": "NEO", "at": "NEO"}]
+
+
+def test_launch_on_second_server(tmp_path, monkeypatch):
+    """NEO(가짜 서버)에 띄우기: 그 서버의 스크립트 자리·코드·실행 폴더·GPU로, 첫 update에 시작됨. ACE가 끊겨 있어도 상관없음."""
+    from f1sim.server import training as TR
+    from test_m5 import _Srv
+    cfg, neo_runs = _two_servers(tmp_path)
+    monkeypatch.setattr(TR, "LAUNCH_POLL_S", 0.2)
+    os.environ["MODE"] = ""
+    t = TR.Training(_Srv(), cfg)
+    t.start_launch(None, {"name": "neo1", "question": "시험", "recipe": "p1_a3", "courses": ["kr26-hall"], "updates": 1,
+                          "where": {"kind": "remote", "source": "NEO", "gpu": 2}, "no_scorer": True})
+    evs = []
+    for _ in range(100):
+        evs += t.launches[0]["events"]
+        t.launches[0]["events"].clear()
+        if any(e["state"] in ("started", "failed") for e in evs):
+            break
+        time.sleep(0.1)
+    last = evs[-1]
+    assert last["state"] == "started" and last["update"] == 1, evs
+    assert (tmp_path / "scripts" / "launch_run.sh").is_file()
+    log = (neo_runs / "neo1.log").read_text()
+    assert "gpu: 2" in log and "envs: 16" in log
+    rem = next(r for r in t.cfg["remote"] if r["name"] == "NEO")
+    TL.stop(rem, int(last["pid"]))

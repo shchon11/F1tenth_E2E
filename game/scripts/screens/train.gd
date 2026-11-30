@@ -1,6 +1,6 @@
 ## 훈련(4차 설계 05~10 + 12-01 다시 짬): 학습 실행 목록(오른쪽 = 고른 실행의 학습 추이) -> 관전(학습 차를 주행 화면처럼) / 비교.
 ## 값은 서버가 읽은 실행 기록 그대로(progress.jsonl·scores.tsv·rules.tsv·args.json·<실행>.log, f1sim/server/train_scan.py) -- 지어낸 값 없음.
-## - 목록(왼쪽): 묶음(허브 PC / ACE / 이 PC)마다 실행 줄 = 윗줄 이름 + 네 목표의 최신 값(상자 접촉 · 또 닿음 · 5초 넘는 멈춤 ·
+## - 목록(왼쪽): 묶음(허브 PC / 서버 ACE·NEO / 이 PC)마다 실행 줄 = 윗줄 이름 + 네 목표의 최신 값(상자 접촉 · 또 닿음 · 5초 넘는 멈춤 ·
 ##   최고 랩, 그 조건의 점수가 없으면 '채점 전' 한 칸), 아랫줄 도는 중/끝남 · update 지금/목표 · 남은 시간. 보이는 실행 = 도는 것 +
 ##   고른 조건의 점수가 있는 끝난 실행, 나머지는 묶음 끝 '지난 실행 n개' 한 줄로 접음(누르면 펼침). 그 아래 조건 줄 · 주 버튼 관전 ·
 ##   낱말(다시 읽기 · 새 훈련 · 뒤로).
@@ -2066,10 +2066,13 @@ static func _gb(mib: int) -> String:
 	return "%d" % roundi(float(mib) / 1024.0)
 
 
-## "ACE GPU 0 · 사용 40 / 48 GB · p1m1" / "ACE · 연구실 PC 연결 안 됨"
+## "ACE GPU 0 · 사용 40 / 48 GB · p1m1" / "NEO · 연구실 PC 연결 안 됨" / "NEO 연결 안 됨"(그 서버 칸에서 끊김)
 static func where_text(w: Dictionary) -> String:
 	if bool(w.get("down", false)):
-		return String(w.get("name", "")) + " · " + Copy.NEW_DOWN % String(w.get("at", ""))
+		var at := String(w.get("at", ""))
+		if at == String(w.get("name", "")) or at == "":
+			return Copy.NEW_DOWN % String(w.get("name", ""))
+		return String(w.get("name", "")) + " · " + Copy.NEW_DOWN % at
 	var s := String(w.get("name", ""))
 	if w.get("total_mib") != null:
 		s += " · " + Copy.NEW_GPU_USE % [_gb(int(w.get("used_mib", 0))), _gb(int(w.total_mib))]

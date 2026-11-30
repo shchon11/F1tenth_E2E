@@ -96,6 +96,8 @@ TRIAL_RUNS = re.compile(r"^(bis|t5_|t6_|t7_)|_keep")
 CONFIGS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "learn", "configs")
 #: 원격 보기 고리: 보는 쪽에서 이만큼 아무 줄도 오지 않으면 고리가 스스로 끝남 [s] (앱 쪽은 2 s마다 줄을 보냄)
 FLEET_IDLE_S = 15.0
+#: (12-01) 새 훈련을 띄운 뒤 첫 update를 확인하는 간격 [s]
+LAUNCH_POLL_S = 10.0
 FLEET_KEEPALIVE_S = 2.0
 MODS = ("+smooth", "+duct", "~rev", "~mir")
 #: 이 PC 주소·이름을 다시 읽는 간격(터널이 나중에 올라올 수 있음) [s]
@@ -1422,14 +1424,26 @@ class Training:
         """실행 위치 줄: 그 PC들의 GPU 전부(쓰는 사람·사용량) + 메모리 기록. 닿지 않는 원격은 down[{source, at}]."""
         from . import train_launch as TL
         wheres, mem, down = [], [], []
-        for sid, label, rem, ours, runs in self._launch_targets():
+        targets = self._launch_targets()
+        got = [None] * len(targets)
+
+        def read(i, rem, ours, runs):
             try:
-                st = TL.gpu_status(rem, ours, runs)
-            except TL.Unreachable as exc:
-                down.append({"source": sid, "at": exc.at})
+                got[i] = TL.gpu_status(rem, ours, runs)
+            except Exception as exc:                      # noqa: BLE001 -- 서버마다 끊긴 칸으로
+                got[i] = exc
+        # 서버(이 PC, ACE, NEO ...)마다 동시에: 한 서버가 닿지 않아(칸마다 제한 시간) 다른 서버 줄이 늦지 않게
+        ths = [threading.Thread(target=read, args=(i, x[2], x[3], x[4]), daemon=True) for i, x in enumerate(targets)]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join()
+        for (sid, label, rem, ours, runs), st in zip(targets, got):
+            if isinstance(st, TL.Unreachable):
+                down.append({"source": sid, "at": st.at})
                 continue
-            except Exception as exc:
-                down.append({"source": sid, "at": label, "error": str(exc)})
+            if isinstance(st, Exception) or st is None:
+                down.append({"source": sid, "at": label, "error": str(st)})
                 continue
             for g in st.get("gpus") or []:
                 wheres.append({"id": f"{sid}:{g['index']}", "name": f"{label} GPU {g['index']}", "kind": "local" if rem is None else "remote",
@@ -1509,7 +1523,7 @@ class Training:
                 say("starting", pid=pid, note="첫 update를 기다림")
                 t0 = time.time()
                 while time.time() - t0 < TL.FIRST_UPDATE_S:
-                    time.sleep(10.0)
+                    time.sleep(LAUNCH_POLL_S)
                     try:
                         st = TL.poll(rem, runs, name, pid)
                     except Exception as exc:              # 잠깐 끊김·읽기 오류: 학습은 그대로, 다음 확인에서 다시

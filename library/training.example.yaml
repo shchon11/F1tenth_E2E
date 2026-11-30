@@ -8,8 +8,10 @@ local:
     code: ""           # (12-01) 이 PC에서 띄울 때의 저장소 사본(그 안의 f1sim/f1sim/learn)
     python: ""         # 그 사본의 파이썬(비우면 <code>/.venv/bin/python)
     scorer: ""         # 같이 띄울 채점기 스크립트(비우면 없음)
+# remote는 서버 목록이다(12-01: ACE, NEO). 서버마다 한 항목(같은 꼴); 목록·추이·관전·새 훈련의 실행 위치(그 서버의 GPU 전부)에
+# 서버마다 보이고, 끊기면 그 서버만 '연결 안 됨'. 같은 공유 계정·같은 경로면 name·hops·hop_names만 다르다.
 remote:
-  - name: ""           # 목록의 묶음 이름(예: 원격 서버 이름)
+  - name: ""           # 목록의 묶음 이름(예: 원격 서버 이름 ACE, NEO)
     hops: []           # ssh 경유 대상 차례(예: ["사용자@<연구실 PC의 Tailscale 주소>", "원격별칭"]). 첫 칸이 이 PC 자신이면 건너뜀
     hop_names: []      # hops와 같은 길이의 이름(끊긴 칸 표시: 예 ["연구실 PC", "ACE"])
     runs: ""           # 원격의 실행 폴더
@@ -24,4 +26,4 @@ remote:
 worlds:
   - courses: [kr26-hall]
     local: plan_world_korea26scan_qual.json   # f1sim/learn/configs 안의 이름 또는 절대 경로
-    remote: ""                                # 원격의 세계 파일 경로(이름만이면 원격 코드 사본의 configs 안)
+    remote: ""                                # 원격의 세계 파일 경로(이름만이면 그 서버 코드 사본의 configs 안; 서버들 공통)

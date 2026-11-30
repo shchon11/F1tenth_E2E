@@ -66,3 +66,10 @@ func test_rows_lock_and_launch_progress() -> void:
 	check(t._new_rows.where.value_text().contains(Copy.NEW_DOWN % "연구실 PC") and t._launch.disabled, "끊긴 경로: 표시 + 잠금")
 	SimLink.requested.disconnect(on_req)
 	t.free()
+
+
+func test_two_servers_down_text() -> void:
+	eq(T.where_text({"name": "NEO GPU 2", "used_mib": 1, "total_mib": 49140, "users": []}), "NEO GPU 2 · " + Copy.NEW_GPU_USE % ["0", "48"],
+		"서버 목록의 둘째 서버 줄")
+	eq(T.where_text({"name": "NEO", "down": true, "at": "NEO"}), Copy.NEW_DOWN % "NEO", "그 서버 칸에서 끊김 = 'NEO 연결 안 됨'")
+	eq(T.where_text({"name": "NEO", "down": true, "at": "연구실 PC"}), "NEO · " + Copy.NEW_DOWN % "연구실 PC", "앞 칸에서 끊김")

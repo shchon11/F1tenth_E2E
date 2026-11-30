@@ -520,3 +520,35 @@ def test_fleet_live_passes_frames_at_once():
     w.frames.extend({"seq": k, "t": 200.0 + k} for k in range(3))
     first = w.next_frame()
     assert first is not None and w.next_frame() is None                   # 고르게: 한 번에 하나, 다음은 때가 되어야
+
+
+def test_hub_two_servers(tmp_path, monkeypatch):
+    """서버 목록 [ACE, NEO](12-01): 허브가 두 서버의 실행 폴더를 같은 방식으로 읽어 목록·자세히·추이에 낸다(차례는 설정 차례).
+    한 서버가 끊기면 그 서버만 닿지 않음(읽어 둔 실행은 그대로), 다른 서버는 제때 읽힌다."""
+    root = str(tmp_path / "runs")
+    _fake_runs(root, "h1")
+    ace, neo = str(tmp_path / "ace_runs"), str(tmp_path / "neo_runs")
+    _fake_runs(ace, "p1m1", upd=90)
+    _fake_runs(neo, "n1", upd=30)
+    rem = [{"name": "ACE", "hops": [], "runs": ace, "python": "python3"}, {"name": "NEO", "hops": [], "runs": neo, "python": "python3"}]
+    cfg = TR.load_config(_cfg(tmp_path, root, rem), pc="")
+    h = HUB.Hub(cfg=cfg, hub_cfg={"name": "hubpc", "period_s": 30}, cache=str(tmp_path / "hubcache"))
+    h.collect_once()
+    srv, url = _serve(h)
+    try:
+        src = _get(url + "/v1/sources")["sources"]
+        assert [s["id"] for s in src] == ["hubpc", "ACE", "NEO"]
+        by = {s["id"]: s for s in src}
+        assert by["NEO"]["kind"] == "remote" and by["NEO"]["reachable"] and by["NEO"]["runs"][0]["name"] == "n1"
+        assert by["NEO"]["runs"][0]["update"] == 30 and by["ACE"]["runs"][0]["name"] == "p1m1"
+        assert _get(url + "/v1/run?source=NEO&name=n1")["run"]["series"]["update"][:2] == [1, 2]
+        assert _get(url + "/v1/trend?source=NEO&name=n1")["trend"]["update"][-1] == 30
+        # NEO만 끊김: NEO는 닿지 않음 + 읽어 둔 실행 그대로, ACE는 새 실행까지 읽힘
+        h.cfg["remote"][1]["hops"] = ["nobody@host.invalid"]
+        _fake_runs(ace, "p1m2")
+        h.collect_once()
+        by = {s["id"]: s for s in _get(url + "/v1/sources")["sources"]}
+        assert by["NEO"]["reachable"] is False and by["NEO"]["runs"][0]["name"] == "n1"
+        assert by["ACE"]["reachable"] and sorted(r["name"] for r in by["ACE"]["runs"]) == ["p1m1", "p1m2"]
+    finally:
+        srv.shutdown()

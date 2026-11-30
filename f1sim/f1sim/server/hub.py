@@ -5,7 +5,8 @@ PC마다 ssh 경로(`~/.config/tenth/training.yaml`의 hops)로 ACE를 직접 �
 
 모으기(주기 `period_s`, 기본 30 s): 지금 서버가 하는 읽기 그대로(`train_scan.py`) --
   - 이 PC(허브 PC)의 실행 폴더(training.yaml local): 실행 요약·GPU·규칙 시험 기준선, 바뀐 실행의 자세히
-  - 원격(training.yaml remote, ssh 경유): 같은 것을 ssh 한 번(list) + 바뀐 실행만 한 번에(details, 한 번에 12개까지)
+  - 원격(training.yaml remote 목록: ACE, NEO ..., ssh 경유): 같은 것을 ssh 한 번(list) + 바뀐 실행만 한 번에(details, 한 번에
+    12개까지). 서버마다 따로(동시에) 읽어 한 서버가 닿지 않아도 다른 서버는 제때 읽힌다
   실행은 실행 폴더를 훑어 스스로 찾는다(설정에 이름 없음). 새 채점(scores.tsv)·규칙 시험(rules.tsv, rq_*)·재접촉(.rehit)·
   덧붙임(scores_extra.tsv) 파일은 다음 주기에 요약이 바뀌어 같이 읽힌다. 모은 것은 디스크(<자료>/hub/)에 두고, 다시 띄우면 그것부터 보낸다.
 
@@ -316,8 +317,12 @@ class Hub:
     def collect_once(self) -> None:
         t0 = time.time()
         self._collect_host()
-        for rem in self.cfg.get("remote") or []:
-            self._collect_remote(rem)
+        # 원격(ACE, NEO ...)은 서버마다 따로 읽는다: 한 서버가 닿지 않아(ssh 제한 시간) 다른 서버가 늦지 않게(12-01)
+        ths = [threading.Thread(target=self._collect_remote, args=(rem,), daemon=True) for rem in self.cfg.get("remote") or []]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join()
         with self.lock:
             self.collected_at = time.time()
             snap = {"collected_at": self.collected_at, "sources": list(self.sources.values())}
@@ -404,8 +409,11 @@ class Hub:
 
     # -------------------------------------------------------------- 읽기(요청)
     def sources_doc(self) -> dict:
+        order = [str(r.get("name")) for r in self.cfg.get("remote") or []]
         with self.lock:
             src = [dict(s, runs=[TR.list_view(r) for r in s.get("runs") or []]) for s in self.sources.values()]
+        # 허브 PC 묶음 먼저, 원격은 설정 차례(ACE, NEO ...): 서버마다 따로 읽어 들어온 차례가 바뀌어도 같은 차례로
+        src.sort(key=lambda s: (s.get("kind") != "host", order.index(s["id"]) if s["id"] in order else len(order)))
         return {"hub": self.meta(), "sources": src}
 
     def _find(self, sid: str, name: str) -> tuple:
