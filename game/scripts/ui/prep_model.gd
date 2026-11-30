@@ -5,12 +5,14 @@
 ## - 시계 칸 = 단계. 칸 폭은 지난번에 잰 그 단계 시간에 비례(4차 SPEC은 똑같이 나눔: 실제로는 18단계 중 둘이 80~95 %라
 ##   똑같이 나누면 처음 1초에 줄이 거의 차고 남은 시간 동안 멈춘다). 지금 칸은 지난 시간 ÷ 지난번 시간, 0.95에서 멈춤.
 ##   지난번 기록이 없으면 칸도 채움도 없다(지어낸 진행률을 그리지 않는다).
+## 다른 기다림(4차 SPEC §1.5: bag 가져오기 등)도 같은 모양: job_name = 그 일의 이름(기본 세션 준비).
 class_name PrepModel
 extends RefCounted
 
 const FILL_CAP := 0.95
 const MIN_CELL := 0.012          # 칸의 최소 폭(전체 대비): 0.00 s 단계도 칸 하나로 보이게
 
+var job_name := "session"         # 받을 일(stage 메시지의 job)
 var job_id := -1
 var gen := -1
 var rows: Array = []             # [{row, value, state}]
@@ -27,7 +29,7 @@ var values := {}                 # 줄 -> 값(서버가 알려 준 것)
 
 ## 일의 시작(code job, state start)이면 처음부터. 이 일의 메시지가 아니면 무시. 반환: 반영했나
 func on_msg(m: Dictionary, now: float) -> bool:
-	if String(m.get("job", "")) != "session":
+	if String(m.get("job", "")) != job_name:
 		return false
 	var code := String(m.get("code", ""))
 	var st := String(m.get("state", ""))
@@ -126,7 +128,7 @@ func fail_word() -> String:
 	var c := String(failed.get("code", ""))
 	if c == "_noreply":
 		return "서버 응답 없음"
-	if c in ["course", "car", "driver_file", "raceline", "sim_map", "import", "read"]:
+	if c in ["course", "car", "driver_file", "raceline", "sim_map", "import", "read", "_read"]:
 		return "불러오지 못함"
 	return "만들지 못함"
 

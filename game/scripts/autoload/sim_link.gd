@@ -2,6 +2,10 @@
 ## - 상태(state)는 가장 최근 것만 쓴다(같은 프레임 안에 여러 장이 오면 마지막 것). 지난 세대(gen)는 버린다.
 ## - 지연 측정: 서버가 찍은 송신 시각(ts, 유닉스 초)과 받은 시각의 차. 같은 PC에서만 의미가 있다.
 ##   왕복(ping -> pong)은 원격에서도 의미가 있다.
+## - (기다림 표시) 요청마다 requested(op, fields), 서버 오류에 그 요청의 op가 붙어 오면 request_error(op, 글).
+##   붙는 중(connecting)에 보낸 요청은 모았다가 붙으면 보낸다. reopen() = 같은 주소로 다시 붙기.
+## - 느린 연결 흉내(시험·캡처): 환경 변수 TENTH_NET_DELAY=<초> 또는 앱 인자 --net-delay=<초>(자동 흐름 {"net_delay": 초})면
+##   받은 메시지를 그만큼 늦게 처리한다.
 extends Node
 
 signal connected(info: Dictionary)
@@ -19,6 +23,9 @@ signal result_received(result: Dictionary)
 signal error_received(text: String)
 # M2: 배치 목록·배치·검사·다시 보기
 signal data_received(kind: String, msg: Dictionary)
+# 기다림 표시: 보낸 요청, 그 요청의 서버 오류
+signal requested(op: String, fields: Dictionary)
+signal request_error(op: String, text: String)
 
 const SCHEMA_VERSION := 1
 
@@ -54,6 +61,19 @@ var _shm: FileAccess
 var _shm_seq := -1
 var _buf := PackedByteArray()
 var _got_hello := false
+## 느린 연결 흉내: 받은 메시지를 이만큼(초) 늦게 처리한다
+var net_delay := 0.0
+var _delayed: Array = []          # [[처리할 시각(ms), payload]]
+var _outbox: Array = []           # 붙는 중에 보낸 메시지(붙으면 보냄)
+
+
+func _ready() -> void:
+	var d := OS.get_environment("TENTH_NET_DELAY")
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--net-delay="):
+			d = a.substr(12)
+	if d.is_valid_float():
+		net_delay = maxf(float(d), 0.0)
 
 
 func open(p_transport: String, p_host: String, p_port: int) -> void:
@@ -62,6 +82,7 @@ func open(p_transport: String, p_host: String, p_port: int) -> void:
 	port = p_port
 	status = "connecting"
 	_buf.clear()
+	_got_hello = false
 	match transport:
 		"tcp":
 			_tcp = StreamPeerTCP.new()
@@ -95,6 +116,17 @@ func close() -> void:
 	status = "closed"
 
 
+## 같은 주소로 다시 붙는다(끊긴 뒤 '다시')
+func reopen() -> void:
+	if status == "connected" or status == "connecting":
+		return
+	if _tcp: _tcp.disconnect_from_host()
+	if _ws: _ws.close()
+	_delayed.clear()
+	print("TENTH_REOPEN %s:%d" % [host, port])
+	open(transport, host, port)
+
+
 func command(op: String) -> int:
 	_cmd_seq += 1
 	var now := Time.get_unix_time_from_system()
@@ -120,6 +152,7 @@ func request(op: String, fields: Dictionary = {}) -> void:
 	var m := {"k": "req", "v": SCHEMA_VERSION, "op": op}
 	m.merge(fields)
 	_send(m)
+	requested.emit(op, fields)
 
 
 func start_session(spec: Dictionary, autostart: bool = true) -> void:
@@ -133,6 +166,10 @@ func ping() -> void:
 
 
 func _process(_dt: float) -> void:
+	if not _delayed.is_empty():
+		var now_ms := Time.get_ticks_msec()
+		while not _delayed.is_empty() and int(_delayed[0][0]) <= now_ms:
+			_handle(_delayed.pop_front()[1])
 	if status == "idle" or status == "closed":
 		return
 	match transport:
@@ -155,6 +192,7 @@ func _poll_tcp() -> void:
 			status = "connected"
 			_tcp.set_no_delay(true)
 			_send({"k": "hello", "v": SCHEMA_VERSION, "client": "tenth-godot"})
+			_flush_outbox()
 		var n := _tcp.get_available_bytes()
 		if n > 0:
 			var r := _tcp.get_data(n)
@@ -179,6 +217,7 @@ func _poll_ws() -> void:
 		if status == "connecting":
 			status = "connected"
 			_send({"k": "hello", "v": SCHEMA_VERSION, "client": "tenth-godot"})
+			_flush_outbox()
 		while _ws.get_available_packet_count() > 0:
 			var p := _ws.get_packet()
 			stats.bytes += p.size()
@@ -241,15 +280,33 @@ func _send(m: Dictionary) -> void:
 				hdr.resize(4)
 				hdr.encode_u32(0, body.size())
 				_tcp.put_data(hdr + body)
+			elif status == "connecting" and String(m.get("k", "")) == "req":
+				_outbox.append(m)                  # 붙으면 보낸다(앱을 켜자마자 다른 화면으로 가도 요청이 사라지지 않게)
 		"ws":
 			if _ws and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 				_ws.send(body, WebSocketPeer.WRITE_MODE_BINARY)
+			elif status == "connecting" and String(m.get("k", "")) == "req":
+				_outbox.append(m)
 		"udp":
 			if _udp:
 				_udp.put_packet(body)
 
 
+func _flush_outbox() -> void:
+	var q := _outbox
+	_outbox = []
+	for m in q:
+		_send(m)
+
+
 func _on_payload(p: PackedByteArray) -> void:
+	if net_delay > 0.0:
+		_delayed.append([Time.get_ticks_msec() + int(net_delay * 1000.0), p])
+		return
+	_handle(p)
+
+
+func _handle(p: PackedByteArray) -> void:
 	var t0 := Time.get_ticks_usec()
 	var m = MsgPack.decode(p)
 	var dec := Time.get_ticks_usec() - t0
@@ -317,6 +374,8 @@ func _on_payload(p: PackedByteArray) -> void:
 		"error":
 			push_warning("서버 오류: %s" % m.get("note", ""))
 			print("TENTH_SERVER_ERROR ", m.get("note", ""))
+			if String(m.get("op", "")) != "":
+				request_error.emit(String(m.get("op", "")), String(m.get("note", "")))
 			error_received.emit(String(m.get("note", "")))
 
 

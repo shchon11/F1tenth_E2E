@@ -3,6 +3,7 @@
 ## - 준비 시계: 주행 HUD의 남은 시간과 같은 자리·크기(이름 '준비', 값 지난 시간 m:ss, 아래 선). 선의 칸·채움은 PrepModel.
 ## - 아래 낱말: 준비 중 '그만' 하나. 실패: 실패한 줄이 띠로 남고 값이 사유, 줄이 열려 까닭·파일, 주 버튼 '다시', 낱말 '뒤로'.
 ## 초점: 준비 중에는 아무 데도 가지 않는다(지난번 시간의 2배가 지나면 '그만'). 실패하면 '다시'.
+## 다른 기다림(SPEC §1.5 bag 가져오기)도 이 부품: job_name = 받을 일, clock_name = 시계 이름(기본 '준비').
 class_name PrepView
 extends Control
 
@@ -16,6 +17,9 @@ const FADE_S := 0.2
 const DETAIL_H := 92.0
 
 var model := PrepModel.new()
+var job_name := "session"
+var clock_name := "준비"
+var _clock_label: Label
 var t_start := 0.0               # '출발'을 누른 앱 시각
 var overdue := false
 var _clock: VBoxContainer
@@ -55,9 +59,10 @@ func _build() -> void:
 	_clock.add_theme_constant_override("separation", -6)
 	_clock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_clock)
-	var nm := Kit.label("준비", &"HudName")
+	var nm := Kit.label(clock_name, &"HudName")
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clock.add_child(nm)
+	_clock_label = nm
 	_time = Kit.label("0:00", &"HudTime")
 	_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clock.add_child(_time)
@@ -99,6 +104,8 @@ func _build() -> void:
 func begin(now: float) -> void:
 	_build()
 	model = PrepModel.new()
+	model.job_name = job_name
+	_clock_label.text = clock_name
 	t_start = now
 	overdue = false
 	_clock_frozen = -1.0

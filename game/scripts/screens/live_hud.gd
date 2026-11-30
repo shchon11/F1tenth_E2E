@@ -13,7 +13,8 @@
 ## (4차 SPEC §1.3) 출발 직전: 알림 자리(top 290)에 숫자 3 · 2 · 1이 1 s씩(132/800, 고정폭 숫자), 0에서 숫자가 사라지고 start.
 ## 예선·본선 같음(본선은 한 시뮬이라 두 차가 같은 순간에 풀린다). Enter·Ⓐ·Space = 건너뛰고 바로 출발, Esc·Ⓑ = 멈춤 메뉴
 ## (계속 = 숫자를 3부터 다시). 일시정지 메뉴의 '설정'에서 끌 수 있다(Prefs countdown). 다시 달리기도 같은 숫자.
-## (4차 SPEC §1.4) 세션 끝: 알림 자리에 '끝' 1.0 s(show_end) 뒤 결과 화면(main).
+## (4차 SPEC §1.4) 세션 끝: 알림 자리에 '끝' 1.0 s(show_end) 뒤 결과 화면(main). 시간이 다 됐거나(남은 시간 0 · 본선 끝)
+## '나가기'를 누른 뒤 서버가 결과를 셈·저장하는 동안 알림 자리 아래에 '저장 중'(WaitMark: 0.3 s 넘을 때만, 실패 = 까닭 + 다시).
 extends Control
 
 signal countdown_done
@@ -77,6 +78,7 @@ var _race_names := []
 var _race_laps_box: VBoxContainer
 var _race_lap_rows: GridContainer
 var race := false                     # 이 세션이 본선인가
+var end_wait: WaitMark                # 결과를 기다림('저장 중', 알림 자리 아래)
 var focus := 0                        # 속도·게이지가 읽는 차(카메라가 따라가는 차)
 const RACE_NAMES := ["내 차", "상대"]
 var minimap: Minimap:
@@ -225,6 +227,9 @@ func _build() -> void:
 	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_count.visible = false
 	add_child(_count)
+	end_wait = WaitMark.make("end", Vector2(960, 412), "center")
+	end_wait.retry_pressed.connect(func(): SimLink.command("end"))
+	add_child(end_wait)
 	_banner = Kit.label("", &"Notice")
 	_banner.set_anchors_preset(Control.PRESET_CENTER)
 	_banner.offset_left = -500
@@ -392,6 +397,14 @@ func bind_session(s: Dictionary) -> void:
 	_apply_layers()
 	show_banner("")
 	_show_pause("")
+	end_wait.clear()
+
+
+## 결과를 기다림: 시간이 다 됐거나 '나가기'(서버가 결과를 셈·저장하는 동안). 주행 화면에서만
+func begin_end_wait() -> void:
+	_build()
+	if input_enabled and not end_wait.is_waiting():
+		end_wait.begin("저장 중")
 
 
 func bind_track(t: Dictionary) -> void:
@@ -434,6 +447,9 @@ func on_state(st: Dictionary) -> void:
 			if bool(alive[i]):
 				shown.append(all[i])
 		_minimap.boxes = shown
+	var tl = st.get("t_left")
+	if String(st.get("status", "")) == "running" and tl != null and float(tl) <= 0.0:
+		begin_end_wait()
 	var paused := String(st.get("status", "")) == "paused"
 	if paused and _pause_mode == "":
 		_show_pause("menu")
@@ -455,6 +471,7 @@ func on_event(ev: Dictionary) -> void:
 			_notice.visible = true
 			_notice_until = App.elapsed_s() + 2.0
 		"race_end":
+			begin_end_wait()
 			var w = ev.get("winner")
 			_notice.text = "무승부" if w == null else "승자  " + RACE_NAMES[int(w)]
 			_notice.visible = true

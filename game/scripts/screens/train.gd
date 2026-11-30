@@ -12,7 +12,11 @@
 ##   내보내는 차일 때) + 상자, 다른 차 = 차 모형의 흐린 실루엣(FleetView). 차 바꾸기 = ←/→ · 화면의 ‹ › · 차를 누름, 시점 = ↑/↓ ·
 ##   시점 키 · 오른쪽 누름(따라가기 → 위 → 전체). HUD: 속도, 이번 랩 · 최고 랩(학습 묶음에 없으면 —), 접촉 표시, 오른쪽 위
 ##   실행 · update · 차 n / 전체(바탕 지도를 달리는 차). Esc · 뒤로 = 목록.
-## - 받는 중(09): '달려 보기' 낱말이 그 자리에서 '받는 중  3.2 / 5.1 MB' + 아래 흰 선. Esc = 받기를 그만둠, 실패 = '받지 못함' 2 s.
+## - 받는 중(09): '달려 보기' 낱말이 그 자리에서 '받는 중  3.2 / 5.1 MB' + 받은 만큼 찬 선(WaitMark). 이 PC 실행은 드라이버로
+##   등록하는 동안 '만드는 중'. Esc = 받기를 그만둠, 실패 = 그 자리에 까닭 + 다시.
+## - 기다림(WaitMark, 0.3 s 문턱 · 0.6 s 최소 · 실패 = 까닭 + 다시): 목록을 처음 읽을 때·다시 읽기 = 제목 옆 '읽는 중', 원격 묶음을
+##   읽는 동안 그 묶음 이름 옆 '읽는 중'(처음 읽는 허브는 '허브' 묶음 이름을 먼저), 고른 실행의 추이를 처음 읽는 동안 그림 자리
+##   '읽는 중', 관전에 들어가 학습 차가 올 때까지 오른쪽 아래 '연결 중', 따라갈 차를 바꾼 뒤 그 차의 계획이 올 때까지 '받는 중'.
 ## - 비교(07): 장면 없이 바탕색. 조건 · 기준 · 실행마다 켬 / 끔(같은 코스만, 여섯까지). 그림 셋, 선 끝 이름표(이름만).
 ## - 비어 있음(08) · 닿지 않음(10): 실행이 하나도 없으면 묶음마다 값 줄 하나 + 주 버튼 새 훈련. 원격이 닿지 않으면 읽어 둔 목록을
 ##   t4로, 묶음 이름 옆 '닿지 않음', 오른쪽 위 마지막 칸 '읽음 시:분', 남은 시간 —, 관전 꺼짐, 낱말 맨 앞 '다시 읽기'.
@@ -153,6 +157,16 @@ var _contact_until := -1.0
 var _was_contact := false
 var _rep_boxes_key := ""
 var _plan_on := false
+# 기다림 표시
+var list_wait: WaitMark              # 목록 처음 읽기 · 다시 읽기(제목 옆)
+var trend_wait: WaitMark             # 고른 실행의 추이(그림 자리)
+var go_wait: WaitMark                # 달려 보기: 받는 중 · 만드는 중('달려 보기' 낱말 자리)
+var watch_wait: WaitMark             # 관전: 연결 중 · 계획 받는 중(오른쪽 아래)
+var _group_waits := {}               # 묶음 id -> WaitMark(그 묶음 이름 옆 '읽는 중')
+var _list_forced := false
+var _rep_seen := false               # 이 관전에서 계획(rep)이 온 적이 있나(없으면 계획을 기다리지 않음)
+var _go_key := ""                    # 달려 보기로 기다리는 드라이버('<실행> u<번호>')
+var new_wait: WaitMark               # 새 훈련: 고를 것(구성·이어 받기·어디서)과 명령을 읽는 동안(제목 옆)
 
 
 func _ready() -> void:
@@ -220,7 +234,37 @@ func _build() -> void:
 	_build_compare()
 	_build_watch()
 	_build_new()
+	_build_waits()
 	_show("list")
+
+
+func _build_waits() -> void:
+	list_wait = WaitMark.make("train_list", Vector2.ZERO).beside(_title)
+	list_wait.retry_pressed.connect(func(): reread(true))
+	add_child(list_wait)
+	trend_wait = WaitMark.make("train_trend", Vector2(SIDE_X, GRAPH_Y + 18))
+	trend_wait.retry_pressed.connect(func():
+		var k := _key()
+		if k != "":
+			trends.erase(k)
+			_need(String(focused.source), String(focused.name)))
+	_side.add_child(trend_wait)
+	go_wait = WaitMark.make("train_go", Vector2.ZERO).attach(Kit.word_button(_side_words, "달려 보기"))
+	go_wait.retry_pressed.connect(func():
+		busy = ""
+		fetch = {}
+		_on_go())
+	_side.add_child(go_wait)
+	new_wait = WaitMark.make("train_new", Vector2.ZERO).beside(_title)
+	new_wait.retry_pressed.connect(func():
+		if opts.is_empty():
+			SimLink.request("train_new", {})
+		else:
+			_request_command())
+	_pages["new"].add_child(new_wait)
+	watch_wait = WaitMark.make("train_watch", Vector2(1920 - Kit.TEXT_X, 1096), "right")
+	watch_wait.retry_pressed.connect(func(): _send_watch())
+	_pages["watch"].add_child(watch_wait)
 
 
 func _build_list() -> void:
@@ -564,6 +608,7 @@ func open() -> void:
 	_build()
 	_scene_cid = ""
 	_show("list")
+	_list_forced = true                  # 들어올 때: 제목 옆 '읽는 중'(0.3 s 넘을 때만)
 	reread(false)
 	_refresh_side()
 
@@ -571,12 +616,16 @@ func open() -> void:
 ## 목록을 다시 읽는다(원격은 서버가 30 s보다 자주 읽지 않음; force = '다시 읽기')
 func reread(force: bool) -> void:
 	_last_read = App.elapsed_s()
+	if force or _list_forced:
+		list_wait.begin("읽는 중", ["train_list"])      # 30 s마다 조용히 다시 읽을 때는 표시 없음(4차 SPEC §5)
+	_list_forced = false
 	SimLink.request("train_list", {"force": force} if force else {})
 
 
 func _on_data(kind: String, m: Dictionary) -> void:
 	match kind:
 		"train_list":
+			list_wait.done()
 			sources = m.get("sources", [])
 			pending = m.get("pending", [])
 			if m.has("baselines"):
@@ -593,8 +642,15 @@ func _on_data(kind: String, m: Dictionary) -> void:
 				_refresh_side()
 		"train_trend":
 			var key2 := String(m.get("source", "")) + ":" + String(m.get("name", ""))
+			if m.has("error"):
+				# 추이를 못 읽음: 읽어 둔 그림은 그대로, 그림이 없으면 그 자리에 까닭 + 다시
+				if key2 == _key() and _trend_empty(key2):
+					trend_wait.fail(String(m.get("error", "")))
+				return
 			var tr = m.get("trend")
-			trends[key2] = {"trend": tr if tr is Dictionary else {}, "t": App.elapsed_s()}
+			trends[key2] = {"trend": tr if tr is Dictionary else {}, "t": App.elapsed_s(), "got": true}
+			if key2 == _key():
+				trend_wait.done()
 			if key2 == _key() or key2 == _parent_key():
 				_refresh_side()
 		"train_registered":
@@ -605,13 +661,21 @@ func _on_data(kind: String, m: Dictionary) -> void:
 				_ignore_reg.erase(dname)
 				_paint_go()
 				return
-			_paint_go()
+			# 받는 중 · 만드는 중이 나타났으면 0.6 s를 채운 뒤 달리기 준비로(4차 SPEC §1.1)
+			var left := go_wait.done()
 			var cs: Array = _sel_run().get("courses", [])
-			run_driver.emit(String(m.get("driver", "")), String(cs[0]) if not cs.is_empty() else "")
+			var go := func():
+				_paint_go()
+				if visible:
+					run_driver.emit(String(m.get("driver", "")), String(cs[0]) if not cs.is_empty() else "")
+			if left > 0.0 and is_inside_tree():
+				get_tree().create_timer(left).timeout.connect(go)
+			else:
+				go.call()
 		"train_status":
 			var st := String(m.get("state", ""))
 			if st in ["download_failed", "unreachable"] and busy != "":
-				_fetch_failed()
+				_fetch_failed(String(m.get("error", "")))
 			elif st == "stopped":
 				_stop_armed = false
 				reread(false)
@@ -623,6 +687,7 @@ func _on_data(kind: String, m: Dictionary) -> void:
 			_new_refresh()
 			_request_command()
 		"train_command":
+			new_wait.done()
 			cmd = m
 			_cmd_label.text = String(m.get("display", m.get("command", "")))
 			_new_vals.mode.text = String(m.get("mode", "—")) if not (nw.courses as Array).is_empty() else "—"
@@ -637,13 +702,28 @@ func _on_stage(m: Dictionary) -> void:
 	var st := String(m.get("state", ""))
 	if String(m.get("code", "")) == "job" and st == "end":
 		if not bool(m.get("ok", true)):
-			_fetch_failed()
+			_fetch_failed(String(m.get("error", "")))
 		return
 	if m.get("ratio") != null:
 		fetch["ratio"] = float(m.ratio)
 	if String(m.get("note", "")) != "":
 		fetch["note"] = String(m.note)
+	# 받은 바이트(서버 글 '3.2 / 5.1 MB' 또는 '3.2 MB'): 아는 만큼만 값과 선으로
+	var mb := mb_of(String(fetch.get("note", "")))
+	if not mb.is_empty():
+		go_wait.progress(float(mb[0]), float(mb[1]), "MB")
 	_paint_go()
+
+
+## '3.2 / 5.1 MB' -> [3.2, 5.1], '3.2 MB' -> [3.2, -1], 아니면 []
+static func mb_of(note: String) -> Array:
+	var t := note.strip_edges().trim_suffix("MB").strip_edges()
+	var parts := t.split("/")
+	if parts.size() == 2 and parts[0].strip_edges().is_valid_float() and parts[1].strip_edges().is_valid_float():
+		return [float(parts[0].strip_edges()), float(parts[1].strip_edges())]
+	if parts.size() == 1 and t.is_valid_float():
+		return [float(t), -1.0]
+	return []
 
 
 # ------------------------------------------------------------------ 값
@@ -776,6 +856,8 @@ func _baseline_for(courses: Array, c: String, from: Array = []) -> Dictionary:
 func _rebuild() -> void:
 	var keep := focused.duplicate()
 	var sv := _scroll.scroll_vertical
+	_detach_group_waits()
+	_sync_group_waits()
 	for c in _list.get_children():
 		_list.remove_child(c)
 		c.queue_free()
@@ -828,6 +910,10 @@ func _rebuild() -> void:
 					var b := _row(src, r)
 					_list.add_child(b)
 					_btns.append(b)
+	# 아직 목록에 없는 묶음을 읽는 중(처음 읽는 허브): 그 이름 + 읽는 중
+	for pn in _orphan_pending():
+		_list.add_child(_group_row({"id": pn, "name": pn}, false))
+	_drop_unplaced_waits()
 	var target: Button = null
 	for b in _btns:
 		if _is_focused(b, keep):
@@ -855,18 +941,17 @@ func _group_row(s: Dictionary, first: bool) -> Control:
 	var nm := Kit.label(String(s.get("name", "")), &"Label22")
 	nm.position = Vector2(Kit.TEXT_X - Kit.COL_X, y)
 	c.add_child(nm)
-	var state := ""
-	if s.get("reachable") == false:
-		state = "닿지 않음"
-	elif String(s.get("name", "")) in pending:
-		state = "읽는 중"
-	if state != "":
-		var st := Kit.label(state, &"HudName", Look.WHITE)
+	var fw: Font = nm.get_theme_font(&"font")
+	var w := fw.get_string_size(nm.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x if fw != null else 40.0
+	var gw: WaitMark = _group_waits.get(String(s.get("id", "")))
+	if s.get("reachable") == false and not _is_pending(s):
+		var st := Kit.label("닿지 않음", &"HudName", Look.WHITE)
 		st.name = "State"
-		var fw: Font = nm.get_theme_font(&"font")
-		var w := fw.get_string_size(nm.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x if fw != null else 40.0
 		st.position = Vector2(Kit.TEXT_X - Kit.COL_X + w + 14, y)
 		c.add_child(st)
+	elif gw != null and gw.phase != "idle":
+		gw.position = Vector2(Kit.TEXT_X - Kit.COL_X + w + 14, y - 1)     # 읽는 중(+ 움직이는 선): 0.3 s 넘을 때만
+		c.add_child(gw)
 	if first:
 		for i in GOAL_HEAD.size():
 			var l := Kit.label(String(GOAL_HEAD[i]), &"Label22")
@@ -1086,13 +1171,20 @@ func _fill_empty() -> void:
 		if not (c in [_empty_new, _empty_words]):
 			c.queue_free()
 	_empty_rows.clear()
-	for s in sources:
+	var rows_src: Array = sources.duplicate()
+	for pn in _orphan_pending():
+		rows_src.append({"id": pn, "name": pn})
+	for s in rows_src:
 		var r := InfoRow.make(String(s.get("id", "")), String(s.get("name", "")))
 		var txt := "실행 없음"
-		if s.get("reachable") == false:
+		var gw: WaitMark = _group_waits.get(String(s.get("id", "")))
+		if gw != null and gw.phase != "idle":
+			txt = ""                            # 값 자리에 '읽는 중' + 움직이는 선(0.3 s 넘을 때만)
+			gw.position = Vector2(Kit.COL_W - 36, 32)
+			gw.align = "right"
+			r.add_child(gw)
+		elif s.get("reachable") == false:
 			txt = "닿지 않음"
-		elif String(s.get("name", "")) in pending:
-			txt = "읽는 중"
 		r.set_value(txt)
 		r.set_faint(true)
 		_empty_box.add_child(r)
@@ -1103,6 +1195,62 @@ func _fill_empty() -> void:
 	_empty_box.add_child(_empty_words)
 	if is_visible_in_tree() and page == "list":
 		_empty_new.grab_focus()
+
+
+## 묶음을 지금 읽는 중인가(서버 pending = 묶음 id, 옛 서버는 이름)
+func _is_pending(s: Dictionary) -> bool:
+	return String(s.get("id", "")) in pending or String(s.get("name", "")) in pending
+
+
+## 읽는 중인데 아직 목록에 없는 묶음(처음 읽는 허브: 서버가 '허브'로 알림). 다 읽었어도 그 표시가 0.6 s를 채우는 동안은 둔다
+func _orphan_pending() -> Array:
+	var out: Array = []
+	var ids: Array = pending.duplicate()
+	for id in _group_waits:
+		if (_group_waits[id] as WaitMark).phase == "hold" and not ids.has(id):
+			ids.append(id)
+	for p in ids:
+		if not sources.any(func(x): return String(x.get("id", "")) == String(p) or String(x.get("name", "")) == String(p)):
+			out.append(String(p))
+	return out
+
+
+## 목록을 새로 지을 때 묶음 기다림 표시를 옛 줄에서 떼어 둔다(줄과 함께 지워지지 않게)
+func _detach_group_waits() -> void:
+	for w in _group_waits.values():
+		if (w as Node).get_parent() != null:
+			(w as Node).get_parent().remove_child(w)
+
+
+## 읽는 중에 들어온 묶음 = 기다림 시작, 빠진 묶음 = 끝(0.3 s 문턱 · 0.6 s 최소는 WaitMark가 센다). 원격이 오래 걸리면
+## 서버가 닿지 않음으로 끝내므로 앱은 시간으로 끊지 않는다
+func _sync_group_waits() -> void:
+	var now_p := {}
+	for s in sources:
+		if _is_pending(s):
+			now_p[String(s.get("id", ""))] = true
+	for pn in _orphan_pending():
+		now_p[pn] = true
+	for id in now_p:
+		var w: WaitMark = _group_waits.get(id)
+		if w == null:
+			w = WaitMark.make("train_group_" + String(id), Vector2.ZERO)
+			_group_waits[id] = w
+		if not w.is_waiting():
+			w.begin("읽는 중", [], -1.0, 0.0)
+	for id in _group_waits.keys():
+		if not now_p.has(id):
+			(_group_waits[id] as WaitMark).done()
+
+
+## 줄에 붙지 못한 묶음 표시(묶음이 목록에서 사라짐)는 지운다
+func _drop_unplaced_waits() -> void:
+	for id in _group_waits.keys():
+		var w: WaitMark = _group_waits[id]
+		if w.get_parent() == null:
+			w.clear()
+			_group_waits.erase(id)
+			w.queue_free()
 
 
 # ------------------------------------------------------------------ 고른 실행(오른쪽)
@@ -1192,6 +1340,7 @@ func _need(src: String, name: String) -> void:
 		else:
 			t.t = App.elapsed_s()
 		SimLink.request("train_trend", {"source": src, "name": name})
+	_trend_wait_sync()
 	var d = details.get(k)
 	if d == null or App.elapsed_s() - float(d.t) > DETAIL_EVERY_S:
 		if d == null:
@@ -1202,6 +1351,22 @@ func _need(src: String, name: String) -> void:
 
 
 ## 목록이 오면 보이는 실행들의 추이를 미리(줄을 옮길 때 그림이 곧바로 바뀌게)
+## 추이를 아직 못 받았나(물었지만 답이 없음 = 그림 자리 '읽는 중'). 읽어 둔 것을 다시 묻는 중이면 조용히
+func _trend_empty(k: String) -> bool:
+	var t = trends.get(k)
+	return t == null or not bool((t as Dictionary).get("got", false))
+
+
+## 그림 자리 기다림: 고른 실행의 추이를 처음 받는 동안만
+func _trend_wait_sync() -> void:
+	var k := _key()
+	if k != "" and trends.has(k) and _trend_empty(k):
+		if not trend_wait.is_waiting() and not trend_wait.failed():
+			trend_wait.begin("읽는 중", ["train_trend"])
+	elif trend_wait.is_waiting():
+		trend_wait.done()
+
+
 func _prefetch() -> void:
 	for b in _btns:
 		if not is_instance_valid(b) or bool(b.get_meta("fold", false)):
@@ -1217,11 +1382,18 @@ func _refresh_side() -> void:
 	_side.visible = k != "" and page == "list" and not _empty_box.visible
 	_watch_btn.disabled = not _can_watch()
 	if k == "":
+		trend_wait.clear()
 		return
 	var r := _sel_run()
 	var changed := k != _side_key
 	if changed:
 		_side_key = k
+		if trend_wait.failed():
+			trend_wait.clear()
+		_trend_wait_sync()
+		if go_wait.failed():
+			go_wait.clear()                     # 다른 실행을 고름: 앞 실행의 실패 글을 치움
+			busy = ""
 		_ck_user = false
 		more_on = false
 		_stop_armed = false
@@ -1263,6 +1435,7 @@ func _refresh_side() -> void:
 	graphs.set_run(own, par, pu, dots, cks, ck_u, int(r.get("update", 0)), int(r.get("updates", 0)), changed)
 	graphs.visible = not more_on
 	_more.visible = more_on
+	trend_wait.set_muted(more_on)
 	_more.text = _more_text(r)
 	Kit.word_button(_side_words, "멈춤").visible = String(focused.source) == "local" and String(r.get("status", "")) == "running"
 	_paint_go()
@@ -1328,27 +1501,14 @@ func _can_watch() -> bool:
 	return String(r.get("status", "")) == "running" and _reachable(String(focused.source))
 
 
-## 달려 보기 낱말: 달려 보기 / 받는 중(09, 아래 흰 선) / 받지 못함(2 s) / 꺼짐(닿지 않고 받아 둔 것도 없음)
+## 달려 보기 낱말: 달려 보기 / 꺼짐(닿지 않고 받아 둔 것도 없음). 받는 중·만드는 중·실패는 그 자리의 기다림 표시(go_wait)
 func _paint_go() -> void:
 	var b := Kit.word_button(_side_words, "달려 보기")
 	if b == null:
 		return
-	var waiting := not fetch.is_empty()
-	_go_line.visible = waiting and float(fetch.get("ratio", 0.0)) > 0.0
-	if waiting:
-		var note := String(fetch.get("note", ""))
-		b.text = "받는 중" + (("  " + note) if note != "" else "")
-		b.disabled = false
-		if _go_line.visible:
-			_go_line.position = b.get_global_rect().position - _side.get_global_rect().position + Vector2(0, b.size.y - 2)
-			_go_line.size = Vector2(maxf(b.size.x, 120.0) * clampf(float(fetch.ratio), 0.0, 1.0), 3)
-		return
-	if _fetch_fail_until > App.elapsed_s():
-		b.text = "받지 못함"
-		b.disabled = true
-		return
+	_go_line.visible = false
 	b.text = "달려 보기"
-	b.disabled = busy != "" or not _can_run(ck_u)
+	b.disabled = (busy != "" and not go_wait.failed()) or not _can_run(ck_u)
 
 
 func _on_go() -> void:
@@ -1358,9 +1518,12 @@ func _on_go() -> void:
 	var src := String(focused.get("source", ""))
 	var name := String(focused.get("name", ""))
 	busy = "%s u%d" % [name, u]
+	_go_key = busy
 	var remote := src != "local" and not (_sel_run().get("downloaded", []) as Array).has(u)
 	if remote:
 		fetch = {"name": busy, "update": u, "ratio": 0.0, "note": ""}
+	# 원격 = 받는 중(받은 MB, 크기를 알면 / 전체), 이 PC = 드라이버로 만드는 중. 받기는 서버가 끝을 알리므로 시간으로 끊지 않음
+	go_wait.begin("받는 중" if remote else "만드는 중", ["train_register"], -1.0, 0.0 if remote else WaitMark.TIMEOUT_S)
 	_paint_go()
 	SimLink.request("train_register", {"source": src, "name": name, "update": u})
 
@@ -1372,13 +1535,15 @@ func _fetch_cancel() -> void:
 	_ignore_reg[String(fetch.get("name", ""))] = true
 	fetch = {}
 	busy = ""
+	go_wait.clear()
 	_paint_go()
 
 
-func _fetch_failed() -> void:
+## 받지 못함·등록하지 못함: 그 자리에 까닭 한 줄 + 다시(4차 SPEC의 '받지 못함'이 까닭이 없을 때의 글)
+func _fetch_failed(why: String = "") -> void:
 	fetch = {}
 	busy = ""
-	_fetch_fail_until = App.elapsed_s() + 2.0
+	go_wait.fail(why if why != "" else "받지 못함")
 	_paint_go()
 
 
@@ -1724,6 +1889,7 @@ func _open_new() -> void:
 	_show("new")
 	_new_refresh()
 	focus_default()
+	new_wait.begin("읽는 중", ["train_new", "train_command"])      # 고를 것 -> 명령까지(0.3 s 넘을 때만)
 	SimLink.request("train_new", {})
 
 
@@ -1861,6 +2027,8 @@ func _request_command() -> void:
 	if int(nw.where) < ws.size():
 		var w: Dictionary = ws[int(nw.where)]
 		where = {"kind": w.get("kind", "local"), "source": w.get("source", "local"), "gpu": w.get("gpu", 0)}
+	if not new_wait.is_waiting():
+		new_wait.begin("만드는 중", ["train_command"])               # 명령 글을 만드는 중(0.3 s 넘을 때만)
 	SimLink.request("train_command", {"name": nw.name, "question": nw.question, "courses": nw.courses, "recipe": nw.recipe,
 		"init": init, "where": where})
 
@@ -1909,6 +2077,8 @@ func _open_spectate() -> void:
 	_w_speed.text = "—"
 	_w_lap.text = "—"
 	_w_best.text = "—"
+	_rep_seen = false
+	watch_wait.begin("연결 중", ["train_watch"], -1.0, 20.0)     # 학습 차의 첫 묶음이 올 때까지
 
 
 func _watch_start(src: String, name: String) -> void:
@@ -1936,6 +2106,7 @@ func _watch_stop() -> void:
 	if watch.is_empty():
 		return
 	SimLink.request("train_unwatch", {})
+	watch_wait.clear()
 	if fleet != null:
 		var st := fleet.stats()
 		print("TENTH_FLEET_STATS ", JSON.stringify(st))
@@ -2006,6 +2177,8 @@ func _on_fleet(m: Dictionary) -> void:
 	if not (x is PackedFloat32Array):
 		fleet.clear()
 		return
+	if watch_wait.is_waiting() and String(watch_wait.word) == "연결 중":
+		watch_wait.done()                     # 첫 묶음이 옴
 	if String(watch.get("course", "")) == "":
 		watch.course = String(m.get("course", ""))
 	var idx: PackedInt32Array = m.get("idx", PackedInt32Array())
@@ -2045,7 +2218,11 @@ func _on_fleet(m: Dictionary) -> void:
 	_was_contact = contact
 	# 계획·상자: 학습이 그 차의 것을 내보낼 때만(묶음의 rep = 따라가는 차)
 	var r = m.get("rep")
+	if r is Dictionary:
+		_rep_seen = true
 	if r is Dictionary and int(r.i) == rep:
+		if watch_wait.is_waiting() and String(watch_wait.word) == "받는 중":
+			watch_wait.done()                 # 바꾼 차의 계획이 옴
 		world.plan_view.visible = true
 		world.plan_view.set_plan(r.get("plan"))
 		_plan_on = true
@@ -2081,6 +2258,7 @@ func _pick_default(m: Dictionary, cands: Array) -> void:
 func _set_rep(i: int) -> void:
 	if i == int(watch.get("rep", -1)):
 		return
+	var first := int(watch.get("rep", -1)) < 0
 	watch.rep = i
 	_follow = {}
 	_was_contact = false
@@ -2089,6 +2267,9 @@ func _set_rep(i: int) -> void:
 		_plan_on = false
 	_jump_to_rep()
 	_send_watch()
+	# 바꾼 차의 계획은 학습이 다음 갱신에서 보낸다(3~15 s): 이 실행이 계획을 보낸 적이 있을 때만 그동안 '받는 중'
+	if not first and _rep_seen and not (watch_wait.is_waiting() and String(watch_wait.word) == "연결 중"):
+		watch_wait.begin("받는 중", ["train_watch"], -1.0, 40.0)
 
 
 ## 바꾼 차를 곧바로 그 차의 마지막 자리로(학습이 갱신하는 동안은 묶음이 십여 초 끊긴다: 그동안에도 바꾼 차가 보이게)
@@ -2232,6 +2413,12 @@ func _process(_dt: float) -> void:
 		_paint_go()
 	# 목록을 30 s마다 조용히 다시 읽는다(원격이 닿지 않은 뒤에도). 고른 실행의 추이도(도는 실행의 그림이 자람)
 	if page == "list":
+		# 다 읽은 묶음(처음 읽은 허브)의 자리 줄: 표시가 0.6 s를 채우고 사라지면 그 줄도 거둔다
+		for id in _group_waits:
+			var gw: WaitMark = _group_waits[id]
+			if gw.phase == "idle" and gw.get_parent() != null and not sources.any(func(x): return String(x.get("id", "")) == String(id)):
+				_rebuild()
+				break
 		if now - _last_read > REREAD_S:
 			reread(false)
 		var k := _key()

@@ -5,6 +5,7 @@
 ##       고른 바퀴의 달린 선 + 접촉 자리(채운 점 = 세게, 빈 점 = 약하게·스침). 오른쪽 위 "세게만 셌을 때" 무충돌 연속.
 ## 본선(M7-A, format head_to_head): 크게 승자(내 차 | 상대 | 무승부)와 바퀴(내 차 : 상대), 오른쪽 위에 상대 드라이버.
 ##       바퀴 기록은 두 차의 표를 나란히(차마다 바퀴 · 시간, 최고만 흰색). 고른 줄의 차·바퀴의 선과 접촉을 장면에.
+## 다시 보기를 여는 동안 그 낱말 자리에 '읽는 중  1 / 2'(WaitMark: 0.3 s 넘을 때만, 실패 = 까닭 + 다시).
 ## (12-01 사용성) 바퀴 줄은 한 번 누르면 고름(마우스를 올리기만 하면 그대로). 바퀴가 많으면 목록 창(ListScroll: 휠로 굴림,
 ## 오른쪽 가는 막대), "뒤로"는 창 밖 아래에 고정.
 extends Control
@@ -38,6 +39,7 @@ var _s3: Array = []                 # (본선) 차이
 var race := false                   # 본선 결과
 var _sel_car := 0
 var _race_cols: HBoxContainer       # 본선 바퀴 기록: 두 차의 표
+var replay_wait: WaitMark            # 다시 보기 여는 중(그 낱말 자리)
 const RACE_NAMES := ["내 차", "상대"]
 
 
@@ -85,7 +87,12 @@ func _build() -> void:
 	_words = Kit.words(["바퀴 기록", "다시 보기", "나가기"])
 	col.add_child(_words)
 	Kit.word_button(_words, "바퀴 기록").pressed.connect(func(): show_page("laps"))
-	Kit.word_button(_words, "다시 보기").pressed.connect(func(): replay_pressed.emit())
+	Kit.word_button(_words, "다시 보기").pressed.connect(func():
+		if not replay_wait.is_waiting():
+			replay_pressed.emit())
+	replay_wait = WaitMark.make("replay", Vector2.ZERO).attach(Kit.word_button(_words, "다시 보기"))
+	replay_wait.retry_pressed.connect(func(): replay_pressed.emit())
+	_score.add_child(replay_wait)
 	Kit.word_button(_words, "나가기").pressed.connect(func(): change_pressed.emit())
 	_course_l = Kit.top_right(_score, [["코스", "course"], ["드라이버", "driver"], ["상대", "driver_b"], ["차", "car"],
 		["상대 차", "car_b"], ["실행", "exec"]])

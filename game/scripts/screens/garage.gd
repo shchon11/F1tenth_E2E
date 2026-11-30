@@ -7,6 +7,8 @@
 ## 자료(값·형식·출처)는 서버가 보낸다(car 메시지). 이 화면은 화면 단위의 숫자만 바꾸고 SI로 되돌려 보낸다.
 ## (12-01 사용성) 값 줄은 눌러 고른 뒤에만 휠·끌기로 바뀐다(고르지 않은 줄 위의 휠 = 목록 굴리기, ListScroll). 저장하면 주 버튼
 ## 자리에 "저장함"이 잠깐 남는다. 저장 안 한 값이 있으면 "뒤로"(첫 화면)는 한 번 더 눌러야 나간다(바꾼 값을 잃지 않게).
+## 기다림(WaitMark): 차 값(부품·갈래 줄)을 읽는 동안 제목 옆에 '읽는 중'(복제는 '만드는 중'), 저장하는 동안 누른 단추 자리에
+## '저장 중'. 0.3 s 안에 오면 아무것도 보이지 않는다. 실패 = 그 자리에 까닭 + 다시.
 extends Control
 
 signal back_pressed
@@ -46,6 +48,10 @@ var _naming := false
 var _naming_as_new := false
 var _want_id := ""
 var _check_seq := 0
+var car_wait: WaitMark               # 차 값 읽기 · 복제 · 지우기 · 기본값(제목 옆)
+var save_wait: WaitMark              # 저장(누른 단추 자리)
+var _car_want := []                  # 기다리는 답 [종류, 요청 op, 값]: 다시 = 같은 요청
+var _save_req := {}
 
 
 func _ready() -> void:
@@ -100,7 +106,7 @@ func _build() -> void:
 	_list_words = Kit.words(["복제", "삭제", "뒤로"])
 	col.add_child(_list_words)
 	_del_btn = Kit.word_button(_list_words, "삭제")
-	Kit.word_button(_list_words, "복제").pressed.connect(func(): SimLink.request("car_copy", {"id": String(car.get("id", ""))}))
+	Kit.word_button(_list_words, "복제").pressed.connect(func(): _car_req("car", "car_copy", {"id": String(car.get("id", ""))}, "만드는 중"))
 	_del_btn.pressed.connect(_on_delete)
 	_back_btn = Kit.word_button(_list_words, "뒤로")
 	_back_btn.pressed.connect(_leave)
@@ -126,8 +132,33 @@ func _build() -> void:
 	_branch_words = Kit.words(["다른 이름으로 저장", "기본값으로", "뒤로"])
 	bcol.add_child(_branch_words)
 	Kit.word_button(_branch_words, "다른 이름으로 저장").pressed.connect(func(): _start_naming(true))
-	Kit.word_button(_branch_words, "기본값으로").pressed.connect(func(): SimLink.request("car_reset", {"id": String(car.get("id", ""))}))
+	Kit.word_button(_branch_words, "기본값으로").pressed.connect(func(): _car_req("car_reset", "car_reset", {"id": String(car.get("id", ""))}))
 	Kit.word_button(_branch_words, "뒤로").pressed.connect(func(): show_list())
+	car_wait = WaitMark.make("garage", Vector2.ZERO).beside(_title)
+	car_wait.retry_pressed.connect(func():
+		if not _car_want.is_empty():
+			SimLink.request(String(_car_want[1]), _car_want[2]))
+	add_child(car_wait)
+	save_wait = WaitMark.make("car_save", Vector2.ZERO).attach(_save_btn)
+	save_wait.retry_pressed.connect(func(): if not _save_req.is_empty(): SimLink.request("car_save", _save_req))
+	add_child(save_wait)
+
+
+## 차 값을 묻는다: 답(kind)이 올 때까지 제목 옆 기다림
+func _car_req(kind: String, op: String, fields: Dictionary, word: String = "읽는 중") -> void:
+	_car_want = [kind, op, fields]
+	car_wait.begin(word, ["car_get", "car_copy", "car_delete", "car_reset"])
+	SimLink.request(op, fields)
+
+
+## 저장을 보낸다: 누른 단추 자리에 '저장 중'
+func _send_save(fields: Dictionary, on: Button) -> void:
+	if save_wait.is_waiting():
+		return
+	_save_req = fields
+	save_wait.attach(on)
+	save_wait.begin("저장 중", ["car_save"])
+	SimLink.request("car_save", fields)
 
 
 # ------------------------------------------------------------------ 자료
@@ -138,16 +169,22 @@ func open(cat_cars: Array, current: String) -> void:
 	pending.clear()
 	show_list()
 	if _want_id != "":
-		SimLink.request("car_get", {"id": _want_id})
+		_car_req("car", "car_get", {"id": _want_id})
 
 
 func _on_data(kind: String, m: Dictionary) -> void:
 	match kind:
 		"cars":
+			if not _car_want.is_empty() and String(_car_want[0]) == "cars":
+				car_wait.done()
 			cars = m.get("items", [])
 			cars_changed.emit()
 			_refresh_list()
 		"car":
+			if not _car_want.is_empty() and String(_car_want[0]) == "car":
+				car_wait.done()
+			if bool(m.get("saved", false)):
+				save_wait.done()
 			car = m.get("car", {})
 			compat = m.get("compat", {})
 			scan_preview = _scan_of(m)
@@ -167,6 +204,8 @@ func _on_data(kind: String, m: Dictionary) -> void:
 					scan_preview = sp
 					_emit_scene()
 		"car_reset":
+			if not _car_want.is_empty() and String(_car_want[0]) == "car_reset":
+				car_wait.done()
 			if String(m.get("id", "")) == String(car.get("id", "")):
 				_apply_reset(m.get("values", {}))
 
@@ -235,7 +274,7 @@ func _cycle_car(d: int) -> void:
 			i = k
 	i = (i + d + cars.size()) % cars.size()
 	pending.clear()
-	SimLink.request("car_get", {"id": String(cars[i].id)})
+	_car_req("car", "car_get", {"id": String(cars[i].id)})
 
 
 ## 첫 화면의 뒤로: 저장 안 한 값이 있으면 한 번 더 눌러야 나간다(3 s 안). 버튼 글 = "저장 안 함 · 한 번 더"
@@ -274,7 +313,7 @@ func _on_delete() -> void:
 	SimLink.request("car_delete", {"id": gone})
 	for c in cars:
 		if String(c.id) != gone:
-			SimLink.request("car_get", {"id": String(c.id)})
+			_car_req("car", "car_get", {"id": String(c.id)})
 			break
 
 
@@ -552,8 +591,8 @@ func _on_save() -> void:
 	if bool(car.get("builtin", true)):
 		_start_naming(true)
 		return
-	SimLink.request("car_save", {"id": current_id(), "name": String(car.get("name", "")), "values": pending.duplicate(),
-		"as_new": false})
+	_send_save({"id": current_id(), "name": String(car.get("name", "")), "values": pending.duplicate(), "as_new": false},
+		_save_btn)
 
 
 func _start_naming(as_new: bool) -> void:
@@ -588,7 +627,8 @@ func _finish_naming(text: String) -> void:
 
 ## 자동 흐름·시험용: 이름을 바로 넣고 새 차로 저장
 func save_as(name: String) -> void:
-	SimLink.request("car_save", {"id": current_id(), "name": name, "values": pending.duplicate(), "as_new": true})
+	var on: Button = _save_btn if _save_btn.visible else Kit.word_button(_branch_words, "다른 이름으로 저장")
+	_send_save({"id": current_id(), "name": name, "values": pending.duplicate(), "as_new": true}, on)
 	if is_inside_tree() and _save_btn.visible:
 		_save_btn.grab_focus()
 

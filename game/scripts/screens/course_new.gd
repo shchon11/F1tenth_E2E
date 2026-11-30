@@ -3,6 +3,8 @@
 ## 장면 = 위에서 본 바닥과 뽑은 코스(앱이 호스를 바로 그림). 값을 바꾸면 같은 시드로 다시 뽑고, "다시 뽑기"는 시드를 바꾼다.
 ## 오른쪽 위: 뽑은 코스의 길이·최소 폭·헤어핀(서버가 잰 값).
 ## (12-01 사용성) 값 줄은 눌러 고른 뒤에만 휠·끌기로 바뀐다(ValueRow). 마우스를 올리기만 하면 아무것도 바뀌지 않는다.
+## 뽑는 동안(서버 6~18 s) 주 버튼 자리에 '만드는 중  1 / 3'(WaitMark: 서버 단계 = 무작위 트랙 찾기 · 차가 돌 수 있는지 · 호스 검사,
+## 단계 수는 지난번 같은 일의 것, 모르면 값 없이 움직이는 선). 실패 = 그 자리에 까닭 + 다시. 값 줄·뒤로는 그대로 쓸 수 있다.
 extends Control
 
 signal back_pressed
@@ -22,6 +24,8 @@ var _vals := {}
 var _due := -1.0
 var _waiting := false
 var _built := false
+var gen_wait: WaitMark
+var _gen_out := 0                 # 답을 기다리는 뽑기 요청 수(값을 빨리 바꾸면 여럿: 마지막 답까지 표시)
 
 
 func _ready() -> void:
@@ -51,8 +55,24 @@ func _build() -> void:
 	_words = Kit.words(["다시 뽑기", "뒤로"])
 	col.add_child(_words)
 	Kit.word_button(_words, "다시 뽑기").pressed.connect(func(): reroll())
-	Kit.word_button(_words, "뒤로").pressed.connect(func(): back_pressed.emit())
+	Kit.word_button(_words, "뒤로").pressed.connect(func():
+		gen_wait.clear()
+		back_pressed.emit())
 	_vals = Kit.top_right(self, [["길이", "length"], ["최소 폭", "width"], ["헤어핀", "hairpins"]])
+	gen_wait = WaitMark.make("course_gen", Vector2.ZERO).attach(_go)
+	gen_wait.use_ratio = false
+	gen_wait.retry_pressed.connect(func():
+		_gen_out = 0
+		_request())
+	add_child(gen_wait)
+	SimLink.request_error.connect(func(op: String, _t: String):
+		if op == "course_gen":
+			_gen_out = maxi(_gen_out - 1, 0)
+			_waiting = _gen_out > 0
+			_refresh())
+	SimLink.stage_received.connect(func(st: Dictionary):
+		if String(st.get("job", "")) == "course_gen" and visible:
+			gen_wait.job_stage(st))
 
 
 func open() -> void:
@@ -151,10 +171,14 @@ func reroll() -> void:
 
 func _request() -> void:
 	if mode != "gen":
+		gen_wait.clear()
+		_waiting = false
 		_show_blank()
 		return
 	_waiting = true
 	_refresh()
+	_gen_out += 1
+	gen_wait.begin("만드는 중", ["course_gen"], -1.0, 90.0)
 	SimLink.request("course_gen", {"params": params, "seed": seed})
 
 
@@ -165,11 +189,17 @@ func _process(_dt: float) -> void:
 
 
 func _on_data(kind: String, m: Dictionary) -> void:
-	if kind != "course_gen" or not visible:
+	if kind != "course_gen":
+		return
+	_gen_out = maxi(_gen_out - 1, 0)
+	if not visible:
 		return
 	if int(m.get("seed", -1)) != seed:
 		return
+	if _gen_out > 0:
+		return                        # 뒤에 보낸 뽑기가 아직: 그 답을 쓴다
 	_waiting = false
+	gen_wait.done()
 	gen = m
 	_show_gen()
 	_refresh()
@@ -217,5 +247,6 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if not visible:
 		return
 	if ev.is_action_pressed("ui_cancel"):
+		gen_wait.clear()
 		back_pressed.emit()
 		get_viewport().set_input_as_handled()

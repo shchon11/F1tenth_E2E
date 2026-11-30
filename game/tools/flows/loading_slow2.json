@@ -1,0 +1,13 @@
+[
+ {"wait_screen": "main", "then": 3.0},
+ {"click": "코스", "then": 0.2},
+ {"key": "Down", "then": 0.75},
+ {"shot": "courses_scene", "then": 3.0},
+ {"press": "새로 만들기", "then": 0.8},
+ {"shot": "course_gen_a", "then": 1.5},
+ {"shot": "course_gen_b", "then": 0.6},
+ {"shot": "course_gen_c", "then": 5.0},
+ {"key": "Escape", "then": 1.0},
+ {"key": "Escape", "then": 2.0},
+ {"quit": true}
+]

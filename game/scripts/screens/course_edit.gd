@@ -14,6 +14,8 @@
 ##   그리는 동안 서버가 닫힘·길이·최소 폭·좁은 곳을 다시 재고(0.2 s 뒤), 손을 멈추면 차가 돌 수 있는 최소 반지름까지(1.2 s 뒤).
 ## (12-01 사용성) 왼쪽 값 줄(배치·상자 값·굵기)은 눌러 고른 뒤에만 휠로 바뀐다(ValueRow). 마우스를 올리기만 하면 아무것도
 ##   바뀌지 않는다. 저장 안 한 것이 있으면 "뒤로"는 한 번 더 눌러야 나간다(Esc도 같음).
+## 기다림(WaitMark): 배치 목록·배치·호스 선을 읽는 동안 제목 옆에 '읽는 중', 저장하는 동안 '저장' 낱말 자리에 '저장 중'.
+##   0.3 s 안에 오면 아무것도 보이지 않는다. 실패 = 그 자리에 까닭 + 다시.
 extends Control
 
 signal back_pressed
@@ -53,6 +55,11 @@ var _check_due := -1.0
 var _check_seq := 0
 var _delete_armed := 0.0
 var _naming := false
+var edit_wait: WaitMark                  # 배치 목록·배치·호스 선 읽기(제목 옆)
+var save_wait: WaitMark                  # 배치 저장('저장' 낱말 자리)
+var hsave_wait: WaitMark                 # 호스 코스 저장(호스 도구의 '저장' 낱말 자리)
+var _edit_pending := {}                  # 답을 기다리는 읽기: layouts | layout | hoses
+var _last_hname := ""
 
 # 호스 도구(M4)
 var hd: HoseDoc = null
@@ -236,7 +243,46 @@ func _build() -> void:
 	_status = Kit.top_right(self, [["상자", "n"], ["좁은 틈", "gap"], ["상태", "state"]])
 	_hstatus = Kit.top_right(self, [["고리", "loop"], ["좁은 곳", "narrow"], ["최소 반지름", "radius"]])
 	(_hstatus.loop.get_meta("box") as Control).get_parent().visible = false
+	edit_wait = WaitMark.make("edit", Vector2.ZERO).beside(_title)
+	edit_wait.retry_pressed.connect(_edit_again)
+	add_child(edit_wait)
+	save_wait = WaitMark.make("layout_save", Vector2.ZERO).attach(Kit.word_button(_words, "저장"))
+	save_wait.retry_pressed.connect(func(): _save())
+	add_child(save_wait)
+	hsave_wait = WaitMark.make("course_save", Vector2.ZERO).attach(Kit.word_button(_hwords, "저장"))
+	hsave_wait.retry_pressed.connect(func(): _save_hoses(_last_hname))
+	add_child(hsave_wait)
 	SimLink.data_received.connect(_on_data)
+
+
+## 읽기를 기다림(제목 옆 '읽는 중'): 여럿이면 다 올 때까지
+func _ewait(kind: String) -> void:
+	_edit_pending[kind] = true
+	edit_wait.begin("읽는 중", ["layouts", "layout_get", "hoses_get", "layout_copy"])
+
+
+func _eanswer(kind: String) -> void:
+	if _edit_pending.erase(kind) and _edit_pending.is_empty():
+		edit_wait.done()
+
+
+## 읽기 '다시': 기다리던 것을 다시 묻는다
+func _edit_again() -> void:
+	var cid := String(course.get("id", ""))
+	if cid == "":
+		edit_wait.clear()
+		return
+	for k in _edit_pending.keys():
+		match String(k):
+			"layouts": SimLink.request("layouts", {"course": cid})
+			"layout":
+				if String(doc.get("id", "")) != "":
+					SimLink.request("layout_get", {"course": cid, "id": String(doc.id)})
+				else:
+					_edit_pending.erase(k)
+			"hoses": SimLink.request("hoses_get", {"course": cid})
+	if _edit_pending.is_empty():
+		edit_wait.clear()
 
 
 # ------------------------------------------------------------------ 열기
@@ -254,8 +300,11 @@ func open(p_course: Dictionary, p_rule_remove: float, layout_id: String = "") ->
 	draft = false
 	_hose_reset()
 	_pick_tool("box", false)
+	_edit_pending.clear()
+	_ewait("layouts")
 	SimLink.request("layouts", {"course": String(course.id)})
 	if layout_id != "":
+		_ewait("layout")
 		SimLink.request("layout_get", {"course": String(course.id), "id": layout_id})
 	_refresh()
 
@@ -357,11 +406,15 @@ func _on_data(kind: String, m: Dictionary) -> void:
 		return
 	match kind:
 		"layouts":
+			_eanswer("layouts")
 			layouts = m
 			if doc.id != "" and not _ids().has(String(doc.id)):
 				doc = {"id": "", "name": "", "boxes": []}
 			_refresh()
 		"layout":
+			_eanswer("layout")
+			if bool(m.get("saved", false)):
+				save_wait.done()
 			var lay: Dictionary = m.get("layout", {})
 			doc = {"id": String(lay.get("id", "")), "name": String(lay.get("name", "")), "boxes": lay.get("boxes", []).duplicate(true)}
 			check = m.get("check", {})
@@ -455,6 +508,7 @@ func _cycle_layout(d: int) -> void:
 		_refresh()
 		boxes_changed.emit(doc.boxes)
 	else:
+		_ewait("layout")
 		SimLink.request("layout_get", {"course": String(course.id), "id": String(ids[i])})
 
 
@@ -467,6 +521,7 @@ func _pick_tool(t: String, enter_map: bool) -> void:
 		sel = -1
 		if hd == null and not _hloading and String(course.get("id", "")) != "":
 			_hloading = true
+			_ewait("hoses")
 			SimLink.request("hoses_get", {"course": String(course.id)})
 		elif hd != null and _world() != null:
 			_world().edit_hoses(true, hose_curves())
@@ -1046,6 +1101,7 @@ func _on_hose_data(kind: String, m: Dictionary) -> void:
 		"hoses":
 			if String(m.get("course", "")) != String(course.get("id", "")):
 				return
+			_eanswer("hoses")
 			_hloading = false
 			hd = HoseDoc.from_dict(m.get("doc", {}))
 			hsel = -1
@@ -1064,6 +1120,7 @@ func _on_hose_data(kind: String, m: Dictionary) -> void:
 		"course_saved":
 			if String(m.get("was", "")) != String(course.get("id", "")) and not draft:
 				return
+			hsave_wait.done()
 			var nid := String(m.get("id", ""))
 			for it in SimLink.catalog.get("courses", []):
 				if String(it.id) == nid:
@@ -1423,6 +1480,8 @@ func _draw_hoses_overlay() -> void:
 func _save_hoses(name: String) -> void:
 	if hd == null:
 		return
+	_last_hname = name
+	hsave_wait.begin("저장 중", ["course_save"])
 	SimLink.request("course_save", {"course": "" if draft else String(course.get("id", "")), "doc": hd.to_dict(),
 		"name": name, "how": made_how if draft else ("edited" if not bool(course.get("user", false)) else "edited")})
 
@@ -1460,6 +1519,8 @@ func save_hoses_as(name: String) -> void:
 
 # ------------------------------------------------------------------ 저장·복제·삭제·시험 주행
 func _on_save() -> void:
+	if save_wait.is_waiting() or hsave_wait.is_waiting():
+		return                                  # 저장하는 중
 	if tool == "hose" or (hd != null and hdirty):
 		if hd == null:
 			return
@@ -1478,6 +1539,7 @@ func _save() -> void:
 	var m := {"course": String(course.id), "layout": {"id": String(doc.id), "name": String(doc.name), "boxes": doc.boxes}}
 	if start_dirty:
 		m["start"] = {"x": start_xy.x, "y": start_xy.y}
+	save_wait.begin("저장 중", ["layout_save"])
 	SimLink.request("layout_save", m)
 
 
@@ -1524,6 +1586,7 @@ func save_as(name: String) -> void:
 
 func _on_copy() -> void:
 	if String(doc.id) != "":
+		_ewait("layout")
 		SimLink.request("layout_copy", {"course": String(course.id), "id": String(doc.id)})
 
 
@@ -1598,6 +1661,9 @@ func _back_asked() -> void:
 
 
 func _back() -> void:
+	for w in [edit_wait, save_wait, hsave_wait]:
+		(w as WaitMark).clear()
+	_edit_pending.clear()
 	_back_armed = 0.0
 	in_map = false
 	_hose_reset()

@@ -49,8 +49,8 @@ class _Srv:
     def send(self, m, cid=None):
         self.sent.append(m)
 
-    def error(self, text, cid=None):
-        self.sent.append({"k": "error", "text": text})
+    def error(self, text, cid=None, op=""):
+        self.sent.append({"k": "error", "text": text, **({"op": op} if op else {})})
 
 
 def _cfg(tmp_path, local, remote=None):

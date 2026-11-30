@@ -1,6 +1,9 @@
 ## bag에서 가져오기(round3 15). 쪽 다섯: 고르기 → 가져오는 중 → 결과(목업 15) → 못 잰 것(한 단계 안) / 저장.
 ## 고르기: "bag" 줄(좌우 = 이 PC의 실차 bag, 확인 = 경로 입력), "찾아보기" = 폴더 고르기 창. 주 버튼 "가져오기".
-## 가져오는 중: 서버가 bag_profile을 따로 돌리며 단계(읽기 · 차 값 · 타이어 · LiDAR · 지도 · 정리)를 보낸다.
+## 가져오는 중(4차 SPEC §1.5): 서버가 bag_profile을 따로 돌리며 단계(읽기 · 차 값 · 타이어 · LiDAR · 지도 · 정리)를 보낸다.
+##   세션 준비와 같은 부품(PrepView): 여섯 단계 줄 + 위 가운데 시계(이름 '가져오기', 지난 시간, 끝난 단계만큼 찬 선) + '그만'.
+##   0.3 s 안에 끝나면(곧바로 실패 등) 화면을 바꾸지 않고, 나타나면 적어도 0.6 s. 실패 = 그 단계 줄에 사유 + 까닭 + 다시 · 뒤로.
+##   Esc = 그만. bag 목록을 읽는 동안 제목 옆 '읽는 중', 저장하는 동안 주 버튼 자리에 '저장 중'(WaitMark).
 ## 결과: 지도·차 값·장소 값을 줄마다 값으로, 고른 줄만 범위·상태(측정됨 / 하한만 / 식별 안 됨)·근거를 펼친다(차고와 같은 문법).
 ##   오른쪽 위 "bag" + 파일 이름. 장면 = 바닥에 놓인 정리한 스캔 지도 + 녹화한 차(출발 자리).
 ## 저장: 코스(저장 | 저장 안 함) · 차(새 차 | 고른 차에 덮어쓰기 | 저장 안 함) · 장소 값(코스에 붙임 | 붙이지 않음).
@@ -49,6 +52,17 @@ var _save_words: MarginContainer
 var _diff_box: VBoxContainer
 var _top := {}
 var _dialog: FileDialog
+var prep: PrepView
+var list_wait: WaitMark              # bag 목록(제목 옆)
+var save_wait: WaitMark              # 저장(주 버튼 자리)
+var _bag_job := 0
+var _bag_t0 := -1.0                  # 가져오기를 누른 시각(0.3 s 문턱), < 0 = 문턱을 넘었거나 아님
+var _bag_shown_at := -1.0
+var _bag_stage := ""
+var _bag_done := {}                  # 끝난 결과를 0.6 s 채운 뒤 보이려고 잠깐 둠
+var _last_save := {}
+const BAG_ROWS := ["읽기", "차 값", "타이어", "LiDAR", "지도", "정리"]
+const BAG_CODES := {"읽기": "_read", "차 값": "car_values", "타이어": "tires", "LiDAR": "lidar", "지도": "map", "정리": "write"}
 
 
 func _ready() -> void:
@@ -91,6 +105,9 @@ func _build() -> void:
 	_name_edit.text_submitted.connect(func(t): _finish_naming(t))
 	add_child(_name_edit)
 	_top = Kit.top_right(self, [["bag", "bag"]])
+	list_wait = WaitMark.make("bag_list", Vector2.ZERO).beside(_title)
+	list_wait.retry_pressed.connect(func(): SimLink.request("bag_list"))
+	add_child(list_wait)
 	# 고르기
 	_pick = _page_root()
 	var pc := Kit.column(_pick, 280, 6)
@@ -121,21 +138,18 @@ func _build() -> void:
 	pc.add_child(pw)
 	Kit.word_button(pw, "찾아보기").pressed.connect(_browse)
 	Kit.word_button(pw, "뒤로").pressed.connect(func(): back_pressed.emit())
-	# 가져오는 중
+	# 가져오는 중: 세션 준비와 같은 준비 표시(단계 줄 + 시계)
 	_run = _page_root()
-	var rc := Kit.column(_run, 280, 6)
-	for kv in [["stage", "단계"], ["time", "시간"]]:
-		var r := Kit.value_row(kv[0], kv[1])
-		r.focus_mode = Control.FOCUS_NONE
-		rc.add_child(r)
-		_run_rows[kv[0]] = r
-	rc.add_child(Kit.gap(42))
-	var rw := Kit.words(["그만"])
-	rc.add_child(rw)
-	Kit.word_button(rw, "그만").pressed.connect(func():
-		SimLink.request("bag_cancel")
-		show_page("pick"))
-	_run_rows["words"] = rw
+	prep = PrepView.new()
+	prep.name = "Prep"
+	prep.job_name = "bag"
+	prep.clock_name = "가져오기"
+	_run.add_child(prep)
+	prep._build()
+	prep.cancel_pressed.connect(_bag_cancel)
+	prep.retry_pressed.connect(_on_start)
+	prep.back_pressed.connect(func(): show_page("pick"))
+	_run_rows["words"] = prep
 	# 결과(목업 15)
 	_res = _page_root()
 	_res_scroll = Kit.list_scroll(_res, Vector2(Kit.COL_X, 262), Vector2(Kit.COL_W, 560))
@@ -181,6 +195,9 @@ func _build() -> void:
 	_save_go = Kit.primary("저장")
 	_save_go.pressed.connect(_on_save)
 	sc.add_child(_save_go)
+	save_wait = WaitMark.make("bag_save", Vector2.ZERO).attach(_save_go)
+	save_wait.retry_pressed.connect(func(): if not _last_save.is_empty(): SimLink.request("bag_save", _last_save))
+	_save.add_child(save_wait)
 	sc.add_child(Kit.gap(42))
 	_save_words = Kit.words(["달리기", "뒤로"])
 	sc.add_child(_save_words)
@@ -206,6 +223,7 @@ func _build() -> void:
 func open(cat_cars: Array) -> void:
 	_build()
 	cars = cat_cars
+	list_wait.begin("읽는 중", ["bag_list"])
 	SimLink.request("bag_list")
 	SimLink.request("bag_status")
 	show_page("pick" if result.is_empty() else "result")
@@ -243,7 +261,9 @@ func show_page(p: String) -> void:
 func focus_default() -> void:
 	match page:
 		"pick": _start_btn.grab_focus()
-		"running": Kit.word_button(_run_rows.words, "그만").grab_focus()
+		"running":
+			var t := prep.focus_target()
+			(t if t != null else prep._stop).grab_focus()
 		"result": _save_btn.grab_focus()
 		"missing":
 			if _miss_box.get_child_count() > 0:
@@ -301,23 +321,74 @@ func choose(path: String) -> void:
 
 
 func _on_start() -> void:
-	if bag_path == "":
+	if bag_path == "" or (_bag_t0 >= 0.0 and page == "pick"):
 		return
 	result = {}
 	saved = {}
+	_bag_done = {}
 	SimLink.request("bag_start", {"path": bag_path})
 	status = {"state": "running", "stage": "읽기", "seconds": 0.0, "name": bag_path.get_file()}
 	_top.bag.text = bag_path.get_file()
 	if world != null:                       # 앞 화면의 코스를 치우고 빈 바닥(지도는 다 읽은 뒤에 놓는다)
 		world.build_blank(Rect2(-6, -4, 12, 8))
 		world.set_camera("overview", true)
+	_prep_start(0.0)
+	if page == "running":
+		_bag_t0 = -1.0                      # 실패 뒤 '다시': 이미 보이는 채로 다시 센다
+		_bag_shown_at = App.elapsed_s()
+	else:
+		_bag_t0 = App.elapsed_s()           # 0.3 s 문턱: 그 안에 끝나면 화면을 바꾸지 않는다
+
+
+## 준비 표시 시작: 여섯 단계 줄(지난번 시간 기록이 없어 칸은 똑같이 나누고 끝난 단계만 채운다)
+func _prep_start(seconds: float) -> void:
+	_bag_job += 1
+	_bag_stage = ""
+	var now := App.elapsed_s()
+	prep.begin(now - seconds)
+	var ex: Array = []
+	for r in BAG_ROWS:
+		ex.append({"code": BAG_CODES[r], "stage": r, "row": r, "dt": 0.0})
+	prep.on_stage({"job": "bag", "id": _bag_job, "code": "job", "state": "start", "expect": ex, "values": {}}, now)
+
+
+func _prep_stage(st: String) -> void:
+	if st == _bag_stage or not BAG_CODES.has(st):
+		return
+	_bag_stage = st
+	prep.on_stage({"job": "bag", "id": _bag_job, "code": BAG_CODES[st], "stage": st, "row": st, "state": "start"}, App.elapsed_s())
+
+
+func _prep_show() -> void:
+	_bag_t0 = -1.0
+	_bag_shown_at = App.elapsed_s()
 	show_page("running")
+	prep.appear()
+
+
+## 그만(낱말·Esc): 서버에 그만두게 하고 고르기로
+func _bag_cancel() -> void:
+	SimLink.request("bag_cancel")
+	_bag_t0 = -1.0
+	prep.hide_now()
+	show_page("pick")
+
+
+func _process(_dt: float) -> void:
+	if _bag_t0 >= 0.0 and App.elapsed_s() - _bag_t0 >= WaitMark.SHOW_S and String(status.get("state", "")) == "running":
+		_prep_show()
+	if not _bag_done.is_empty() and App.elapsed_s() >= float(_bag_done.at):
+		_bag_done = {}
+		if visible and page in ["running", "pick"]:
+			prep.hide_now()
+			show_page("result")
 
 
 # ------------------------------------------------------------------ 서버 답
 func _on_data(kind: String, m: Dictionary) -> void:
 	match kind:
 		"bag_list":
+			list_wait.done()
 			bags = m.get("items", [])
 			if bag_path == "" and not bags.is_empty():
 				bag_path = String(bags[0].path)
@@ -329,22 +400,38 @@ func _on_data(kind: String, m: Dictionary) -> void:
 			if String(m.get("name", "")) != "":
 				_top.bag.text = String(m.get("name", ""))
 			if st == "running":
-				if page == "pick" and visible:
-					show_page("running")
+				if page == "pick" and visible and _bag_t0 < 0.0:
+					_prep_start(float(m.get("seconds", 0.0)))   # 다시 들어옴: 서버가 이미 가져오는 중
+					_prep_show()
 				_refresh_run()
 			elif st == "done" and m.has("result"):
 				var first := result.is_empty()
 				result = m.result
 				if first and visible and page in ["running", "pick"]:
-					show_page("result")
+					prep.on_stage({"job": "bag", "id": _bag_job, "code": "job", "state": "end", "ok": true}, App.elapsed_s())
+					_bag_t0 = -1.0
+					# 준비 표시가 나타났으면 0.6 s를 채운 뒤 결과(4차 SPEC §1.1)
+					var at := _bag_shown_at + WaitMark.MIN_S if page == "running" else App.elapsed_s()
+					_bag_done = {"at": at}
 			elif st == "failed":
-				if page == "running":
-					show_page("pick")
+				var was_waiting := _bag_t0 >= 0.0 or page == "running"     # 이 화면에서 기다리던 일의 실패만(옛 실패는 그대로 둠)
+				_bag_t0 = -1.0
+				if visible and was_waiting and not prep.failed():
+					var cur := _bag_stage if _bag_stage != "" else "읽기"
+					prep.on_stage({"job": "bag", "id": _bag_job, "code": "job", "state": "end", "ok": false,
+						"error": String(m.get("error", "")), "failed": {"code": BAG_CODES.get(cur, ""), "stage": cur, "row": cur}},
+						App.elapsed_s())
+					if page != "running":
+						_bag_shown_at = App.elapsed_s()
+						show_page("running")
+						prep.appear()
+					prep._retry.grab_focus()
 				print("TENTH_UI_ERROR bag ", String(m.get("error", "")))
 		"bag_diff":
 			diff = m
 			_refresh_save()
 		"bag_saved":
+			save_wait.done()
 			saved = m
 			_confirm = false
 			print("TENTH_BAG_SAVED ", JSON.stringify(m))
@@ -356,8 +443,7 @@ func _on_data(kind: String, m: Dictionary) -> void:
 
 
 func _refresh_run() -> void:
-	_run_rows.stage.set_value(String(status.get("stage", "—")), false)
-	_run_rows.time.set_value("%d초" % int(float(status.get("seconds", 0.0))), false)
+	_prep_stage(String(status.get("stage", "")))
 
 
 # ------------------------------------------------------------------ 결과
@@ -604,6 +690,8 @@ func _send_save() -> void:
 		m["car"] = {"mode": "new", "id": String(cars[0].id) if not cars.is_empty() else "", "name": String(_names.car)}
 	elif car != "none":
 		m["car"] = {"mode": "overwrite", "id": car, "name": _car_name(car)}
+	_last_save = m
+	save_wait.begin("저장 중", ["bag_save"])
 	SimLink.request("bag_save", m)
 	_save_go.grab_focus()
 
@@ -626,7 +714,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 		elif page == "result":
 			show_page("pick")
 		elif page == "running":
-			pass
+			if prep.failed():
+				show_page("pick")              # 실패 뒤 Esc = 뒤로
+			else:
+				_bag_cancel()                  # 가져오는 중 Esc = 그만(4차 SPEC §6)
 		else:
 			back_pressed.emit()
-		get_viewport().set_input_as_handled()
+		if is_inside_tree():
+			get_viewport().set_input_as_handled()

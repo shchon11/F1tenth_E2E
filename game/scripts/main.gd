@@ -1,5 +1,8 @@
 ## 앱의 흐름(M2): 메인 → 코스(고르기·편집) → 레이스 준비 → 주행 → 결과(바퀴 기록·다시 보기).
 ## 화면 전환, 카메라, 서버 메시지 배달만 한다. 장면(3D)은 모든 화면의 배경이다(디자인 A안).
+## 기다림 표시(WaitMark, 4차 SPEC §1.1·§1.5): 앱을 켜고 서버에 붙는 동안 메인 화면 아래에 '연결 중'(끊기면 까닭 + 다시),
+## 장면을 새로 읽는 동안(미리 보기) 오른쪽 아래에 '읽는 중', 다시 보기를 여는 동안 그 단추 자리에 '읽는 중  1 / 2'.
+## 화면을 넘기는 기다림은 표시가 나타났으면 0.6 s를 채운 뒤에 넘긴다.
 ## 주 버튼 바로 가기(Space·게임패드 시작, SPEC §4-5): 초점이 어디 있든 그 화면의 주 버튼. 화면에 안내 없음.
 ## 자동 흐름(시험·캡처): --spec/--go-after(M1) 또는 --steps=<json>(M2: 화면 기다리기·클릭·끌기·키·글자·캡처를 차례로).
 ## (4차 SPEC §1) 출발 -> 세션 준비 -> 출발 직전 -> 주행: '출발'(또는 다시 달리기·시험 주행)을 누르면 서버에 세션을 만들게 하고
@@ -48,8 +51,15 @@ var _cancelled_gens := {}          # 그만한 세션의 세대(늦게 온 sessi
 var _swallow: Array = []           # 그만한 일의 실패 글(뒤따르는 error 한 줄을 버림)
 var _result_at := -1.0             # '끝' 1 s 뒤 결과 화면
 var _live_blend := 0.4             # 주행 화면에 들어갈 때 카메라 옮기는 시간(준비 끝 = 0.8 s)
-const PREP_SHOW_S := 0.3
-const PREP_MIN_S := 0.6
+const PREP_SHOW_S := WaitMark.SHOW_S         # 준비 표시의 문턱도 모든 기다림과 같은 값
+const PREP_MIN_S := WaitMark.MIN_S
+## 기다림 표시: 서버에 붙기(메인 화면 아래) · 장면 읽기(오른쪽 아래, 미리 보기가 다 올 때까지)
+var conn_wait: WaitMark
+var scene_wait: WaitMark
+var _preview_out := 0              # 답을 기다리는 미리 보기 요청 수
+var _last_preview: Dictionary = {}
+var _scene_recs := {}              # 기록 화면: 장면에 달린 선을 그릴 세션(record_get) id -> 답을 기다리는 수
+const SCENE_SCREENS := ["main", "setup", "courses", "records", "edit"]
 
 
 func _ready() -> void:
@@ -73,6 +83,9 @@ func _ready() -> void:
 	SimLink.result_received.connect(_on_result)
 	SimLink.error_received.connect(_on_error)
 	SimLink.data_received.connect(_on_data)
+	SimLink.requested.connect(_on_requested)
+	SimLink.request_error.connect(_on_request_error)
+	_build_waits()
 	menu.run_pressed.connect(func(): show_screen("setup"))
 	menu.courses_pressed.connect(func(): show_screen("courses"))
 	menu.garage_pressed.connect(func(): show_screen("garage"))
@@ -99,9 +112,11 @@ func _ready() -> void:
 	records.scene_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
 	records.open_result.connect(func(rid):
 		_record_open = rid
+		records.list_wait.begin("읽는 중", ["record_get"])
 		SimLink.request("record_get", {"id": rid}))
 	records.replay.connect(func(rid):
 		_replay_from = "records"
+		records.replay_wait.begin("읽는 중", ["replay"])
 		SimLink.request("replay", {"id": rid}))
 	menu.quit_pressed.connect(func(): App.finish())
 	setup.go_pressed.connect(go)
@@ -154,7 +169,9 @@ func _ready() -> void:
 		_send_focus())
 	live.layer_toggled.connect(func(n, on): world.set_layer(n, on))
 	live.bev_heading_changed.connect(func(h): world.cam.set_bev_heading(h))
-	live.exit_pressed.connect(func(): SimLink.command("end"))
+	live.exit_pressed.connect(func():
+		live.begin_end_wait()                     # 결과를 셈·저장하는 동안 '저장 중'(0.3 s 넘으면)
+		SimLink.command("end"))
 	setup.prep.cancel_pressed.connect(_prep_cancel)
 	setup.prep.retry_pressed.connect(func():
 		_prep = {}
@@ -165,6 +182,7 @@ func _ready() -> void:
 	result_screen.laps_opened.connect(func(open): if screen == "result": world.set_camera("plan" if open else "result"))
 	result_screen.replay_pressed.connect(func():
 		_replay_from = "result"
+		result_screen.replay_wait.begin("읽는 중", ["replay"])
 		SimLink.request("replay", {"path": String((result_screen.result.get("files", {}) as Dictionary).get("replay", ""))}))
 	replay.back_pressed.connect(func():
 		if _replay_from == "records":
@@ -191,7 +209,55 @@ func _ready() -> void:
 			_steps = st
 	show_screen("main")
 	var ep := App.server_endpoint()
+	conn_wait.begin("연결 중", [], -1.0, 20.0)
 	SimLink.open(String(App.arg("transport", "tcp")), ep[0], ep[1])
+
+
+## 기다림 표시 둘(메인 화면의 연결, 장면 읽기). 화면 파일(main_menu.tscn)은 그대로 두고 여기서 붙인다
+func _build_waits() -> void:
+	conn_wait = WaitMark.make("connect", Vector2(Kit.TEXT_X, 1096))
+	menu.add_child(conn_wait)
+	scene_wait = WaitMark.make("scene", Vector2(1920 - Kit.TEXT_X, 1096), "right")
+	scene_wait.theme = Look.theme()              # 화면들처럼(UI 층 바로 아래라 테마를 물려받지 않음)
+	$UI.add_child(scene_wait)
+	scene_wait.retry_pressed.connect(func():
+		_preview_out = 0
+		if not _last_preview.is_empty():
+			SimLink.request("preview", _last_preview.duplicate()))
+
+
+## 보낸 요청: 미리 보기면 장면 자리의 '읽는 중'
+func _on_requested(op: String, fields: Dictionary) -> void:
+	if op == "preview":
+		_preview_out += 1
+		_last_preview = fields.duplicate()
+		if not scene_wait.is_waiting():
+			scene_wait.begin("읽는 중", ["preview", "record_get"])
+	elif op == "record_get" and screen == "records" and String(fields.get("id", "")) != _record_open:
+		var rid := String(fields.get("id", ""))       # 기록 화면: 고른 세션의 달린 선(장면 위)
+		_scene_recs[rid] = int(_scene_recs.get(rid, 0)) + 1
+		if not scene_wait.is_waiting():
+			scene_wait.begin("읽는 중", ["preview", "record_get"])
+
+
+func _scene_answered() -> void:
+	if _preview_out <= 0 and _scene_recs.is_empty():
+		scene_wait.done()
+
+
+func _on_request_error(op: String, _text: String) -> void:
+	if op in ["preview", "record_get"]:
+		_preview_out = 0                         # 장면 자리가 까닭 + 다시(WaitMark가 스스로)
+		_scene_recs.clear()
+
+
+## 기다림이 끝나면 화면을 넘긴다: 표시가 나타났으면 0.6 s를 채운 뒤(깜빡임 방지, 4차 SPEC §1.1)
+func _after_wait(w: WaitMark, then: Callable) -> void:
+	var left := w.done()
+	if left > 0.0:
+		get_tree().create_timer(left).timeout.connect(then)
+	else:
+		then.call()
 
 
 func show_screen(name: String) -> void:
@@ -217,6 +283,7 @@ func show_screen(name: String) -> void:
 	if name != "result" and name != "replay":
 		if name != "records":
 			_result_from = ""
+	scene_wait.set_muted(not (name in SCENE_SCREENS))
 	world.set_layer("lidar", name == "live" and bool(live.layers.lidar))
 	world.set_layer("plan", name in ["live", "replay"] and bool(live.layers.plan))      # 다시 보기도(기록에 궤적이 있으면)
 	match name:
@@ -329,6 +396,10 @@ func prep_active() -> bool:
 
 ## 단계 메시지: 세션 준비만 준비 표시로(훈련 목록·내려받기 등은 각 화면이 SimLink.stage_last로 읽는다)
 func _on_stage(st: Dictionary) -> void:
+	if String(st.get("job", "")) == "replay":
+		var w: WaitMark = records.replay_wait if _replay_from == "records" else result_screen.replay_wait
+		w.job_stage(st)
+		return
 	if String(st.get("job", "")) != "session":
 		return
 	var code := String(st.get("code", ""))
@@ -434,6 +505,8 @@ func _send_focus() -> void:
 func _on_connected(_info: Dictionary) -> void:
 	menu.set_message("")
 	setup.set_connected(true)
+	if not conn_wait.is_waiting():
+		conn_wait.begin("연결 중", [], -1.0, 20.0)     # 다시 붙음: 목록(catalog)이 올 때까지
 
 
 func _on_disconnected(reason: String) -> void:
@@ -443,12 +516,17 @@ func _on_disconnected(reason: String) -> void:
 	_sess_reqs = 0
 	_sess_jobs = 0
 	_job_req = {}
+	_preview_out = 0
+	_scene_recs.clear()
 	setup.set_connected(false)
-	menu.set_message(reason)
+	menu.set_message("")                         # 메인 화면은 연결 자리에 까닭 + 다시(WaitMark)
+	if not conn_wait.failed():
+		conn_wait.fail(reason)
 	setup.set_message(reason)
 
 
 func _on_catalog(cat: Dictionary) -> void:
+	conn_wait.done()
 	setup.bind_catalog(cat)
 	if not _flow_spec.is_empty() and not _flow_applied:
 		_flow_applied = true
@@ -470,6 +548,8 @@ func _on_pick(p: Dictionary) -> void:
 
 
 func _on_preview(pv: Dictionary) -> void:
+	_preview_out = maxi(_preview_out - 1, 0)
+	_scene_answered()
 	match screen:
 		"main", "setup":
 			if String(pv.get("course", "")) == String(setup.pick.course):
@@ -494,24 +574,38 @@ func _on_preview(pv: Dictionary) -> void:
 
 func _on_data(kind: String, m: Dictionary) -> void:
 	_events_seen["data:" + kind] = App.elapsed_s()
+	if kind == "record" and _scene_recs.has(String(m.get("id", ""))):
+		var rid := String(m.get("id", ""))
+		_scene_recs[rid] = int(_scene_recs[rid]) - 1
+		if int(_scene_recs[rid]) <= 0:
+			_scene_recs.erase(rid)
+		_scene_answered()
 	if kind == "record" and _record_open != "" and String(m.get("id", "")) == _record_open:
 		_record_open = ""
-		_result_from = "records"
-		if m.get("spec") is Dictionary:
-			last_spec = (m.spec as Dictionary).duplicate(true)       # 다시 달리기 = 그 세션의 구성 그대로
-		result_screen.bind(m, world.track)
-		show_screen("result")
+		_after_wait(records.list_wait, func():
+			if screen != "records":
+				return                           # 기다리는 동안 뒤로 나감
+			_result_from = "records"
+			if m.get("spec") is Dictionary:
+				last_spec = (m.spec as Dictionary).duplicate(true)       # 다시 달리기 = 그 세션의 구성 그대로
+			result_screen.bind(m, world.track)
+			show_screen("result"))
 		return
 	if kind == "cars":
 		SimLink.catalog["cars"] = m.get("items", [])
 		return
 	if kind == "replay":
-		var tr: Dictionary = m.get("track", {})
-		world.build(tr)
-		live.bind_session(m.get("session", {}))
-		live.bind_track(tr)
-		show_screen("replay")
-		replay.open(m)
+		var from := screen
+		var w: WaitMark = records.replay_wait if _replay_from == "records" else result_screen.replay_wait
+		_after_wait(w, func():
+			if screen != from or not (from in ["records", "result"]):
+				return                           # 기다리는 동안 다른 화면으로 감
+			var tr: Dictionary = m.get("track", {})
+			world.build(tr)
+			live.bind_session(m.get("session", {}))
+			live.bind_track(tr)
+			show_screen("replay")
+			replay.open(m))
 
 
 ## 차고 장면: 갈래마다 카메라 자리, 센서 갈래는 바닥의 LiDAR 시야(값을 바꾸면 따라 움직임), 조향 갈래는 앞바퀴를 왼쪽 끝까지
@@ -578,8 +672,12 @@ func _on_event(ev: Dictionary) -> void:
 func _on_result(res: Dictionary) -> void:
 	result_screen.bind(res, track)
 	if screen == "live":
-		live.show_end(1.0)                     # 4차 SPEC §1.4: '끝' 1.0 s 뒤 결과
-		_result_at = App.elapsed_s() + 1.0
+		var left: float = live.end_wait.done()       # '저장 중'이 나타났으면 0.6 s를 채운 뒤 '끝'
+		if left > 0.0:
+			get_tree().create_timer(left).timeout.connect(func(): if screen == "live": live.show_end(1.0))
+		else:
+			live.show_end(1.0)                 # 4차 SPEC §1.4: '끝' 1.0 s 뒤 결과
+		_result_at = App.elapsed_s() + left + 1.0
 		return
 	show_screen("result")
 
@@ -966,6 +1064,8 @@ func _run_steps() -> void:
 		replay.playing = bool(s.get("play", false))
 	elif s.has("quit"):
 		App.finish()
+	elif s.has("net_delay"):
+		SimLink.net_delay = maxf(float(s.net_delay), 0.0)      # 느린 연결 흉내(받은 메시지를 그만큼 늦게)
 	print("TENTH_STEP ", JSON.stringify(s))
 	_steps.pop_front()
 	_step_wait = now + float(s.get("then", 0.25))

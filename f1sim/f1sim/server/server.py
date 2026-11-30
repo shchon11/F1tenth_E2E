@@ -85,6 +85,7 @@ class RaceServer:
         self.sessions_built = 0       # 이 프로세스에서 만든 세션 수(0 = 다음이 서버를 띄운 뒤 첫 세션: 지난번 시간의 열쇠가 다름)
         self._first_pending = False   # 출발 뒤 첫 제어 주기를 "출발" 일로 알릴 차례
         self.preloader = None         # 미리 준비(preload.py): main_m1이 READY 뒤에 시작
+        self._op = ""                 # 지금 처리하는 요청(op): 그 사이 난 오류에 붙인다
 
     # ------------------------------------------------------------------ 보내기
     def send(self, msg: dict, cid=None, reliable: bool = True, record: bool = True) -> None:
@@ -150,9 +151,11 @@ class RaceServer:
         out["시뮬"] = ex.get(str(spec.get("exec") or "real"), str(spec.get("exec") or "real"))
         return out
 
-    def error(self, text: str, cid=None) -> None:
+    def error(self, text: str, cid=None, op: str = "") -> None:
+        """오류 한 줄. 요청을 처리하다 난 오류면 그 요청의 op를 붙인다(앱의 기다림 표시가 그 자리에 까닭 + 다시를 그린다)."""
         print("TENTH_ERROR " + text, flush=True)
-        self.send(P.msg(P.K_ERROR, note=text), cid)
+        op = op or getattr(self, "_op", "")
+        self.send(P.msg(P.K_ERROR, note=text, **({"op": op} if op else {})), cid)
 
     # ------------------------------------------------------------------ 요청
     def preview(self, m: dict) -> dict:
@@ -527,45 +530,11 @@ class RaceServer:
         if k == P.K_HELLO:
             return
         if k == P.K_REQ:
-            if m["op"] == "catalog":
-                self.send(P.msg(P.K_CATALOG, **self.catalog, device=self.device), cid)
-            elif m["op"] == "preview":
-                try:
-                    self.send(self.preview(m), cid)
-                except Exception as exc:
-                    traceback.print_exc()
-                    self.error(f"미리 보기를 만들지 못했습니다: {exc}", cid)
-            elif m["op"] == "replay":
-                # (11-30) 단계: 기록 파일 읽기(읽고 자세 줄로) -> 보내기
-                job = self.stages.begin("replay", cid=cid, key="replay")
-                try:
-                    with job.active():
-                        ST.step("read")
-                        msg = self.replay_message(m)
-                        ST.value("기록", str(msg.get("name") or ""))
-                        ST.step("send")
-                        self.send(msg, cid)
-                    job.finish(ok=True)
-                except Exception as exc:
-                    traceback.print_exc()
-                    self.error(f"다시 보기를 열지 못했습니다: {exc}", cid)
-            elif m["op"] == "race_check":
-                # (M7-X) 준비 화면: 고른 두 드라이버·두 차가 한 본선 세션에서 달릴 수 있나 + 못 달리면 이유(줄마다)
-                from .race import race_check
-                spec = {k: m.get(k) for k in ("driver", "car", "driver_b", "car_b", "exec")}
-                try:
-                    res = race_check(self.lib, spec)
-                except Exception as exc:
-                    traceback.print_exc()
-                    res = {"ok": False, "reasons": [{"row": "", "text": f"검사하지 못했습니다: {type(exc).__name__}"}]}
-                self.send(P.msg("race_check", key=m.get("key", ""), **res), cid)
-            else:
-                try:
-                    if not self.handle_m3(cid, m) and not self.m4.handle(cid, m) and not self.training.handle(cid, m):
-                        self.handle_layout(cid, m)
-                except Exception as exc:
-                    traceback.print_exc()
-                    self.error(str(exc), cid)
+            self._op = str(m.get("op") or "")        # 이 요청을 처리하다 난 오류에 op를 붙인다(error)
+            try:
+                self._handle_req(cid, m)
+            finally:
+                self._op = ""
             return
         if k == P.K_SESSION:
             self.send(wire_ack(m, "session"), cid)
@@ -609,6 +578,47 @@ class RaceServer:
             self.send(P.ack(m.get("seq", 0), op, ok), cid)
             self.send_state(force=True)
 
+    def _handle_req(self, cid, m: dict) -> None:
+        if m["op"] == "catalog":
+            self.send(P.msg(P.K_CATALOG, **self.catalog, device=self.device), cid)
+        elif m["op"] == "preview":
+            try:
+                self.send(self.preview(m), cid)
+            except Exception as exc:
+                traceback.print_exc()
+                self.error(f"미리 보기를 만들지 못했습니다: {exc}", cid)
+        elif m["op"] == "replay":
+            # (11-30) 단계: 기록 파일 읽기(읽고 자세 줄로) -> 보내기
+            job = self.stages.begin("replay", cid=cid, key="replay")
+            try:
+                with job.active():
+                    ST.step("read")
+                    msg = self.replay_message(m)
+                    ST.value("기록", str(msg.get("name") or ""))
+                    ST.step("send")
+                    self.send(msg, cid)
+                job.finish(ok=True)
+            except Exception as exc:
+                traceback.print_exc()
+                self.error(f"다시 보기를 열지 못했습니다: {exc}", cid)
+        elif m["op"] == "race_check":
+            # (M7-X) 준비 화면: 고른 두 드라이버·두 차가 한 본선 세션에서 달릴 수 있나 + 못 달리면 이유(줄마다)
+            from .race import race_check
+            spec = {k: m.get(k) for k in ("driver", "car", "driver_b", "car_b", "exec")}
+            try:
+                res = race_check(self.lib, spec)
+            except Exception as exc:
+                traceback.print_exc()
+                res = {"ok": False, "reasons": [{"row": "", "text": f"검사하지 못했습니다: {type(exc).__name__}"}]}
+            self.send(P.msg("race_check", key=m.get("key", ""), **res), cid)
+        else:
+            try:
+                if not self.handle_m3(cid, m) and not self.m4.handle(cid, m) and not self.training.handle(cid, m):
+                    self.handle_layout(cid, m)
+            except Exception as exc:
+                traceback.print_exc()
+                self.error(str(exc), cid)
+
     def pump(self, only_ping: bool = False) -> None:
         for cid in self.tr.joined():
             self.tr.send_reliable(self.hello, cid)
@@ -630,7 +640,8 @@ class RaceServer:
                 self.handle(cid, m)
             except Exception as exc:
                 traceback.print_exc()
-                self.error(f"명령을 처리하지 못했습니다: {type(exc).__name__}: {exc}", cid)
+                self.error(f"명령을 처리하지 못했습니다: {type(exc).__name__}: {exc}", cid,
+                           op=str(m.get("op") or "") if m.get("k") == P.K_REQ else "")
 
     # ------------------------------------------------------------------ 상태
     def send_state(self, force: bool = False) -> None:

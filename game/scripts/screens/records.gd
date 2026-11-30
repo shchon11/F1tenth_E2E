@@ -6,6 +6,8 @@
 ## 랩 비교(목업에 없음, 같은 문법): 세션 A에서 "랩 비교" -> 같은 코스의 세션 B를 골라 누름 -> 최고 랩끼리 코스 위 선 겹치기
 ## (흰 선 = A, 흐린 선 = B)와 구간별 시간 차(B − A) 줄들.
 ## 수백 개여도: 서버가 요약을 캐시하고, 목록은 6줄 창(고른 줄을 따라감), PageUp/PageDown = 6줄씩.
+## 기다림(WaitMark): 목록·결과 열기·랩 비교를 읽는 동안 제목 옆에 '읽는 중', 다시 보기를 여는 동안 주 버튼 자리에 '읽는 중  1 / 2'.
+## 0.3 s 안에 오면 아무것도 보이지 않는다. 실패 = 그 자리에 까닭 + 다시.
 extends Control
 
 signal back_pressed
@@ -44,6 +46,9 @@ var _cmp_rows: VBoxContainer
 var _cmp_vals: Dictionary = {}
 var _overlay: Control
 var _empty: Label
+var list_wait: WaitMark              # 목록·결과 열기·랩 비교(제목 옆)
+var replay_wait: WaitMark            # 다시 보기 열기(주 버튼 자리)
+var _wait_for: Array = []            # 다시 = 마지막으로 기다린 일 [종류, 값...]
 
 
 func _ready() -> void:
@@ -87,7 +92,7 @@ func _build() -> void:
 	var bcol := Kit.column(_list_page, 470 + ROW_H * WINDOW_ROWS + 4 * (WINDOW_ROWS - 1) + 44, 0)
 	bcol.name = "BCol"
 	_replay_btn = Kit.primary("다시 보기")
-	_replay_btn.pressed.connect(func(): if focused != "": replay.emit(focused))
+	_replay_btn.pressed.connect(func(): if focused != "" and not replay_wait.is_waiting(): replay.emit(focused))
 	bcol.add_child(_replay_btn)
 	bcol.add_child(Kit.gap(42))
 	_words = Kit.words(["랩 비교", "삭제", "뒤로"])
@@ -106,6 +111,12 @@ func _build() -> void:
 	add_child(_cmp_page)
 	_cmp_rows = Kit.column(_cmp_page, 280, 6)
 	_cmp_vals = Kit.top_right(_cmp_page, [["흰 선", "a"], ["흐린 선", "b"]])
+	list_wait = WaitMark.make("records", Vector2.ZERO).beside(_title)
+	list_wait.retry_pressed.connect(_again)
+	add_child(list_wait)
+	replay_wait = WaitMark.make("records_replay", Vector2.ZERO).attach(_replay_btn)
+	replay_wait.retry_pressed.connect(func(): if focused != "": replay.emit(focused))
+	_list_page.add_child(replay_wait)
 
 
 # ------------------------------------------------------------------ 자료
@@ -118,12 +129,27 @@ func open() -> void:
 
 
 func request() -> void:
+	_wait_for = ["list"]
+	list_wait.begin("읽는 중", ["records"])
 	SimLink.request("records", {"course": course_f, "driver": driver_f, "limit": 400})
+
+
+## 기다림의 '다시': 마지막으로 기다린 일을 다시
+func _again() -> void:
+	match String(_wait_for[0]) if not _wait_for.is_empty() else "list":
+		"open":
+			_wait_for = ["open", _wait_for[1]]
+			open_result.emit(String(_wait_for[1]))
+		"compare":
+			SimLink.request("lap_compare", {"a": _wait_for[1], "b": _wait_for[2]})
+		_:
+			request()
 
 
 func _on_data(kind: String, m: Dictionary) -> void:
 	match kind:
 		"records":
+			list_wait.done()
 			data = m
 			items = m.get("items", [])
 			_rebuild()
@@ -133,6 +159,7 @@ func _on_data(kind: String, m: Dictionary) -> void:
 				_refresh_vals()
 				_overlay.queue_redraw()
 		"lap_compare":
+			list_wait.done()
 			cmp = m
 			page = "compare"
 			_show_page()
@@ -247,9 +274,14 @@ func _mark() -> void:
 
 
 func _on_pick(rid: String) -> void:
+	if list_wait.is_waiting() and String(_wait_for[0] if not _wait_for.is_empty() else "") in ["open", "compare"]:
+		return                                  # 여는 중(두 번 누름이 두 번 오지 않게)
 	if compare_a != "":
+		_wait_for = ["compare", compare_a, rid]
+		list_wait.begin("읽는 중", ["lap_compare"])
 		SimLink.request("lap_compare", {"a": compare_a, "b": rid})
 		return
+	_wait_for = ["open", rid]
 	open_result.emit(rid)
 
 
@@ -294,10 +326,13 @@ func _on_delete() -> void:
 			i = k
 	var gone := focused
 	focused = String(_btns[i + 1].get_meta("id")) if i + 1 < _btns.size() else (String(_btns[i - 1].get_meta("id")) if i > 0 else "")
+	_wait_for = ["list"]
+	list_wait.begin("읽는 중", ["record_delete"])
 	SimLink.request("record_delete", {"id": gone, "course": course_f, "driver": driver_f})
 
 
 func _on_back() -> void:
+	list_wait.clear()
 	if page == "compare":
 		page = "list"
 		_show_page()

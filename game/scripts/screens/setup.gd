@@ -11,6 +11,7 @@
 ## 아무것도 바뀌지 않는다.
 ## (4차 SPEC §1.2) 세션 준비: '출발'을 누르면 0.3 s 뒤 값 줄이 서버가 보내는 단계 줄로(PrepView), 위 가운데에 준비 시계.
 ## 주 버튼은 사라지고 낱말은 '그만' 하나. 흐름(문턱·그만·실패·출발)은 main.gd가 정한다.
+## 서버 목록(catalog)이 아직이면(붙는 중) 제목 옆에 '연결 중'(WaitMark: 0.3 s 넘을 때만, 끊기면 까닭 + 다시).
 extends Control
 
 signal go_pressed(spec: Dictionary)
@@ -50,6 +51,7 @@ var _race_msg := false
 var prep: PrepView
 var _prep_on := false
 var _col_tween: Tween
+var link_wait: WaitMark                  # 목록(catalog)을 기다림(제목 옆)
 
 
 func _ready() -> void:
@@ -58,6 +60,13 @@ func _ready() -> void:
 	SimLink.data_received.connect(_on_data)
 	_build_rows()
 	_build_prep()
+	link_wait = WaitMark.make("setup_link", Vector2.ZERO).beside($Title)
+	add_child(link_wait)
+	visibility_changed.connect(func():
+		if visible and catalog.is_empty() and not link_wait.is_waiting():
+			link_wait.begin("연결 중", [], -1.0, 20.0)
+		elif not visible:
+			link_wait.clear())
 
 
 func _build_prep() -> void:
@@ -158,6 +167,8 @@ func prep_end() -> void:
 func bind_catalog(cat: Dictionary) -> void:
 	_build_rows()
 	catalog = cat
+	if link_wait != null:
+		link_wait.done()
 	var drivers: Array = cat.get("drivers", [])
 	if pick.course == "" and cat.get("courses", []).size() > 0:
 		pick.course = cat.courses[0].id

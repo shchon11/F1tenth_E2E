@@ -1053,7 +1053,8 @@ class Training:
         pend = []
         for j in self.jobs:
             if j["kind"] == "list":
-                pend += [s["id"] for s in self._hub_sources()] if j["source"] == "hub" else [j["source"]]
+                # 허브를 처음 읽는 중(읽어 둔 묶음이 없음)이면 '허브' 한 이름: 앱이 그 자리에 묶음 이름 + 읽는 중을 보인다
+                pend += ([s["id"] for s in self._hub_sources()] or ["허브"]) if j["source"] == "hub" else [j["source"]]
         hub = None
         if self.hub is not None:                           # (12-01) 허브 주소·모으는 주기·마지막으로 모은 시각(허브가 보낸 것)
             hub = dict(self.hub_state.get("hub") or {}, url=self.hub.url, reachable=self.hub_state.get("reachable"),
@@ -1447,6 +1448,8 @@ class Training:
                                        read_at=c["read_at"]), j["cid"])
                     else:                                  # 추이를 못 읽음: 목록의 닿음 표시는 목록 읽기가 정한다
                         print(f"[training] {j['source']} {j['name']} 추이를 읽지 못함: {j['err']}", flush=True)
+                        # 앱의 그림 자리 기다림이 까닭 + 다시를 그리게(읽어 둔 그림은 그대로 둔다)
+                        srv.send(P.msg("train_trend", source=j["source"], name=j["name"], error=str(j["err"])), j["cid"])
                 elif j["kind"] == "run":
                     if j["err"] is None:
                         run = self._decorate([j["out"]], j["source"], full=True)[0]
@@ -1477,7 +1480,9 @@ class Training:
             except Exception as exc:
                 if j.get("stage_job") is not None:
                     j["stage_job"].finish(ok=False, error=str(exc))
-                srv.error(f"훈련 자료를 다루지 못했습니다: {exc}", j["cid"])
+                srv.error(f"훈련 자료를 다루지 못했습니다: {exc}", j["cid"],
+                          op={"list": "train_list", "trend": "train_trend", "run": "train_run",
+                              "download": "train_register"}.get(j["kind"], ""))
 
     # -------------------------------------------------------------- (11-30) 단계 알림
     def _list_done(self, source: str, err: Optional[str]) -> None:
