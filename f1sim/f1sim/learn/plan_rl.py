@@ -1497,6 +1497,10 @@ def main(argv=None):
                          "starts Adam from nothing -- its first update moved the policy KL 0.11-0.18 against 0.006-0.01 after, "
                          "and the exam after kr26e3's fork was worse until the next one)")
     ap.add_argument("--actor-freeze", type=int, default=0, help="updates in which only the critic learns (a started actor)")
+    ap.add_argument("--actor-warmup", type=int, default=0,
+                    help="(11-30) after --actor-freeze: the actor's learning rate rises from 0 to its schedule over this many updates "
+                         "(k/N on update freeze + k), whatever --lr-warmup did meanwhile. p1r2 / p1r3 (a fork onto the lap-time reward) "
+                         "unfroze at full rate: KL 0.35 / clip 46 % on the first actor update, walls x10. 0 = off (as before)")
     ap.add_argument("--plan-hit-share", type=float, default=0.1, help="the plan-hit cost's share of a contact (0 = off)")
     ap.add_argument("--stall-s", type=float, default=0.0,
                     help="the stall price of 11-06, back (11-13): [s] per second the progress over the last --stall-window "
@@ -3027,6 +3031,8 @@ def main(argv=None):
             gp["lr"] = (args.lr + (args.lr_end - args.lr) * frac) * _wu
         if upd <= args.actor_freeze:
             opt.param_groups[0]["lr"] = 0.0                    # the critic catches up with a started actor first
+        elif args.actor_warmup > 0:                            # (11-30) then the actor's rate rises from 0
+            opt.param_groups[0]["lr"] *= min(1.0, (upd - args.actor_freeze) / args.actor_warmup)
         S, X, PV, U, LP, V, R, D, VT, FM, HM = [], [], [], [], [], [], [], [], [], [], []
         V0, D0, ST0, PTS, PVS = [], [], [], [], []
         BR = []                                                # --branches 2: the plan each decision drove
