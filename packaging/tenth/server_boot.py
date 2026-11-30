@@ -25,5 +25,16 @@ if target == "--where":                      # 실행기 check: 어느 사본·t
     import torch
     print(f1sim.__file__, torch.__version__)
     raise SystemExit(0)
+if target == "--check":                      # 실행기 자동 갱신: 새 판을 바꿔 달기 전에 이 파이썬으로 서버 모듈이 다 읽히는지
+    import importlib
+    import pkgutil
+
+    import f1sim.server
+    import torch
+    for mi in pkgutil.iter_modules(f1sim.server.__path__):
+        if mi.name != "__main__":
+            importlib.import_module("f1sim.server." + mi.name)
+    print("TENTH_CHECK_OK", f1sim.__file__, torch.__version__)
+    raise SystemExit(0)
 sys.argv = [target] + sys.argv[2:]
 runpy.run_module(target, run_name="__main__", alter_sys=True)

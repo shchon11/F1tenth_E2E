@@ -118,6 +118,34 @@
   - '달려 보기'는 허브에서 체크포인트를 받아 드라이버로 등록한다(받는 중 표시 그대로). 원격 체크포인트는 허브가 받아 두며 흘려보낸다.
 - **허브 PC를 옮길 때**: 새 PC에서 `install-hub.sh`를 돌리면 그 PC의 Tailscale 주소로 설정이 생긴다. 다른 PC는
   `training_hub` 한 줄의 주소만 바꾼다.
+- **전송 속도(조각 크기)**: 허브는 받아들인 연결에 TCP 조각 크기 1100 B(`TCP_MAXSEG`)를 건다.
+  - 까닭(2026-11-30 잼): 연구실 PC의 Tailscale 길은 WireGuard 터널(`wg0`, MTU 1280) 안을 지나는데 Tailscale도 MTU 1280이다.
+    가득 찬 조각(1240 B + Tailscale 머리 60 B)이 터널에 들어가지 않아 쪼개지고 버려진다.
+  - 연구실 PC에서 허브로 2 MB: 기본 조각 17.4 s(0.12 MB/s, 5 MB 체크포인트 44 s), 1100 B 조각 0.28 s(7.3 MB/s).
+  - 실행기의 갱신 받기도 같은 값을 자기 쪽에서 건다(옛 허브여도 빠름).
+
+## 자동 갱신(실행기)
+
+책임자 요청(11-30): "최신 버전이 아니면 껐다 켰을 때 업데이트 쭉 되게."
+
+- **배포**: `update.sh`가 빌드할 때마다 `publish.py`가 설치본 + 서버 자료를 한 묶음(tar.gz)으로 만들어 허브의 `<자료>/hub/app/`에 둔다.
+  - 허브는 `/v1/app`(최신 판: `commit`·빌드 시각·크기·sha256·파이썬 요구)과 `/v1/app/bundle?sha=`(묶음, `Range` 이어받기)를 읽기 전용으로 내보낸다.
+  - 묶음 안 `MANIFEST.json`에 파일마다 sha256이 있다. 최신 묶음과 바로 앞 묶음만 남긴다.
+- **시작할 때**(`tenth-launch`의 run·check·flow·update): 허브의 판과 자기 `VERSION`(`commit` + 빌드 시각)을 견준다. 다르면 아래 차례로 바꿔 단다.
+  1. 서버 파이썬이 새 판의 요구(`REQUIRES.json`: torch 2.10·triton 3.6 이상 등)를 채우는지 본다. 모자라면 받지 않고 구석에 필요한 것을 보인다. 큰 패키지는 저절로 깔지 않는다.
+  2. 묶음을 받는다(끊기면 다음 실행에서 이어받음). sha256을 확인한다.
+  3. 설치 폴더 옆 임시 폴더(`.TENTH-new`)에 풀고 파일마다 확인한다.
+  4. 새 실행기가 도는지, 새 서버 모듈이 그 파이썬으로 다 읽히는지(`tenth_boot --check`) 본다.
+  5. `library/`의 사용자 파일을 옮긴다: 사용자가 만든 코스·차·지도·드라이버, 고친 실은 파일(새 판이 그 파일을 바꾸지 않았을 때).
+     `logs/`·`run/`·`data/`도 옮긴다. 상자 경로는 `install.sh --bank-root`처럼 `<server_home>/banks`로 바꾼다.
+  6. 서버 자료를 `server_home`에 쓴다(없거나 다른 파일만, 지우지 않음).
+  7. 설치 폴더와 한 번에 맞바꾼다(`renameat2` 교환). 옛 판은 `.TENTH-prev`에 남는다. 새 실행기로 이어서 띄운다.
+- **건드리지 않는 것**: `~/.config/tenth/*`(설정), 체크포인트·기록(`server_home`의 기존 파일은 같은 경로에 새 판이 실은 것만 바꿈, 결과·리플레이).
+- **실패하면**: 어느 단계든 지금 판 그대로 띄우고 메인 화면 오른쪽 아래에 한 줄(`새 판 확인 못 함`)을 보인다. 임시 폴더는 지운다. 바꿔 단 뒤 첫 실행에서 서버가 뜨지 않으면 앞 판으로 되돌리고(`새 판 실패`) 그 판은 다시 받지 않는다.
+- **앱이 열려 있으면**: 잠금 때문에 바꾸지 않는다. 다음에 열 때 바뀐다.
+- **보이는 것**: 0.3 s 넘게 걸리면 작은 창에 `업데이트 받는 중 12 / 45 MB` → `확인하는 중` → `바꾸는 중`. 창의 취소 = 그만(받은 것은 남겨 다음에 이어받음).
+- **끄기**: `config.yaml`의 `auto_update: false`. 허브 PC(`~/.config/tenth/hub.yaml`이 있는 PC)는 `update.sh`로 까는 곳이라 기본 꺼짐.
+- **창 없이**: `tenth-launch update`(받아 바꿔 닮), `tenth-launch update --dry-run`(확인만), `tenth-launch rollback`(앞 판으로), `tenth-launch requires`.
 
 ## 갱신
 
@@ -127,8 +155,11 @@ packaging/tenth/update.sh local      # 이 PC만
 packaging/tenth/update.sh lab        # 연구실 PC만
 packaging/tenth/update.sh all        # 이 PC + 연구실 PC + ~/.config/tenth/hosts의 PC 전부
 packaging/tenth/update.sh third      # hosts의 PC 하나(이름으로)
+packaging/tenth/update.sh publish    # 빌드 + 허브에 배포만(다른 PC는 다음에 열 때 받음)
 packaging/tenth/update.sh --worktree # 커밋 안 한 변경까지 넣음(시험용)
 ```
+
+- **배포가 먼저**: 빌드 뒤 늘 허브에 배포한다(허브 PC에서). 다른 PC가 앱을 열어 두었거나 꺼져 있어 지금 못 보내면 멈추지 않고 다음 PC로 간다. 그 PC는 다음에 열 때 허브에서 받는다.
 
 - **빌드 대상**: 커밋된 HEAD로 빌드한다(`build.sh`). 커밋하지 않은 변경은 빌드에 들어가지 않고, 빌드할 때 그 목록을 경고로 보여 준다.
 - **Godot 내보내기 템플릿**
@@ -136,8 +167,8 @@ packaging/tenth/update.sh --worktree # 커밋 안 한 변경까지 넣음(시험
   - 처음 한 번 받아 `game/.godot_bin/xdg_data/`(git 무시)에 리눅스 x86_64 두 개만 푼다.
 - **다른 PC**: 사용자 설정 `~/.config/tenth/hosts`에 한 줄씩 둔다(`<이름> <ssh 대상> <그 PC의 서버 파이썬> <서버 메모리 상한>`).
   주소·계정은 저장소에 두지 않는다. 설치 방식은 연구실 PC와 같다(`install_lab.sh`, 서버 자료는 `~/F1tenth/tenth/`).
-- **torch·triton 판 확인**: 설치 끝에 서버 파이썬의 판을 보인다. 시뮬의 triton 커널은 torch 2.10 + triton 3.6 이상이 필요하다.
-  모자라면 주의 줄을 낸다(설치는 막지 않는다).
+- **torch·triton 판 확인**: 설치 끝에 서버 파이썬이 `REQUIRES.json`(`packaging/tenth/requires.json`)을 채우는지 보인다
+  (`tenth-launch requires`). 시뮬의 triton 커널은 torch 2.10 + triton 3.6 이상이 필요하다. 모자라면 주의 줄을 낸다(설치는 막지 않는다).
 - **상자 배치 은행**: 런 설정에 박힌 학습 PC의 절대 경로가 없으면, 서버 HOME(서버 자료 폴더)의 `f1sim_runs/<같은 이름>`을 쓴다.
   그것도 없으면 은행 없이 무작위로 배치한다(`server/engine.py` `resolve_bank`).
 - **실행 중이면 멈춤**: 앱이 열려 있으면 그 PC의 설치는 바꾸지 않고 멈춘다.
@@ -198,7 +229,8 @@ packaging/tenth/update.sh --worktree # 커밋 안 한 변경까지 넣음(시험
 | `server_memory_max` / `app_memory_max` | systemd-run 메모리 상한 |
 | `min_free_gb` | 시작 전에 필요한 가용 메모리 |
 | `port` | 서버 포트. 쓰이고 있으면 다음 빈 번호를 쓴다 |
-| `training_hub` | 훈련 탭이 읽는 훈련 허브 주소(`http://<주소>:<포트>`). 비우면 이 PC의 ssh 설정(`training.yaml`)으로 직접 읽는다 |
+| `training_hub` | 훈련 탭이 읽는 훈련 허브 주소(`http://<주소>:<포트>`). 비우면 이 PC의 ssh 설정(`training.yaml`)으로 직접 읽는다. 자동 갱신도 이 허브에서 받는다 |
+| `auto_update` | 열 때 허브에서 새 판을 받음. 없으면 켬, 단 허브 PC는 끔. `false`로 끔 |
 
 훈련 화면의 접근 경로는 `~/.config/tenth/training.yaml`에 둔다(형식: `library/training.example.yaml`).
 - 이 PC의 실행 폴더, 원격의 ssh 경유·실행 폴더·환경·띄우기 스크립트, 원격 세계 파일이 여기에 들어간다.

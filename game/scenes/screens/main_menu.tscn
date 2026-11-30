@@ -172,3 +172,16 @@ offset_right = 1800.0
 offset_bottom = 1140.0
 theme_type_variation = &"Name"
 text = ""
+
+[node name="Note" type="Label" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+offset_left = 1000.0
+offset_top = 1140.0
+offset_right = 1824.0
+offset_bottom = 1172.0
+theme_type_variation = &"Label22"
+text = ""
+horizontal_alignment = 2
+text_overrun_behavior = 3

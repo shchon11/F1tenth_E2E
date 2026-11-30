@@ -6,8 +6,16 @@
   tenth-launch flow --out DIR  메인 -> 레이스 준비 -> 주행 -> 결과를 자동으로 밟고 화면마다 PNG를 남긴다.
                                --steps FILE: 단계 파일(화면 기다리기·누르기·캡처, game/tools/flows/*.json)을 대신 밟음
                                창은 포커스를 받지 않는 8×8 창(화면을 가로채지 않음). 결과 요약: DIR/flow_summary.json
-  공통: --no-dialog            오류를 창 대신 표준 오류로만(ssh에서)
+  tenth-launch update          창 없이 새 판만 확인·받아 바꿔 달고 끝낸다(--dry-run: 확인만). 결과 한 줄 JSON
+  tenth-launch rollback        바로 앞 판(<설치 폴더 옆>/.TENTH-prev)으로 되돌린다
+  tenth-launch requires        서버 파이썬이 이 판의 REQUIRES.json을 채우는지(모자라면 종료 코드 1)
+  공통: --no-dialog            오류를 창 대신 표준 오류로만(ssh에서)   --no-update  이번에는 새 판을 확인하지 않음
 
+자동 갱신(run·check·flow·update): 시작할 때 훈련 허브(training_hub)의 /v1/app을 읽어 자기 VERSION과 다르면 받는다 ->
+  sha256 확인 -> 임시 폴더에 풀고 파일마다 확인 -> 서버 파이썬 요구·새 실행기·새 서버 모듈 확인 -> 사용자 파일(library에 더하거나
+  고친 코스·차, logs/run/data)을 옮김 -> 바꿔 닮(옛 판은 .TENTH-prev로) -> 새 실행기로 이어서 띄움. 어느 단계든 실패하면 지금 판
+  그대로 띄우고 메인 화면 구석에 "새 판 확인 못 함". 설정(~/.config/tenth/*)·체크포인트·기록은 건드리지 않는다. 앱이 열려 있는
+  동안(잠금)에는 바꾸지 않는다. 설정 auto_update: false로 끔(허브 PC = 이 PC에서 update.sh로 까는 PC는 기본 꺼짐).
 설정: ~/.config/tenth/config.yaml 한 곳(파이썬 venv, GPU, 자료·체크포인트·결과 위치, 메모리 상한, 훈련 허브 주소).
 로그: 설정의 log_dir(기본 <설치 폴더>/logs): launcher.log, server-<시각>.log, app-<시각>.log
 중복 실행은 <설치 폴더>/run/launcher.lock 으로 막는다. 프로세스는 PID로만 끝낸다(pkill 쓰지 않음).
@@ -18,6 +26,8 @@ import argparse
 import ctypes
 import fcntl
 import glob
+import hashlib
+import http.client
 import json
 import os
 import re
@@ -26,7 +36,9 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import time
+import urllib.parse
 
 APP_DIR = os.path.dirname(os.path.realpath(__file__))
 CONFIG = os.path.expanduser(os.environ.get("TENTH_CONFIG") or "~/.config/tenth/config.yaml")   # TENTH_CONFIG: 시험용 다른 설정
@@ -48,6 +60,7 @@ DEFAULTS = {
     "log_dir": os.path.join(APP_DIR, "logs"),
     "keep_logs": 20,
     "training_hub": "",           # 훈련 탭이 읽는 허브 주소(http://<주소>:<포트>). 비우면 이 PC의 ssh 설정(training.yaml)으로 직접
+    "auto_update": None,          # 시작할 때 허브에서 새 판을 받음. 비우면 켬, 단 허브 PC(~/.config/tenth/hub.yaml)는 끔
 }
 NO_DIALOG = False
 _children: list = []
@@ -402,8 +415,546 @@ def app_argv(cfg: dict, pre: list, user: list, exe: str = "") -> list:
     return argv + ["--"] + list(user)
 
 
+# ------------------------------------------------------------------ 자동 갱신(허브에서 새 판)
+#: 받는 쪽이 알리는 TCP 조각 크기(hub.py TCP_MSS와 같은 까닭: 연구실 PC의 Tailscale 길은 MTU 1280 WireGuard 터널 안이라
+#: 가득 찬 조각이 쪼개져 버려진다. 1100이면 2 MB에 0.28 s, 기본값은 17 s -- 2026-11-30 잼). 옛 허브여도 이 값이 이긴다
+UPD_MSS = 1100
+#: 그 PC에서 생긴 폴더: 바꿔 달 때 새 판으로 옮긴다(로그·잠금·설치본 안 자료)
+KEEP_DIRS = ("logs", "run", "data")
+NOTE_FAIL = "새 판 확인 못 함"
+NOTE_BAD = "새 판 실패"
+
+
+class Cancelled(Exception):
+    pass
+
+
+def side_dir(name: str) -> str:
+    """설치 폴더 옆 숨은 폴더(<부모>/.<설치 이름>-<name>): 같은 파일 시스템이라 바꿔 달기가 이름 바꾸기 한 번이다."""
+    return os.path.join(os.path.dirname(APP_DIR), f".{os.path.basename(APP_DIR)}-{name}")
+
+
+def read_version(d: str = APP_DIR) -> dict:
+    v = {}
+    try:
+        with open(os.path.join(d, "VERSION"), encoding="utf-8") as f:
+            for line in f:
+                k, _, rest = line.strip().partition(" ")
+                if k:
+                    v[k] = rest
+    except OSError:
+        pass
+    return v
+
+
+def version_id(d: str = APP_DIR) -> str:
+    """판 이름 = "<commit> <빌드 시각>"(publish.py와 같음). VERSION이 없으면 빈 문자열."""
+    v = read_version(d)
+    return f"{v['commit']} {v['built']}" if v.get("commit") and v.get("built") else ""
+
+
+def auto_update_on(cfg: dict) -> bool:
+    v = cfg.get("auto_update")
+    if v is None or str(v).strip() == "":
+        return not os.path.isfile(os.path.expanduser("~/.config/tenth/hub.yaml"))    # 허브 PC는 update.sh가 까는 곳
+    return str(v).strip().lower() not in ("false", "0", "no", "off")
+
+
+def _sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for blk in iter(lambda: f.read(1 << 20), b""):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def _read_json(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+class _Conn(http.client.HTTPConnection):
+    """연결하기 전에 TCP_MAXSEG를 건다(UPD_MSS)."""
+
+    def connect(self):
+        err = None
+        for af, st, pr, _c, sa in socket.getaddrinfo(self.host, self.port, 0, socket.SOCK_STREAM):
+            s = socket.socket(af, st, pr)
+            try:
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG, UPD_MSS)
+            except OSError:
+                pass
+            s.settimeout(self.timeout)
+            try:
+                s.connect(sa)
+            except OSError as exc:
+                err = exc
+                s.close()
+                continue
+            self.sock = s
+            return
+        raise err or OSError(f"{self.host}에 닿지 않음")
+
+
+def hub_get(base: str, path: str, timeout: float, headers: dict = None):
+    u = urllib.parse.urlparse(base if "://" in base else "http://" + base)
+    c = _Conn(u.hostname or "", u.port or 80, timeout=timeout)
+    c.request("GET", path, headers=dict({"User-Agent": "tenth-launch"}, **(headers or {})))
+    return c, c.getresponse()
+
+
+#: 서버 파이썬에서 돌리는 요구 확인(torch를 가져오지 않고 설치 정보만 읽음). 인자 = requires JSON. 출력 = 모자란 것 목록 JSON
+REQ_CHECK = r'''
+import json, sys
+req = json.loads(sys.argv[1])
+def v(s):
+    out = []
+    for p in str(s).split("+")[0].split(".")[:3]:
+        n = ""
+        for ch in p:
+            if not ch.isdigit():
+                break
+            n += ch
+        out.append(int(n or 0))
+    return tuple(out)
+need = []
+py = str(req.get("python") or "")
+if py and sys.version_info[:3] < v(py):
+    need.append("python %s 이상 (지금 %s)" % (py, sys.version.split()[0]))
+from importlib import metadata as md
+for name, minv in (req.get("packages") or {}).items():
+    try:
+        have = md.version(name)
+    except Exception:
+        have = None
+    if have is None:
+        need.append("%s%s (없음)" % (name, (" " + minv + " 이상") if minv else ""))
+    elif minv and v(have) < v(minv):
+        need.append("%s %s 이상 (지금 %s)" % (name, minv, have.split("+")[0]))
+print(json.dumps(need, ensure_ascii=False))
+'''
+
+
+def requires_missing(py: str, req: dict) -> list:
+    """서버 파이썬(py)이 요구(req)를 못 채우는 것들. 빈 목록 = 됨."""
+    if not req:
+        return []
+    if not py or not os.access(py, os.X_OK):
+        return [f"서버 파이썬 {py or '(설정 없음)'}"]
+    try:
+        r = subprocess.run([py, "-c", REQ_CHECK, json.dumps(req)], capture_output=True, text=True, timeout=60)
+        return list(json.loads(r.stdout.strip().splitlines()[-1]))
+    except Exception:
+        return [f"서버 파이썬 {py} 확인 못 함"]
+
+
+class UpdateUI:
+    """갱신 진행 창(zenity). 준비 표시와 같은 문턱: 0.3 s 안에 끝나면 띄우지 않고, 띄우면 0.6 s는 둔다. 글자 = 낱말 + 값.
+    취소(그 창의 취소·닫기) = 그만: 받던 것은 남겨 두고(다음에 이어받음) 지금 판으로 띄운다."""
+
+    def __init__(self, show: bool):
+        self.show = show and not NO_DIALOG and bool(shutil.which("zenity"))
+        self.t0 = time.time()
+        self.p = None
+        self.shown = 0.0
+        self.text = ""
+        self.pct = 0
+        self.last = 0.0
+
+    def say(self, text: str, pct=None, force: bool = False) -> None:
+        self.text = text
+        if pct is not None:
+            self.pct = max(0, min(99, int(pct)))
+        if not self.show:
+            return
+        now = time.time()
+        if self.p is None:
+            if now - self.t0 < 0.3:
+                return
+            self.p = subprocess.Popen(["zenity", "--progress", "--title=TENTH", "--width=420", "--auto-close",
+                                       f"--text={text}", f"--percentage={self.pct}"], stdin=subprocess.PIPE,
+                                      env=_gui_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+            self.shown = now
+        if not force and now - self.last < 0.1:
+            return
+        self.last = now
+        try:
+            self.p.stdin.write(f"{self.pct}\n# {text}\n")
+            self.p.stdin.flush()
+        except (OSError, ValueError):
+            pass
+
+    def bytes(self, got: int, total: int) -> None:
+        self.say(f"업데이트 받는 중  {got / 1e6:.0f} / {total / 1e6:.0f} MB", 100.0 * got / max(1, total))
+
+    def cancelled(self) -> bool:
+        if self.p is None or self.p.poll() is None:
+            return False
+        return self.p.returncode in (1, 252) and time.time() - self.shown > 1.0
+
+    def close(self) -> None:
+        if self.p is None:
+            return
+        if self.p.poll() is None:
+            time.sleep(max(0.0, 0.6 - (time.time() - self.shown)))
+            try:
+                self.p.stdin.write("100\n")
+                self.p.stdin.close()
+                self.p.wait(2)
+            except Exception:
+                try:
+                    os.kill(self.p.pid, signal.SIGTERM)       # PID로만
+                except ProcessLookupError:
+                    pass
+        self.p = None
+
+
+def download_bundle(hub: str, app: dict, part: str, ui: UpdateUI, timeout: float = 20.0) -> None:
+    """묶음을 part로(있으면 이어받음: Range). 다 받으면 sha256 확인, 다르면 지우고 실패."""
+    size = int(app["bytes"])
+    have = os.path.getsize(part) if os.path.isfile(part) else 0
+    if have > size:
+        os.remove(part)
+        have = 0
+    if have < size:
+        c, r = hub_get(hub, "/v1/app/bundle?" + urllib.parse.urlencode({"sha": app["sha256"]}), timeout,
+                       {"Range": f"bytes={have}-"} if have else None)
+        try:
+            if r.status == 200:
+                have, mode = 0, "wb"
+            elif r.status == 206:
+                mode = "ab"
+            else:
+                raise RuntimeError(f"허브 응답 {r.status}: {r.read()[:200].decode('utf-8', 'replace')}")
+            ui.bytes(have, size)
+            with open(part, mode) as f:
+                while True:
+                    if ui.cancelled():
+                        raise Cancelled()
+                    b = r.read(1 << 18)
+                    if not b:
+                        break
+                    f.write(b)
+                    have += len(b)
+                    ui.bytes(have, size)
+        finally:
+            c.close()
+    if have != size:
+        raise RuntimeError(f"받다 끊김({have / 1e6:.1f} / {size / 1e6:.1f} MB, 다음에 이어받음)")
+    ui.say("확인하는 중", 99, force=True)
+    if _sha256(part) != app["sha256"]:
+        os.remove(part)
+        raise RuntimeError("묶음 sha256이 다름(지움)")
+
+
+def unpack_bundle(bundle: str, new_dir: str, data_dir: str, ui: UpdateUI) -> dict:
+    """새 판을 임시 폴더에 푼다(app/ -> new_dir, data/ -> data_dir). 파일마다 MANIFEST.json의 sha256과 맞춰 보고, 빠지거나
+    모르는 항목(링크·절대 경로·..)이 있으면 실패. 반환: 묶음의 MANIFEST."""
+    for d in (new_dir, data_dir):
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+    man, seen = None, set()
+    with tarfile.open(bundle, "r:gz") as tar:
+        for m in tar:
+            if ui.cancelled():
+                raise Cancelled()
+            if m.name == "MANIFEST.json" and man is None:
+                man = json.load(tar.extractfile(m))
+                continue
+            if man is None:
+                raise RuntimeError("묶음 첫 항목이 MANIFEST.json이 아님")
+            name = m.name
+            parts = name.split("/")
+            ent = (man.get("files") or {}).get(name)
+            if not m.isfile() or ent is None or name.startswith("/") or ".." in parts or parts[0] not in ("app", "data") \
+                    or len(parts) < 2:
+                raise RuntimeError(f"묶음에 모르는 항목: {name}")
+            dst = os.path.join(new_dir if parts[0] == "app" else data_dir, *parts[1:])
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            h = hashlib.sha256()
+            src = tar.extractfile(m)
+            with open(dst, "wb") as f:
+                for blk in iter(lambda: src.read(1 << 20), b""):
+                    h.update(blk)
+                    f.write(blk)
+            if h.hexdigest() != ent["sha256"]:
+                raise RuntimeError(f"파일 확인 실패: {name}")
+            os.chmod(dst, int(ent.get("mode") or 0o644))
+            seen.add(name)
+            ui.say("확인하는 중", 99)
+    if man is None:
+        raise RuntimeError("묶음에 MANIFEST.json이 없음")
+    missing = set(man.get("files") or {}) - seen
+    if missing:
+        raise RuntimeError(f"묶음에 빠진 파일 {len(missing)}개")
+    return man
+
+
+def carry_user_files(old: str, new: str, new_files: dict) -> list:
+    """옛 판 library/에서 사용자가 더하거나 고친 파일을 새 판으로 옮긴다(설정·기록은 설치본 밖이라 그대로).
+    기준 = 옛 판의 MANIFEST.json(빌드가 실은 파일과 sha256):
+      - 실은 적 없는 파일(사용자 코스·차·지도·드라이버) -> 옮김. 옛 판에 MANIFEST가 없으면(첫 갱신) 새 판에 없는 파일을 다 옮김
+      - 실은 파일인데 사용자가 고침(출발선 등) + 새 판이 그 파일을 바꾸지 않음 -> 고친 것을 옮김
+      - 새 판이 바꾼 파일 -> 새 판 것(옛 것은 .TENTH-prev에 남음)"""
+    old_man = _read_json(os.path.join(old, "MANIFEST.json")).get("files")
+    out = []
+    for d, _dirs, files in os.walk(os.path.join(old, "library")):
+        for fn in files:
+            p = os.path.join(d, fn)
+            rel = os.path.relpath(p, old)
+            if fn.endswith(".tmp") or os.path.islink(p) or not os.path.isfile(p):
+                continue
+            shipped_new = new_files.get(rel)
+            shipped_old = (old_man or {}).get(rel)
+            if shipped_new is not None:
+                if shipped_old is None or shipped_new["sha256"] != shipped_old["sha256"]:
+                    continue
+                if _sha256(p) == shipped_old["sha256"]:
+                    continue
+            elif shipped_old is not None:
+                continue                                    # 새 판에서 빠진 파일
+            dst = os.path.join(new, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(p, dst)
+            out.append(rel)
+    return out
+
+
+def fix_bank_root(new: str, cfg: dict) -> int:
+    """install.sh --bank-root와 같은 일: 코스 파일의 /data/compbench/banks를 <server_home>/banks로(그 PC에 자료를 보낸 자리)."""
+    sh = cfg.get("server_home")
+    if not sh:
+        return 0
+    n = 0
+    for f in glob.glob(os.path.join(new, "library", "courses", "*.course.yaml")):
+        t = open(f, encoding="utf-8").read()
+        if "/data/compbench/banks" in t:
+            with open(f, "w", encoding="utf-8") as g:
+                g.write(t.replace("/data/compbench/banks", os.path.join(sh, "banks")))
+            n += 1
+    return n
+
+
+def install_server_data(data_dir: str, man: dict, cfg: dict, log: Log) -> tuple:
+    """서버 자료(data/)를 server_home에: 없거나 다른 파일만 임시 이름으로 쓴 뒤 바꿔 단다. 지우지 않는다."""
+    sh = cfg.get("server_home")
+    files = {k[5:]: v for k, v in (man.get("files") or {}).items() if k.startswith("data/")}
+    if not files:
+        return 0, 0
+    if not sh:
+        log("server_home이 비어 있어 서버 자료는 그대로 둠")
+        return 0, 0
+    added = replaced = 0
+    for rel, ent in sorted(files.items()):
+        dst = os.path.join(sh, rel)
+        if os.path.isfile(dst) and os.path.getsize(dst) == ent["size"] and _sha256(dst) == ent["sha256"]:
+            continue
+        existed = os.path.exists(dst)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(os.path.join(data_dir, rel), dst + ".tenth-tmp")
+        os.chmod(dst + ".tenth-tmp", int(ent.get("mode") or 0o644))
+        os.replace(dst + ".tenth-tmp", dst)
+        replaced += existed
+        added += not existed
+    return added, replaced
+
+
+def staged_checks(new: str, cfg: dict) -> str:
+    """바꿔 달기 전에: 새 실행기가 도는지, 서버 파이썬으로 새 서버 모듈이 다 읽히는지. 문제면 한 줄, 없으면 빈 문자열."""
+    r = subprocess.run([sys.executable, os.path.join(new, "tenth-launch"), "--version"], capture_output=True, text=True,
+                       timeout=60)
+    if r.returncode != 0:
+        return "새 실행기가 돌지 않음: " + reason_of(r.stdout + r.stderr, r.returncode, "")
+    env = server_env(cfg)
+    env.update(PYTHONPATH=os.path.join(new, "server"), TENTH_APP_DIR=new)
+    if os.path.realpath(cfg["library"]) == os.path.realpath(os.path.join(APP_DIR, "library")):
+        env["TENTH_LIBRARY"] = os.path.join(new, "library")
+    r = subprocess.run([cfg["python"], "-m", "tenth_boot", "--check"], env=env, cwd=new, capture_output=True, text=True,
+                       timeout=300)
+    if r.returncode != 0 or "TENTH_CHECK_OK" not in r.stdout:
+        return "새 서버 모듈을 읽지 못함: " + reason_of(r.stdout + r.stderr, r.returncode, "")
+    return ""
+
+
+def _exchange(a: str, b: str) -> bool:
+    """두 폴더를 한 번에 맞바꾼다(renameat2 RENAME_EXCHANGE). 못 하면 거짓."""
+    try:
+        fn = ctypes.CDLL(None, use_errno=True).renameat2
+    except (OSError, AttributeError):
+        return False
+    fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    return fn(-100, os.fsencode(a), -100, os.fsencode(b), 2) == 0
+
+
+def swap_dirs(live: str, other: str) -> None:
+    """live 자리에 other의 판을 단다(KEEP_DIRS = 로그·잠금·자료는 live 자리에 남김). 끝나면 other 자리에 예전 live 판."""
+    moved = []
+    try:
+        for k in KEEP_DIRS:
+            src, dst = os.path.join(live, k), os.path.join(other, k)
+            if os.path.lexists(src) and not os.path.lexists(dst):
+                os.rename(src, dst)
+                moved.append(k)
+        if not _exchange(other, live):
+            tmp = live + ".tenth-swap"
+            os.rename(live, tmp)
+            try:
+                os.rename(other, live)
+            except OSError:
+                os.rename(tmp, live)
+                raise
+            os.rename(tmp, other)
+    except Exception:
+        for k in moved:
+            try:
+                os.rename(os.path.join(other, k), os.path.join(live, k))
+            except OSError:
+                pass
+        raise
+    shutil.rmtree(os.path.join(live, "run", "capture_host"), ignore_errors=True)   # 옛 실행 파일의 하드 링크
+
+
+def recover_interrupted(log: Log) -> None:
+    """바꿔 달기가 중간에 끊겼으면(KEEP_DIRS를 새 판 폴더로 옮긴 뒤 맞바꾸기 전) 그 폴더들을 설치 폴더로 되돌린다. 잠금을 쥔 뒤에만."""
+    new = side_dir("new")
+    for k in KEEP_DIRS:
+        src, dst = os.path.join(new, k), os.path.join(APP_DIR, k)
+        if not os.path.isdir(src):
+            continue
+        if os.path.lexists(dst):                         # 그새 다시 생김(로그·잠금): 지우지 않게 옆에 둠
+            dst = os.path.join(APP_DIR, f"{k}.recovered-{time.strftime('%Y%m%d-%H%M%S')}")
+        os.rename(src, dst)
+        log(f"끊긴 갱신에서 {k}/를 되돌림 -> {dst}")
+
+
+def auto_update(cfg: dict, log: Log, show: bool = True, dry: bool = False) -> dict:
+    """허브의 최신 판과 다르면 받아 바꿔 단다. 반환 {state, from, to, note, why, ...}.
+    state: off | nohub | none(허브에 배포 없음) | same | bad(여기서 뜨지 않았던 판) | blocked(파이썬 요구) | dry | cancelled |
+           failed | installed. note = 메인 화면 구석 한 줄(없으면 빈 문자열)."""
+    res = {"state": "", "from": version_id(), "to": "", "note": ""}
+    if not auto_update_on(cfg):
+        return dict(res, state="off")
+    hub = str(cfg.get("training_hub") or "").strip()
+    if not hub:
+        return dict(res, state="nohub")
+    work = side_dir("update")
+    try:
+        c, r = hub_get(hub, "/v1/app", 3.0)
+        body = r.read()
+        c.close()
+        if r.status == 404:
+            return dict(res, state="none")
+        if r.status != 200:
+            raise RuntimeError(f"허브 응답 {r.status}")
+        app = json.loads(body.decode("utf-8"))["app"]
+    except Exception as exc:
+        log(f"새 판 확인 못 함(허브 {hub}): {exc!r}")
+        return dict(res, state="failed", note=NOTE_FAIL, why=str(exc) or exc.__class__.__name__)
+    res["to"] = str(app.get("id") or "")
+    if not res["to"] or res["to"] == res["from"]:
+        return dict(res, state="same")
+    if _read_json(os.path.join(work, "bad.json")).get("id") == res["to"]:
+        log(f"새 판 {res['to']}은 이 PC에서 뜨지 않아 되돌렸던 판: 받지 않음")
+        return dict(res, state="bad", note=NOTE_BAD)
+    need = requires_missing(cfg.get("python") or "", app.get("requires") or {})
+    if need:
+        note = "새 판에 필요: " + ", ".join(need)
+        log(f"새 판 {res['to']}을 받지 않음(서버 파이썬 {cfg.get('python')}): {note}")
+        return dict(res, state="blocked", note=note, needs=need)
+    if dry:
+        return dict(res, state="dry", bytes=int(app.get("bytes") or 0))
+    need_b = int(app.get("bytes") or 0) + 2 * int(app.get("unpacked_bytes") or 0) + (200 << 20)
+    try:
+        os.makedirs(work, exist_ok=True)
+        free = shutil.disk_usage(work).free
+    except OSError as exc:
+        return dict(res, state="failed", note=NOTE_FAIL, why=str(exc))
+    if free < need_b:
+        note = f"새 판: 디스크 {need_b / 1e9:.1f} GB 필요"
+        log(f"{note} (남은 {free / 1e9:.1f} GB, {work})")
+        return dict(res, state="failed", note=note, why="disk")
+    ui = UpdateUI(show)
+    new_dir, data_dir = side_dir("new"), os.path.join(work, "data")
+    part = os.path.join(work, f"{app['sha256'][:16]}.tar.gz.part")
+    t0 = time.time()
+    try:
+        for f in glob.glob(os.path.join(work, "*.tar.gz.part")):
+            if f != part:
+                os.remove(f)                                # 지난번 다른 판의 받다 만 것
+        log(f"새 판 받기: {res['from'] or '(판 없음)'} -> {res['to']} ({int(app['bytes']) / 1e6:.0f} MB, 허브 {hub})")
+        download_bundle(hub, app, part, ui)
+        t_dl = time.time() - t0
+        man = unpack_bundle(part, new_dir, data_dir, ui)
+        new_files = {k[4:]: v for k, v in (man.get("files") or {}).items() if k.startswith("app/")}
+        kept = carry_user_files(APP_DIR, new_dir, new_files)
+        nb = fix_bank_root(new_dir, cfg)
+        why = staged_checks(new_dir, cfg)
+        if why:
+            raise RuntimeError(why)
+        added, replaced = install_server_data(data_dir, man, cfg, log)
+        ui.say("바꾸는 중", 99, force=True)
+        prev = side_dir("prev")
+        shutil.rmtree(prev, ignore_errors=True)
+        swap_dirs(APP_DIR, new_dir)
+        os.rename(new_dir, prev)
+        for f in (part,):
+            os.remove(f)
+        shutil.rmtree(data_dir, ignore_errors=True)
+        log(f"새 판 달음: {res['to']} (받기 {t_dl:.1f} s, 모두 {time.time() - t0:.1f} s; 옮긴 사용자 파일 {len(kept)}개"
+            f"{': ' + ', '.join(kept[:8]) if kept else ''}; 상자 경로 {nb}개; 서버 자료 새로 {added}·바뀜 {replaced}; 앞 판 {prev})")
+        return dict(res, state="installed", prev=prev, seconds=round(time.time() - t0, 1), download_s=round(t_dl, 1),
+                    kept=kept, data_added=added, data_replaced=replaced)
+    except Cancelled:
+        log("새 판 받기를 그만둠(받은 것은 다음에 이어받음)")
+        shutil.rmtree(new_dir, ignore_errors=True)
+        shutil.rmtree(data_dir, ignore_errors=True)
+        return dict(res, state="cancelled")
+    except Exception as exc:
+        log(f"새 판을 달지 못함({res['to']}): {exc!r} -> 지금 판 그대로")
+        shutil.rmtree(new_dir, ignore_errors=True)
+        shutil.rmtree(data_dir, ignore_errors=True)
+        return dict(res, state="failed", note=NOTE_FAIL, why=str(exc) or exc.__class__.__name__)
+    finally:
+        ui.close()
+
+
+def rollback(log: Log, why: str = "") -> bool:
+    """바로 앞 판으로 되돌린다. 되돌린 판(뜨지 않은 판)의 이름을 bad.json에 적어 같은 판을 다시 받지 않는다."""
+    prev = side_dir("prev")
+    if not os.path.isfile(os.path.join(prev, "tenth-launch")):
+        log("되돌릴 앞 판이 없습니다: " + prev)
+        return False
+    bad = version_id()
+    swap_dirs(APP_DIR, prev)
+    os.makedirs(side_dir("update"), exist_ok=True)
+    with open(os.path.join(side_dir("update"), "bad.json"), "w", encoding="utf-8") as f:
+        json.dump({"id": bad, "why": why, "at": time.strftime("%Y-%m-%d %H:%M:%S")}, f, ensure_ascii=False)
+    log(f"되돌림: {bad} -> {version_id()} ({why})")
+    return True
+
+
+def reexec(extra_env: dict) -> None:
+    """(바꿔 단 뒤·되돌린 뒤) 지금 설치 폴더의 실행기로 같은 명령을 다시 연다. 잠금 fd는 exec에서 닫힌다(상속 안 됨)."""
+    os.environ.update(extra_env)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(sys.executable, [sys.executable, os.path.join(APP_DIR, "tenth-launch")] + sys.argv[1:])
+
+
+def maybe_rollback(log: Log, why: str) -> None:
+    """방금 갱신한 판이 첫 실행에서 서버를 띄우지 못했으면 앞 판으로 되돌려 다시 연다."""
+    if os.environ.get("TENTH_UPDATED_FROM") and rollback(log, why):
+        stop_all()
+        os.environ.pop("TENTH_UPDATED_FROM", None)
+        reexec({"TENTH_UPDATE_DONE": "1", "TENTH_UPDATE_NOTE": NOTE_BAD})
+
+
 # ------------------------------------------------------------------ 명령
-def cmd_run(cfg: dict, log: Log) -> int:
+def cmd_run(cfg: dict, log: Log, note: str = "") -> int:
     err = check_setup(cfg)
     if err:
         log("설정 문제: " + err)
@@ -412,7 +963,7 @@ def cmd_run(cfg: dict, log: Log) -> int:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     port = free_port(int(cfg["port"]))
     srv = start_server(cfg, port, stamp, log)
-    prog = Progress("시뮬 서버를 띄우는 중입니다…")
+    prog = Progress("서버 띄우는 중")
     ready, why = wait_ready(srv, float(cfg["ready_timeout_s"]), prog)
     prog.close()
     if not ready:
@@ -421,11 +972,13 @@ def cmd_run(cfg: dict, log: Log) -> int:
             log("사용자가 취소함")
             return 0
         log("서버 실패: " + why)
+        maybe_rollback(log, why)
         error_box("시뮬 서버가 뜨지 않았습니다", f"{why}\n\n서버 로그: {srv.log_path}")
         return 1
     log("서버 준비: " + json.dumps(ready, ensure_ascii=False))
     cpu_fallback(cfg, ready, log)
-    app = Proc("app", app_argv(cfg, [], [f"--server=127.0.0.1:{port}", "--transport=tcp"]), app_env(),
+    user = [f"--server=127.0.0.1:{port}", "--transport=tcp"] + ([f"--update-note={note}"] if note else [])
+    app = Proc("app", app_argv(cfg, [], user), app_env(),
                os.path.join(cfg["log_dir"], f"app-{stamp}.log"), memory_max=str(cfg.get("app_memory_max") or ""))
     log(f"앱 PID {app.pid} 로그 {app.log_path}")
     t0 = time.time()
@@ -460,12 +1013,13 @@ def cmd_check(cfg: dict, log: Log) -> int:
     srv.stop()
     if not ready:
         log("서버 실패: " + why)
+        maybe_rollback(log, why)
         return 1
     cpu_fallback(cfg, ready, log)
     env = server_env(cfg)
     mod = subprocess.run([cfg["python"], "-m", "tenth_boot", "--where"],
                          env=env, capture_output=True, text=True).stdout.strip()
-    print(json.dumps({"ready": ready, "f1sim_torch": mod}, ensure_ascii=False))
+    print(json.dumps({"ready": ready, "f1sim_torch": mod, "version": version_id()}, ensure_ascii=False))
     return 0
 
 
@@ -595,9 +1149,15 @@ def main(argv=None) -> int:
     global NO_DIALOG
     ap = argparse.ArgumentParser(prog="tenth-launch", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-dialog", action="store_true")
+    ap.add_argument("--no-update", action="store_true", help="이번에는 허브의 새 판을 확인하지 않음")
+    ap.add_argument("--version", action="store_true", help="이 설치본의 판(commit 빌드 시각)을 출력")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("run")
     sub.add_parser("check")
+    u = sub.add_parser("update")
+    u.add_argument("--dry-run", action="store_true", help="확인만(받지 않음)")
+    sub.add_parser("rollback")
+    sub.add_parser("requires")
     f = sub.add_parser("flow")
     f.add_argument("--out", required=True)
     f.add_argument("--course", default="kr26-hall")
@@ -616,24 +1176,61 @@ def main(argv=None) -> int:
     f.add_argument("--camera", default="")
     f.add_argument("--steps", default="", help="단계 파일(json): 준비·주행 대신 이 단계를 밟음")
     a = ap.parse_args(argv)
-    NO_DIALOG = a.no_dialog or a.cmd in ("check", "flow")
+    if a.version:
+        print(version_id() or "(VERSION 없음)")
+        return 0
+    NO_DIALOG = a.no_dialog or a.cmd in ("check", "flow", "update", "rollback", "requires")
     cfg = load_config()
+    if a.cmd == "requires":                       # install.sh가 부름(잠금 없이)
+        req = _read_json(os.path.join(APP_DIR, "REQUIRES.json"))
+        need = requires_missing(cfg.get("python") or "", req)
+        print(f"서버 파이썬 {cfg.get('python')}: " + ("요구 충족" if not need else "모자람 -> " + ", ".join(need)))
+        return 1 if need else 0
     os.makedirs(cfg["log_dir"], exist_ok=True)
     log = Log(os.path.join(cfg["log_dir"], "launcher.log"))
     fd = acquire_lock()
     if fd is None:
+        if a.cmd == "update":
+            print(json.dumps({"state": "running", "from": version_id(), "note": "앱이 열려 있어 바꾸지 않음"},
+                             ensure_ascii=False))
+            return 1
         info_box("TENTH가 이미 실행 중입니다. 열린 창을 쓰거나, 그 창을 닫은 뒤 다시 여십시오.")
         return 0
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(s, lambda *_: (stop_all(), sys.exit(130)))
     kill_stale_server(log)
-    log(f"시작: {a.cmd or 'run'} (설치 {APP_DIR}, 설정 {CONFIG if os.path.isfile(CONFIG) else '없음 -> 기본값'})")
     try:
+        recover_interrupted(log)
+    except OSError as exc:
+        log(f"끊긴 갱신 되돌리기 실패: {exc!r}")
+    log(f"시작: {a.cmd or 'run'} (설치 {APP_DIR}, 판 {version_id() or '없음'}, "
+        f"설정 {CONFIG if os.path.isfile(CONFIG) else '없음 -> 기본값'})")
+    try:
+        if a.cmd == "rollback":
+            ok = rollback(log, "손으로")
+            print(json.dumps({"state": "rolled_back" if ok else "no_prev", "now": version_id()}, ensure_ascii=False))
+            return 0 if ok else 1
+        note = os.environ.pop("TENTH_UPDATE_NOTE", "")
+        if os.environ.get("TENTH_UPDATE_DONE") or a.no_update:
+            os.environ.pop("TENTH_UPDATE_DONE", None)       # 이 실행기에서 띄우는 자식에게는 넘기지 않음
+        else:
+            res = auto_update(cfg, log, show=not NO_DIALOG, dry=a.cmd == "update" and a.dry_run)
+            if a.cmd == "update":
+                res["now"] = version_id()
+                print(json.dumps(res, ensure_ascii=False))
+                return 1 if res["state"] in ("failed", "blocked", "bad") else 0
+            if res["state"] == "installed":
+                log("새 판으로 이어서 띄움")
+                reexec({"TENTH_UPDATE_DONE": "1", "TENTH_UPDATED_FROM": res["prev"]})
+            note = res.get("note") or ""
+        if a.cmd == "update":                       # --no-update와 함께 부른 경우
+            print(json.dumps({"state": "skipped", "now": version_id()}, ensure_ascii=False))
+            return 0
         if a.cmd == "check":
             return cmd_check(cfg, log)
         if a.cmd == "flow":
             return cmd_flow(cfg, log, a)
-        return cmd_run(cfg, log)
+        return cmd_run(cfg, log, note)
     except Exception as exc:          # 예상 못 한 오류도 사용자에게 한 줄로
         log(f"실행기 오류: {exc!r}")
         error_box("실행기 오류", f"{exc}\n\n로그: {log.path}")

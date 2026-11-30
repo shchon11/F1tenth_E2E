@@ -12,6 +12,8 @@
 #   server/f1sim/              시뮬 서버 코드 사본(f1sim 패키지), library/ 자료 사본
 #   docs/...                   훈련 화면 기준선 채점 파일(library/training.yaml baselines[].file, 같은 상대 경로)
 #   icon.svg, icon.png, VERSION, LICENSES/
+#   REQUIRES.json              서버 파이썬 요구(requires.json), MANIFEST.json 실은 파일마다 크기·sha256(publish.py --manifest)
+# 다른 PC로 나르기: publish.py가 이 폴더 + 서버 자료를 묶어 훈련 허브에 두면, 그 PC의 tenth-launch가 시작할 때 받아 바꿔 단다.
 # 템플릿: 공식 릴리스의 export_templates.tpz를 받아 SHA-512를 확인하고 linux x86_64 두 개만
 #   game/.godot_bin/xdg_data/godot/export_templates/4.7.2.stable/ 에 푼다(git 무시). 내보낼 때만 XDG_DATA_HOME을 그리로 돌린다.
 set -euo pipefail
@@ -124,6 +126,7 @@ install -m 755 "$HERE/tenth_launch.py" "$DIST/tenth-launch"
 install -m 755 "$HERE/install_here.sh" "$DIST/install.sh"
 install -m 755 "$HERE/install_hub.sh" "$DIST/install-hub.sh"         # 훈련 허브(허브 PC에서만)
 cp "$HERE/server_boot.py" "$DIST/server/tenth_boot.py"      # 편집 설치(f1sim -e)의 찾기 고리를 떼고 사본만 쓴다
+cp "$HERE/requires.json" "$DIST/REQUIRES.json"               # 서버 파이썬 요구(torch·triton 판 등): 실행기 자동 갱신·install.sh가 확인
 cp "$HERE/icon.svg" "$HERE/icon.png" "$DIST/"
 cp "$STAGE/game/assets/fonts/Pretendard-LICENSE.txt" "$DIST/LICENSES/"
 GODOT_LICENSE_NOTE="Godot Engine 4.7.2 (MIT) — https://godotengine.org/license"
@@ -136,5 +139,6 @@ echo "$GODOT_LICENSE_NOTE" > "$DIST/LICENSES/GODOT.txt"
   echo "pck_sha256 $(sha256sum "$DIST/tenth.pck" | cut -c1-16)"
   [ "$MODE" = head ] && [ -n "$DIRTY" ] && echo "not_included $(echo "$DIRTY" | wc -l) uncommitted paths"
 } > "$DIST/VERSION"
+"$REPO/.venv/bin/python" "$HERE/publish.py" --manifest --dist "$DIST" > /dev/null   # 실은 파일 목록(sha256): 갱신 때 사용자 파일 가리기
 du -sh "$DIST" | sed 's/^/    /'
 say "끝: $(tr '\n' ' ' < "$DIST/VERSION")"

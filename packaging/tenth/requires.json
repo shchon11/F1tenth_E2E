@@ -1,0 +1,13 @@
+{
+  "schema": "tenth.requires/1",
+  "note": "설치본 서버가 그 PC의 파이썬(config.yaml python)에 요구하는 것. 판 = 이상. 빈 판 = 있기만 하면 됨. 실행기가 새 판을 받기 전에 확인하고, 모자라면 받지 않고 필요한 것을 보인다(큰 패키지는 저절로 깔지 않음). torch 2.10 + triton 3.6: 시뮬의 triton 커널(setup.sh와 같은 값)",
+  "python": "3.10",
+  "packages": {
+    "torch": "2.10",
+    "triton": "3.6",
+    "numpy": "",
+    "scipy": "",
+    "PyYAML": "",
+    "Pillow": ""
+  }
+}

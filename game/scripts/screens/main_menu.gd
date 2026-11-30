@@ -16,6 +16,14 @@ func _ready() -> void:
 	$Menu/Records.pressed.connect(func(): records_pressed.emit())    # M3: 기록
 	$Menu/Training.pressed.connect(func(): training_pressed.emit())  # M5: 훈련
 	%Quit.pressed.connect(func(): quit_pressed.emit())
+	# 실행기(tenth-launch)의 자동 갱신 결과 한 줄(--update-note): "새 판 확인 못 함", "새 판에 필요: torch 2.10 이상 ..."
+	set_note(String(App.arg("update-note", "")))
+
+
+## 오른쪽 아래 구석 한 줄(값만). 빈 문자열이면 숨김
+func set_note(text: String) -> void:
+	%Note.text = text
+	%Note.visible = text != ""
 
 
 func bind_now(car: String, course: String, driver: String) -> void:

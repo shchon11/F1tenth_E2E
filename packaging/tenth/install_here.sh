@@ -56,6 +56,7 @@ app_memory_max: "$AMEM"
 min_free_gb: $MINFREE               # 시작 전 필요한 가용 메모리(GB)
 ready_timeout_s: 300
 log_dir: $APP/logs
+# auto_update: false        # 열 때 훈련 허브에서 새 판을 받음(기본 켬, 허브 PC는 기본 꺼짐). 끄려면 앞의 #을 지움
 EOF
   echo "설정 파일 씀: $CFG"
 else
@@ -69,25 +70,9 @@ elif grep -q '^training_hub:' "$CFG"; then
   echo "훈련 허브 주소 그대로 둠: $(sed -n 's/^training_hub:[[:space:]]*//p' "$CFG" | cut -d'#' -f1)"
 fi
 
-# 2b. 서버 파이썬의 torch·triton 판(12-01): 시뮬의 triton 커널은 torch 2.10 + triton 3.6 이상에서 돈다(이 PC 2.11, 연구실 PC 2.10).
-#     셋째 PC가 torch 2.6으로 깔려 예선이 돌지 않았다 -> 설치 끝에 판을 확인해 알린다(설치는 막지 않음)
-CPY="$(sed -n 's/^python:[[:space:]]*//p' "$CFG" | head -1 | cut -d'#' -f1 | sed 's/[[:space:]]*$//; s/^"//; s/"$//')"
-if [ -n "$CPY" ] && [ -x "${CPY/#\~/$HOME}" ]; then
-  "${CPY/#\~/$HOME}" - <<'PYV' || echo "주의: 서버 파이썬의 torch·triton 판이 맞지 않습니다(위 줄). torch 2.10 + triton 3.6 이상으로 올리십시오."
-import sys
-def v(s):
-    return tuple(int(x) for x in s.split("+")[0].split(".")[:2])
-import torch
-try:
-    import triton
-    tv = triton.__version__
-except Exception:
-    tv = "없음"
-ok = v(torch.__version__) >= (2, 10) and tv != "없음" and v(tv) >= (3, 6)
-print(f"서버 파이썬: torch {torch.__version__}, triton {tv}" + ("" if ok else "  <- torch 2.10 / triton 3.6 이상 필요"))
-sys.exit(0 if ok else 1)
-PYV
-fi
+# 2b. 서버 파이썬이 이 판의 요구(REQUIRES.json: torch 2.10 + triton 3.6 이상 등)를 채우는지(12-01: 셋째 PC가 torch 2.6이라
+#     예선이 돌지 않았다). 알리기만 하고 설치는 막지 않는다. 자동 갱신은 같은 확인으로 모자라면 새 판을 받지 않는다
+python3 "$APP/tenth-launch" requires || echo "주의: 서버 파이썬이 이 판의 요구를 못 채웁니다(위 줄). 큰 패키지는 저절로 깔지 않습니다."
 
 # 3. 앱 메뉴 항목 + 바탕화면 아이콘(신뢰 표시). 옛 콘솔(io.f1sim.Console)은 건드리지 않는다.
 ENTRY="$HOME/.local/share/applications/tenth.desktop"

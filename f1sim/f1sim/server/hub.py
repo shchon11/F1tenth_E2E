@@ -21,6 +21,10 @@ PC마다 ssh 경로(`~/.config/tenth/training.yaml`의 hops)로 ACE를 직접 �
                                                    실행을 보면 가장 나중에 고른 것(rep_t = 고른 시각)이 이긴다 -- 매번 부를 때마다
                                                    서로 덮어쓰지 않게. rep_t가 없으면(예전 앱) 부를 때마다 그 값
   GET /v1/checkpoint?source=&name=&update=     -> 체크포인트 파일(원격은 허브가 ssh로 받아 두며 흘려보냄; X-Size = 크기)
+  GET /v1/app                                  -> {hub, app: 최신 설치본(id·commit·built·bytes·sha256·requires...)} 실행기
+                                                   (tenth-launch)가 시작할 때 읽어 자기 VERSION과 다르면 받는다. 없으면 404
+  GET /v1/app/bundle?sha=<sha256>              -> 그 설치본 묶음(tar.gz: app/ + data/ + MANIFEST.json). Range: bytes=N- 를
+                                                   받아 이어받기(206). 배포는 packaging/tenth/publish.py가 <자료>/hub/app/에
   GET /v1/health                               -> {hub}
 묶음 id: 허브 PC 자신의 실행 = 허브 이름(kind "host", 설정 name, 비우면 호스트 이름), 원격 = training.yaml의 원격 이름(kind "remote").
 
@@ -65,6 +69,12 @@ FLEET_IDLE_S = 15.0
 FLEET_KEEP = 120
 TAILSCALE_NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 NAME_RE = re.compile(r"^[0-9A-Za-z_.+-]{1,200}$")
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+#: 받는 쪽으로 가는 TCP 조각의 최대 크기(TCP_MAXSEG, 듣는 소켓에 걸면 받아들인 연결이 물려받음). 2026-11-30 잰 것: 연구실 PC의
+#: Tailscale 길은 WireGuard 터널(wg0, MTU 1280) 안을 지나는데 Tailscale 자신도 MTU 1280이라, 가득 찬 조각(1240 + Tailscale 머리
+#: 60 = 1340 B)이 터널에 들어가지 않아 쪼개지고 버려진다: 기본값·1200은 2 MB에 17.4 s(0.12 MB/s, 5 MB 체크포인트 44 s), 1100은
+#: 0.28 s(7.3 MB/s). 1180 이하면 들어감; 1100은 여유(IPv6 머리까지). 바로 닿는 길에서는 조각 수가 11 % 늘 뿐이다.
+TCP_MSS = 1100
 
 
 def is_tailscale(addr: str) -> bool:
@@ -460,6 +470,28 @@ class Hub:
                 f["thread"].start()
         return dest, size, f
 
+    # -------------------------------------------------------------- 설치본 배포(실행기 자동 갱신)
+    def app_dir(self) -> str:
+        """배포 폴더(<자료>/hub/app): publish.py가 bundle-<sha 앞 16자>.tar.gz와 latest.json을 둔다."""
+        return os.path.join(self.cache, "app")
+
+    def app_doc(self) -> dict:
+        try:
+            with open(os.path.join(self.app_dir(), "latest.json"), encoding="utf-8") as f:
+                app = json.load(f)
+        except (OSError, ValueError):
+            raise KeyError("배포된 설치본이 없습니다")
+        return {"hub": self.meta(), "app": app}
+
+    def app_bundle(self, sha: str) -> str:
+        """sha256(64자)의 묶음 파일 경로. 최신 것과 바로 앞 것(받는 도중 새로 배포된 경우)이 남아 있다."""
+        if not SHA_RE.match(str(sha)):
+            raise KeyError("묶음 sha256이 아닙니다")
+        p = os.path.join(self.app_dir(), f"bundle-{sha[:16]}.tar.gz")
+        if not os.path.isfile(p):
+            raise KeyError("그 묶음이 없습니다(새 판이 배포됨)")
+        return p
+
 
 # ------------------------------------------------------------------ HTTP
 class Handler(BaseHTTPRequestHandler):
@@ -501,6 +533,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, h.fleet_doc(q.get("source", ""), q.get("name", ""), rep, int(q.get("after") or 0), rep_t))
             elif u.path == "/v1/checkpoint":
                 self._checkpoint(q.get("source", ""), q.get("name", ""), int(q.get("update") or -1))
+            elif u.path == "/v1/app":
+                self._json(200, h.app_doc())
+            elif u.path == "/v1/app/bundle":
+                self._bundle(h.app_bundle(q.get("sha", "")))
             else:
                 self._json(404, {"hub": h.meta(), "error": f"모르는 주소 {u.path}"})
         except KeyError as exc:
@@ -510,6 +546,32 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"hub": h.meta(), "error": str(exc)})
             except OSError:
                 pass
+
+    def _bundle(self, path: str) -> None:
+        """설치본 묶음: 통째로(200) 또는 Range: bytes=N- 부터(206, 이어받기). 커널이 파일에서 바로 보냄(sendfile)."""
+        size = os.path.getsize(path)
+        start = 0
+        m = re.match(r"^bytes=(\d+)-$", str(self.headers.get("Range") or "").strip())
+        if m:
+            start = int(m.group(1))
+            if start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        self.send_response(206 if start else 200)
+        self.send_header("Content-Type", "application/gzip")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(size - start))
+        if start:
+            self.send_header("Content-Range", f"bytes {start}-{size - 1}/{size}")
+        self.end_headers()
+        with open(path, "rb") as f:
+            try:
+                self.connection.sendfile(f, start)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                                       # 받는 쪽이 끊음(다음에 이어받음)
 
     def _checkpoint(self, sid: str, name: str, update: int) -> None:
         path, size, fetch = self.hub.checkpoint(sid, name, update)
@@ -553,9 +615,17 @@ def serve(hub: Hub, bind: str, port: int, check_bind: bool = True) -> ThreadingH
     if check_bind and not is_tailscale(bind):
         raise SystemExit(f"허브는 Tailscale 주소에만 묶습니다: bind {bind!r} ({CONFIG}의 bind를 tailscale ip -4 값으로)")
     h = type("HubHandler", (Handler,), {"hub": hub})
-    cls = ThreadingHTTPServer
+
+    def server_bind(self):
+        try:                                               # 받아들인 연결이 물려받는 조각 크기(TCP_MSS의 까닭)
+            self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG, TCP_MSS)
+        except (OSError, AttributeError):
+            pass
+        ThreadingHTTPServer.server_bind(self)
+    attrs = {"server_bind": server_bind}
     if ":" in bind:
-        cls = type("HubServer6", (ThreadingHTTPServer,), {"address_family": socket.AF_INET6})
+        attrs["address_family"] = socket.AF_INET6
+    cls = type("HubServer", (ThreadingHTTPServer,), attrs)
     srv = cls((bind, int(port)), h)
     srv.daemon_threads = True
     return srv
