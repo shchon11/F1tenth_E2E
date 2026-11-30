@@ -66,8 +66,11 @@ var page := "list"                   # list | compare | watch | new | new_course
 var sources: Array = []
 var pending: Array = []
 var baselines: Array = []            # train_list의 기준선(코스마다): 비교
-var focused := {}                    # {source, name} 또는 접은 줄이면 {source, name: "", fold: true}
-var folds_open := {}
+var focused := {}                    # 고른 실행 {source, name}(오른쪽 그래프·값). 이전 학습 줄은 바꾸지 않음(12-01)
+var folds_open := {}                 # {PAST: 펼침?}
+## (12-01) 이전 학습 줄(모든 묶음의 지난 실행을 한 줄로, 목록 맨 아래). 누름·Enter = 펼침/접힘만: 고른 실행·그래프는 그대로
+const PAST := "past"
+var _fold_has_focus := false          # 키 초점이 이전 학습 줄에 있음(다시 그린 뒤 그 줄로 되돌림)
 var trends := {}                     # "원천:이름" -> {trend, t}
 ## (12-01) 추이에 겹쳐 보는 다른 학습("원천:이름", 많아야 3): 목록 줄에 올려 두고 C 또는 그 줄 오른쪽 누름으로 넣고 뺌
 var overlay_keys: Array = []
@@ -942,41 +945,60 @@ func _rebuild() -> void:
 			return ra
 		return sources.find(a) < sources.find(b))
 	var first := true
+	var past_by: Array = []                     # [[묶음, 지난 실행들]]: 목록 맨 아래 "이전 학습 n개" 한 줄(12-01 책임자)
+	var n_past := 0
 	for s in groups:
 		var runs: Array = s.get("runs", [])
 		var src := String(s.get("id", ""))
-		_list.add_child(_group_row(s, first))
-		first = false
 		var trial: Array = []                   # (12-01) 지난 실행(서버의 past; 옛 서버는 시험 실행 trial)
+		var now: Array = []
 		for r in runs:
 			var ended := String(r.get("status", "")) != "running"
 			if bool(r.get("past", r.get("trial", false))) or (ended and scores_of(r, cond).is_empty()):
 				trial.append(r)
-				continue
+			else:
+				now.append(r)
+		# 묶음 이름: 위에 보일 실행이 있거나, 닿지 않음·읽는 중을 알려야 할 때만(지난 실행뿐인 묶음은 이전 학습 안에만)
+		if not now.is_empty() or s.get("reachable") == false or _is_pending(s):
+			_list.add_child(_group_row(s, first))
+			first = false
+		for r in now:
 			var b := _row(src, r)
 			_list.add_child(b)
 			_btns.append(b)
 		if not trial.is_empty():
-			var fb := _fold_row(src, trial)
-			_list.add_child(fb)
-			_btns.append(fb)
-			if folds_open.get(src, false):
-				for r in trial:
-					var b := _row(src, r)
-					_list.add_child(b)
-					_btns.append(b)
+			past_by.append([s, trial])
+			n_past += trial.size()
 	# 아직 목록에 없는 묶음을 읽는 중(처음 읽는 허브): 그 이름 + 읽는 중
 	for pn in _orphan_pending():
 		_list.add_child(_group_row({"id": pn, "name": pn}, false))
+	var fold: Button = null
+	if n_past > 0:
+		fold = _fold_row(n_past)
+		_list.add_child(fold)
+		_btns.append(fold)
+		if folds_open.get(PAST, false):
+			for pair in past_by:                # 펼치면 묶음 이름 아래 그 묶음의 지난 실행
+				var hd := _group_row(pair[0], false, true)
+				_list.add_child(hd)
+				for r in pair[1]:
+					var b := _row(String((pair[0] as Dictionary).get("id", "")), r)
+					_list.add_child(b)
+					_btns.append(b)
 	_drop_unplaced_waits()
-	var target: Button = null
-	for b in _btns:
-		if _is_focused(b, keep):
-			target = b
+	# 초점: 이전 학습 줄에 있었으면 그 줄, 아니면 고른 실행의 줄, 없으면 맨 위 실행(묶음 차례 = 도는 실행이 있는 묶음 먼저)
+	var target: Button = fold if _fold_has_focus else null
+	if target == null:
+		for b in _btns:
+			if _is_focused(b, keep):
+				target = b
 	if target == null and not _btns.is_empty():
 		target = _btns[0]
 	if target != null:
-		_focus_row(target)
+		if not bool(target.get_meta("fold", false)):
+			_focus_row(target)
+		else:
+			_mark()
 		if is_visible_in_tree() and page == "list":
 			target.grab_focus()
 	_mark()
@@ -987,9 +1009,9 @@ func _rebuild() -> void:
 
 
 ## 묶음 이름 줄(22/500 t2): 왼쪽 이름(+ 닿지 않음 / 읽는 중, 22/600 흰색), 첫 묶음은 오른쪽에 네 목표의 이름
-func _group_row(s: Dictionary, first: bool) -> Control:
+func _group_row(s: Dictionary, first: bool, past := false) -> Control:
 	var c := Control.new()
-	c.name = "Group_" + String(s.get("id", ""))
+	c.name = ("Past_" if past else "Group_") + String(s.get("id", ""))
 	c.custom_minimum_size = Vector2(Kit.COL_W, 30 + (0 if first else 26))
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var y := 0.0 if first else 26.0
@@ -998,8 +1020,10 @@ func _group_row(s: Dictionary, first: bool) -> Control:
 	c.add_child(nm)
 	var fw: Font = nm.get_theme_font(&"font")
 	var w := fw.get_string_size(nm.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x if fw != null else 40.0
-	var gw: WaitMark = _group_waits.get(String(s.get("id", "")))
-	if s.get("reachable") == false and not _is_pending(s):
+	var gw: WaitMark = null if past else _group_waits.get(String(s.get("id", "")))
+	if past:
+		pass                                    # 이전 학습 안의 묶음 이름: 이름만(닿음·읽는 중은 위 묶음 줄에)
+	elif s.get("reachable") == false and not _is_pending(s):
 		var st := Kit.label(Copy.TRAIN_UNREACHABLE, &"HudName", Look.WHITE)
 		st.name = "State"
 		st.position = Vector2(Kit.TEXT_X - Kit.COL_X + w + 14, y)
@@ -1035,11 +1059,9 @@ func _fix_scroll(sv: int, target) -> void:
 
 
 func _is_focused(b: Button, f: Dictionary) -> bool:
-	if String(b.get_meta("source")) != String(f.get("source", "")):
-		return false
-	if bool(f.get("fold", false)):
-		return bool(b.get_meta("fold", false))
-	return not bool(b.get_meta("fold", false)) and String(b.get_meta("name")) == String(f.get("name", ""))
+	if bool(b.get_meta("fold", false)):
+		return false                            # 이전 학습 줄은 고른 실행이 아님
+	return String(b.get_meta("source")) == String(f.get("source", "")) and String(b.get_meta("name")) == String(f.get("name", ""))
 
 
 func _focus_row(b: Button) -> void:
@@ -1049,8 +1071,9 @@ func _focus_row(b: Button) -> void:
 		_on_focus(String(b.get_meta("source")), String(b.get_meta("name")))
 
 
-func _fold_row(src: String, trial: Array) -> Button:
-	var b := Kit.word(Copy.TRAIN_OLDER_N % trial.size(), ROW_H)
+func _fold_row(n: int) -> Button:
+	var src := PAST
+	var b := Kit.word(Copy.TRAIN_OLDER_N % n, ROW_H)
 	b.name = "Fold_" + src
 	b.add_theme_font_size_override("font_size", 40)
 	b.add_theme_color_override("font_color", Look.DIM)
@@ -1064,21 +1087,23 @@ func _fold_row(src: String, trial: Array) -> Button:
 	b.focus_entered.connect(func(): _on_fold_focus(src))
 	b.focus_exited.connect(func(): _paint_cells(b))
 	b.pressed.connect(func(): toggle_fold(src))
+	# 이 줄은 고르는 줄이 아니다: 초점이 와도 흰 띠(고른 실행의 표시) 대신 옅은 띠 + 밝은 글자
+	b.add_theme_color_override("font_focus_color", Look.WHITE)
+	b.add_theme_color_override("font_hover_color", Look.WHITE)
+	b.ready.connect(func(): b.add_theme_stylebox_override("focus", b.get_theme_stylebox(&"hover")))
 	return b
 
 
-func toggle_fold(src: String) -> void:
+## 이전 학습 줄을 누름·Enter: 목록만 펼치거나 접는다. 고른 실행·오른쪽 그래프·겹친 선은 그대로(학습 선택이 아님)
+func toggle_fold(src: String = PAST) -> void:
 	folds_open[src] = not folds_open.get(src, false)
-	focused = {"source": src, "name": "", "fold": true}
+	_fold_has_focus = true
 	_rebuild()
 
 
-func _on_fold_focus(src: String) -> void:
-	focused = {"source": src, "name": "", "fold": true}
-	_mark()
-	_vals.course.text = "—"
-	(_vals.read.get_meta("box") as Control).visible = false
-	_refresh_side()
+## 키·마우스 초점이 이전 학습 줄에 옴: 초점만 기억(고른 실행은 그대로)
+func _on_fold_focus(_src: String) -> void:
+	_fold_has_focus = true
 
 
 ## 줄 오른쪽의 값 한 칸(28/600 고정폭 숫자, 오른쪽 끝 right)
@@ -1242,6 +1267,7 @@ func _paint_cells(b: Button) -> void:
 
 
 func _on_focus(src: String, name: String) -> void:
+	_fold_has_focus = false
 	focused = {"source": src, "name": name}
 	_mark()
 	var r := _find(src, name)

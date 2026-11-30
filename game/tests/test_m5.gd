@@ -48,8 +48,8 @@ func test_list_rows_values_and_unreachable_group() -> void:
 	eq(String((b0.get_node("Stall") as Label).text), "8 %", "5초 넘게 멈춘 세션 = 100 - 완전 자율")
 	eq(String((b0.get_node("Best") as Label).text), "8.63", "최고 랩 = Q3 최고 랩 중앙값")
 	eq(String((b0.get_node("Sub") as Label).text), "%s  ·  u60 / 1000  ·  %s" % [Copy.RUN_RUNNING, Copy.TRAIN_LEFT % "4시간 20분"], "도는 중 · update · 남은 시간")
-	eq(String((t._btns[1] as Button).text), Copy.TRAIN_OLDER_N % 1, "고른 조건의 점수가 없는 끝난 실행은 지난 실행으로 접힘")
-	var b2: Button = t._btns[2]
+	eq(String((t._btns[2] as Button).text), Copy.TRAIN_OLDER_N % 1, "고른 조건의 점수가 없는 끝난 실행은 이전 학습으로 접힘(맨 아래)")
+	var b2: Button = t._btns[1]
 	eq(String((b2.get_node("Goals") as Label).text), Copy.TRAIN_UNSCORED, "도는 실행, 점수 없음: '—' 넷 대신 한 칸")
 	check(not b2.has_node("Box"), "점수 없는 줄에 빈 칸 없음")
 	var group: Control = t._list.get_node("Group_ACE")
@@ -60,7 +60,7 @@ func test_list_rows_values_and_unreachable_group() -> void:
 	check(not (t._vals.read.get_meta("box") as Control).visible, "닿는 묶음: 읽음 칸 없음")
 	t._on_focus("ACE", "p1a3")
 	check((t._vals.read.get_meta("box") as Control).visible, "닿지 않음: 오른쪽 위 읽음 시:분")
-	check(not String((t._btns[2].get_node("Sub") as Label).text).contains(Copy.TRAIN_LEFT % ""), "닿지 않는 원격: 남은 시간 없음")
+	check(not String((t._btns[1].get_node("Sub") as Label).text).contains(Copy.TRAIN_LEFT % ""), "닿지 않는 원격: 남은 시간 없음")
 	check(Kit.word_button(t._list_words, Copy.TRAIN_REFRESH).visible, "닿지 않음: 다시 읽기")
 	# 대회 차 조건(기본): car가 있는 규칙 시험 줄
 	t.cond = "comp"
@@ -89,8 +89,8 @@ func test_empty_state_rows_and_primary() -> void:
 	t.queue_free()
 
 
-## (12-01) 지난 실행(서버의 past: 짧은 시험·죽은 실행·점수 없는 실행·부모로만 쓰인 실행)은 묶음 끝의 "지난 실행 N개" 한 줄로
-## 접히고, 누르면 펼침
+## (12-01) 지난 실행(서버의 past: 짧은 시험·죽은 실행·점수 없는 실행·부모로만 쓰인 실행)은 모든 묶음을 합쳐 목록 맨 아래
+## "이전 학습 N개" 한 줄로 접히고(서버 묶음이 모두 위, 책임자 12-01), 누르면 그 아래에 묶음별로 펼침
 func test_trial_runs_fold_and_expand() -> void:
 	var t := _mount()
 	t.visible = true
@@ -105,14 +105,52 @@ func test_trial_runs_fold_and_expand() -> void:
 	t._on_data("train_list", msg)
 	var nm := func(b): return String((b.get_node("Name") as Label).text) if b.has_node("Name") else String(b.text)
 	var names: Array = t._btns.map(nm)
-	eq(names, ["p1a3cr", Copy.TRAIN_OLDER_N % 1, "p1a3", Copy.TRAIN_OLDER_N % 4], "지난 실행(서버 past + 고른 조건 점수 없는 끝난 실행)은 묶음 끝 한 줄")
-	t.toggle_fold("ACE")
+	eq(names, ["p1a3cr", "p1a3", Copy.TRAIN_OLDER_N % 5], "도는 묶음 실행이 모두 위, 이전 학습(모든 묶음 합쳐)은 맨 아래 한 줄")
+	var kids: Array = t._list.get_children().map(func(c): return String(c.name))
+	check(kids.find("Fold_" + t.PAST) == kids.size() - 1, "이전 학습 줄이 목록의 마지막: %s" % [kids])
+	check(t._btns[0] == t.get_viewport().gui_get_focus_owner() or t.focused.get("name", "") == "p1a3cr", "처음 초점 = 맨 위 실행")
+	t.toggle_fold()
 	names = t._btns.map(nm)
-	eq(names, ["p1a3cr", Copy.TRAIN_OLDER_N % 1, "p1a3", Copy.TRAIN_OLDER_N % 4, "t7_next_full", "p1a3_keep", "bis4_curr_safe", "p1a4"], "누르면 그 아래에 펼침")
-	eq(t.focused, {"source": "ACE", "name": "", "fold": true}, "펼친 뒤에도 접은 줄에 머묾")
-	eq(t._vals.course.text, "—", "접은 줄은 실행 값 없음")
-	t.toggle_fold("ACE")
-	eq(t._btns.size(), 4, "다시 누르면 접힘")
+	eq(names.slice(0, 3), ["p1a3cr", "p1a3", Copy.TRAIN_OLDER_N % 5], "펼쳐도 위는 그대로")
+	eq(names.slice(3).size(), 5, "그 아래에 지난 실행 다섯")
+	check(names.slice(3).has("t7_next_full") and names.slice(3).has("p1a4"), "ACE의 지난 실행이 펼침 아래에: %s" % [names])
+	check(t._list.has_node("Past_ACE"), "펼침 안은 묶음 이름 아래")
+	t.toggle_fold()
+	eq(t._btns.size(), 3, "다시 누르면 접힘")
+	t.queue_free()
+
+
+## (12-01 책임자) 이전 학습 줄을 눌러 펼치고 접어도 고른 학습·오른쪽 그래프·겹친 선은 그대로(마우스 누름 = pressed, Enter = ui_accept)
+func test_fold_keeps_selection_and_graph() -> void:
+	var t := _mount()
+	t.visible = true
+	t._show("list")
+	t.cond = "rules"
+	var msg := _list_msg()
+	(msg.sources[1].runs as Array).append({"name": "t7_old", "status": "stopped", "update": 235, "updates": 260, "past": true})
+	t._on_data("train_list", msg)
+	t._on_focus("ACE", "p1a3")
+	var sel: Dictionary = t.focused.duplicate()
+	var course_txt: String = t._vals.course.text
+	t.toggle_overlay("ACE", "p1a3cr")
+	var ov: Array = t.overlay_keys.duplicate()
+	check(not ov.is_empty(), "겹친 선 하나")
+	var fold: Button = t._list.get_node("Fold_" + t.PAST)
+	fold.focus_entered.emit()                      # 마우스로 누르면 초점이 먼저 옴
+	fold.pressed.emit()
+	eq(t.focused, sel, "펼침(마우스): 고른 학습 그대로")
+	eq(t._vals.course.text, course_txt, "오른쪽 값 그대로")
+	check(t._key() == "ACE:p1a3", "오른쪽 그래프의 열쇠 그대로")
+	eq(t.overlay_keys, ov, "겹친 선 그대로")
+	fold = t._list.get_node("Fold_" + t.PAST)
+	eq(t._btns.size(), 5, "펼쳐짐(이 PC p1old + ACE t7_old)")
+	# Enter: 초점이 이전 학습 줄에 있을 때 ui_accept -> pressed(접힘), 고른 학습은 그대로
+	fold.pressed.emit()
+	eq(t._btns.size(), 3, "Enter로 접힘")
+	eq(t.focused, sel, "접음(Enter): 고른 학습 그대로")
+	check(t._key() == "ACE:p1a3", "그래프 그대로")
+	eq(t.overlay_keys, ov, "겹친 선 그대로(접음)")
+	check(t._fold_has_focus, "초점은 이전 학습 줄에 머묾")
 	t.queue_free()
 
 
