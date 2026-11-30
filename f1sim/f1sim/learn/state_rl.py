@@ -99,6 +99,12 @@ def build_env(a, device, extra=None):
     _mx = float(os.environ.get("F1SIM_LIDAR_MOUNT_X") or 0.0) if _mx is None else float(_mx or 0.0)
     if _mx > 0:
         cfg.lidar.mount_x = _mx
+    # (11-30, plan_rl recipe "vehicle") the car's settings the recipe gives (`vehicle_cfg` {field: value}, e.g. the steering lock
+    # s_max -- the plan's limits, the car's response model and the servo all read the Config's value); absent = as before
+    for _k, _v in (getattr(a, "vehicle_cfg", None) or {}).items():
+        if not hasattr(cfg.vehicle, _k):
+            raise ValueError(f"vehicle_cfg: {_k} is not a vehicle setting")
+        setattr(cfg.vehicle, _k, type(getattr(cfg.vehicle, _k))(_v))
     # (2026-11-30, plan_rl recipe "sensors") the LiDAR / IMU settings the recipe gives (`sensor_cfg` {"lidar": {...}, "imu": {...}});
     # absent = the Config's as before
     _sc = getattr(a, "sensor_cfg", None) or {}

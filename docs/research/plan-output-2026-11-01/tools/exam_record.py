@@ -287,6 +287,12 @@ if getattr(a, "stage", "race") != "race":
         # (11-23) the world names the empty seat's kind: one that drives without a race line ("ftg"), so the exam builds none
         a.opp_slot = json.dumps({"kind": str(a.empty_seat), "kind_mix": [], "reactive": {}, "events": [], "event_rate": 0.0})
 a.envs, a.seed, a.device = n_env, SEED, dev.type
+# (11-30) the car the checkpoint trained with (recipe section "vehicle", e.g. the steering lock s_max 0.333): the exam's Config
+# takes it, so the plan's limits, the car's response, the servo and MAP's table read the same value as in training
+_VEH = dict((ck.get("args") or {}).get("vehicle") or {})
+if _VEH:
+    a.vehicle_cfg = _VEH
+    EXAM = EXAM + "+veh_" + "_".join(f"{k_}{v_:g}" if isinstance(v_, (int, float)) else str(k_) for k_, v_ in sorted(_VEH.items()))
 a.episode_s = secs + 5.0                                   # one episode per car: no respawn inside the session
 a.warps, a.track_scales = 0, None                          # the real map only
 a.prop_bank, a.prop_count = ("" if TMAZE else BANK), ("fixed" if (LINE3 or RACE4 or TMAZE or RULES) else count)
@@ -320,7 +326,10 @@ if CAR:
                                                     "servo_tau", "steer_gain", "steer_bias", "m") if k_ in _P), flush=True)
     # the policy's plan decoded with the limits of the car it trained on (params.py's default car and its steering table)
     from f1sim.params import Config as _Cfg
-    _lut_t, _nom_t = M.config_lut(_Cfg(), device=dev)
+    _cfg_t = _Cfg()
+    for _k, _v in _VEH.items():                             # (11-30) the trained car's own settings (e.g. s_max)
+        setattr(_cfg_t.vehicle, _k, type(getattr(_cfg_t.vehicle, _k))(_v))
+    _lut_t, _nom_t = M.config_lut(_cfg_t, device=dev)
     lim = PS.Limits.from_nominal(_nom_t, _lut_t, M.GRIP_LEVELS.index(1.0), dev)
 else:
     lim = PS.Limits.from_nominal(env.tracker.nominal, env.tracker.map.lut, M.GRIP_LEVELS.index(1.0), dev)
@@ -458,6 +467,7 @@ def slip_turn(d_next: torch.Tensor) -> torch.Tensor:
 
 
 obs = (SlipObs if SLIP else PlanObs2)(env, lim, pr.goal)
+obs.epi_diag_on = SAVE_MEM                                  # (11-30) epi_mem: keep the read's diagnostics for _mem.npz
 # (11-26) a --contact-cond checkpoint: log(c) as its last state input (F1SIM_CONTACT_COND, else the range's geometric mean)
 from f1sim.learn.plan_policy import contact_cond_log
 obs.cond = contact_cond_log(ck.get("args") or {}, Bl, dev)
@@ -1108,6 +1118,10 @@ for kd in range(T):
         obs.mem_h = torch.where(_fz[:, None], h_prev, obs.mem_h)
     if SAVE_MEM:
         MEM["mem"].append(obs.mem_h.half().cpu())
+        if getattr(obs, "epi_diag", None) is not None:      # (11-30) epi_mem: the heaviest slot's decision index, its weight, the age
+            MEM.setdefault("epi_top", []).append(obs.epi_diag["top_t"].int().cpu())
+            MEM.setdefault("epi_w", []).append(obs.epi_diag["top_w"].half().cpu())
+            MEM.setdefault("epi_age", []).append(obs.epi_diag["age"].half().cpu())
     x, y, psi = plan_world(p, st)
     if TWO:
         br = actor.branch_out
@@ -1252,6 +1266,8 @@ if CAR:
     D.update(car_profile=np.array(CAR), car_applied=np.array(json.dumps(CAR_DONE, default=str)))
 if MU > 0:
     D["mu_override"] = np.array(MU)
+if _VEH:
+    D["vehicle_cfg"] = np.array(json.dumps(_VEH))
 if STEER_CUT is not None:
     D.update(steer_cut=np.array(STEER_CUT, np.float32), steer_lim=torch.stack(SCR["lim"]).numpy().astype(np.uint8),
              steer_rng=torch.stack(SCR["rng"]).numpy())
@@ -1286,7 +1302,8 @@ D["pred_mode"] = np.array("oracle" if PRED_ORACLE else ("clear_oracle" if PRED_C
 os.makedirs(os.path.dirname(os.path.abspath(out_npz)), exist_ok=True)
 np.savez_compressed(out_npz, **D)
 if SAVE_MEM:
-    np.savez(out_npz[:-4] + "_mem.npz", feat=torch.stack(MEM["feat"]).numpy(), mem=torch.stack(MEM["mem"]).numpy())
+    np.savez(out_npz[:-4] + "_mem.npz", feat=torch.stack(MEM["feat"]).numpy(), mem=torch.stack(MEM["mem"]).numpy(),
+             **{k_: torch.stack(MEM[k_]).numpy() for k_ in ("epi_top", "epi_w", "epi_age") if MEM.get(k_)})
 if SAVE_VALUE:
     np.savez_compressed(out_npz[:-4] + "_priv.npz", priv=torch.stack(VAL["priv"]).numpy(), value=torch.stack(VAL["value"]).numpy(),
                         box_cols=np.array([_P0, _w]), box_range=np.array(_br))

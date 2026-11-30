@@ -34,6 +34,12 @@ class BoxHistory:
         self.last_clr = torch.full((self.Bl, self.C), float("inf"), device=self.dev)
         self.cur_clr = torch.full((self.Bl, self.C), float("inf"), device=self.dev)
         self.n_met = torch.zeros(self.Bl, self.C, device=self.dev)
+        # (11-30) encounters finished with each box this episode (whatever `step` is given), for the contact rate by the
+        # encounter's order with the same box (1st, 2nd-5th) -- a log only
+        self.n_fin = torch.zeros(self.Bl, self.C, device=self.dev)
+        # (11-30) the plan drawn crossed this box while it was ahead (within `approach_m` along the track) or being passed,
+        # this approach (`mark_cross`; a log only)
+        self.cr = torch.zeros(self.Bl, self.C, dtype=torch.bool, device=self.dev)
         self.reset_counts()
 
     def reset_counts(self) -> None:
@@ -41,6 +47,9 @@ class BoxHistory:
         self.n_enc, self.n_reenc_hit, self.n_reenc_hit_hit, self.n_reenc_clean, self.n_reenc_clean_hit = z(), z(), z(), z(), z()
         self.n_dec, self.n_dec_appr = z(), z()
         self.n_enc_ord = z()                                     # (11-30) encounters on the `count_ord` rows (ContactLagrange)
+        self.ord_n = torch.zeros(2, device=self.dev)             # (11-30) finished encounters: the 1st with that box, 2nd-5th
+        self.ord_hit = torch.zeros(2, device=self.dev)           # ... of them with a contact (graze or hard)
+        self.ord_cross = torch.zeros(2, device=self.dev)         # ... of them whose approach had a plan crossing the box
 
     def reset_rows(self, rows_mask: torch.Tensor) -> None:
         m = rows_mask[:, None]
@@ -48,6 +57,8 @@ class BoxHistory:
         self.cur = torch.where(m, torch.zeros_like(self.cur), self.cur)
         self.in_enc = self.in_enc & ~m
         self.t_since = torch.where(m, torch.full_like(self.t_since, 1e6), self.t_since)
+        self.n_fin = torch.where(m, torch.zeros_like(self.n_fin), self.n_fin)
+        self.cr = self.cr & ~m
         self._forget_clr(m)
 
     def _forget_clr(self, m: torch.Tensor) -> None:
@@ -99,6 +110,12 @@ class BoxHistory:
         self.n_reenc_hit_hit += (end & prev_hit & this_hit & cnt).sum()
         self.n_reenc_clean += (end & (self.last == CLEAN) & cnt).sum()
         self.n_reenc_clean_hit += (end & (self.last == CLEAN) & this_hit & cnt).sum()
+        e1, e25 = end & cnt & (self.n_fin == 0), end & cnt & (self.n_fin >= 1) & (self.n_fin <= 4)
+        self.ord_n += torch.stack([e1.sum(), e25.sum()]).float()
+        self.ord_hit += torch.stack([(e1 & this_hit).sum(), (e25 & this_hit).sum()]).float()
+        self.ord_cross += torch.stack([(e1 & self.cr).sum(), (e25 & self.cr).sum()]).float()
+        self.cr = self.cr & ~end
+        self.n_fin = self.n_fin + end.float()
         self.last = torch.where(end, self.cur, self.last)
         self.t_since = torch.where(end, torch.zeros_like(self.t_since), self.t_since + self.dt)
         self.in_enc = near
@@ -109,10 +126,19 @@ class BoxHistory:
         # a box taken away: its slot forgets; a new episode: the row forgets
         gone = ~live
         self.last = torch.where(gone, torch.zeros_like(self.last), self.last)
+        self.n_fin = torch.where(gone, torch.zeros_like(self.n_fin), self.n_fin)
+        self.cr = self.cr & live
         self.in_enc = self.in_enc & live
         if clr is not None:
             self._forget_clr(gone)
         self.reset_rows(restarted)
+
+    @torch.no_grad()
+    def mark_cross(self, cross: torch.Tensor, ds: torch.Tensor, live: torch.Tensor) -> None:
+        """(11-30, a log only) `cross` (Bl, C) bool: the plan drawn this decision crosses that box (its band -- the plan's
+        line +- the car's half width -- meets the box); counted for the approach when the box is live and ahead within
+        `approach_m` along the track or being passed (ds > -1 m)"""
+        self.cr = self.cr | (cross & live & (ds > -1.0) & (ds <= self.approach))
 
     def critic_cols(self, ds: torch.Tensor, live: torch.Tensor, R: float, K: int) -> torch.Tensor:
         """(Bl, K*4): for the K boxes ahead along the track within R m (the order of `plan_rl.track_boxes`): the last
@@ -154,7 +180,13 @@ class BoxHistory:
         return {"encounters": f(self.n_enc), "reenc_after_hit": nh, "reenc_after_clean": nc,
                 "p_hit_after_hit": p_hh, "p_hit_after_clean": p_ch,
                 "rehit_ratio": (p_hh / p_ch) if (p_ch == p_ch and p_ch > 0 and p_hh == p_hh) else float("nan"),
-                "decisions": f(self.n_dec), "approach_share": f(self.n_dec_appr) / max(f(self.n_dec), 1.0)}
+                "decisions": f(self.n_dec), "approach_share": f(self.n_dec_appr) / max(f(self.n_dec), 1.0),
+                # (11-30) contact rate by the encounter's order with the same box this episode
+                "hit_first": (f(self.ord_hit[0]) / f(self.ord_n[0])) if f(self.ord_n[0]) > 0 else float("nan"),
+                "hit_2to5": (f(self.ord_hit[1]) / f(self.ord_n[1])) if f(self.ord_n[1]) > 0 else float("nan"),
+                "cross_first": (f(self.ord_cross[0]) / f(self.ord_n[0])) if f(self.ord_n[0]) > 0 else float("nan"),
+                "cross_2to5": (f(self.ord_cross[1]) / f(self.ord_n[1])) if f(self.ord_n[1]) > 0 else float("nan"),
+                "n_first": f(self.ord_n[0]), "n_2to5": f(self.ord_n[1])}
 
 
 class ContactLagrange:

@@ -719,7 +719,7 @@ class PlanRunner:
                 # what the memory reads this decision (Actor2.features), for the decoder only
                 f_dec = (torch.cat([self.actor.enc(self.obs.scans), self.actor.norm(self.obs.state())], 1)
                          if self.dec is not None and self.dec_on else None)
-                u_, mean, _, v_hat, p = plan_v2(self.actor, self.obs, self.lim)
+                u_, mean, _, v_hat, p = plan_v2(self.actor, self.obs, self.lim, epi_rows=due)   # (11-30) epi: the deciding rows store
                 if self.pred_w is not None and self.actor.pred_out is not None:
                     # the other car's predicted next second, from the pose this decision is made at, in the world
                     pts, pv = pred_points(self.actor.pred_out.float())
@@ -1027,6 +1027,106 @@ def pred_zigzag(pts: torch.Tensor, real: torch.Tensor, min_seg: float = 0.05) ->
     return torch.rad2deg(z[n > 0])
 
 
+#: (11-30, docs/pm/memory-design-2026-11-30 DESIGN.md / IMPL.md) `Actor2.epi_mem`'s settings: query / key size per head, heads,
+#: the read vector's size, the stored decisions read (the found one and those `read` decisions after it), the most recent
+#: decisions masked, the age buckets (log2 spaced from 8 decisions), whether the attention reads the stored decisions' age,
+#: and the ring's size per car (an episode's decisions + a rollout's, checked by the trainer)
+EPI_DEFAULT = {"d": 32, "heads": 2, "out": 96, "read": [0, 5, 10], "exclude": 30, "age_buckets": 16, "age": True, "cap": 1456}
+
+
+def epi_config(cfg: Optional[dict]) -> Optional[dict]:
+    """the full `epi_mem` settings from a partial dict (None stays None); checked"""
+    if not cfg:
+        return None
+    c = {**EPI_DEFAULT, **{k: v for k, v in dict(cfg).items() if not str(k).startswith("_")}}
+    bad = set(c) - set(EPI_DEFAULT)
+    if bad:
+        raise ValueError(f"epi_mem: unknown keys {sorted(bad)}")
+    c["read"] = [int(x) for x in c["read"]]
+    if c["read"][0] != 0 or sorted(c["read"]) != c["read"] or len(set(c["read"])) != len(c["read"]):
+        raise ValueError("epi_mem.read: 0 first, then increasing offsets")
+    if int(c["exclude"]) < max(c["read"]) + 1:
+        raise ValueError("epi_mem.exclude must exceed the largest read offset (the decisions read after a found one are past)")
+    for k in ("d", "heads", "out", "age_buckets", "cap", "exclude"):
+        c[k] = int(c[k])
+        if c[k] <= 0:
+            raise ValueError(f"epi_mem.{k} > 0")
+    c["age"] = bool(c["age"])
+    return c
+
+
+class _AgeTable(torch.autograd.Function):
+    """(11-30) `table[bucket]` for a tiny table (buckets, k) and a huge index tensor (..., M): the same numbers as indexing,
+    with a backward that adds the gradient into the buckets (`index_add_`) -- indexing's own backward (its sort-free atomic
+    path into 16 rows from ~50 million places) took 9 s a minibatch on the 4070, this ~10 ms"""
+
+    @staticmethod
+    def forward(ctx, table, bucket):
+        ctx.save_for_backward(bucket)
+        ctx.nb = table.shape[0]
+        return table[bucket]
+
+    @staticmethod
+    def backward(ctx, g):
+        (bucket,) = ctx.saved_tensors
+        gt = torch.zeros(ctx.nb, g.shape[-1], device=g.device, dtype=torch.float32)
+        gt.index_add_(0, bucket.reshape(-1), g.reshape(-1, g.shape[-1]).float())      # no host sync (bincount has one)
+        return gt.to(g.dtype), None
+
+
+class EpiBank:
+    """(11-30) each car's store of its own decisions for `Actor2.epi_mem`: a ring of `cap` slots, one written per decision --
+    [the scan encoder's output, the memory's state after the decision] (`Actor2.epi_e_out`), detached, fp16 -- with its
+    episode's number and its decision index in that episode, and (for the log only, never an input) its place along the lap.
+    A new episode (`reset_rows`) does not clear the ring: its number moves on and the read masks every other episode's slots,
+    so the update can re-read a rollout whose episodes ended inside it. With `cap` >= an episode's decisions + a rollout's,
+    every slot a decision of the rollout could read is still there at the update (`Actor2.epi_read`)."""
+
+    def __init__(self, B: int, cap: int, dim: int, device):
+        dev = torch.device(device)
+        self.cap = int(cap)
+        self.e = torch.zeros(B, self.cap, int(dim), dtype=torch.float16, device=dev)
+        self.ep = torch.full((B, self.cap), -1, dtype=torch.int32, device=dev)
+        self.t = torch.zeros(B, self.cap, dtype=torch.int32, device=dev)
+        self.s = torch.full((B, self.cap), float("nan"), device=dev)
+        self.u = torch.zeros(B, self.cap, dtype=torch.int32, device=dev)   # the update whose rollout wrote it (log only)
+        self.cur_u = 0
+        self.w = torch.zeros(B, dtype=torch.long, device=dev)
+        self.ep_id = torch.zeros(B, dtype=torch.int32, device=dev)
+        self.ep_t = torch.zeros(B, dtype=torch.int32, device=dev)
+
+    def reset_rows(self, rows: torch.Tensor) -> None:
+        """rows (indices) begin a new episode: a new number, decision 0 (the ring is kept)"""
+        if rows.numel():
+            self.ep_id[rows] += 1
+            self.ep_t[rows] = 0
+
+    def now(self):
+        """(episode number, decision index) of the decision about to be made, (B,) each"""
+        return self.ep_id.clone(), self.ep_t.clone()
+
+    @torch.no_grad()
+    def push(self, e: torch.Tensor, s: Optional[torch.Tensor] = None, rows: Optional[torch.Tensor] = None) -> None:
+        """the decision just made: `e` (B, dim) written at each row's next slot (`rows` (B,) bool: those rows only)"""
+        ar = torch.arange(self.e.shape[0], device=self.e.device)
+        if rows is not None:
+            ar = ar[rows]
+        w = self.w[ar]
+        self.e[ar, w] = e[ar].to(self.e.dtype)
+        self.ep[ar, w] = self.ep_id[ar]
+        self.t[ar, w] = self.ep_t[ar]
+        if s is not None:
+            self.s[ar, w] = s[ar].float()
+        self.u[ar, w] = int(self.cur_u)
+        self.w[ar] = (w + 1) % self.cap
+        self.ep_t[ar] += 1
+
+    def clear(self, rows: torch.Tensor) -> None:
+        """(diagnostics, F1SIM_EXAM_EPI_WIPE) forget these rows' store: a new episode number, decisions counted on"""
+        if rows.numel():
+            self.ep_id[rows] += 1
+
+
 class Actor2(nn.Module):
     """v2: a trunk, the plan's Gaussian mean (20) and a speed estimate [m/s].
 
@@ -1087,7 +1187,13 @@ class Actor2(nn.Module):
     pi_high's logits from the trunk's features (`intent_logits_out`, set by `heads`), `intent_bias` (K, 20) is each intent's
     vector on the plan head's pre-tanh outputs (`intent_mean`). `forward` returns the plan WITHOUT the intent: the caller draws
     or holds z (`plan_intent.step`; `plan_v2` does it with `PlanObs2.intent_z` / `intent_left`) and adds its vector. The
-    memory and the speed estimate do not read z; with `intent_trunk` the trunk does (`intent_mean` runs it under z)."""
+    memory and the speed estimate do not read z; with `intent_trunk` the trunk does (`intent_mean` runs it under z).
+    `epi_mem` (11-30, with `mem_front`; docs/pm/memory-design-2026-11-30): every decision's [scan encoding, memory state after it]
+    is stored per car for the episode (`EpiBank`, detached) and read back by a learned attention -- the query from the same
+    pair now, keys from the stored ones, a learned bias per age bucket (`epi_mem.age`), the most recent `exclude` decisions
+    and other episodes masked -- the found decisions and those `read` decisions after them, transformed and weighted, are the
+    vector `r` (`out`) the trunk reads after every other input (its columns zero at the start: the plan is the one without it
+    until PPO moves them). The GRU is unchanged. No hand-made detection, label or side loss."""
 
     GAP0 = 0.5                # the gap between the two plans' first-step turn at the start (the action before its tanh)
     AUX_IN_SLOTS, AUX_IN_KEYS = 3, 4     # `aux_in`: the read-out's boxes (present, dx/5, dy/5, distance/5 along the track)
@@ -1099,8 +1205,14 @@ class Actor2(nn.Module):
                  pred_opp: bool = False, pred_smooth: bool = False, pred_kin=None, pred_clear: bool = False, pc_geom=None,
                  intent: str = "", intent_trunk: bool = False, prev_plan_in: bool = False, std_param: str = "max",
                  mean_bound: float = 0.0, plan_start: str = "estimate", scan_enc: str = "conv",
-                 scan_in: Optional[dict] = None):
+                 scan_in: Optional[dict] = None, epi_mem: Optional[dict] = None):
         super().__init__()
+        self.epi = epi_config(epi_mem)
+        if self.epi is not None and not (bool(mem_front) and int(memory) > 0):
+            raise ValueError("epi_mem needs a memory with mem_front (its keys hold the memory's state)")
+        if self.epi is not None and (pred_opp or pred_clear):
+            raise ValueError("epi_mem with pred_opp / pred_clear: not supported (their trunk columns are counted from the end)")
+        n_epi = self.epi["out"] if self.epi is not None else 0
         self.branches = int(branches)
         # (2026-11-29, architecture review) the scan encoder's kind (SCAN_ENCODERS): "conv" every run before, "res" the light
         # residual 1-D CNN -- same input and 256 outputs, so nothing after it changes; a checkpoint says which by its keys
@@ -1193,7 +1305,7 @@ class Actor2(nn.Module):
             self.register_buffer("pc_geom", torch.tensor(self.pc_dims, dtype=torch.float32))
         n_pc = PC_N if self.pred_clear else 0
         self.pc_out = None
-        self.trunk = nn.Sequential(nn.Linear(256 + sd + ((int(memory) + self.box_memory + n_ai + n_pr + n_pc) if self.mem_front else 0), hidden), nn.Tanh(),
+        self.trunk = nn.Sequential(nn.Linear(256 + sd + ((int(memory) + self.box_memory + n_ai + n_pr + n_pc + n_epi) if self.mem_front else 0), hidden), nn.Tanh(),
                                    nn.Linear(hidden, hidden), nn.Tanh())
         self.pred = None
         self.pred_out = None
@@ -1272,6 +1384,22 @@ class Actor2(nn.Module):
         if self.mean_bound > 0:
             _B = self.mean_bound
             self.pi.register_forward_hook(lambda _m, _i, out: _B * torch.tanh(out / _B))
+        # (11-30) `epi_mem`, made last (an actor without it draws its start exactly as before): the trunk's columns for `r`
+        # (its last inputs) start at zero, the read's own weights as built (both at zero would leave each other's gradient 0)
+        self.epi_e_out = self.epi_diag = self.epi_r_out = None
+        if self.epi is not None:
+            c = self.epi
+            D = 256 + self.memory
+            self.epi_dim = D
+            self.epi_q = nn.Linear(D, c["heads"] * c["d"])
+            self.epi_k = nn.Linear(D, c["heads"] * c["d"])
+            self.epi_v = nn.ModuleList([nn.Linear(D, c["out"], bias=(j == 0)) for j in range(len(c["read"]))])
+            if c["age"]:
+                self.epi_age_bias = nn.Embedding(c["age_buckets"], c["heads"])
+                self.epi_age_val = nn.Embedding(c["age_buckets"], c["out"])
+                nn.init.zeros_(self.epi_age_bias.weight); nn.init.zeros_(self.epi_age_val.weight)
+            with torch.no_grad():
+                self.trunk[0].weight[:, -c["out"]:] = 0.0
 
     #: sharpness of the "softplus" floor: log std = floor + softplus(K (p - floor)) / K. K = 4 keeps the std within ~5 % of the
     #: parameter's own once it is 0.4 above the floor in log (the 0.6 start over a 0.3 / 0.4 floor drives 0.61 / 0.63), and the
@@ -1384,11 +1512,16 @@ class Actor2(nn.Module):
         return torch.cat([p, a[..., 1:] * p], -1).reshape(-1, k * n)
 
     def mem_trunk(self, f: torch.Tensor, hs: torch.Tensor, pin: Optional[torch.Tensor] = None,
-                  pc: Optional[torch.Tensor] = None) -> torch.Tensor:
+                  pc: Optional[torch.Tensor] = None, epi: Optional[torch.Tensor] = None) -> torch.Tensor:
         """`mem_front`: the trunk on the inputs and the memory's state (and its answer with `aux_in`; `pin`: the other car's
         prediction as `pred_feed` gives it, with `pred_opp`; `pc`: the PC_N clearances as `clear_in` gives them, with
-        `pred_clear`)"""
+        `pred_clear`; `epi`: the stored decisions' read `r` (n, out), with `epi_mem` -- zeros when not given)"""
         x = [f, hs, self.aux_feed(hs)] if self.aux_in else [f, hs]
+        if self.epi is not None:
+            if epi is None:
+                epi = torch.zeros(f.shape[0], self.epi["out"], device=f.device, dtype=f.dtype)
+            x = x + [epi.to(f.dtype)]
+            return self.run_trunk(torch.cat(x, 1))
         if self.pred_opp:
             if pin is None:
                 raise ValueError("a pred_opp actor's trunk reads the prediction: pass pin (pred_feed(pred_q(...)))")
@@ -1458,14 +1591,136 @@ class Actor2(nn.Module):
             hs.append(h)
         return torch.cat(hs, 0)
 
+    # ---------------------------------------------------------------------------------------------- epi_mem (11-30)
+    def epi_age_bucket(self, age: torch.Tensor) -> torch.Tensor:
+        """the age bucket of stored decisions `age` decisions old: floor(log2(1 + age / 8)), clipped to the buckets"""
+        a = age.clamp_min(0).float()
+        return torch.floor(torch.log2(1.0 + a / 8.0)).clamp(0, self.epi["age_buckets"] - 1).long()
+
+    def epi_kv(self, e: torch.Tensor, ep: torch.Tensor, t: torch.Tensor):
+        """keys (n, N, heads, d) and values (n, N, out) of the stored decisions `e` (n, N, dim) (their episode `ep` and index
+        `t` (n, N)): the value of slot i is sum over the `read` offsets of a linear map of the slot `delta` after it when that
+        slot holds the same episode's decision i + delta, else of slot i itself. Computed from the stored numbers (no
+        gradient reaches them), the maps' weights carry the gradient"""
+        c = self.epi
+        n, N = e.shape[0], e.shape[1]
+        ef = e.float()
+        k = self.epi_k(ef).view(n, N, c["heads"], c["d"])
+        v = self.epi_v[0](ef)
+        ar = torch.arange(N, device=e.device)
+        for j, dl in enumerate(c["read"][1:], 1):
+            idx = (ar + dl) % N
+            ok = (ep[:, idx] == ep) & (t[:, idx] == t + dl) & (ep >= 0)
+            vj = self.epi_v[j](ef)
+            v = v + torch.where(ok[..., None], vj[:, idx], vj)
+        return k, v
+
+    def epi_read(self, q_in: torch.Tensor, e: torch.Tensor, ep: torch.Tensor, t: torch.Tensor, cur_ep: torch.Tensor,
+                 cur_t: torch.Tensor, chunk: int = 64, diag: bool = False, s_slot: Optional[torch.Tensor] = None,
+                 s_now: Optional[torch.Tensor] = None, lap: Optional[torch.Tensor] = None, u_slot: Optional[torch.Tensor] = None,
+                 u_now: int = 0):
+        """the stored decisions' read for queries `q_in` (L, n, dim) -- [scan encoding, memory state after the decision] of
+        decision l of car j -- against car j's store (`e`, `ep`, `t` (n, N, ...)), the decision being episode `cur_ep` (L, n),
+        index `cur_t` (L, n). A slot is read only if it is the same episode and at least `exclude` decisions old (so never
+        this decision's future, nor a slot a rollout wrote after it). Scores per head: q . k / sqrt(d) + the age bucket's
+        bias; softmax over the readable slots; the heads' mean attention weighs the values -- slot i's value is the sum over
+        the `read` offsets of a linear map of the slot that offset after it when that is the same episode's decision i +
+        offset, else of slot i -- and the age buckets' value vectors. No readable slot: r = 0. -> (r (L, n, out), diag or None).
+        Computed without making a key or value per slot: the score is (W_k^T q) . e_i + q . b_k and the read is each value
+        map applied to an attention-weighted sum of the stored vectors (an offset's weights moved along the ring) -- two
+        batched products with the store per car, in fp16 on a GPU (fp32 sums; the store is fp16), so the rollout's read of
+        one decision and the update's of a sequence are the same computation. `diag`: per query the heaviest slot's decision
+        index (-1: none) and weight, the attention's entropy, its weighted age [decisions], with `s_slot` (n, N) / `s_now`
+        (L, n) / `lap` (n,) the weight within 0.5 m of the place now along the lap, with `u_slot` (n, N) the weight on slots
+        an older rollout (update) wrote and its mean age in updates (logs only). `chunk` decisions at a time"""
+        c = self.epi
+        H, dd, D = c["heads"], c["d"], self.epi_dim
+        L, n, N = q_in.shape[0], q_in.shape[1], e.shape[1]
+        cdt = torch.float16 if e.is_cuda else torch.float32
+        eh = e.to(cdt)
+        q = self.epi_q(q_in.float()).view(L, n, H, dd)
+        qk = torch.einsum("lnhd,hdD->nlhD", q, self.epi_k.weight.view(H, dd, D))           # (n, L, H, D)
+        qb = (q * self.epi_k.bias.view(H, dd)).sum(-1)                                     # (L, n, H)
+        scale = 1.0 / math.sqrt(dd)
+        ar = torch.arange(N, device=e.device)
+        okj = []
+        for dl in c["read"][1:]:
+            idx = (ar + dl) % N
+            okj.append((ep[:, idx] == ep) & (t[:, idx] == t + dl) & (ep >= 0))             # (n, N)
+        J = len(c["read"])
+        outs, dg = [], {"top_t": [], "top_w": [], "ent": [], "age": [], "same": [], "old": [], "old_u": [], "any": []}
+        for a0 in range(0, L, chunk):
+            a1 = min(L, a0 + chunk)
+            l = a1 - a0
+            sc = torch.bmm(qk[:, a0:a1].reshape(n, l * H, D).to(cdt), eh.transpose(1, 2)).float()
+            sc = (sc.view(n, l, H, N).permute(1, 0, 2, 3) + qb[a0:a1, :, :, None]) * scale     # (l, n, H, N)
+            age = cur_t[a0:a1, :, None] - t[None]                                          # (l, n, N)
+            ok = (ep[None] == cur_ep[a0:a1, :, None]) & (age >= c["exclude"]) & (ep[None] >= 0)
+            if c["age"]:
+                bk = self.epi_age_bucket(age)
+                sc = sc + _AgeTable.apply(self.epi_age_bias.weight, bk).permute(0, 1, 3, 2)
+            sc = sc.masked_fill(~ok[:, :, None, :], float("-inf"))
+            anyok = ok.any(-1)                                                             # (l, n)
+            att = torch.softmax(sc, -1)
+            att = torch.where(anyok[:, :, None, None], att, torch.zeros_like(att))
+            ab = att.mean(2)                                                               # (l, n, N) the heads' mean
+            ws = [ab] + [torch.roll(ab * o[None], dl, dims=-1) + ab * (~o[None])
+                         for o, dl in zip(okj, c["read"][1:])]                             # slot m's weight on slot m + dl
+            w = torch.stack(ws, 2).permute(1, 0, 2, 3).reshape(n, l * J, N)
+            se = torch.bmm(w.to(cdt), eh).float().view(n, l, J, D).permute(1, 0, 2, 3)      # (l, n, J, D)
+            r = sum(self.epi_v[j](se[:, :, j]) for j in range(J))
+            r = torch.where(anyok[..., None], r, torch.zeros_like(r))
+            if c["age"]:
+                wb = torch.zeros(l, n, c["age_buckets"], device=ab.device, dtype=ab.dtype)
+                wb.scatter_add_(2, bk, ab)
+                r = r + wb @ self.epi_age_val.weight
+            outs.append(r)
+            if diag:
+                with torch.no_grad():
+                    tw, ti = ab.max(-1)
+                    dg["top_t"].append(torch.where(anyok, t.gather(1, ti.transpose(0, 1)).transpose(0, 1).long(),
+                                                   torch.full_like(ti, -1)))
+                    dg["top_w"].append(tw)
+                    dg["ent"].append(-(ab * torch.log(ab.clamp_min(1e-12))).sum(-1))
+                    dg["age"].append((ab * age.clamp_min(0).float()).sum(-1))
+                    if s_slot is not None and s_now is not None and lap is not None:
+                        dsl = (s_slot[None] - s_now[a0:a1, :, None]).abs()
+                        dsl = torch.minimum(dsl, lap[None, :, None] - dsl)
+                        dg["same"].append((ab * (dsl <= 0.5).float()).sum(-1))
+                    if u_slot is not None:
+                        du = (int(u_now) - u_slot).float()[None]
+                        dg["old"].append((ab * (du > 0).float()).sum(-1)); dg["old_u"].append((ab * du).sum(-1))
+                    dg["any"].append(anyok)
+        r = torch.cat(outs, 0)
+        if not diag:
+            return r, None
+        return r, {k_: torch.cat(v_, 0) for k_, v_ in dg.items() if v_}
+
+    def epi_read_bank(self, q_in: torch.Tensor, bank: "EpiBank", diag: bool = False, s_now=None, lap=None):
+        """one decision of every car against its own store: `q_in` (B, dim) -> (r (B, out), diag) -- `epi_read` with L = 1"""
+        r, dg = self.epi_read(q_in[None], bank.e, bank.ep, bank.t, bank.ep_id[None], bank.ep_t[None], diag=diag,
+                              s_slot=bank.s if s_now is not None else None,
+                              s_now=s_now[None] if s_now is not None else None, lap=lap,
+                              u_slot=bank.u if diag else None, u_now=bank.cur_u)
+        return r[0], ({k_: v_[0] for k_, v_ in dg.items()} if dg is not None else None)
+
     def remember(self, f: torch.Tensor, h: Optional[torch.Tensor], scans: Optional[torch.Tensor] = None, prev=None,
-                 pc_over=None):
+                 pc_over=None, bank: Optional["EpiBank"] = None, epi_diag: bool = False, s_now=None, lap=None):
         """one decision of the memory: (features with the memory added, the new state). A `pred_opp` actor also needs the
         `scans` (its prediction, left in `pred_out`), a `pred_clear` one `prev` (the clearances, left in `pc_out`).
         `pc_over` (11-25, plan_rl --pred-clear-oracle): (clearances (n, PC_N) at the trunk's scale, rows (n,) bool) -- on those
         rows the trunk reads these instead of the head's (`pred_oracle.copy_oracle`)"""
         h0 = h if h is not None else torch.zeros(f.shape[0], self.memory, device=f.device, dtype=f.dtype)
         h1 = self.mem_cell(f, h0)
+        r = None
+        if self.epi is not None:
+            # (11-30) the pair this decision stores, and what the stored ones say (no store given: r = 0)
+            q_in = torch.cat([f[:, :256], h1], 1)
+            self.epi_e_out = q_in.detach()
+            self.epi_diag = None
+            if bank is not None:
+                r, self.epi_diag = self.epi_read_bank(q_in, bank, diag=epi_diag, s_now=s_now, lap=lap)
+            self.epi_r_out = r
         if self.mem_front:
             pin = pc = None
             if self.pred_opp:
@@ -1478,13 +1733,14 @@ class Actor2(nn.Module):
                 if pc_over is not None:
                     pc = torch.where(pc_over[1][:, None], pc_over[0].to(pc.dtype), pc)
                 self.pc_out = pc
-            return self.mem_trunk(f, h1, pin, pc), h1
+            return self.mem_trunk(f, h1, pin, pc, epi=r), h1
         return f + self.mem_out(h1), h1
 
-    def forward(self, scans: torch.Tensor, state: torch.Tensor, h: Optional[torch.Tensor] = None, prev=None, pc_over=None):
+    def forward(self, scans: torch.Tensor, state: torch.Tensor, h: Optional[torch.Tensor] = None, prev=None, pc_over=None,
+                bank: Optional["EpiBank"] = None, epi_diag: bool = False, s_now=None, lap=None):
         f = self.features(scans, state)
         if self.memory:
-            f, self.h_out = self.remember(f, h, scans, prev, pc_over)
+            f, self.h_out = self.remember(f, h, scans, prev, pc_over, bank=bank, epi_diag=epi_diag, s_now=s_now, lap=lap)
         return self.heads(f)
 
     def policy_parameters(self):
@@ -1528,6 +1784,11 @@ class PlanObs2(PlanObs):
         self.pp = torch.zeros(Bl, PP_DIM, device=dev)
         self.pp_on = False
         self.cmd_from_sim = False
+        # (11-30) an `epi_mem` actor's store of this episode's decisions (`EpiBank`, made by `plan_v2` / the trainer); None = none.
+        # `epi_diag_on`: `plan_v2` keeps the read's diagnostics in `epi_diag` (the exam's F1SIM_EXAM_SAVE_MEM)
+        self.epi = None
+        self.epi_diag_on = False
+        self.epi_diag = None
         super().__init__(env, lim, goal, rows)
 
     def pace_on(self, levels: int, hold: int) -> None:
@@ -1566,6 +1827,8 @@ class PlanObs2(PlanObs):
             self.pace_idx[rows] = 0; self.pace_left[rows] = 0
         if getattr(self, "intent_z", None) is not None:              # a new episode draws its intent at once
             self.intent_z[rows] = 0; self.intent_left[rows] = 0
+        if getattr(self, "epi", None) is not None:                   # (11-30) a new episode number: its store reads empty
+            self.epi.reset_rows(rows)
 
     def set_plan2(self, p: Dict[str, torch.Tensor], rows: Optional[torch.Tensor] = None) -> None:
         """the plan just drawn (`plan_steps.roll`, in the frame it was drawn from): kept in its own 0.1 s pose's frame"""
@@ -1689,6 +1952,8 @@ def p1_actor_kwargs(ck: dict) -> dict:
         kw["plan_start"] = str(a["plan_start"])
     if scan_encoder_of(ck["actor"]) != "conv":                 # (2026-11-29) the residual scan encoder
         kw["scan_enc"] = scan_encoder_of(ck["actor"])
+    if a.get("epi_mem") and "epi_q.weight" in ck["actor"]:      # (11-30) the stored-decision read (its settings in the args)
+        kw["epi_mem"] = dict(a["epi_mem"])
     if scan_encoder_of(ck["actor"]) == RIMG:                   # (2026-11-29, `scan3d`) a range image: its grid, from the weights
         kw["scan_in"] = S3.scan_input_of(ck["actor"])
         if ck.get("scan_input") and not S3.same_input(ck["scan_input"], kw["scan_in"]):
@@ -1706,14 +1971,16 @@ def exec_condition(ck: dict) -> dict:
 
 
 def plan_v2(actor: Actor2, obs: PlanObs2, lim: PS.Limits, sample: bool = False, eps: Optional[torch.Tensor] = None,
-            cap: Optional[torch.Tensor] = None, intent_fix: Optional[int] = None):
+            cap: Optional[torch.Tensor] = None, intent_fix: Optional[int] = None, epi_rows: Optional[torch.Tensor] = None):
     """one decision of a v2 policy: (u, mean, log_std, v_hat, plan). The plan starts from the speed estimate and the last
     steering command. A memory actor's state is `obs.mem_h` (made here, cleared by `obs.reset_rows`), stepped once per call:
     call once per decision. A two-plan actor (`Actor2.branches`): the plan with the larger logit; `obs.prev_branch` (made
     here) is the input that says which was chosen last, `actor.means_out` / `logits_out` hold both plans. An intent actor
     (`Actor2.intent_k`, 11-26): rows whose hold ran out draw the likeliest intent (`sample`: from training's mixture;
     F1SIM_INTENT_FIX=<k>: that one at every decision; =free: none, the z-free plan), `obs.intent_z` / `intent_left` (made
-    here) hold it, and the plan returned is drawn under it (`mean` includes its vector)."""
+    here) hold it, and the plan returned is drawn under it (`mean` includes its vector). An `epi_mem` actor (11-30) reads its
+    store (`obs.epi`, made here) and writes this decision into it -- `epi_rows` (B,) bool: only those rows (the others did
+    not decide now), default all."""
     two = getattr(actor, "branches", 1) == 2
     if two and getattr(obs, "prev_branch", None) is None:
         obs.prev_branch = torch.zeros(obs.scans.shape[0], device=obs.scans.device)
@@ -1731,10 +1998,18 @@ def plan_v2(actor: Actor2, obs: PlanObs2, lim: PS.Limits, sample: bool = False, 
     intent = getattr(actor, "intent_k", 0)
     if intent and getattr(obs, "intent_z", None) is None:
         obs.intent_on(intent, actor.intent_hold)
+    bank = None
+    if getattr(actor, "epi", None) is not None:
+        if getattr(obs, "epi", None) is None or obs.epi.e.shape[0] != obs.scans.shape[0]:
+            obs.epi = EpiBank(obs.scans.shape[0], actor.epi["cap"], actor.epi_dim, obs.scans.device)
+        bank = obs.epi
     if getattr(actor, "pred_clear", False):                 # (11-25) the clearances read the last plan
         mean, log_std, v_hat = actor(obs.scans, obs.state(), h, prev=obs.prev_poses())
     else:
-        mean, log_std, v_hat = actor(obs.scans, obs.state(), h)
+        mean, log_std, v_hat = actor(obs.scans, obs.state(), h, bank=bank, epi_diag=bool(getattr(obs, "epi_diag_on", False)))
+    if bank is not None:
+        obs.epi_diag = actor.epi_diag
+        bank.push(actor.epi_e_out, rows=epi_rows)
     if getattr(actor, "memory", 0):
         obs.mem_h = actor.h_out.detach()
     if pace:

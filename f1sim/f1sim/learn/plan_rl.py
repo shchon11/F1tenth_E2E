@@ -64,6 +64,7 @@ from . import scan3d as S3
 from .. import plan_steps3 as P3
 from ..gym_env import PRIV_V2_PROP_KEYS, PRIV_V2_PROP_SLOTS
 from .plan_reward import CONTACT_S, CONTACT_S_PER_MPS, PlanReward, SEEN_S, T_REF, ww_totals
+from .plan_policy import EpiBank
 from . import plan_car_cost as PCC
 from . import plan_grad_cost as PG
 from . import plan_commit as PC
@@ -932,13 +933,18 @@ RECIPE_DEFAULTS = dict(exec="ideal", exec_config="", exec_nominal=False, prev_pl
                        # LiDAR's range image on the grid `range_grid` (a scan3d.PRESETS name or a dict of RangeGrid's fields)
                        # from `range_source` ("standin": the fake image from the 2D scan -- smoke tests only; "sensor": the 3D
                        # sensor model, not there yet)
-                       scan_input="beams", range_grid=None, range_source="standin")
+                       scan_input="beams", range_grid=None, range_source="standin",
+                       # (11-30) recipe net.epi_mem (None = none) and section "vehicle" ({VehicleParams field: value}, e.g. the
+                       # steering lock s_max -- the plan's limits, the car's response and the servo read the same value)
+                       epi_mem=None, vehicle=None)
 #: recipe "net" keys -> (args field, type)
 RECIPE_NET = {"actor_scan_encoder": ("actor_enc", str), "critic_scan_encoder": ("critic_enc", str),
               "critic_head": ("critic_head", str), "critic_head_width": ("critic_head_width", int),
               "critic_head_blocks": ("critic_head_blocks", int), "critic_plus": ("critic_plus", bool),
               "enc_chunk": ("enc_chunk", int), "scan_input": ("scan_input", str),
-              "range_grid": ("range_grid", lambda v: v), "range_source": ("range_source", str)}
+              "range_grid": ("range_grid", lambda v: v), "range_source": ("range_source", str),
+              # (11-30, docs/pm/memory-design-2026-11-30) the stored-decision read (`plan_policy.Actor2.epi_mem`)
+              "epi_mem": ("epi_mem", lambda v: dict(v) if v else None)}
 SCAN_INPUTS = ("beams", "range_image")
 
 
@@ -983,7 +989,7 @@ def apply_recipe(args, ap=None) -> str:
             rec = {**allr[base], **{k: v for k, v in rec.items() if k != "_doc"}, "_doc": rec.get("_doc", "")}
     args.recipe_dict = rec
     known = {"_doc", "exec", "actor", "session", "reencounter", "box_history", "reward", "monitor", "contact_lagrange", "net",
-             "sensors"}
+             "sensors", "vehicle"}
     if set(rec) - known:
         return f"--recipe {name}: unknown sections {sorted(set(rec) - known)}"
     net = rec.get("net") or {}
@@ -1059,6 +1065,18 @@ def apply_recipe(args, ap=None) -> str:
             return f"--recipe {name}: monitor needs box_history (the encounters it reads)"
     if rec.get("sensors"):
         args.sensors = dict(rec["sensors"])
+    if rec.get("vehicle"):                                      # (11-30) the car's settings, e.g. the steering lock s_max
+        args.vehicle = {k: v for k, v in dict(rec["vehicle"]).items() if not str(k).startswith("_")}
+        from ..params import VehicleParams
+        bad = [k for k in args.vehicle if not hasattr(VehicleParams, k)]
+        if bad:
+            return f"--recipe {name}: vehicle has unknown fields {bad}"
+    if args.epi_mem is not None:
+        from .plan_policy import epi_config
+        try:
+            args.epi_mem = epi_config(args.epi_mem)
+        except ValueError as e_:
+            return f"--recipe {name}: net.epi_mem: {e_}"
     if rec.get("contact_lagrange"):
         args.contact_lg = dict(rec["contact_lagrange"])
         if args.box_hist is None or args.lap_reward is None:
@@ -1497,6 +1515,9 @@ def main(argv=None):
                          "starts Adam from nothing -- its first update moved the policy KL 0.11-0.18 against 0.006-0.01 after, "
                          "and the exam after kr26e3's fork was worse until the next one)")
     ap.add_argument("--actor-freeze", type=int, default=0, help="updates in which only the critic learns (a started actor)")
+    ap.add_argument("--epi-chunk", type=int, default=64,
+                    help="(11-30, recipe net.epi_mem) the update reads the store this many decisions of a sequence at a time "
+                         "(the score table is decisions x cars x heads x slots)")
     ap.add_argument("--actor-warmup", type=int, default=0,
                     help="(11-30) after --actor-freeze: the actor's learning rate rises from 0 to its schedule over this many updates "
                          "(k/N on update freeze + k), whatever --lr-warmup did meanwhile. p1r2 / p1r3 (a fork onto the lap-time reward) "
@@ -2090,6 +2111,9 @@ def main(argv=None):
         ov["removal_s"] = [float(args.session["remove_at_s"])] * 2
         print(f"[plan_rl] 판 = 대회 세션 (--recipe): {ov['episode_s']:g} s, 상자 있는 판 {ov['prop_fraction'] * 100:.0f} %, 같은 배치로 "
               f"여러 바퀴, {ov['removal_s'][0]:g} s에 치움, 기억은 판이 바뀔 때만 0", flush=True)
+    if args.vehicle:                               # (11-30, recipe "vehicle") the car's settings for the env's Config
+        ov["vehicle_cfg"] = dict(args.vehicle)
+        print(f"[plan_rl] 차 설정(--recipe vehicle): {ov['vehicle_cfg']}", flush=True)
     if args.sensors:                               # (2026-11-30, recipe "sensors") the LiDAR / IMU settings for the env's Config
         ov["sensor_cfg"] = {g_: dict(args.sensors.get(g_) or {}) for g_ in ("lidar", "imu")}
         print(f"[plan_rl] 센서(--recipe): LiDAR {ov['sensor_cfg']['lidar']}, IMU {ov['sensor_cfg']['imu']}, 정책 입력 스캔 모형 "
@@ -2603,7 +2627,8 @@ def main(argv=None):
                     pc_geom=(car_dims[0], car_dims[1], args.plan_car_margin) if pc_on else None,
                     intent=args.intent, intent_trunk=bool(args.intent) and args.intent_trunk,
                     **({"scan_enc": args.actor_enc} if args.actor_enc != "conv" else {}),
-                    **({"scan_in": scan_in} if scan_in is not None else {})) if v2
+                    **({"scan_in": scan_in} if scan_in is not None else {}),
+                    **({"epi_mem": args.epi_mem} if args.epi_mem else {})) if v2
              else Actor(obs.beams, std0=args.std0)).to(dev)
     if intent_on:
         # the intents' start in metres (a checkpoint with intents, --init, keeps its own: `init_actor` loads them over this)
@@ -2703,6 +2728,19 @@ def main(argv=None):
         raise SystemExit("--mem-aux-in needs --box-memory --mem-aux --mem-aux-seen (the answer is the memory's own, of passed boxes)")
     if args.memory:
         obs.mem_h = torch.zeros(Bl, actor.memory, device=dev)          # both GRUs' states with --box-memory
+    epi_on = getattr(actor, "epi", None) is not None
+    if epi_on:
+        # (11-30, docs/pm/memory-design-2026-11-30) each car's store of its episode's decisions: an episode's decisions + the
+        # longest rollout must fit, so every slot a rollout decision read is still there when the update reads it again
+        _ep_dec = int(math.ceil(float(env.ecfg.max_steps) / PS.SUB))
+        _T_max = args.horizon * max(1, args.horizon_auto)
+        if actor.epi["cap"] < _ep_dec + _T_max:
+            raise SystemExit(f"epi_mem.cap {actor.epi['cap']} < an episode's {_ep_dec} decisions + the longest rollout {_T_max}")
+        obs.epi = EpiBank(Bl, actor.epi["cap"], actor.epi_dim, dev)
+        print(f"[plan_rl] 자리별 기억(--recipe net.epi_mem): 차마다 {actor.epi['cap']}칸 x {actor.epi_dim} (fp16, "
+              f"{Bl * actor.epi['cap'] * actor.epi_dim * 2 / 1e9:.2f} GB), 머리 {actor.epi['heads']} x {actor.epi['d']}, 읽기 "
+              f"{actor.epi['out']}, 읽는 칸 {actor.epi['read']}, 최근 {actor.epi['exclude']}결정 가림, 나이 "
+              f"{'읽음' if actor.epi['age'] else '안 읽음'}; 몸통의 읽기 열 0에서 시작", flush=True)
     pace_on = bool(getattr(actor, "pace_levels", 0))
     if pace_on:
         if v3 or not v2 or two or args.hold_p > 0 or args.init:
@@ -3035,6 +3073,11 @@ def main(argv=None):
         elif args.actor_warmup > 0:                            # (11-30) then the actor's rate rises from 0
             opt.param_groups[0]["lr"] *= min(1.0, (upd - args.actor_freeze) / args.actor_warmup)
         S, X, PV, U, LP, V, R, D, VT, FM, HM = [], [], [], [], [], [], [], [], [], [], []
+        EPE, EPT = [], []                                      # (11-30) epi_mem: each decision's episode number / index
+        EPI_LOG = {"n": 0.0, "any": 0.0, "ent": 0.0, "age": 0.0, "top_w": 0.0, "same": 0.0, "same_n": 0.0, "r": 0.0,
+                   "old": 0.0, "old_u": 0.0}
+        if epi_on:
+            obs.epi.cur_u = upd
         V0, D0, ST0, PTS, PVS = [], [], [], [], []
         BR = []                                                # --branches 2: the plan each decision drove
         PD, PI, CAPL = [], [], []                              # --pace-caps: picked now?, the level in force, its cap [m/s]
@@ -3168,6 +3211,9 @@ def main(argv=None):
                 actor.norm.update(s); critic.norm.update(torch.cat([s, pv_], 1))
                 if args.memory:
                     HM.append(obs.mem_h.clone())                  # the state this decision starts from
+                    if epi_on:
+                        _ee, _et = obs.epi.now()
+                        EPE.append(_ee); EPT.append(_et)
                     if aux_on:
                         if aux_seen is not None:
                             aux_seen, aux_prev_ds, aux_prev_pos = boxes_passed(aux_seen, aux_prev_ds, aux_prev_pos,
@@ -3199,8 +3245,29 @@ def main(argv=None):
                         cm_parent.norm.update(s)
                         _par = (cm_parent(sc, s, obs.mem_h, prev=obs.prev_poses(), pc_over=pc_x) if pc_on
                                 else cm_parent(sc, s, obs.mem_h))
-                    mean, log_std, v_hat = (actor(sc, s, obs.mem_h, prev=obs.prev_poses(), pc_over=pc_x) if pc_on
-                                            else actor(sc, s, obs.mem_h))
+                    if epi_on:
+                        # (11-30) the store's read; its place along the lap for the log only (the field's distance to go)
+                        _tid = env.sim.tid[lid]
+                        _rem = pr.goal.remaining(env.sim.state[lid, :2].float(), _tid)
+                        _lapL = pr.goal.lap[_tid].float()
+                        _spos = torch.where(torch.isfinite(_rem), torch.remainder(_lapL - _rem, _lapL), torch.full_like(_rem, float("nan")))
+                        mean, log_std, v_hat = actor(sc, s, obs.mem_h, bank=obs.epi, epi_diag=True, s_now=_spos, lap=_lapL)
+                        obs.epi.push(actor.epi_e_out, s=_spos)
+                        _dg = actor.epi_diag
+                        with torch.no_grad():
+                            _an = _dg["any"].float()
+                            EPI_LOG["n"] += float(Bl); EPI_LOG["any"] += float(_an.sum())
+                            EPI_LOG["ent"] += float((_dg["ent"] * _an).sum()); EPI_LOG["age"] += float((_dg["age"] * _an).sum())
+                            EPI_LOG["top_w"] += float((_dg["top_w"] * _an).sum())
+                            EPI_LOG["r"] += float(actor.epi_r_out.norm(dim=1).sum())
+                            if "old" in _dg:
+                                EPI_LOG["old"] += float((_dg["old"] * _an).sum()); EPI_LOG["old_u"] += float((_dg["old_u"] * _an).sum())
+                            if "same" in _dg:
+                                _okp = _an * torch.isfinite(_spos).float()
+                                EPI_LOG["same"] += float((torch.nan_to_num(_dg["same"]) * _okp).sum()); EPI_LOG["same_n"] += float(_okp.sum())
+                    else:
+                        mean, log_std, v_hat = (actor(sc, s, obs.mem_h, prev=obs.prev_poses(), pc_over=pc_x) if pc_on
+                                                else actor(sc, s, obs.mem_h))
                     if cm_parent is not None:
                         _dm = float((mean - _par[0]).abs().max()); _dv = float((v_hat - _par[2]).abs().max())
                         _dh = float((actor.h_out - cm_parent.h_out).abs().max())
@@ -3491,6 +3558,12 @@ def main(argv=None):
                     # (recipe net.critic_plus) the car's true clearance to each box, for each encounter's smallest
                     _bcl = ((env.procedural.slot_clearance(env.sim.state[lid, :2].float(), env.sim.eid[lid]) - cp_r)
                             if args.critic_plus else None)
+                    # (11-30, a log only) the plan drawn this decision crosses which boxes: its dense poses (every other one) within
+                    # the car's half width of a box -- per encounter order, `box_hist.cross_first` / `cross_2to5`
+                    _ii = torch.arange(0, xw_.shape[1], 2, device=dev)
+                    _pp = torch.stack([xw_[:, _ii], yw_[:, _ii]], -1).float()
+                    _scl = env.procedural.slot_clearance(_pp.reshape(-1, 2), env.sim.eid[lid].repeat_interleave(_pp.shape[1]))
+                    bh.mark_cross(_scl.view(Bl, _pp.shape[1], -1).amin(1) <= cp_r, _ds, _lv)
                     bh.step(_ds, _lv, _pos, env.sim.state[lid, :2].float(), _dc[:, 1] > 0, _dc[:, 4] > 0, out["restarted"],
                             torch.ones(Bl, dtype=torch.bool, device=dev), clr=_bcl, count_ord=ordm if clg is not None else None)
                     if mon is not None:                            # (recipe) is the car slowing down for the boxes
@@ -4074,6 +4147,8 @@ def main(argv=None):
             Lc = T if args.mem_chunk_rollout else args.mem_chunk; nC = T // Lc
             bHM, bD = torch.cat(HM), D_.reshape(-1)
             bAX = torch.cat(AX) if aux_on else None
+            bEPE = torch.cat(EPE) if epi_on else None              # (11-30) each decision's episode number / index
+            bEPT = torch.cat(EPT) if epi_on else None
             tt = torch.arange(nC * Lc, device=dev).view(nC, Lc)
             seq_idx = (tt[:, :, None] * Bl + torch.arange(Bl, device=dev)[None, None, :]).permute(1, 0, 2).reshape(Lc, nC * Bl)
 
@@ -4125,13 +4200,24 @@ def main(argv=None):
             # (11-14) what `remember` does after the GRU, once over the whole sequence instead of per step: the same
             # numbers, ~10 fewer kernel launches per step forward and backward in the update's 128-step loop
             hcat_ = torch.cat(hs_, 0); fflat_ = f.reshape(-1, f.shape[-1])
+            r_epi = None
+            if epi_on:
+                # (11-30) the stored decisions' read, again: the store as the rollout left it (it does not move during the
+                # update), each decision masked to its own episode and to slots >= `exclude` decisions before it -- the
+                # slots it read in the rollout. The gradient reaches the query (the encoder, the GRU), the keys' and
+                # values' maps and the age tables; the stored numbers carry none
+                cars_ = sel[0] % Bl
+                q_in_ = torch.cat([f[..., :ENC_OUT], hcat_.view(sel.shape[0], sel.shape[1], -1)], -1)
+                r_epi, _ = actor.epi_read(q_in_, obs.epi.e[cars_], obs.epi.ep[cars_], obs.epi.t[cars_], bEPE[sel], bEPT[sel],
+                                          chunk=args.epi_chunk)
+                r_epi = r_epi.reshape(-1, r_epi.shape[-1])
             pin_ = None
             if pred_on:
                 # (11-24) the head's prediction (its own weights carry the gradient, `pred_step`); the trunk reads it detached
                 aux_box["pred_q"], aux_box["pred_pose"] = actor.pred_q(bX[mb_], fflat_, hcat_, pose=True)
                 pin_ = bPIN[mb_]                                   # (11-25) stored: the rollout's, not the moved head's
             pc_ = bPCL[mb_] if pc_on else None                 # (11-25) stored: the head moves during the update, the input must not
-            fc = (actor.mem_trunk(fflat_, hcat_, pin_, pc_) if actor.mem_front else fflat_ + actor.mem_out(hcat_))
+            fc = (actor.mem_trunk(fflat_, hcat_, pin_, pc_, epi=r_epi) if actor.mem_front else fflat_ + actor.mem_out(hcat_))
             aux_box["a1"] = actor.trunk_a1 if intent_on else None        # (11-26) --intent-trunk: the plan under z runs from it
             if pred_on and drift_box["on"] and not two:
                 # (11-25) what the update read before 11-25 -- the prediction made again by the head as it is now, on the
@@ -4158,7 +4244,7 @@ def main(argv=None):
                 with torch.no_grad():
                     if actor.mem_front:                            # the inputs are the scan's code and the state: swap the state
                         f0_ = torch.cat([fflat_[:, :fflat_.shape[1] - bS.shape[1]], actor.norm(lvl0(bS[mb_]))], 1)
-                        aux_box["fc0"] = actor.mem_trunk(f0_, hcat_, pin_, pc_)
+                        aux_box["fc0"] = actor.mem_trunk(f0_, hcat_, pin_, pc_, epi=r_epi)
                     else:
                         aux_box["fc0"] = actor.features(bX[mb_], lvl0(bS[mb_])) + actor.mem_out(hcat_)
             if aux_on or memv_on:
@@ -4855,6 +4941,20 @@ def main(argv=None):
                # the share of decisions closing on such a box) and how the re-encounter / wedged scenes went
                "box_hist": (bh.stats() if bh is not None else None),
                "monitor": (mon.stats() if mon is not None else None),
+               # (11-30, recipe net.epi_mem) the store's read this rollout (logs only): the share of decisions with something
+               # to read, the attention's entropy, its weighted age [s], its heaviest weight, the weight within 0.5 m of the
+               # place now along the lap, the read's size, the trunk's weights on the read against the rest, and the weight on
+               # slots an older rollout wrote (and their age in updates)
+               "epi": ({"read_share": EPI_LOG["any"] / max(EPI_LOG["n"], 1.0),
+                        "entropy": EPI_LOG["ent"] / max(EPI_LOG["any"], 1.0),
+                        "age_s": PS.DT * EPI_LOG["age"] / max(EPI_LOG["any"], 1.0),
+                        "top_w": EPI_LOG["top_w"] / max(EPI_LOG["any"], 1.0),
+                        "same_place": EPI_LOG["same"] / EPI_LOG["same_n"] if EPI_LOG["same_n"] > 0 else None,
+                        "r_norm": EPI_LOG["r"] / max(EPI_LOG["n"], 1.0),
+                        "trunk_w_ratio": float(actor.trunk[0].weight[:, -actor.epi["out"]:].abs().mean()
+                                               / actor.trunk[0].weight[:, :-actor.epi["out"]].abs().mean()),
+                        "old_share": EPI_LOG["old"] / max(EPI_LOG["any"], 1.0),
+                        "old_updates": EPI_LOG["old_u"] / max(EPI_LOG["any"], 1.0)} if epi_on else None),
                # (11-30, recipe reward.lap_value "laptime") completed laps: the share without a box contact, the clean laps'
                # median time, a completed lap's mean worth
                "lap_reward": (pr.lap_stats_reset() if pr.lap_mode == "laptime" else None),
@@ -5037,6 +5137,8 @@ def main(argv=None):
         if bh is not None:                                          # (recipe) per update
             bh.reset_counts()
             print(f"[plan_rl] 상자 만남(--recipe): {json.dumps(row['box_hist'])}", flush=True)
+        if epi_on:
+            print(f"[plan_rl] 자리별 기억(--recipe net.epi_mem): {json.dumps(row['epi'])}", flush=True)
         if mon is not None:
             mon.reset_counts()
             print(f"[plan_rl] 느려짐 감시(--recipe): {json.dumps(row['monitor'])}", flush=True)
