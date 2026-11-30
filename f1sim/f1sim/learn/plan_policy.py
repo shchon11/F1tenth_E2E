@@ -14,6 +14,7 @@ outputs the mean of a Gaussian in an unbounded space and the action is its tanh 
 distinct plans and the gradient never meets a clamp)."""
 import math
 import os
+import re
 from typing import Dict, Optional, Tuple
 
 import torch
@@ -276,6 +277,13 @@ class PlanObs:
         #: (11-30, recipe reward.line "car") (B_l,) [m] the walls-only distance left where each car began -- its own line; the
         #: critic's 'distance left to the line' is then to that line. None = the map's finish line
         self.line_d0 = None
+        #: (12-01, p2m2 stood still) [m] the reward's reference lap, set (`critic_lap_ref`) when the world mixes venues of
+        #: different lengths and the lap bonus and the progress shaping are paid per reference length (recipe reward.lap
+        #: "distance": a lap of L metres is worth L / lap_ref). The critic's distance left is then in reference laps
+        #: (d / lap_ref, the unit the reward pays) and one more column is this map's lap in reference laps (L / lap_ref, what
+        #: a crossing of its line is worth) -- with laps of 30-98 m the lap fraction d / L alone left the critic unable to
+        #: tell what the next crossing pays. None = laps of the car's own map (one venue and its re-laid variants: as before)
+        self.lap_ref = None
         self.lid = env.learner_ids if rows is None else rows       # `rows`: other cars' rows (a policy-driven opponent)
         Bl = int(self.lid.numel())
         self.beams = int(env.sim.lidar.angles.numel())
@@ -363,10 +371,30 @@ class PlanObs:
             if self.line_d0 is not None:                       # (11-30) to this car's own line, in (0, L]
                 r_ = torch.remainder(d - self.line_d0, L)
                 d = torch.where(torch.isfinite(d), torch.where(r_ <= 0.0, L, r_), d)
-            extra.append(torch.where(torch.isfinite(d), d / L, torch.ones_like(d))[:, None])
+            if self.lap_ref is None:
+                extra.append(torch.where(torch.isfinite(d), d / L, torch.ones_like(d))[:, None])
+            else:                                              # (12-01) several venues: in reference laps, + the lap's worth
+                sc = L / self.lap_ref
+                extra.append(torch.where(torch.isfinite(d), d / self.lap_ref, sc)[:, None])
+                extra.append(sc[:, None])
         t_left = 1.0 - env.ep_step[self.lid].float() / float(env.ecfg.max_steps)
         extra.append(t_left[:, None])
         return torch.cat([pv] + extra, 1)
+
+
+#: a track name's suffix that re-lays the same venue (same size; `state_rl.build_env` --warps / variant "hose"; as `live_fleet`)
+_RELAID = re.compile(r"\+(warp|hose)\d+")
+
+
+def critic_lap_ref(track_names, lap_reward) -> Optional[float]:
+    """(12-01) `PlanObs.lap_ref` for a world: the reference lap [m] when the lap bonus is paid per reference length (recipe
+    reward.lap "distance", `lap_reward` = plan_rl's args.lap_reward) and the tracks are more than one venue (their names
+    without the +warp<k> / +hose<k> suffix that re-lays a venue); None otherwise -- one venue keeps the critic's inputs as
+    they were"""
+    if not lap_reward:
+        return None
+    venues = {_RELAID.sub("", str(n)) for n in track_names}
+    return float(lap_reward["ref_m"]) if len(venues) > 1 else None
 
 
 def plan_world(p: Dict[str, torch.Tensor], st: torch.Tensor):

@@ -59,7 +59,7 @@ from .plan_policy import Actor, Critic, PlanObs, plan_world, tanh_logp, PT_IDX, 
     roll_shift_c, commit_masks, tanh_logp_m
 from .plan_policy import PlanObs3, FORMAT3, STATE_DIM3, plan3_models, PRED_N, PRED_SCALE, PRED_OUT, PRED_W_POSE, PRED_W_HEAD, \
     pred_zigzag, PC_N, PC_SCALE
-from .plan_policy import scan_encoder_of, set_enc_chunk, RIMG
+from .plan_policy import scan_encoder_of, set_enc_chunk, RIMG, critic_lap_ref
 from . import scan3d as S3
 from .. import plan_steps3 as P3
 from ..gym_env import PRIV_V2_PROP_KEYS, PRIV_V2_PROP_SLOTS
@@ -2212,6 +2212,11 @@ def main(argv=None):
     v3 = args.format == "v3"
     v2 = args.format == "v2" or v3                     # v3 is v2 with the delay-aware plan and the servo angle
     obs = (PlanObs3 if v3 else PlanObs2 if v2 else PlanObs)(env, lim, pr.goal)
+    obs.lap_ref = critic_lap_ref(getattr(env, "_track_names", ()), args.lap_reward)
+    if obs.lap_ref is not None:                        # (12-01) several venues, laps paid per reference length
+        _Lr = pr.goal.lap.float() / obs.lap_ref
+        print(f"[plan_rl] critic의 남은 거리(대회장 여러 곳, --recipe reward.lap distance): 기준 바퀴({obs.lap_ref:g} m) 단위로 읽고, "
+              f"이 지도 한 바퀴의 값(L/기준 = {float(_Lr.min()):.2f}~{float(_Lr.max()):.2f})을 한 칸 더 읽음", flush=True)
     scan_in = range_scan_in(args)                      # (2026-11-29, `scan3d`) None = the 2D scan, as every run before
     if scan_in is not None:
         rgrid = S3.RangeGrid.from_dict(scan_in["grid"])
