@@ -116,3 +116,49 @@ func test_watch_trend_strip() -> void:
 	check(st.visible != was and bool(Gfx.get_value("watch_trends")) == st.visible, "보이기/숨기기 + 설정에 기억")
 	t._toggle_trends()
 	t.free()
+
+
+## (12-01) 올려 둔 자리: 학습의 값이 있는 데까지만(오른쪽 빈 자리에서는 세로선·u 글 없음)
+func test_hover_hidden_past_data() -> void:
+	var g := _graph()
+	g.x_end = 1000
+	g.set_run(_tr(1, 164, 6.0, 0.0), {}, 0, [], [], 150, 164, 1000, false)
+	var mm := InputEventMouseMotion.new()
+	mm.position = Vector2(g.x_of(234.0), 100.0)
+	g._gui_input(mm)
+	eq(g.hover_u, -1, "학습이 아직 닿지 않은 u234: 숨김")
+	mm.position = Vector2(g.x_of(100.0), 100.0)
+	g._gui_input(mm)
+	eq(g.hover_u, 100, "값이 있는 자리")
+	eq(g.data_end(), 164, "값의 끝 = 마지막 update")
+	g.free()
+
+
+## (12-01) 다른 학습의 추이 겹치기: C·오른쪽 누름으로 넣고 뺌, 고른 학습은 아님, 많아야 3, 추이를 받은 것만 그림
+func test_overlay_other_runs() -> void:
+	var sent: Array = []
+	var on_req := func(op: String, f: Dictionary): sent.append([op, f.duplicate()])
+	SimLink.requested.connect(on_req)
+	var t := Control.new()
+	t.set_script(load("res://scripts/screens/train.gd"))
+	(Engine.get_main_loop() as SceneTree).root.add_child(t)
+	t._build()
+	t.focused = {"source": "ACE", "name": "p1m1"}
+	t.toggle_overlay("ACE", "p1m1")
+	eq(t.overlay_keys, [], "고른 학습 자신은 겹치지 않음")
+	t.toggle_overlay("ACE", "p1n1")
+	eq(t.overlay_keys, ["ACE:p1n1"], "겹침")
+	check(sent.any(func(s): return s[0] == "train_trend" and s[1].name == "p1n1"), "끝난 학습도 추이를 물음(허브)")
+	for n in ["p1r5", "p1r4", "p1r3"]:
+		t.toggle_overlay("ACE", n)
+	eq(t.overlay_keys, ["ACE:p1r5", "ACE:p1r4", "ACE:p1r3"], "많아야 3: 가장 먼저 넣은 것이 빠짐")
+	t.toggle_overlay("ACE", "p1r4")
+	eq(t.overlay_keys, ["ACE:p1r5", "ACE:p1r3"], "다시 누르면 뺌")
+	t.trends["ACE:p1r5"] = {"trend": _tr(1, 300, 4.0, 0.0), "t": 0.0, "got": true}
+	var ov: Array = t._overlays()
+	eq(ov.size(), 1, "추이를 받은 학습만")
+	eq([ov[0].name, ov[0].color], ["p1r5", TrendGraphs.OVERLAY_COLORS[0]], "이름(선 끝) + 넣은 차례의 색")
+	# 그 열이 없는 학습은 그 그림에서만 빠짐: 주 열 점이 없으면 선 없음
+	eq(TrendGraphs.points({"update": [1, 2], "speed": [3.0, 3.1]}, "laps_per_min", 1.0).size(), 0, "열이 없으면 점 없음")
+	SimLink.requested.disconnect(on_req)
+	t.free()

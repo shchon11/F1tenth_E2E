@@ -69,6 +69,10 @@ var baselines: Array = []            # train_list의 기준선(코스마다): �
 var focused := {}                    # {source, name} 또는 접은 줄이면 {source, name: "", fold: true}
 var folds_open := {}
 var trends := {}                     # "원천:이름" -> {trend, t}
+## (12-01) 추이에 겹쳐 보는 다른 학습("원천:이름", 많아야 3): 목록 줄에 올려 두고 C 또는 그 줄 오른쪽 누름으로 넣고 뺌
+var overlay_keys: Array = []
+const OVERLAY_MAX := 3
+var _hover_row: Array = []           # 마우스가 올라간 실행 줄 [원천, 이름](C가 그 줄을 겹침; 올리기만으로는 아무것도 안 바뀜)
 var details := {}                    # "원천:이름" -> {run, t}  (train_run: 자세히·체크포인트 파일·부모)
 var ck_u := -1                       # 고른 지점(체크포인트 업데이트)
 var _ck_user := false
@@ -670,7 +674,7 @@ func _on_data(kind: String, m: Dictionary) -> void:
 			trends[key2] = {"trend": tr if tr is Dictionary else {}, "t": App.elapsed_s(), "got": true}
 			if key2 == _key():
 				trend_wait.done()
-			if key2 == _key() or key2 == _parent_key():
+			if key2 == _key() or key2 == _parent_key() or overlay_keys.has(key2):
 				_refresh_side()
 			if page == "watch":
 				_watch_trend_refresh()
@@ -1149,8 +1153,43 @@ func _row(src: String, r: Dictionary) -> Button:
 		if ev.is_action_pressed("ui_left") or ev.is_action_pressed("ui_right"):
 			_on_focus(src, String(r.name))
 			_step_ck(-1 if ev.is_action_pressed("ui_left") else 1)
+			b.accept_event()
+		elif ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed \
+				and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT:
+			toggle_overlay(src, String(r.name))   # 오른쪽 누름 = 이 학습의 추이를 겹침·뺌
 			b.accept_event())
+	b.mouse_entered.connect(func(): _hover_row = [src, String(r.name)])
+	b.mouse_exited.connect(func(): if _hover_row == [src, String(r.name)]: _hover_row = [])
 	return b
+
+
+## (12-01) 다른 학습의 추이를 겹침·뺌(고른 학습 자신은 아님, 많아야 3: 넘으면 가장 먼저 넣은 것이 빠짐)
+func toggle_overlay(src: String, name: String) -> void:
+	var k := src + ":" + name
+	if src == "" or name == "":
+		return
+	if overlay_keys.has(k):
+		overlay_keys.erase(k)
+	elif k != _key():
+		overlay_keys.append(k)
+		while overlay_keys.size() > OVERLAY_MAX:
+			overlay_keys.pop_front()
+		if not trends.has(k):
+			trends[k] = {"trend": {}, "t": App.elapsed_s()}
+			SimLink.request("train_trend", {"source": src, "name": name})
+	_refresh_side()
+
+
+## 그래프에 넘길 겹친 학습: 고른 학습은 빼고, 추이를 받은 것만. 색은 넣은 차례(선 끝 이름이 범례)
+func _overlays() -> Array:
+	var out: Array = []
+	for i in overlay_keys.size():
+		var k := String(overlay_keys[i])
+		var tr: Dictionary = trends.get(k, {}).get("trend", {})
+		if k == _key() or tr.is_empty():
+			continue
+		out.append({"name": k.substr(k.find(":") + 1), "trend": tr, "color": TrendGraphs.OVERLAY_COLORS[i % TrendGraphs.OVERLAY_COLORS.size()]})
+	return out
 
 
 ## 고른 줄만 흰 띠(초점이 낱말로 가도 남음). 오른쪽 숫자 글 색도 띠에 맞춤
@@ -1478,6 +1517,7 @@ func _refresh_side() -> void:
 	for x in scores_of(r, cond):
 		dots.append({"u": int(x.u), "best": x.get("best")})
 	graphs.x_end = _x_end()                        # 실행을 바꿔도 같은 update는 같은 자리
+	graphs.overlays = _overlays()
 	graphs.set_run(own, par, pu, dots, cks, ck_u, int(r.get("update", 0)), int(r.get("updates", 0)), changed)
 	graphs.visible = not more_on
 	_more.visible = more_on
@@ -2112,6 +2152,18 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev is InputEventKey and (ev as InputEventKey).pressed and not (ev as InputEventKey).echo \
 				and (ev as InputEventKey).keycode == KEY_G:
 			_toggle_trends()
+			_handled()
+			return
+	if page == "list" and ev is InputEventKey and (ev as InputEventKey).pressed and not (ev as InputEventKey).echo \
+			and (ev as InputEventKey).keycode == KEY_C:
+		# C = 마우스가 올라간 실행 줄(없으면 초점 줄)의 추이를 겹침·뺌
+		var tgt: Array = _hover_row
+		if tgt.is_empty():
+			var fo := get_viewport().gui_get_focus_owner()
+			if fo != null and fo.has_meta("source") and fo.has_meta("name") and not bool(fo.get_meta("fold", false)):
+				tgt = [String(fo.get_meta("source")), String(fo.get_meta("name"))]
+		if not tgt.is_empty():
+			toggle_overlay(String(tgt[0]), String(tgt[1]))
 			_handled()
 			return
 	if ev.is_action_pressed("ui_cancel"):

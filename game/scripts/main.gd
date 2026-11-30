@@ -566,8 +566,14 @@ func _on_preview(pv: Dictionary) -> void:
 	match screen:
 		"main", "setup":
 			if String(pv.get("course", "")) == String(setup.pick.course) and not setup.placing():
-				world.build_preview(pv)
-				if screen == "setup":
+				if screen == "main":
+					# (12-01) 메인 배경 = 출발 자리에 선 차와 코스만. 고른 배치의 장애물은 그리지 않음: 책임자 화면에서 저장된
+					# 배치(출발 자리 검사에 걸린 '배치 1')의 장애물이 출발 자리의 차와 겹쳐 앞 범퍼가 상자를 뚫고 들어간 것처럼 보였다
+					var bare: Dictionary = pv.duplicate()
+					bare["boxes"] = []
+					world.build_preview(bare)
+				else:
+					world.build_preview(pv)
 					setup.bind_preview(pv)          # 막힌 장애물 표시·배치 상태의 바탕
 		"records":
 			world.build_preview(pv)

@@ -75,6 +75,7 @@ func test_scene_texts_come_from_copy() -> void:
 	(Engine.get_main_loop() as SceneTree).root.add_child(m)
 	eq((m.get_node("%Run") as Button).text, Copy.MAIN_DRIVE, "메인 첫 단추")
 	eq((m.get_node("%Quit") as Button).text, Copy.MAIN_QUIT, "메인 종료")
+	check((m.get_node("Sub") as HBoxContainer).get_theme_constant("separation") >= 40, "설정·종료가 한 줄 글처럼 붙지 않음(낱말 줄 간격)")
 	m.queue_free()
 	var s: Control = (load("res://scenes/screens/setup.tscn") as PackedScene).instantiate()
 	(Engine.get_main_loop() as SceneTree).root.add_child(s)

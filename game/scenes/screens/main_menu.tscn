@@ -94,7 +94,7 @@ offset_left = 78.0
 offset_top = 860.0
 offset_right = 600.0
 offset_bottom = 920.0
-theme_override_constants/separation = 8
+theme_override_constants/separation = 44
 
 [node name="Settings" type="Button" parent="Sub"]
 unique_name_in_owner = true

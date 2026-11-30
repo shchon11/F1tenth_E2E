@@ -314,6 +314,13 @@ func test_train_trends_hover_press_and_double_press_spectate() -> void:
 	eq(t.page, "list", "한 번 누름은 관전으로 가지 않음")
 	_click(t._btns[0])
 	eq(t.ck_u, 100, "고른 실행의 지점 = 가장 최근 지점")
+	# 고른 실행의 추이(u1~120): 올린 자리의 값은 추이가 있는 데까지만(12-01)
+	var tr := {"update": [], "laps_per_min": []}
+	for u in range(1, 121):
+		tr.update.append(u)
+		tr.laps_per_min.append(3.0)
+	t.trends["local:run_a"] = {"trend": tr, "t": 0.0, "got": true}
+	t._refresh_side()
 	var mm := InputEventMouseMotion.new()
 	mm.position = Vector2(t.graphs.x_of(60.0), 120)
 	t.graphs._gui_input(mm)

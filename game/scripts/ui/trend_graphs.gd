@@ -58,6 +58,10 @@ var sel_u := -1
 var now_u := 0
 var total_u := 0
 var hover_u := -1
+## (12-01) 겹쳐 보는 다른 학습: [{name, trend, color}] 1~3개. 같은 가로축(update), 굵은 선(그림의 주 열)만, 선 끝에 이름.
+## 그 열이 없는 학습은 그 그림에서 빠짐
+var overlays: Array = []
+const OVERLAY_COLORS := [Color(0.42, 0.75, 1.0), Color(1.0, 0.64, 0.28), Color(0.62, 0.90, 0.46)]
 var x_end := 0                       # 가로축 끝(목록의 실행들 가운데 가장 큰 목표 update). 0이면 이 실행의 목표·지금
 var _anim_t0 := -10.0
 var _font: Font
@@ -92,6 +96,22 @@ func set_run(p_own: Dictionary, p_parent: Dictionary, p_parent_u: int, p_scores:
 	if animate:
 		_anim_t0 = App.elapsed_s()
 	queue_redraw()
+
+
+func set_overlays(list: Array) -> void:
+	overlays = list
+	queue_redraw()
+
+
+## 올려 둔 자리를 보일 수 있는 가장 오른쪽 update(그 학습의 값이 있는 끝). 값 밖에서는 세로선·u 글을 숨김
+func data_end() -> int:
+	var m := -1
+	var ou: Array = own.get("update", [])
+	if not ou.is_empty():
+		m = int(ou[ou.size() - 1])
+	if parent_u > 0:
+		m = maxi(m, parent_u)
+	return m
 
 
 func lap_run() -> bool:
@@ -208,7 +228,18 @@ func _draw() -> void:
 			var main := bool(ln[4])
 			var pp := _from(points(parent, key, scale, parent_u), xlo) if parent_u > 0 else []
 			var op := points(own, key, scale)
+			var ovs: Array = []               # [[점들, 색, 이름]] 겹친 학습(주 열만, 가로축 안)
+			if main:
+				var xe0 := _xmax()
+				for ov in overlays:
+					var opv := points((ov as Dictionary).get("trend", {}), key, scale).filter(func(q): return q == null or (q as Vector2).x <= xe0)
+					if opv.any(func(q): return q != null):
+						ovs.append([opv, ov.color, String(ov.name)])
 			var vals: Array = []
+			for ov in ovs:
+				for q in ov[0]:
+					if q != null and not SCALES.has(key):
+						vals.append((q as Vector2).y)
 			for p in pp + op:
 				if p != null and not (parent_u > 0 and (p as Vector2).x > parent_u and (p as Vector2).x <= parent_u + SKIP_AFTER_FORK):
 					vals.append((p as Vector2).y)
@@ -229,6 +260,15 @@ func _draw() -> void:
 				_ticks(key, yf, inv)
 			var col := Look.WHITE if main else Color(Look.WHITE, SECOND_A)
 			var w := 3.0 if main else 2.0
+			for ov in ovs:                     # 겹친 학습: 흰 선 아래에 색 선, 끝에 이름(작게)
+				_line(ov[0], yf, ov[1], 2.0, xclip)
+				var olast: Variant = null
+				for q in ov[0]:
+					if q != null:
+						olast = q
+				if olast != null and frac >= 1.0:
+					ends.append([yf.call((olast as Vector2).y), String(ov[2]), ov[1], false,
+						minf(x_of((olast as Vector2).x) + 12.0, PX1 + 18.0), 20])
 			_line(pp, yf, Color(col, col.a * PARENT_A), w, xclip)
 			_line(op, yf, col, w, xclip)
 			for d in dots:
@@ -264,12 +304,21 @@ func _draw() -> void:
 					draw_string(_fb, Vector2(hx + 12 if right else hx - 212, hy - 8), String(ln[1]) % (float(hv) * scale),
 						HORIZONTAL_ALIGNMENT_LEFT if right else HORIZONTAL_ALIGNMENT_RIGHT, 200, 22, col)
 		ends.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		# 겹치지 않게 아래로 쌓고, 그림 아래(가로축 글 줄)로 넘치면 쌓은 것을 통째로 올림
+		var ys: Array = []
 		var yprev := -INF
 		for e in ends:
-			var y := maxf(float(e[0]), yprev + 30.0)
+			var fs: int = int(e[5]) if (e as Array).size() > 5 else (28 if bool(e[3]) else 24)
+			var y := maxf(float(e[0]), yprev + float(fs) + 2.0)
 			yprev = y
-			draw_string(_fb if bool(e[3]) else _font, Vector2(float(e[4]), y + 10), String(e[1]), HORIZONTAL_ALIGNMENT_LEFT, -1,
-				28 if bool(e[3]) else 24, e[2])
+			ys.append(y)
+		var over: float = (float(ys[ys.size() - 1]) - (top + GTOP + GH)) if not ys.is_empty() else 0.0
+		for ei in ends.size():
+			var e: Array = ends[ei]
+			var fs2: int = int(e[5]) if e.size() > 5 else (28 if bool(e[3]) else 24)
+			var y2: float = float(ys[ei]) - maxf(over, 0.0)
+			draw_string(_fb if bool(e[3]) else _font, Vector2(float(e[4]), y2 + 10), String(e[1]), HORIZONTAL_ALIGNMENT_LEFT, -1,
+				fs2, e[2])
 	if not any:
 		return
 	var yb := sp.size() * GSTEP - 6.0
@@ -342,6 +391,8 @@ func _line(pts: Array, yf: Callable, col: Color, w: float, xclip: float) -> void
 func _gui_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseMotion:
 		var u := u_of((ev as InputEventMouseMotion).position.x)
+		if u > data_end():
+			u = -1                             # 값이 없는 자리(학습이 아직 닿지 않은 오른쪽): 세로선·u 글 없음
 		if u != hover_u:
 			hover_u = u
 			queue_redraw()
