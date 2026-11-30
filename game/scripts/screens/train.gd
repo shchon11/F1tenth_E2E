@@ -1432,6 +1432,7 @@ func _refresh_side() -> void:
 	var dots: Array = []
 	for x in scores_of(r, cond):
 		dots.append({"u": int(x.u), "best": x.get("best")})
+	graphs.x_end = _x_end()                        # 실행을 바꿔도 같은 update는 같은 자리
 	graphs.set_run(own, par, pu, dots, cks, ck_u, int(r.get("update", 0)), int(r.get("updates", 0)), changed)
 	graphs.visible = not more_on
 	_more.visible = more_on
@@ -1456,6 +1457,15 @@ func _more_text(r: Dictionary) -> String:
 func _toggle_more() -> void:
 	more_on = not more_on
 	_refresh_side()
+
+
+## 추이 그림의 가로축 끝: 목록의 실행들 가운데 가장 큰 목표 update(지금이 더 크면 그것). 실행마다 같은 눈금
+func _x_end() -> int:
+	var m := 0
+	for s in sources:
+		for r in s.get("runs", []):
+			m = maxi(m, maxi(int(r.get("updates", 0)), int(r.get("update", 0))))
+	return m
 
 
 func _conds() -> Array:

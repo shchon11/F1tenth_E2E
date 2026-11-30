@@ -1,0 +1,86 @@
+extends TestCase
+## 훈련 추이 그림의 축(12-01 책임자: 이어 받은 실행의 추이가 불안해 보임 = 실행마다 자기 값 범위로 세로축을 맞춘 탓).
+## 세로 = 지표마다 고정 눈금(실행을 바꿔도 같음), 가로 = u1 ~ 목록 공통 끝(같은 update는 같은 자리, 부모 구간 포함),
+## 이어 받은 직후의 낮은 값은 그리되 범위에 쓰지 않음, 눈금 값 셋.
+
+
+func _tr(u0: int, u1: int, lpm: float, wobble: float) -> Dictionary:
+	var t := {"update": [], "laps_per_min": [], "speed": [], "contacts_per_min": [], "stopped": []}
+	for u in range(u0, u1 + 1):
+		t.update.append(u)
+		t.laps_per_min.append(lpm + (wobble if u % 2 == 0 else -wobble))
+		t.speed.append(4.0)
+		t.contacts_per_min.append(0.3)
+		t.stopped.append(0.01)
+	return t
+
+
+func _graph() -> TrendGraphs:
+	var g := TrendGraphs.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(g)
+	g.size = Vector2(1100, 760)
+	return g
+
+
+func test_same_update_same_place_across_runs() -> void:
+	var a := _graph()
+	var b := _graph()
+	a.x_end = 1000
+	b.x_end = 1000
+	a.set_run(_tr(1, 470, 6.0, 0.1), {}, 0, [], [], -1, 470, 1000, false)
+	# 이어 받은 실행: 자기 구간 u301~374, 부모 p1b4는 u300에서 갈라짐
+	b.set_run(_tr(301, 374, 5.5, 0.1), _tr(1, 313, 3.0, 0.1), 300, [], [], -1, 374, 1000, false)
+	for u in [1.0, 300.0, 374.0, 500.0, 1000.0]:
+		near(a.x_of(u), b.x_of(u), 1e-6, "u%d: 두 실행에서 같은 자리" % int(u))
+	near(b.x_of(1.0), TrendGraphs.PX0, 1e-6, "이어 받은 실행도 u1부터(부모 구간 포함)")
+	near(b.x_of(1000.0), TrendGraphs.PX1, 1e-6, "끝 = 목록 공통 끝")
+	eq(TrendGraphs.points(b.parent, "laps_per_min", 1.0, b.parent_u).size(), 300, "부모 구간 = u1 ~ 갈라진 지점")
+	a.free()
+	b.free()
+
+
+func test_fixed_vertical_scale_and_ticks() -> void:
+	var g := _graph()
+	var calm := [5.9, 6.0, 6.1]
+	var wild := [0.5, 7.5]
+	eq(g._scale_of("laps_per_min", calm), g._scale_of("laps_per_min", wild), "분당 바퀴: 값과 상관없이 같은 눈금")
+	eq(g._scale_of("laps_per_min", calm), Vector2(0, 8), "분당 바퀴 0 ~ 8")
+	eq(g._scale_of("speed", calm), Vector2(0, 6), "속도 0 ~ 6 m/s")
+	eq(g._scale_of("stopped", calm), Vector2(0, 100), "멈춤 0 ~ 100 %")
+	eq(g._scale_of("lap_clean_time_med", calm), Vector2(6, 14), "깨끗한 랩 시간 6 ~ 14 s")
+	for k in ["laps_per_min", "speed", "contacts_per_min", "stopped", "lap_clean_time_med"]:
+		var ts: Array = TrendGraphs.SCALES[k][2]
+		check(ts.size() >= 2 and ts.size() <= 3, "%s: 눈금 값 두세 개" % k)
+	g.free()
+
+
+func test_fork_dip_drawn_but_not_used_for_range() -> void:
+	var g := _graph()
+	var own := _tr(301, 340, 5.5, 0.05)
+	own["new_col"] = []
+	for i in own.update.size():
+		own.new_col.append(0.2 if i < 2 else 5.5)       # 이어 받은 직후 두 업데이트는 낮게 찍힘(차를 새로 놓음)
+	var par := _tr(1, 300, 5.0, 0.05)
+	par["new_col"] = []
+	for i in par.update.size():
+		par.new_col.append(5.0)
+	g.set_run(own, par, 300, [], [], -1, 340, 1000, false)
+	var vals: Array = []
+	for p in TrendGraphs.points(par, "new_col", 1.0, 300) + TrendGraphs.points(own, "new_col", 1.0, -1, 1):
+		if p != null and not ((p as Vector2).x > 300 and (p as Vector2).x <= 300 + TrendGraphs.SKIP_AFTER_FORK):
+			vals.append((p as Vector2).y)
+	var r := g._scale_of("new_col", vals)
+	check(r.x > 4.0, "고정 눈금이 없는 열: 이어 받은 직후 값은 범위에서 뺌(아래 %.2f)" % r.x)
+	near(float((TrendGraphs.points(own, "new_col", 1.0, -1, 1)[0] as Vector2).y), 0.2, 1e-6, "그 값도 그린다")
+	g.free()
+
+
+func test_train_axis_end_is_common() -> void:
+	var t := Control.new()
+	t.set_script(load("res://scripts/screens/train.gd"))
+	(Engine.get_main_loop() as SceneTree).root.add_child(t)
+	t._build()
+	t.sources = [{"id": "ACE", "runs": [{"name": "p1n1", "update": 470, "updates": 1000}, {"name": "smoke", "update": 25, "updates": 25}]},
+		{"id": "local", "runs": [{"name": "x", "update": 1200, "updates": 0}]}]
+	eq(t._x_end(), 1200, "가로축 끝 = 목록의 실행들 가운데 가장 큰 목표(지금이 더 크면 지금)")
+	t.free()

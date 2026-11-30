@@ -5,8 +5,11 @@
 ##   3 분당 접촉(벽 + 상자)  (랩 시간 보상 실행: + 깨끗한 랩 % = 옅은 선)
 ##   4 멈춤 %(0.3 m/s 아래인 결정의 몫)
 ## 선 = 최근 SMOOTH 업데이트 평균(업데이트마다 값은 흔들림이 커서). 올려 둔 자리의 값은 그 업데이트의 값 그대로.
-## 이어 받은 실행은 부모 구간(갈라진 지점까지)을 흐리게 앞에 그린다: 자기 구간이 읽히게 부모는 갈라진 지점 앞 PARENT_CTX
-## 업데이트(자기 구간이 더 길면 그만큼)만. 고른 지점(체크포인트) = 세로선, 지점들 = 아래 짧은 눈금.
+## 축은 실행을 바꿔도 같다(12-01 책임자: 실행마다 자기 값 범위로 맞추면 기록이 짧은 실행의 작은 흔들림이 크게 보였다):
+##   세로 = 지표마다 고정 눈금(SCALES, 허브의 실행 17개 값 분포로 정함), 눈금 값 셋을 그림 왼쪽에. 넘는 값은 끝에 붙여 그린다.
+##   가로 = u1 ~ x_end(목록의 실행들의 목표 update 중 가장 큰 것, 보통 1000): 같은 update는 어느 실행에서나 같은 자리.
+##   이어 받은 실행은 부모 구간(u1 ~ 갈라진 지점)을 흐리게 앞에 그린다. 이어 받은 직후의 낮은 값도 그대로 그린다(축은 고정).
+## 고른 지점(체크포인트) = 세로선, 지점들 = 아래 짧은 눈금.
 ## 마우스: 올리기 = 그 업데이트의 값을 보임(아무것도 바뀌지 않음), 한 번 누름 = 가장 가까운 지점을 고름(picked).
 class_name TrendGraphs
 extends Control
@@ -22,7 +25,20 @@ const SMOOTH := 5
 const PARENT_A := 0.35
 const SECOND_A := 0.45
 const DRAW_IN_S := 0.4
-const PARENT_CTX := 150
+## 지표마다 고정 세로 눈금 [아래, 위, 눈금 값들](배율을 곱한 값: 멈춤·깨끗한 랩은 %). 허브의 실행 17개(2,980 업데이트)에서
+## 분당 바퀴 p99 6.9(최대 7.6) · 속도 최대 4.9 m/s · 접촉 중앙 0.39(학습 끝 무렵 0.1~1.6) · 깨끗한 랩 시간 8.4~14.9 s(p1~p99)
+const SCALES := {
+	"laps_per_min": [0.0, 8.0, [0.0, 4.0, 8.0]],
+	"speed": [0.0, 6.0, [0.0, 3.0, 6.0]],
+	"contacts_per_min": [0.0, 2.0, [0.0, 1.0, 2.0]],
+	"stopped": [0.0, 100.0, [0.0, 50.0, 100.0]],
+	"lap_clean_time_med": [6.0, 14.0, [6.0, 10.0, 14.0]],
+	"lap_clean_share": [80.0, 100.0, []],
+}
+## 눈금 값의 단위(위쪽 눈금에만)
+const UNITS := {"speed": " m/s", "stopped": " %", "lap_clean_time_med": " s"}
+## 고정 눈금이 없는 열(앞으로 더해질 값)의 범위에서 뺄 이어 받은 직후 업데이트 수(차를 전부 새로 놓아 낮게 찍힘)
+const SKIP_AFTER_FORK := 2
 
 var own: Dictionary = {}             # 추이 열(update + TREND_KEYS)
 var parent: Dictionary = {}          # 부모 실행의 추이(갈라진 지점까지 그림)
@@ -33,6 +49,7 @@ var sel_u := -1
 var now_u := 0
 var total_u := 0
 var hover_u := -1
+var x_end := 0                       # 가로축 끝(목록의 실행들 가운데 가장 큰 목표 update). 0이면 이 실행의 목표·지금
 var _anim_t0 := -10.0
 var _font: Font
 var _fb: Font
@@ -85,15 +102,14 @@ func specs() -> Array:
 		["멈춤", [["stopped", "%.1f %%", 100.0, true, true]], false]]
 
 
-## 가로축 시작: 1, 이어 받은 실행은 갈라진 지점 앞 max(자기 구간, PARENT_CTX) 업데이트
+## 가로축: 늘 u1부터(이어 받은 실행은 부모 구간이 앞에)
 func _xmin() -> float:
-	if parent_u <= 0:
-		return 1.0
-	return maxf(1.0, float(parent_u) - maxf(_xmax() - float(parent_u), float(PARENT_CTX)))
+	return 1.0
 
 
+## 가로축 끝: 목록 공통(x_end), 없으면 이 실행의 목표 update. 지금이 넘으면 지금까지
 func _xmax() -> float:
-	var m := maxf(float(now_u), 2.0)
+	var m := maxf(maxf(float(now_u), float(maxi(x_end, total_u))), 2.0)
 	var ou: Array = own.get("update", [])
 	if not ou.is_empty():
 		m = maxf(m, float(ou[ou.size() - 1]))
@@ -145,6 +161,13 @@ static func raw_at(tr: Dictionary, key: String, u: int) -> Variant:
 	return null
 
 
+## 세로 범위: 고정 눈금이 있으면 그것, 없으면 값에서(이어 받은 직후 SKIP_AFTER_FORK 업데이트는 빼고)
+func _scale_of(key: String, vals: Array) -> Vector2:
+	if SCALES.has(key):
+		return Vector2(float(SCALES[key][0]), float(SCALES[key][1]))
+	return _range(vals)
+
+
 static func _range(vals: Array) -> Vector2:
 	var a := vals.duplicate()
 	a.sort()
@@ -178,7 +201,7 @@ func _draw() -> void:
 			var op := points(own, key, scale)
 			var vals: Array = []
 			for p in pp + op:
-				if p != null:
+				if p != null and not (parent_u > 0 and (p as Vector2).x > parent_u and (p as Vector2).x <= parent_u + SKIP_AFTER_FORK):
 					vals.append((p as Vector2).y)
 			var dots: Array = []
 			if li == 0 and bool(g[2]):
@@ -188,11 +211,13 @@ func _draw() -> void:
 						vals.append(float(s.best))
 			if vals.is_empty():
 				continue
-			var r := _range(vals)
+			var r := _scale_of(key, vals)
 			var y0 := top + GTOP
 			var yf := func(v: float) -> float:
 				var k := clampf((v - r.x) / maxf(r.y - r.x, 1e-9), 0.0, 1.0)
 				return (y0 + GH * k) if inv else (y0 + GH - GH * k)
+			if main:
+				_ticks(key, yf, inv)
 			var col := Look.WHITE if main else Color(Look.WHITE, SECOND_A)
 			var w := 3.0 if main else 2.0
 			_line(pp, yf, Color(col, col.a * PARENT_A), w, xclip)
@@ -212,7 +237,8 @@ func _draw() -> void:
 					if p != null:
 						last = p
 			if last != null and frac >= 1.0:
-				ends.append([yf.call((last as Vector2).y), String(ln[1]) % (last as Vector2).y, col, main])
+				ends.append([yf.call((last as Vector2).y), String(ln[1]) % (last as Vector2).y, col, main,
+					minf(x_of((last as Vector2).x) + 16.0, PX1 + 18.0)])      # 선이 끝난 바로 오른쪽(가로축이 고정이라 선이 중간에서 끝남)
 			# 올려 둔 자리의 값(그 업데이트 그대로)
 			if hover_u >= 1:
 				var src: Dictionary = parent if (parent_u > 0 and hover_u <= parent_u) else own
@@ -229,7 +255,7 @@ func _draw() -> void:
 		for e in ends:
 			var y := maxf(float(e[0]), yprev + 30.0)
 			yprev = y
-			draw_string(_fb if bool(e[3]) else _font, Vector2(PX1 + 18, y + 10), String(e[1]), HORIZONTAL_ALIGNMENT_LEFT, -1,
+			draw_string(_fb if bool(e[3]) else _font, Vector2(float(e[4]), y + 10), String(e[1]), HORIZONTAL_ALIGNMENT_LEFT, -1,
 				28 if bool(e[3]) else 24, e[2])
 	if not any:
 		return
@@ -247,11 +273,33 @@ func _draw() -> void:
 		var hx := x_of(float(hover_u))
 		draw_line(Vector2(hx, GTOP - 6), Vector2(hx, yb - 4), Color(Look.WHITE, 0.25), 1.5)
 		draw_string(_fb, Vector2(hx - 80, yb + 24), "u%d" % hover_u, HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Look.WHITE)
-	if hover_u < 1 or x_of(float(hover_u)) > PX0 + 140:
-		draw_string(_font, Vector2(PX0, yb + 24), "u%d" % int(xlo), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Look.WHITE, 0.60))
-	var right_txt := "u%d" % int(_xmax()) + ((" / %d" % total_u) if total_u > 0 else "")
-	if hover_u < 1 or x_of(float(hover_u)) < PX1 - 260:
-		draw_string(_font, Vector2(PX1 - 300, yb + 24), right_txt, HORIZONTAL_ALIGNMENT_RIGHT, 300, 22, Color(Look.WHITE, 0.60))
+	# 가로 눈금 값 셋: u1 · 가운데 · 끝(어느 실행에서나 같은 자리). 올려 둔 자리 글과 겹치면 뺌
+	var xe := int(_xmax())
+	var mid := int(round(float(xe) / 2.0 / 50.0) * 50.0) if xe >= 100 else xe / 2
+	var hx2 := x_of(float(hover_u)) if hover_u >= 1 else -INF
+	for t in [[int(xlo), HORIZONTAL_ALIGNMENT_LEFT, PX0], [mid, HORIZONTAL_ALIGNMENT_CENTER, x_of(float(mid)) - 100.0],
+			[xe, HORIZONTAL_ALIGNMENT_RIGHT, PX1 - 200.0]]:
+		var tx := x_of(float(t[0]))
+		if absf(tx - hx2) < 140.0:
+			continue
+		draw_string(_font, Vector2(float(t[2]), yb + 24), "u%d" % int(t[0]), t[1], 200, 22, Color(Look.WHITE, 0.60))
+
+
+## 세로 눈금 값(그림 왼쪽 바깥, 오른쪽 맞춤) + 옅은 가로선. 단위는 위쪽 눈금에만
+func _ticks(key: String, yf: Callable, inv: bool) -> void:
+	if not SCALES.has(key):
+		return
+	var ts: Array = SCALES[key][2]
+	if ts.is_empty():
+		return
+	var top_v: float = float(ts[0]) if inv else float(ts[ts.size() - 1])
+	for v in ts:
+		var y: float = yf.call(float(v))
+		draw_line(Vector2(PX0, y), Vector2(PX1, y), Color(Look.WHITE, 0.10), 1.0)
+		var txt := ("%d" % int(v)) if is_equal_approx(float(v), roundf(float(v))) else "%.1f" % float(v)
+		if is_equal_approx(float(v), top_v):
+			txt += String(UNITS.get(key, ""))
+		draw_string(_font, Vector2(PX0 - 132.0, y + 8.0), txt, HORIZONTAL_ALIGNMENT_RIGHT, 120, 22, Color(Look.WHITE, 0.60))
 
 
 ## 가로축 시작 앞의 점은 뺌(끊음 표시는 남김)
