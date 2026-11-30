@@ -281,14 +281,19 @@ esac
 """
 
 
-def _rules_code(tmp_path):
-    code = tmp_path / "code"
+def _rules_code(tmp_path, where=None):
+    """시험 도구를 다 갖춘 가짜 코드 사본(exam_record가 rules_ifac2026·대회 차·저속 조향을 앎, 심판·채점기·comp_metrics)"""
+    code = where or tmp_path / "code"
     t = code / "docs" / "research" / "plan-output-2026-11-01" / "tools"
     t.mkdir(parents=True)
-    (t / "exam_record.py").write_text("# fake\n")
+    (t / "exam_record.py").write_text("# fake: rules_ifac2026 F1SIM_EXAM_CAR F1SIM_EXAM_MAP_LOWV\n")
+    (t / "rules_ifac2026.py").write_text("# fake\n")
     h = code / "docs" / "pm" / "rules-exam-2026-11-30"
     h.mkdir(parents=True)
     (h / "rules_score.py").write_text("# fake\n")
+    c = code / "docs" / "pm" / "audit-2026-11-28" / "C_scripts"
+    c.mkdir(parents=True)
+    (c / "comp_metrics.py").write_text("# fake\n")
     w = code / "f1sim" / "f1sim" / "learn" / "configs"
     w.mkdir(parents=True, exist_ok=True)
     (w / "plan_world_korea26scan_qual_d1.json").write_text("{}")
@@ -377,7 +382,38 @@ def test_rules_scorer_gpu_choice_and_tag(tmp_path):
     assert "car= lowv= gpu=1" in (runs / "r2.rules" / "calls.txt").read_text()
     (code / "docs" / "pm" / "rules-exam-2026-11-30" / "rules_score.py").unlink()
     r = _run_rules(tmp_path, {"NAME": "r2", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "1"})
-    assert r.returncode == 4 and "FAIL 없음" in r.stdout and "rules_score.py" in r.stdout
+    assert r.returncode == 4 and "FAIL 시험 도구" in r.stdout and "rules_score.py" in r.stdout
+
+
+def test_rules_scorer_falls_back_to_the_exam_copy(tmp_path):
+    """(12-01) 실행의 코드 사본이 옛것이라(예 ACE p1env_m: exam_record가 대회 차·저속 조향·rules_ifac2026을 모름) 시험 도구가 없으면
+    이 파일 옆의 시험 전용 사본(exam_code/F1tenth_E2E)으로 시험한다 -- 조건 없이 돌거나 곧 끝나지 않게. 둘 다 없으면 그 까닭으로 거절"""
+    TL.ensure_script(None, str(tmp_path / "scripts"))
+    old = tmp_path / "oldcode"
+    t = old / "docs" / "research" / "plan-output-2026-11-01" / "tools"
+    t.mkdir(parents=True)
+    (t / "exam_record.py").write_text("# old exam_record: line3 only\n")
+    (old / "docs" / "pm" / "rules-exam-2026-11-30").mkdir(parents=True)
+    (old / "docs" / "pm" / "rules-exam-2026-11-30" / "rules_score.py").write_text("# copied in\n")
+    runs = tmp_path / "runs"
+    (runs / "r4").mkdir(parents=True)
+    ck = runs / "r4" / "plan_u50.pt"
+    ck.write_text("ck")
+    t0 = time.time() - 600
+    os.utime(ck, (t0, t0))
+    py = tmp_path / "exampy"
+    py.write_text(FAKE_EXAM_PY)
+    py.chmod(0o755)
+    env = {"NAME": "r4", "RUNS": str(runs), "CODE": str(old), "PY": str(py), "GPU": "3", "ONLY": f"50:{ck}"}
+    r = _run_rules(tmp_path, env)
+    assert r.returncode == 4 and "FAIL 시험 도구" in r.stdout and str(old) in r.stdout
+    xc = tmp_path / "scripts" / "exam_code" / "F1tenth_E2E"
+    _rules_code(tmp_path, where=xc)
+    r = _run_rules(tmp_path, env)
+    assert r.returncode == 0 and f"시험 코드: {xc}" in r.stdout, r.stdout
+    assert (runs / "r4" / "rules_comp_car_map08x23_lowv05.tsv").read_text().splitlines()[1].startswith("50\t")
+    assert f"world={xc}/f1sim/f1sim/learn/configs/plan_world_korea26scan_qual_d1.json" in \
+        (runs / "r4.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
 
 
 def test_launch_starts_the_rules_scorer_too(tmp_path):
@@ -393,7 +429,7 @@ def test_launch_starts_the_rules_scorer_too(tmp_path):
             break
         time.sleep(0.1)
     assert (runs / "t1.rules_scorer.pid").read_text().strip().isdigit()
-    assert "FAIL 없음" in log.read_text() and str(tmp_path / "code") in log.read_text()
+    assert "FAIL 시험 도구" in log.read_text() and str(tmp_path / "code") in log.read_text()
     TL.stop(None, pid)
     env["NAME"] = "t3"
     pid = TL.launch(None, script, dict(env, RULES_SCORER="0"))

@@ -166,6 +166,24 @@ func test_eta_format() -> void:
 	eq(T.CONDS["rules"], Copy.COND_RULES, "기본 차로 잰 예전 점수는 따로")
 
 
+## (12-01) 대회 차 열: 고친 저속 조향 판(차 표시 _lowv..)이 있으면 그 판만, 없으면 대회 차 판 모두. 기본 차 열은 그대로
+func test_comp_prefers_fixed_low_speed_rows() -> void:
+	var T: GDScript = load("res://scripts/screens/train.gd")
+	var rows := [{"update": 200.0, "car": "", "q2_box_contacts": 3.3, "autonomy_pct": 88.0},
+		{"update": 250.0, "car": "comp_car_map08x23", "q2_box_contacts": 3.51, "autonomy_pct": 88.0, "q3_best_lap_med_s": 8.35},
+		{"update": 300.0, "car": "comp_car_map08x23_lowv05", "q2_box_contacts": 1.49, "autonomy_pct": 98.0, "q3_best_lap_med_s": 8.05},
+		{"update": "p1n1_u300", "car": "comp_car_map08x23_lowv05", "q2_box_contacts": 9.9}]
+	var s: Array = T.scores_of({"rules_rows": rows}, "comp")
+	eq(s.size(), 1, "저속 조향 판만")
+	eq(int(s[0].u), 300, "그 지점")
+	eq(String(s[0].car), "comp_car_map08x23_lowv05", "차 표시")
+	eq(float(T.latest({"rules_rows": rows}, "comp").box), 1.49, "열 값 = 저속 조향 판")
+	var old: Array = T.scores_of({"rules_rows": rows.slice(0, 2)}, "comp")
+	eq(old.size(), 1, "저속 조향 판이 없으면 대회 차 판")
+	eq(int(old[0].u), 250, "그 지점")
+	eq((T.scores_of({"rules_rows": rows}, "rules") as Array).size(), 1, "기본 차 열은 그대로")
+
+
 ## (12-01) 오른쪽(고른 실행): 지점(기본 = 고른 조건의 가장 최근 채점 지점) + 그 지점의 점수 넷(없으면 '채점 전'), ←/→·‹ ›·그래프
 ## 누름으로 지점, 자세히 = 그림 자리에 구성 · 자리 · 질문, 달려 보기 = 고른 지점을 등록(원격은 받는 중), Esc = 받기를 그만둠
 func test_list_side_scores_checkpoint_and_fetch() -> void:

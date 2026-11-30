@@ -309,6 +309,53 @@ def test_comp_car_lead_folder_score_md(tmp_path):
     assert [(x["update"], x["car"], x["q2_box_contacts"]) for x in b] == [("scan31b_u475", "comp_car_map08x23", 4.1)]
 
 
+def _exam_log(d, label, car="", lowv=""):
+    """시험 기록 로그 머리(exam_record가 찍는 조건 줄)"""
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, label + ".log"), "w") as f:
+        f.write("[procedural] bank /x/prop_banks_exam3: 64-64 layouts per track, 1 tracks\n")
+        if car:
+            f.write(f"[car] {car}: mu 1.35-1.35 · cmd_delay 0.043-0.043\n")
+        if lowv:
+            f.write(f"MAP 저속 조향: |v| <= {lowv} m/s에서 계획 그대로의 조향 atan(kappa L), 0.75 m/s까지 MAP으로 섞음\n")
+        f.write("    1.0 s / 600 s (4 s)\n")
+
+
+def test_rules_car_tag_from_exam_logs_and_low_speed_apart(tmp_path):
+    """(12-01) 차 표시가 이름에 없는 표(예 ACE rq_comp_lowk)는 그 판의 기록 로그(<폴더>.rules/<이름>.log의 [car]·저속 조향 줄)로
+    대회 차 + 고친 저속 조향(comp_car_map08x23_lowv05)으로 읽는다(폴더 이름은 그대로). 그 표의 <실행>_u<번호> 줄은 그 실행 폴더가
+    있으면 그 실행의 점수, 없으면 기준선. 같은 이름·같은 대회 차라도 저속 조향 여부가 다르면 다른 기준선 줄이고, 앱이 쓰는 첫 줄은
+    저속 조향 판. 기본 차 판(로그에 [car] 없음)은 그대로 기본 차"""
+    from f1sim.server import train_scan as TS
+    root = str(tmp_path / "runs")
+    _fake_runs(root, "p1n1", cks=(250, 300))
+    _rules(os.path.join(root, "p1n1"), [(200, 3.32)])                                       # 기본 차 채점기
+    _exam_log(os.path.join(root, "p1n1.rules"), "200")
+    _rules(os.path.join(root, "rq_comp_lowk"), [("p1n1_u300", 1.49), ("scan31b_u475", 3.29)])
+    for lab in ("p1n1_u300", "scan31b_u475"):
+        _exam_log(os.path.join(root, "rq_comp_lowk.rules"), lab, "comp_car_map08x23", "0.5")
+    d = os.path.join(root, "rules_lead0.141_comp_car_map08x23")                             # 저속 조향 없는 대회 차 판
+    _rules(d, [("p1n1_u250", 3.51), ("scan31b_u475", 3.79)])
+    for lab in ("p1n1_u250", "scan31b_u475"):
+        _exam_log(d, lab, "comp_car_map08x23")
+    _rules(os.path.join(root, "rq_hs43b"), [("hs43b_u900", 3.18)])                         # 기본 차 기준선, 로그 없음
+    rr = {(r["car"], r["update"]): r["q2_box_contacts"] for r in TS.summary(root, "p1n1")["rules_rows"]}
+    assert rr == {("", 200.0): 3.32, ("comp_car_map08x23", 250.0): 3.51, ("comp_car_map08x23_lowv05", 300.0): 1.49}
+    rr2 = {(r["car"], r["update"]): r["q2_box_contacts"] for x in TS.runs(root) if x["name"] == "p1n1" for r in x["rules_rows"]}
+    assert rr2 == rr                                                                        # 목록(한 번 읽어 나눔)도 같음
+    b = {(x["update"], x["car"]): x["q2_box_contacts"] for x in TS.rules_baselines(root)}
+    assert b == {("scan31b_u475", "comp_car_map08x23_lowv05"): 3.29, ("scan31b_u475", "comp_car_map08x23"): 3.79,
+                 ("hs43b_u900", ""): 3.18}
+    # 앱 서버의 기준선 줄: 같은 이름·대회 차라도 차 표시가 다르면 두 줄, 저속 조향 판이 앞
+    t = TR.Training.__new__(TR.Training)
+    t.cfg = {"local": [{"path": root}], "remote": []}
+    t.remote_state = {}
+    t._remotes = lambda: []
+    t._hub_sources = lambda: []
+    out = [(x["name"], x["condition"], x["car"], x["box"]) for x in t.rules_baselines() if x["name"] == "scan31b u475"]
+    assert out == [("scan31b u475", "comp", "comp_car_map08x23_lowv05", 3.29), ("scan31b u475", "comp", "comp_car_map08x23", 3.79)]
+
+
 def _lap_progress(d, upd=40, lap_from=21):
     """랩 시간 보상 실행의 progress.jsonl: lap_from부터 lap_reward 묶음(처음 몇 줄은 NaN = 아직 끝난 랩 없음)"""
     with open(os.path.join(d, "progress.jsonl"), "w") as f:

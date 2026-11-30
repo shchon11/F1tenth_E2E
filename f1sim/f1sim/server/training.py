@@ -1343,14 +1343,17 @@ class Training:
         for r in rows:
             name = str(r.get("update", "")).replace("_u", " u")
             cond = "comp" if r.get("car") else "rules"          # (12-01) 대회 차 물리로 잰 판 = comp, 기본 차 = rules
-            if not name or (name, cond) in seen:
+            car = str(r.get("car") or "")
+            # (12-01) 같은 이름·조건이라도 차 표시(예 고친 저속 조향 _lowv05)가 다르면 다른 줄
+            if not name or (name, cond, car) in seen:
                 continue
-            seen.add((name, cond))
+            seen.add((name, cond, car))
             a = r.get("autonomy_pct")
-            out.append({"name": name, "condition": cond, "map": "kr26-hall", "box": r.get("q2_box_contacts"),
+            out.append({"name": name, "condition": cond, "car": car, "map": "kr26-hall", "box": r.get("q2_box_contacts"),
                         "stall": (100.0 - float(a)) if a is not None else None, "best": r.get("q3_best_lap_med_s"),
                         "sessions": r.get("sessions")})
-        return out
+        # 앱은 이름·조건이 맞는 첫 줄을 기준으로 쓴다: 고친 저속 조향 판(차 표시 _lowv)을 그 이름의 다른 판보다 앞에
+        return sorted(out, key=lambda b: "_lowv" not in str(b.get("car") or ""))
 
     def baselines(self, run: Optional[dict]) -> List[dict]:
         """그 실행의 코스에 맞는 기준선 줄(같은 채점기: 120 s 실차 방식 + 규칙 시험)."""

@@ -594,5 +594,5 @@ def test_rules_rehit_extra_and_lpm_trend_read_as_written(tmp_path, monkeypatch):
     srv = _Srv()
     t = TR.Training(srv, _cfg(tmp_path, root))
     rb = [x for x in t.baselines(None) if x["condition"] == "rules"]
-    assert rb == [{"name": "scan31b u475", "condition": "rules", "map": "kr26-hall", "box": 4.56, "stall": 2.0, "best": 7.72,
+    assert rb == [{"name": "scan31b u475", "condition": "rules", "car": "", "map": "kr26-hall", "box": 4.56, "stall": 2.0, "best": 7.72,
                    "sessions": 128.0}]

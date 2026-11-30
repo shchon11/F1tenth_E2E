@@ -808,6 +808,14 @@ static func scores_of(r: Dictionary, c: String) -> Array:
 	var out: Array = []
 	var rh: Dictionary = r.get("rehit", {}) if r.get("rehit") is Dictionary else {}
 	if c == "rules" or c == "comp":
+		# (12-01) 대회 차: 고친 저속 조향으로 잰 판(차 표시 끝 _lowv..)이 하나라도 있으면 그 판만(옛 추종기 판과 섞지 않음)
+		var lowv := false
+		if c == "comp":
+			for x in r.get("rules_rows", []):
+				var d0: Dictionary = x
+				var u0 = d0.get("update")
+				if (u0 is float or u0 is int) and d0.get("car") != null and String(d0.get("car")).contains("_lowv"):
+					lowv = true
 		for x in r.get("rules_rows", []):
 			var d: Dictionary = x
 			var u = d.get("update")
@@ -815,6 +823,8 @@ static func scores_of(r: Dictionary, c: String) -> Array:
 				continue
 			var car := String(d.get("car", "")) if d.get("car") != null else ""
 			if (c == "comp") != (car != ""):
+				continue
+			if lowv and not car.contains("_lowv"):
 				continue
 			var a = d.get("autonomy_pct")
 			out.append({"u": int(u), "box": d.get("q2_box_contacts"), "stall": (100.0 - float(a)) if a != null else null,

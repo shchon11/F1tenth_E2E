@@ -3,8 +3,8 @@
 # 60 s, exam3 은행, 세션 128개 = 차 256대, 상한 600 s, 실차 방식 MAP 추종기)을 대회 차 물리(F1SIM_EXAM_CAR)와 고친 저속 조향
 # (F1SIM_EXAM_MAP_LOWV)로, 실행의 체크포인트마다(EVERY update) 한 번씩. ACE의 docs/pm/rules-exam-2026-11-30/ace_rules_scorer.sh
 # (+ rules_queue_lowk.sh의 조건)를 서버·실행에 묶이지 않게 일반화한 것. launch_run.sh가 같은 폴더에 있는 이 파일을 학습과 함께 띄운다.
-#   필수: NAME RUNS CODE(시험 도구가 든 코드 사본: docs/research/plan-output-2026-11-01/tools, docs/pm/rules-exam-2026-11-30/rules_score.py)
-#   선택: PY(python) ENV_SH(먼저 source) EVERY(50) ENVS(256) SECS(600) CAR(comp_car_map08x23; 비우면 기본 차) LOWV(0.5; 비우면 끔)
+#   필수: NAME RUNS CODE(실행의 코드 사본; 시험 도구가 없으면 이 파일 옆 exam_code/F1tenth_E2E -- 아래 capable)
+#   선택: EXAM_CODE(시험 코드를 정함) PY(python) ENV_SH(먼저 source) EVERY(50) ENVS(256) SECS(600) CAR(comp_car_map08x23; 비우면 기본 차) LOWV(0.5; 비우면 끔)
 #         TAG(결과 표의 차 표시; 기본 <CAR>_lowv<LOWV의 숫자만>, CAR가 비면 없음) WORLD(기본 $CODE/.../plan_world_korea26scan_qual_d1.json)
 #         CKPTS(체크포인트 폴더; 기본 $RUNS/$NAME) OUT(표; 기본 $CKPTS/rules_<TAG>.tsv -- 허브·앱이 읽는 자리, 차 없으면 rules.tsv)
 #         REC(기록 폴더; 기본 $RUNS/$NAME.rules_<TAG>) GPU(고정) TRAIN_GPUS(빈 GPU 고를 때 뺄 학습 GPU) FALLBACK_GPU(빈 GPU가 없을 때;
@@ -25,19 +25,36 @@ if [ -z "${TAG+x}" ]; then
   [ -n "$CAR" ] && TAG=$CAR${LOWV:+_lowv$(printf '%s' "$LOWV" | tr -cd '0-9')}
 fi
 case "$TAG" in ""|comp_car*) ;; *) echo "FAIL TAG는 comp_car로 시작해야 허브가 대회 차로 읽음: $TAG"; exit 2;; esac
-WORLD=${WORLD:-$CODE/f1sim/f1sim/learn/configs/plan_world_korea26scan_qual_d1.json}
+capable() {   # 그 코드 사본에 이 시험의 도구가 다 있나: rules_ifac2026, (차) F1SIM_EXAM_CAR, (저속 조향) F1SIM_EXAM_MAP_LOWV, 채점기
+  local x=$1/docs/research/plan-output-2026-11-01/tools/exam_record.py
+  [ -s "$x" ] && grep -q rules_ifac2026 "$x" && [ -s "$1/docs/research/plan-output-2026-11-01/tools/rules_ifac2026.py" ] \
+    && [ -s "$1/docs/pm/rules-exam-2026-11-30/rules_score.py" ] && [ -s "$1/docs/pm/audit-2026-11-28/C_scripts/comp_metrics.py" ] \
+    && { [ -z "$CAR" ] || grep -q F1SIM_EXAM_CAR "$x"; } && { [ -z "$LOWV" ] || grep -q F1SIM_EXAM_MAP_LOWV "$x"; }
+}
+# (12-01) 시험을 돌리는 코드: EXAM_CODE(주면 그것) -> 실행의 코드 사본(CODE: 학습과 같은 코드라 그 체크포인트를 읽음) -> 이 파일 옆의
+# 시험 전용 사본(exam_code/F1tenth_E2E). 옛 코드 사본(예 ACE p1env_m)은 대회 차·저속 조향·rules_ifac2026을 몰라 시험이 조건 없이
+# 돌거나 실패하므로 쓰지 않는다
+XC=$(dirname "$0")/exam_code/F1tenth_E2E
+if [ -z "${EXAM_CODE:-}" ]; then
+  for c in "$CODE" "$XC"; do capable "$c" && { EXAM_CODE=$c; break; }; done
+fi
+[ -n "${EXAM_CODE:-}" ] && capable "$EXAM_CODE" || {
+  echo "FAIL 시험 도구(rules_ifac2026 · F1SIM_EXAM_CAR · F1SIM_EXAM_MAP_LOWV · rules_score.py · comp_metrics.py)가 있는 코드 사본 없음: $CODE, $XC"
+  exit 4; }
+WORLD=${WORLD:-$EXAM_CODE/f1sim/f1sim/learn/configs/plan_world_korea26scan_qual_d1.json}
 CKPTS=${CKPTS:-$RUNS/$NAME}
 OUT=${OUT:-$CKPTS/rules${TAG:+_$TAG}.tsv}
 REC=${REC:-$RUNS/$NAME.rules${TAG:+_$TAG}}
 PIDFILE=${PIDFILE-$RUNS/$NAME.pid}; DONE=${DONE:-$RUNS/$NAME.done}
-T=$CODE/docs/research/plan-output-2026-11-01/tools
-SCORE=${RULES_SCORE:-$CODE/docs/pm/rules-exam-2026-11-30/rules_score.py}
+T=$EXAM_CODE/docs/research/plan-output-2026-11-01/tools
+SCORE=${RULES_SCORE:-$EXAM_CODE/docs/pm/rules-exam-2026-11-30/rules_score.py}
 for f in "$T/exam_record.py" "$SCORE" "$WORLD"; do
   [ -s "$f" ] || { echo "FAIL 없음: $f"; exit 4; }
 done
+echo "$(date +%T) 시험 코드: $EXAM_CODE ($(head -c 80 "$EXAM_CODE/SYNCED" 2>/dev/null | head -1))"
 mkdir -p "$REC" "$(dirname "$OUT")"
 rm -f "$REC"/*.running                                  # 앞서 멈춘 채점기가 남긴 표지(이 실행의 채점기는 하나)
-export PYTHONPATH=$CODE/f1sim CUDA_DEVICE_ORDER=PCI_BUS_ID F1SIM_RACELINE_CACHE_ONLY=1
+export PYTHONPATH=$EXAM_CODE/f1sim CUDA_DEVICE_ORDER=PCI_BUS_ID F1SIM_RACELINE_CACHE_ONLY=1
 [ -s "$OUT" ] || printf "update\tsessions\tfull_autonomy_pct\tq1_pass_pct\tq1_time_med_s\tq2_pass_pct\tq2_time_med_s\tq2_box_contacts_per_session\tq3_best_lap_med_s\tq3_best_lap_min_s\tstages_3/2/1/0_pct\tunfinished\n" > "$OUT"
 
 pick_gpu() {   # -> "<GPU> <nice>": GPU가 정해졌으면 그것, 아니면 학습 GPU 밖의 빈 GPU(< 2000 MiB), 없으면 FALLBACK_GPU(nice 19)
@@ -54,7 +71,7 @@ exam() {   # 이름 체크포인트: 시험 한 판 -> 기록 $REC/<이름>.npz,
   read -r g pr <<< "$(pick_gpu)"
   echo "$(date +%T) $u rules_ifac2026 ${TAG:-기본 차} on GPU $g (nice $pr)"
   f=$REC/$u.npz
-  CUDA_VISIBLE_DEVICES=$g nice -n "$pr" env F1SIM_SRC="$CODE/f1sim" F1SIM_EXAM_WORLD="$WORLD" ${CAR:+F1SIM_EXAM_CAR=$CAR} \
+  CUDA_VISIBLE_DEVICES=$g nice -n "$pr" env F1SIM_SRC="$EXAM_CODE/f1sim" F1SIM_EXAM_WORLD="$WORLD" ${CAR:+F1SIM_EXAM_CAR=$CAR} \
     ${LOWV:+F1SIM_EXAM_MAP_LOWV=$LOWV} timeout 10800 "$PY" -u -W ignore "$T/exam_record.py" "$ck" "$f" map "$ENVS" rules_ifac2026 \
     "$SECS" 60 > "$REC/$u.log" 2>&1
   if [ -s "$f" ]; then

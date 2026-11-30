@@ -184,6 +184,53 @@ def _tsv(path):
     return [dict(zip(head, r)) for r in rows[1:]]
 
 
+#: (12-01) 시험 기록 로그 머리의 조건 줄(exam_record가 찍음): 대회 차 프로필, 고친 저속 조향의 속도. 표 폴더 이름에 차 표시가 없는
+#: 대회 차 판(예 ACE rq_comp_lowk)과 저속 조향 판을 이것으로 가린다(폴더 이름은 그대로)
+LOG_CAR = re.compile(r"^\[car\] (comp_car[0-9A-Za-z_]*):", re.M)
+LOG_LOWV = re.compile(r"^MAP 저속 조향: \|v\| <= ([0-9.]+) m/s", re.M)
+LOG_HEAD = 8192
+
+
+def _log_cond(path):
+    """시험 기록 로그 머리에서 (대회 차 프로필 또는 "", 고친 저속 조향 속도 글 또는 ""). 로그가 없으면 None"""
+    try:
+        with open(path, "rb") as f:
+            t = f.read(LOG_HEAD).decode("utf-8", "replace")
+    except OSError:
+        return None
+    m, lv = LOG_CAR.search(t), LOG_LOWV.search(t)
+    return (m.group(1) if m else "", lv.group(1) if lv else "")
+
+
+def car_tag(name_tag, log_path):
+    """그 줄의 차 표시: 폴더·파일 이름의 표시(name_tag)를 그 판의 기록 로그로 채움 -- 이름에 표시가 없는 대회 차 판은 로그의
+    프로필로, 고친 저속 조향으로 잰 판은 끝에 _lowv<속도의 숫자>(0.5 m/s -> comp_car_map08x23_lowv05). 로그가 없으면 이름의 표시
+    그대로. 기본 차(프로필 없음)는 저속 조향이 있어도 ""(기본 차 줄)"""
+    c = _log_cond(log_path) if log_path else None
+    if c is None:
+        return name_tag
+    prof, lowv = c
+    tag = name_tag or prof
+    if tag and lowv and "_lowv" not in tag:
+        tag += "_lowv" + re.sub(r"[^0-9]", "", lowv)
+    return tag
+
+
+def _rec_dir(tsv_path):
+    """그 표를 쓴 채점기의 기록 폴더(판마다 <이름>.log): <폴더>/rules.tsv -> <폴더>.rules (ace_rules_scorer.sh),
+    <실행>/rules_<차>.tsv -> <실행>.rules_<차> (remote/rules_scorer.sh), rules_lead 폴더의 표 -> 그 폴더"""
+    d, b = os.path.split(tsv_path)
+    if LEAD_DIR.match(os.path.basename(d)):
+        return d
+    if b == RULES_TSV:
+        return d + ".rules"
+    return d + "." + b[:-len(".tsv")]
+
+
+def _label(r):
+    return str(r.get("update", "") or "").split()[0] if str(r.get("update", "") or "").split() else ""
+
+
 def _rules_files(root, name):
     """[(car, rules.tsv 경로)] 차례: 한 번 돌린 판(rq_) -> 실행 폴더(같은 차·update는 뒤의 것), 차마다"""
     out = [("", os.path.join(root, "rq_" + name, RULES_TSV)), ("", os.path.join(root, name, RULES_TSV))]
@@ -241,27 +288,48 @@ def lead_rows(root):
         for r in _md_rules(os.path.join(d, "score.md")) + _tsv(os.path.join(d, RULES_TSV)):
             if r.get("update"):
                 got[str(r["update"]).split()[0]] = r
-        out += [(m.group(2), r) for r in got.values()]
+        out += [(car_tag(m.group(2), os.path.join(d, k + ".log")), r) for k, r in got.items()]
     return out
 
 
-def _rules_sources(root, name, leads=None):
-    """[(car, rules.tsv 줄)] 차례: 한 번 돌린 판(rq_) -> 실행 폴더 -> 대회 차 판(이름 끝 _<프로필>) -> 대회 차 시험 폴더(rules_lead)"""
-    for car, p in _rules_files(root, name):
+def rq_label_rows(root):
+    """(12-01) 한 번 돌린 판(rq_*/rules.tsv)의 이름 줄(update 칸 = <실행>_u<번호>) 가운데 그 실행 폴더가 이 실행 폴더에 있는 것:
+    [(car, 줄)] -- rules_lead 폴더와 같은 규칙으로 그 실행의 점수에 붙고 기준선에서는 빠진다(예 ACE rq_comp_lowk의 p1n1_u300).
+    차 표시 = 폴더 이름의 표시, 없거나 모자라면 그 판의 기록 로그(car_tag)"""
+    out = []
+    for p in sorted(glob.glob(os.path.join(root, "rq_*", RULES_TSV))):
+        m0 = CAR_SPLIT.match(os.path.basename(os.path.dirname(p))[3:])
+        rec = _rec_dir(p)
         for r in _tsv(p):
-            yield car, r
+            m = LABEL_RE.match(_label(r))
+            if m and os.path.isfile(os.path.join(root, m.group(1), "progress.jsonl")):
+                out.append((car_tag(m0.group(2) if m0 else "", os.path.join(rec, _label(r) + ".log")), r))
+    return out
+
+
+def _rules_sources(root, name, leads=None, rqs=None):
+    """[(car, rules.tsv 줄)] 차례: 한 번 돌린 판(rq_) -> 실행 폴더 -> 대회 차 판(이름 끝 _<프로필>) -> 대회 차 시험 폴더(rules_lead)
+    -> 다른 rq_ 폴더의 그 실행 이름 줄(rq_label_rows). 차 표시는 이름의 표시를 기록 로그로 채움(car_tag)"""
+    for car, p in _rules_files(root, name):
+        rec = _rec_dir(p)
+        for r in _tsv(p):
+            yield car_tag(car, os.path.join(rec, _label(r) + ".log") if _label(r) else ""), r
     for car, r in (lead_rows(root) if leads is None else leads):
-        m = LABEL_RE.match(str(r.get("update", "")).split()[0])
+        m = LABEL_RE.match(_label(r))
+        if m and m.group(1) == name:
+            yield car, dict(r, update=m.group(2))
+    for car, r in (rq_label_rows(root) if rqs is None else rqs):
+        m = LABEL_RE.match(_label(r))
         if m and m.group(1) == name:
             yield car, dict(r, update=m.group(2))
 
 
-def rules_rows(root, name, leads=None):
-    """규칙 시험 표(그 실행 폴더 + 한 번 돌린 rq_<실행>, 대회 차 판은 이름 끝 _<프로필>과 rules_lead 폴더): [{update(수 또는 이름),
-    car, sessions, autonomy_pct, q2_pass_pct, q2_box_contacts, q3_best_lap_med_s, q3_best_lap_min_s}]. 같은 차·update는 뒤의 것.
-    실패 줄은 뺌"""
+def rules_rows(root, name, leads=None, rqs=None):
+    """규칙 시험 표(그 실행 폴더 + 한 번 돌린 rq_<실행>, 대회 차 판은 이름 끝 _<프로필>과 rules_lead 폴더, 다른 rq_ 폴더의 그 실행
+    이름 줄): [{update(수 또는 이름), car, sessions, autonomy_pct, q2_pass_pct, q2_box_contacts, q3_best_lap_med_s,
+    q3_best_lap_min_s}]. car = 차 표시(기본 차 "", 고친 저속 조향 판은 끝 _lowv..). 같은 차·update는 뒤의 것. 실패 줄은 뺌"""
     out = {}
-    for car, r in _rules_sources(root, name, leads):
+    for car, r in _rules_sources(root, name, leads, rqs):
         u = r.get("update", "")
         if str(r.get("sessions", "")).startswith("FAILED"):
             continue
@@ -277,7 +345,7 @@ def rules_rows(root, name, leads=None):
 
 def rules_baselines(root):
     """기준선 줄(update 칸이 이름: scan31b_u475 ...): rq_*/rules.tsv(rq_<이름>_<대회 차 프로필> 포함)의 이름 줄 + 대회 차 시험 폴더의
-    줄 가운데 실행 폴더가 없는 이름"""
+    줄 가운데 실행 폴더가 없는 이름(있는 이름은 그 실행의 점수: rules_rows). 차 표시는 기록 로그로 채움(car_tag)"""
     out, seen = [], set()
     for p in sorted(glob.glob(os.path.join(root, "rq_*", RULES_TSV))):
         base = os.path.basename(os.path.dirname(p))[3:]
@@ -286,8 +354,11 @@ def rules_baselines(root):
         if name in seen:
             continue
         seen.add(name)
-        for r in rules_rows(root, name, leads=[]):
+        for r in rules_rows(root, name, leads=[], rqs=[]):
             if isinstance(r["update"], str):
+                ml = LABEL_RE.match(r["update"])
+                if ml and os.path.isfile(os.path.join(root, ml.group(1), "progress.jsonl")):
+                    continue                              # 실행의 점수(rq_label_rows)
                 out.append(r)
     for car, r in lead_rows(root):
         label = str(r.get("update", "")).split()[0]
@@ -362,7 +433,7 @@ def lpm_trend(prog, n_avg=5, max_pts=60):
     return out
 
 
-def summary(root, name, now=None, leads=None):
+def summary(root, name, now=None, leads=None, rqs=None):
     now = time.time() if now is None else now
     d = os.path.join(root, name)
     prog = os.path.join(d, "progress.jsonl")
@@ -408,7 +479,7 @@ def summary(root, name, now=None, leads=None):
             "laps_per_min_5": rc["laps_per_min_5"], "speed_5": rc["speed_5"], "sec_per_update": rc["sec_per_update"],
             "eta_s": eta, "gpu": gpu, "parent": {"name": pm.group(1), "update": int(pm.group(2))} if pm else None,
             "score_rows": [{k: r[k] for k in SCORE_KEYS if k in r} for r in sc["rows"]],
-            "rules_rows": rules_rows(root, name, leads), "rehit": rehits(root, name), "extra_rows": extra_rows(root, name),
+            "rules_rows": rules_rows(root, name, leads, rqs), "rehit": rehits(root, name), "extra_rows": extra_rows(root, name),
             "lpm_trend": lpm_trend(prog),
             "recipe": a.get("recipe", ""), "world": a.get("world", ""), "tracks": _world_tracks(a.get("world", "")),
             "init": a.get("init", ""), "envs": a.get("envs"), "save_every": a.get("save_every"),
@@ -428,11 +499,11 @@ def runs(root):
     out = []
     if not root or not os.path.isdir(root):
         return out
-    leads = lead_rows(root)
+    leads, rqs = lead_rows(root), rq_label_rows(root)
     for prog in glob.glob(os.path.join(root, "*", "progress.jsonl")):
         name = os.path.basename(os.path.dirname(prog))
         try:
-            out.append(summary(root, name, leads=leads))
+            out.append(summary(root, name, leads=leads, rqs=rqs))
         except OSError:
             continue
     return order(out)
