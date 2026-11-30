@@ -99,6 +99,14 @@ LEAD = float(os.environ.get("F1SIM_EXAM_SPEED_LEAD") or 0.0)
 # 경유점의 곡률)을 내고 문턱~1.5배 사이에서 MAP 조향으로 섞음 (`map_controller.MAPParams.low_speed_kin`; 정지 근처에서 MAP 조향이 0이
 # 되는 것 대신). 기록의 exam 이름에 "+lowk<문턱>"이 붙음(첫 판 c9ed9298의 0.3 m 평균·1-|v|/문턱 가중은 "+lowv"였음). 0/없음 = 끔
 MAP_LOWV = float(os.environ.get("F1SIM_EXAM_MAP_LOWV") or 0.0)
+# (11-30) F1SIM_EXAM_STEER_MIN / F1SIM_EXAM_STEER_MAX [rad] (mode map, both or neither): the policy's steering command cut to
+# [MIN, MAX] where the real car's VESC cuts it -- the servo command, before the servo's gain and trim (`map_controller.cut_steer`;
+# the competition car's mechanical stops right -0.254 / left +0.412, centred +-0.333). Record name "+steer<MIN>_<MAX>"; the record
+# gains steer_cut [MIN, MAX], steer_lim (T, B, 2) = control steps of each decision at the right / left limit and steer_rng
+# (T, B, 2) = the smallest / largest command MAP asked for in it. Unset: no cut, nothing more recorded (as before)
+_sl = (os.environ.get("F1SIM_EXAM_STEER_MIN") or "", os.environ.get("F1SIM_EXAM_STEER_MAX") or "")
+assert bool(_sl[0]) == bool(_sl[1]), "F1SIM_EXAM_STEER_MIN and F1SIM_EXAM_STEER_MAX: both or neither"
+STEER_CUT = (float(_sl[0]), float(_sl[1])) if _sl[0] else None
 SAVE_MEM = os.environ.get("F1SIM_EXAM_SAVE_MEM", "") == "1"
 SAVE_SCAN = os.environ.get("F1SIM_EXAM_SAVE_SCAN", "") == "1"   # the newest scan the policy read + what each beam hit
 SAVE_VALUE = os.environ.get("F1SIM_EXAM_SAVE_VALUE", "") == "1"  # the critic's privileged input and its value
@@ -323,6 +331,24 @@ elif RACE4:
 if LEAD > 0:
     assert mode == "map", mode
     env.tracker.tw_speed_lead = LEAD
+if STEER_CUT is not None:
+    assert mode == "map", f"F1SIM_EXAM_STEER_MIN/MAX: mode map only, not {mode}"
+    _SC = {"lim": torch.zeros(env.B, 2, device=dev), "lo": torch.full((env.B,), float("inf"), device=dev),
+           "hi": torch.full((env.B,), float("-inf"), device=dev)}
+    _tcall0 = M.MAPPlanTracker.__call__
+
+    def _tcall_cut(self, *a_, **k_):
+        o_ = _tcall0(self, *a_, **k_)
+        rows_ = self.map_rows
+        cut_, r_, l_ = M.cut_steer(o_[:, 0], rows_, STEER_CUT[0], STEER_CUT[1])
+        _SC["lim"] += torch.stack([r_, l_], 1).float()
+        _SC["lo"] = torch.where(rows_, torch.minimum(_SC["lo"], o_[:, 0].float()), _SC["lo"])
+        _SC["hi"] = torch.where(rows_, torch.maximum(_SC["hi"], o_[:, 0].float()), _SC["hi"])
+        o_ = o_.clone(); o_[:, 0] = cut_
+        return o_
+    M.MAPPlanTracker.__call__ = _tcall_cut
+    EXAM = EXAM + f"+steer{STEER_CUT[0]:g}_{STEER_CUT[1]:g}"
+    print(f"조향 명령을 [{STEER_CUT[0]:g}, {STEER_CUT[1]:g}] rad로 자름 (VESC 서보 명령 단계, map_controller.cut_steer)", flush=True)
 if MAP_LOWV > 0:
     assert mode == "map", f"F1SIM_EXAM_MAP_LOWV: mode map only, not {mode}"
     env.tracker.map.p.low_speed_kin = MAP_LOWV
@@ -810,6 +836,7 @@ i_hk, i_hx, i_hy, i_hs = (CC.index(k) for k in ("held_kind", "held_x", "held_y",
 KN = list(getattr(env, "alt_teacher_kinds", ())) + [str(json.loads(OPP_SLOT).get("kind", "raceline")) if OPP_SLOT else "raceline"]
 ii = PT_IDX.to(dev)
 T = int(round(secs / PS.DT))
+SCR = {"lim": [], "rng": []}                                # (11-30) F1SIM_EXAM_STEER_MIN/MAX
 R = {k: [] for k in ("st", "op", "on", "pl", "rs", "cnt", "ocnt", "held", "sid", "pose", "tid", "kind", "scale", "lap", "ors",
                      "rem", "orem")}
 if RACE4:
@@ -1173,6 +1200,9 @@ for kd in range(T):
             ors = (env.sim.state[:, :2] - pre).norm(dim=1) > 1e-6          # the restarted cars are the ones that moved
     R["ors"].append(ors[others].cpu())
     R["pl"].append(pts.cpu()); R["rs"].append(restarted.cpu()); R["lap"].append(out["lap"].float().cpu())
+    if STEER_CUT is not None:                               # this decision's control steps at the limits, the commands' range
+        SCR["lim"].append(_SC["lim"][lid].cpu()); SCR["rng"].append(torch.stack([_SC["lo"][lid], _SC["hi"][lid]], 1).cpu())
+        _SC["lim"].zero_(); _SC["lo"].fill_(float("inf")); _SC["hi"].fill_(float("-inf"))
     cf = env.sim.contact_frame()
     R["cnt"].append(cf[lid].float()[:, I_CNT].cpu()); R["ocnt"].append(cf[others].float()[:, I_CNT].cpu())
     R["held"].append(cf[lid].float()[:, [i_hk, i_hx, i_hy, i_hs]].cpu())
@@ -1222,6 +1252,9 @@ if CAR:
     D.update(car_profile=np.array(CAR), car_applied=np.array(json.dumps(CAR_DONE, default=str)))
 if MU > 0:
     D["mu_override"] = np.array(MU)
+if STEER_CUT is not None:
+    D.update(steer_cut=np.array(STEER_CUT, np.float32), steer_lim=torch.stack(SCR["lim"]).numpy().astype(np.uint8),
+             steer_rng=torch.stack(SCR["rng"]).numpy())
 if RULES:
     # the referee's inputs the scorer needs to replay it (rules_score.py), its stages, and the boxes it was given
     D["rules_stage"] = D.pop("stage")

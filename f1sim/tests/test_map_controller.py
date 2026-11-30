@@ -258,3 +258,15 @@ def test_low_speed_kinematic_steering():
     assert abs(float(s2) - want) < 1e-6
     with pytest.raises(ValueError):
         M.MAPParams(low_speed_kin=-1.0)
+
+
+def test_cut_steer_is_the_servo_window_on_the_policy_rows_only():
+    """(11-30) `cut_steer`: the competition car's asymmetric stops (-0.254 / +0.412) on the policy's rows, the flags per side"""
+    cmd = torch.tensor([-0.40, -0.254, 0.0, 0.41, 0.45, -0.40])
+    rows = torch.tensor([True, True, True, True, True, False])
+    out, at_r, at_l = M.cut_steer(cmd, rows, -0.254, 0.412)
+    assert torch.allclose(out, torch.tensor([-0.254, -0.254, 0.0, 0.41, 0.412, -0.40]))
+    assert at_r.tolist() == [True, True, False, False, False, False]
+    assert at_l.tolist() == [False, False, False, False, True, False]
+    with pytest.raises(ValueError):
+        M.cut_steer(cmd, rows, 0.3, -0.3)

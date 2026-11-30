@@ -520,6 +520,17 @@ class MAPController:
         return steer.clamp(-self.s_max, self.s_max), speed_cmd.clamp_min(0.0)
 
 
+def cut_steer(cmd: torch.Tensor, rows: torch.Tensor, lo: float, hi: float):
+    """(11-30) the VESC's servo window on the steering command: `cmd` (B,) [rad] cut to [lo, hi] on `rows` (B,) bool -- where
+    the real car cuts it (the servo position command, before the servo's gain and trim; the competition car's mechanical
+    stops: right -0.254, left +0.412 rad, docs/pm/redesign-2026-11-29/ONBOARD_TODO.md), the others untouched. -> (the cut
+    command, (B,) at or past the right limit, (B,) at or past the left limit) -- the flags on `rows` only, 1e-4 rad slack"""
+    if not lo < hi:
+        raise ValueError(f"steering window: lo < hi, not [{lo}, {hi}]")
+    out = torch.where(rows, cmd.clamp(lo, hi), cmd)
+    return out, rows & (cmd <= lo + 1e-4), rows & (cmd >= hi - 1e-4)
+
+
 def describe(params: MAPParams) -> dict:
     return {"controller": "MAP (ForzaETH race_stack controller/map.py)", **asdict(params)}
 
