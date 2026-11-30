@@ -265,7 +265,7 @@ func test_single_press_on_record_and_run_selects_only() -> void:
 	rec.queue_free()
 	var t := _mount_script("res://scripts/screens/train.gd")
 	t.visible = true
-	t.sources = [{"id": "local", "kind": "local", "runs": [{"name": "run_a"}, {"name": "run_b"}]}]
+	t.sources = [{"id": "local", "kind": "local", "runs": [{"name": "run_a", "status": "running"}, {"name": "run_b", "status": "running"}]}]
 	t._rebuild()
 	var rb: Button = t._btns[1]
 	_click(rb)

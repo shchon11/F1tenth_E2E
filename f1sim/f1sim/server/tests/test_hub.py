@@ -278,3 +278,31 @@ def test_box_bank_follows_this_install(tmp_path, monkeypatch):
     EN._install_bank_resolver(W)                                     # 두 번 감싸지 않음
     kw, src = W.procedural_settings("/x/plan_u1.pt", "soft")
     assert kw["procedural_bank"] == "" and "무작위 배치" in src and kw["procedural_density"] == 1.5
+
+
+def test_comp_car_lead_folder_score_md(tmp_path):
+    """(12-01) 운영 스크립트의 대회 차 규칙 시험 폴더 rules_lead0.141_comp_car_*: score.md 표(rules_score.py 형식)와 기록마다의
+    rules.tsv 줄을 읽는다. 이름 칸 <실행>_u<번호> = 그 실행의 대회 차 점수, 실행 폴더가 없는 이름 = 기준선. 다른 예견은 읽지 않음."""
+    from f1sim.server import train_scan as TS
+    root = str(tmp_path / "runs")
+    _fake_runs(root, "p1n1", cks=(250,))
+    d = os.path.join(root, "rules_lead0.141_comp_car_map08x23")
+    os.makedirs(d)
+    with open(os.path.join(d, "score.md"), "w") as f:
+        f.write("\n### 규칙 그대로의 시험 (rules_ifac2026: Q1 -> 완충 -> Q2 상자 2개 -> 완충 -> Q3 60 s)\n\n"
+                "| 정책 | 세션 | 완전 자율 % [95 %] | Q1 통과 % [95 %] | Q1 걸린 s (중앙) | Q2 통과 % [95 %] | Q2 걸린 s (중앙) "
+                "| Q2 상자 접촉/세션 | Q3 최고 랩 중앙 s [95 %] | 가장 좋은 값 s | 통과 단계 3/2/1/0 % | 순위 키 중앙 세션 | 미완 |\n"
+                "|---|---|---|---|---|---|---|---|---|---|---|---|---|\n"
+                "| p1n1_u250 lead0.141 comp_car_map08x23 | 128 | 95 [90-98] | 100 [100-100] | 23.0 | 90 [84-95] | 24.0 | 1.20 "
+                "| 7.90 [7.85-7.95] | 7.40 | 90/0/10/0 | 자율, 3단계, 7.90 | 0 |\n"
+                "| scan31b_u475 lead0.141 comp_car_map08x23 | 128 | 97 [94-99] | 100 [100-100] | 23.3 | 88 [82-93] | 24.6 | 4.10 "
+                "| 7.80 [7.75-7.85] | 7.30 | 88/0/12/0 | 자율, 3단계, 7.80 | 0 |\n")
+    _rules(d, [("p1n1_u300", 0.95)])                                                    # 기록마다 한 줄(있으면)
+    _rules(os.path.join(root, "rules_lead0.2_comp_car_map08x23"), [("p1n1_u300", 9.9)])   # 다른 예견: 읽지 않음
+    rr = {(r["car"], r["update"]): r for r in TS.summary(root, "p1n1")["rules_rows"]}
+    assert set(rr) == {("comp_car_map08x23", 250.0), ("comp_car_map08x23", 300.0)}
+    r = rr[("comp_car_map08x23", 250.0)]
+    assert r["q2_box_contacts"] == 1.2 and r["autonomy_pct"] == 95.0 and r["q3_best_lap_med_s"] == 7.9 and r["sessions"] == 128.0
+    assert rr[("comp_car_map08x23", 300.0)]["q2_box_contacts"] == 0.95
+    b = TS.rules_baselines(root)
+    assert [(x["update"], x["car"], x["q2_box_contacts"]) for x in b] == [("scan31b_u475", "comp_car_map08x23", 4.1)]

@@ -183,9 +183,9 @@ def test_missing_local_folder(tmp_path, monkeypatch):
         (root / nm / "progress.jsonl").write_text(json.dumps({"update": 3}) + "\n")
     real = TS.summary
 
-    def flaky(r, name, now=None):
+    def flaky(r, name, now=None, **kw):
         if name == "gone":
             raise FileNotFoundError(name)
-        return real(r, name, now)
+        return real(r, name, now, **kw)
     monkeypatch.setattr(TS, "summary", flaky)
     assert [r["name"] for r in TS.runs(str(root))] == ["ok"]

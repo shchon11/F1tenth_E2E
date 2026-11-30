@@ -3,7 +3,8 @@
 ## (progress.jsonl·scores.tsv·args.json·<실행>.log, f1sim/server/train_scan.py) — 지어낸 값 없음.
 ## - 목록(05, 12-01 정리): 묶음(허브 PC / ACE / 이 PC)마다 실행 줄 = 윗줄 이름 + 네 목표의 최신 값(상자 접촉 · 또 닿음 ·
 ##   5초 넘는 멈춤 · 최고 랩, 그 조건의 점수가 없으면 '채점 전' 한 칸), 아랫줄 도는 중/끝남 · update 지금/목표 · 남은 시간.
-##   보이는 실행 = 도는 것 + 점수가 있는 끝난 실행(서버의 past). 나머지는 묶음 끝 '지난 실행 n개' 한 줄로 접음(누르면 펼침).
+##   보이는 실행 = 도는 것 + 고른 조건의 점수가 있는 끝난 실행. 나머지(서버의 past + 그 조건 점수 없는 끝난 실행)는 묶음 끝
+##   '지난 실행 n개' 한 줄로 접음(누르면 펼침).
 ##   오른쪽 위 코스(원격이 닿지 않으면 + 읽음 시:분). 장면 = 고른 실행의 학습 차 전부(도는 실행만). Enter·두 번 누름 = 실행 하나.
 ## - 실행 하나(06): 지점 · 조건(대회 차 = 대회 차 물리의 규칙 시험, 기본 / 기본 차 = 예전 점수) · 점수 넷(IFAC 2026 규칙 차례:
 ##   상자 접촉 · 닿은 뒤 다음 만남에 또 닿음 · 5초 넘게 멈춘 세션 · 최고 랩; 점수가 없으면 흐린 '채점 전' 한 줄) · 달려 보기 ·
@@ -39,7 +40,9 @@ const STATUS := {"running": "도는 중", "finished": "끝남", "stopped": "끝�
 ## 채점 조건: 규칙 시험 = IFAC 2026 예선 규칙 그대로의 시험(원격 규칙 채점기의 rules.tsv: Q1 -> Q2 -> Q3), 실차 방식 = 120 s 채점
 ## (12-01) 채점 조건: 기본 = 대회 차 물리로 잰 규칙 시험(시험 도구 F1SIM_EXAM_CAR=comp_car_..., 결과 폴더 이름 끝 _comp_car_...).
 ## 기본 차(params 기본 물리)로 잰 예전 점수는 따로: 규칙 시험 · 120 s 실차 방식(+ 센서)
-const CONDS := {"comp": "대회 차", "rules": "기본 차", "real": "기본 차 · 120 s", "real+sensors": "기본 차 · 120 s + 센서"}
+## 조건 한 줄 = 시험(규칙 시험 / 평소 시험 = 120 s 실차 방식) × 차 물리(대회 차 / 기본 차). 목록·실행·그래프·비교가 모두 이것 하나를 따른다
+const CONDS := {"comp": "규칙 시험 · 대회 차", "rules": "규칙 시험 · 기본 차", "real": "평소 시험 · 기본 차",
+	"real+sensors": "평소 시험 + 센서 · 기본 차"}
 ## 재접촉: 1,024세션을 합친 값만 보이고, 쌍이 이보다 적으면 흐리게
 const REHIT_SESSIONS := 1024
 const REHIT_FEW_PAIRS := 100
@@ -489,9 +492,9 @@ func _on_data(kind: String, m: Dictionary) -> void:
 				run_stale = bool(m.get("stale", false))
 				run_baselines = m.get("baselines", [])
 				var cks := _cks()
-				ck_idx = cks.find(keep) if (_ck_user and keep >= 0) else cks.size() - 1
+				ck_idx = cks.find(keep) if (_ck_user and keep >= 0) else _default_ck()
 				if ck_idx < 0:
-					ck_idx = cks.size() - 1
+					ck_idx = _default_ck()
 				_need_parent()
 				_refresh_run()
 			else:
@@ -712,7 +715,8 @@ func _rebuild() -> void:
 		first = false
 		var trial: Array = []                   # (12-01) 지난 실행(서버의 past; 옛 서버는 시험 실행 trial)
 		for r in runs:
-			if bool(r.get("past", r.get("trial", false))):
+			var ended := String(r.get("status", "")) != "running"
+			if bool(r.get("past", r.get("trial", false))) or (ended and scores_of(r, cond).is_empty()):
 				trial.append(r)
 				continue
 			var b := _row(src, r)
@@ -1072,7 +1076,7 @@ func _open_run(src: String, name: String) -> void:
 	run_src = src
 	run_stale = not _reachable(src)
 	run_baselines = []
-	ck_idx = _cks().size() - 1
+	ck_idx = _default_ck()
 	_ck_user = false
 	_stop_armed = false
 	fetch = {}
@@ -1114,6 +1118,17 @@ func _cks() -> Array:
 	return out
 
 
+## 기본 지점(12-01): 고른 조건의 가장 최근 채점 지점(왼쪽 점수와 오른쪽 그래프의 고른 점이 같은 값), 채점이 없으면 가장 최근 지점
+func _default_ck() -> int:
+	var cks := _cks()
+	var sc := scores_of(run, cond)
+	for i in range(sc.size() - 1, -1, -1):
+		var k := cks.find(int(sc[i].u))
+		if k >= 0:
+			return k
+	return cks.size() - 1
+
+
 func _ck_update() -> int:
 	var cks := _cks()
 	return int(cks[ck_idx]) if ck_idx >= 0 and ck_idx < cks.size() else -1
@@ -1133,6 +1148,8 @@ func _run_step(k: String, d: int) -> void:
 		_step_ck(d)
 	elif k == "cond":
 		_cycle_cond(d)
+		_ck_user = false
+		ck_idx = _default_ck()                     # 조건을 바꾸면 그 조건의 가장 최근 채점 지점으로
 		_refresh_run()
 
 

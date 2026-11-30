@@ -16,7 +16,14 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$REPO/.venv"
-FLAVOUR=""          # "", cpu, cu121, cu124, rocm -- empty means detect
+FLAVOUR=""          # "", cpu, cu126, cu128, cu130, rocm -- empty means detect
+# The torch the simulator is run with: its triton kernels need torch 2.10 + triton 3.6 (the lab PC and the third PC run
+# 2.10.0, this repo's main PC 2.11). An unpinned install takes whatever the index serves -- 2.6 from the old cu124 index
+# (which broke the kernels on the third PC, 11-30), 2.14 from the newer ones -- so the version is pinned here and checked
+# again at the end.
+TORCH_VERSION="2.10.0"
+TORCH_MIN="2.10"
+TRITON_MIN="3.6"
 VIEWER=1
 DESKTOP=0
 
@@ -27,7 +34,7 @@ die()  { printf '\033[1;31m error\033[0m %s\n' "$*" >&2; exit 1; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --cpu) FLAVOUR="cpu"; shift ;;
-        --cuda) FLAVOUR="${2:-cu124}"; shift 2 ;;
+        --cuda) FLAVOUR="${2:-cu128}"; shift 2 ;;
         --rocm) FLAVOUR="rocm"; shift ;;
         --no-viewer) VIEWER=0; shift ;;
         --desktop) DESKTOP=1; shift ;;
@@ -59,9 +66,11 @@ if [ -z "$FLAVOUR" ]; then
         # will not load on a driver too old for it, and that failure is a confusing one.
         DRV="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1 | cut -d. -f1)"
         DRV="${DRV:-0}"
-        if   [ "$DRV" -ge 550 ]; then FLAVOUR="cu124"
-        elif [ "$DRV" -ge 525 ]; then FLAVOUR="cu121"
-        else warn "NVIDIA driver $DRV is older than CUDA 12 wheels need; using CPU torch."; FLAVOUR="cpu"
+        # torch 2.10 is built for CUDA 12.6 / 12.8 / 13.0 (minimum drivers 560 / 570 / 580)
+        if   [ "$DRV" -ge 580 ]; then FLAVOUR="cu130"
+        elif [ "$DRV" -ge 570 ]; then FLAVOUR="cu128"
+        elif [ "$DRV" -ge 560 ]; then FLAVOUR="cu126"
+        else warn "NVIDIA driver $DRV is older than torch $TORCH_VERSION's CUDA builds need (560+); using CPU torch."; FLAVOUR="cpu"
         fi
         say "found NVIDIA GPU(s), driver $DRV -> torch $FLAVOUR"
         nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader | sed 's/^/     /'
@@ -75,9 +84,9 @@ fi
 
 case "$FLAVOUR" in
     cpu)   INDEX="https://download.pytorch.org/whl/cpu" ;;
-    cu121) INDEX="https://download.pytorch.org/whl/cu121" ;;
-    cu124) INDEX="https://download.pytorch.org/whl/cu124" ;;
-    rocm)  INDEX="https://download.pytorch.org/whl/rocm6.2" ;;
+    cu126|cu128|cu130) INDEX="https://download.pytorch.org/whl/$FLAVOUR" ;;
+    rocm)  INDEX="https://download.pytorch.org/whl/rocm6.2"
+           warn "ROCm: no torch $TORCH_VERSION build on this index; installing its latest (untested with the simulator)" ;;
     *)     die "unknown torch flavour: $FLAVOUR" ;;
 esac
 
@@ -91,9 +100,15 @@ fi
 VPY="$VENV/bin/python"
 "$VPY" -m pip install --quiet --upgrade pip wheel
 
-if ! "$VPY" -c 'import torch' 2>/dev/null; then
-    say "installing torch ($FLAVOUR) -- this is the big one, give it a few minutes"
-    "$VPY" -m pip install --index-url "$INDEX" torch
+HAVE="$("$VPY" -c 'import torch; print(torch.__version__.split("+")[0])' 2>/dev/null || true)"
+if [ "$FLAVOUR" = rocm ]; then
+    [ -n "$HAVE" ] && say "torch already present: $HAVE" || {
+        say "installing torch ($FLAVOUR) -- this is the big one, give it a few minutes"
+        "$VPY" -m pip install --index-url "$INDEX" torch; }
+elif [ "$HAVE" != "$TORCH_VERSION" ]; then
+    # also replaces a wrong one (re-running setup.sh fixes a venv that got torch 2.6 from the old cu124 index)
+    say "installing torch $TORCH_VERSION ($FLAVOUR)${HAVE:+, replacing $HAVE} -- this is the big one, give it a few minutes"
+    "$VPY" -m pip install --index-url "$INDEX" "torch==$TORCH_VERSION"
 else
     say "torch already present: $("$VPY" -c 'import torch; print(torch.__version__)')"
 fi
@@ -106,7 +121,8 @@ EXTRAS="gym,learn,dev"
 
 # ---------------------------------------------------------------- check
 say "checking the install"
-"$VPY" - <<'CHECK'
+TORCH_MIN="$TORCH_MIN" TRITON_MIN="$TRITON_MIN" FLAVOUR="$FLAVOUR" "$VPY" - <<'CHECK' || die "torch/triton versions do not match what the simulator needs (see the line above); re-run ./setup.sh"
+import os
 import sys
 import torch
 print(f"     torch {torch.__version__}  cuda={torch.cuda.is_available()}", end="")
@@ -114,6 +130,28 @@ if torch.cuda.is_available():
     print(f"  devices={torch.cuda.device_count()} ({torch.cuda.get_device_name(0)})")
 else:
     print()
+
+
+def ver(s):
+    return tuple(int(x) for x in str(s).split("+")[0].split(".")[:2])
+
+
+if os.environ.get("FLAVOUR") != "rocm":
+    bad = []
+    if ver(torch.__version__) < ver(os.environ["TORCH_MIN"]):
+        bad.append(f"torch {torch.__version__} < {os.environ['TORCH_MIN']}")
+    if os.environ.get("FLAVOUR", "cpu") != "cpu":
+        try:
+            import triton
+            if ver(triton.__version__) < ver(os.environ["TRITON_MIN"]):
+                bad.append(f"triton {triton.__version__} < {os.environ['TRITON_MIN']}")
+            else:
+                print(f"     triton {triton.__version__}")
+        except ImportError:
+            bad.append("triton missing")
+    if bad:
+        print("     version mismatch: " + ", ".join(bad), file=sys.stderr)
+        sys.exit(1)
 import f1sim
 from f1sim import maps
 print(f"     f1sim from {f1sim.__file__}")

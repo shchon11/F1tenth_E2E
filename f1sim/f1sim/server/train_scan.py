@@ -41,6 +41,12 @@ EXTRA_TSV = "scores_extra.tsv"
 #: 기본 차(프로필 없음)로 잰 줄은 car = ""
 CAR_TAG = re.compile(r"^comp_car[0-9A-Za-z_]*$")
 CAR_SPLIT = re.compile(r"^(.+?)_(comp_car[0-9A-Za-z_]*)$")
+#: (12-01) 운영 스크립트(ace_rules_lead.sh)의 대회 차 규칙 시험 폴더 `rules_lead<예견 s>_<프로필>/`: 기록(<이름>.npz)마다 끝나면 한 줄짜리
+#: rules.tsv(있으면, 자동 채점기와 같은 열), 셋이 다 끝나면 score.md(rules_score.py의 "규칙 그대로의 시험" 표). 이름 칸 첫 낱말
+#: `<실행>_u<번호>`: 그 실행 폴더가 있으면 그 실행의 점수(car = <프로필>), 없으면 기준선(scan31b_u475 ...). 예견은 시험 기본만
+LEAD_DIR = re.compile(r"^rules_lead([0-9.]+)_(comp_car[0-9A-Za-z_]*)$")
+EXAM_LEAD = "0.141"
+LABEL_RE = re.compile(r"^(.+)_u(\d+)$")
 
 
 def _tail_line(path, max_bytes=65536):
@@ -187,27 +193,85 @@ def _rules_files(root, name):
     return out
 
 
-def rules_rows(root, name):
-    """규칙 시험 표(그 실행 폴더 + 한 번 돌린 rq_<실행>, 대회 차 판은 이름 끝 _<프로필>): [{update(수 또는 이름), car, sessions,
-    autonomy_pct, q2_pass_pct, q2_box_contacts, q3_best_lap_med_s, q3_best_lap_min_s}]. 같은 차·update는 실행 폴더의 것. 실패 줄은 뺌"""
-    out = {}
+def _md_rules(path):
+    """score.md의 '규칙 그대로의 시험' 표(머리 '| 정책 | ... 완전 자율 ...') -> rules.tsv 열 이름의 줄들(update = 이름 칸 첫 낱말)"""
+    rows, head = [], None
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return rows
+    for ln in lines:
+        t = ln.strip()
+        if not t.startswith("|"):
+            head = None if t else head
+            continue
+        cells = [c.strip() for c in t.strip("|").split("|")]
+        if cells and cells[0] == "정책":
+            head = cells if any("완전 자율" in c for c in cells) else None
+            continue
+        if head is None or not set(t) - set("|-: "):
+            continue
+        d = dict(zip(head, cells))
+
+        def col(key):
+            return next((v for k, v in d.items() if k.startswith(key)), "")
+        label = (d.get("정책") or "").split()
+        if not label:
+            continue
+        rows.append({"update": label[0], "sessions": col("세션"), "full_autonomy_pct": col("완전 자율"),
+                     "q2_pass_pct": col("Q2 통과"), "q2_box_contacts_per_session": col("Q2 상자 접촉"),
+                     "q3_best_lap_med_s": col("Q3 최고 랩 중앙"), "q3_best_lap_min_s": col("가장 좋은 값")})
+    return rows
+
+
+def lead_rows(root):
+    """대회 차 규칙 시험 폴더들(rules_lead<시험 기본 예견>_<프로필>)의 줄: [(car, 줄)]. 같은 이름은 rules.tsv가 score.md를 이김"""
+    out = []
+    for d in sorted(glob.glob(os.path.join(root, "rules_lead*"))):
+        m = LEAD_DIR.match(os.path.basename(d))
+        if not m or m.group(1) != EXAM_LEAD or not os.path.isdir(d):
+            continue
+        got = {}
+        for r in _md_rules(os.path.join(d, "score.md")) + _tsv(os.path.join(d, RULES_TSV)):
+            if r.get("update"):
+                got[str(r["update"]).split()[0]] = r
+        out += [(m.group(2), r) for r in got.values()]
+    return out
+
+
+def _rules_sources(root, name, leads=None):
+    """[(car, rules.tsv 줄)] 차례: 한 번 돌린 판(rq_) -> 실행 폴더 -> 대회 차 판(이름 끝 _<프로필>) -> 대회 차 시험 폴더(rules_lead)"""
     for car, p in _rules_files(root, name):
         for r in _tsv(p):
-            u = r.get("update", "")
-            if r.get("sessions", "").startswith("FAILED"):
-                continue
-            uu = _lead_float(u)
-            out[(car, u)] = {"update": uu if uu is not None else u, "car": car, "sessions": _lead_float(r.get("sessions")),
-                             "autonomy_pct": _lead_float(r.get("full_autonomy_pct")),
-                             "q2_pass_pct": _lead_float(r.get("q2_pass_pct")),
-                             "q2_box_contacts": _lead_float(r.get("q2_box_contacts_per_session")),
-                             "q3_best_lap_med_s": _lead_float(r.get("q3_best_lap_med_s")),
-                             "q3_best_lap_min_s": _lead_float(r.get("q3_best_lap_min_s"))}
+            yield car, r
+    for car, r in (lead_rows(root) if leads is None else leads):
+        m = LABEL_RE.match(str(r.get("update", "")).split()[0])
+        if m and m.group(1) == name:
+            yield car, dict(r, update=m.group(2))
+
+
+def rules_rows(root, name, leads=None):
+    """규칙 시험 표(그 실행 폴더 + 한 번 돌린 rq_<실행>, 대회 차 판은 이름 끝 _<프로필>과 rules_lead 폴더): [{update(수 또는 이름),
+    car, sessions, autonomy_pct, q2_pass_pct, q2_box_contacts, q3_best_lap_med_s, q3_best_lap_min_s}]. 같은 차·update는 뒤의 것.
+    실패 줄은 뺌"""
+    out = {}
+    for car, r in _rules_sources(root, name, leads):
+        u = r.get("update", "")
+        if str(r.get("sessions", "")).startswith("FAILED"):
+            continue
+        uu = _lead_float(u)
+        out[(car, u)] = {"update": uu if uu is not None else u, "car": car, "sessions": _lead_float(r.get("sessions")),
+                         "autonomy_pct": _lead_float(r.get("full_autonomy_pct")),
+                         "q2_pass_pct": _lead_float(r.get("q2_pass_pct")),
+                         "q2_box_contacts": _lead_float(r.get("q2_box_contacts_per_session")),
+                         "q3_best_lap_med_s": _lead_float(r.get("q3_best_lap_med_s")),
+                         "q3_best_lap_min_s": _lead_float(r.get("q3_best_lap_min_s"))}
     return list(out.values())
 
 
 def rules_baselines(root):
-    """실행 폴더의 rq_*/rules.tsv(rq_<이름>_<대회 차 프로필> 포함) 가운데 update 칸이 이름인 줄(기준선: scan31b_u475 ...)"""
+    """기준선 줄(update 칸이 이름: scan31b_u475 ...): rq_*/rules.tsv(rq_<이름>_<대회 차 프로필> 포함)의 이름 줄 + 대회 차 시험 폴더의
+    줄 가운데 실행 폴더가 없는 이름"""
     out, seen = [], set()
     for p in sorted(glob.glob(os.path.join(root, "rq_*", RULES_TSV))):
         base = os.path.basename(os.path.dirname(p))[3:]
@@ -216,9 +280,19 @@ def rules_baselines(root):
         if name in seen:
             continue
         seen.add(name)
-        for r in rules_rows(root, name):
+        for r in rules_rows(root, name, leads=[]):
             if isinstance(r["update"], str):
                 out.append(r)
+    for car, r in lead_rows(root):
+        label = str(r.get("update", "")).split()[0]
+        m = LABEL_RE.match(label)
+        if m and os.path.isfile(os.path.join(root, m.group(1), "progress.jsonl")):
+            continue                                  # 실행의 점수(rules_rows가 읽음)
+        out.append({"update": label, "car": car, "sessions": _lead_float(r.get("sessions")),
+                    "autonomy_pct": _lead_float(r.get("full_autonomy_pct")), "q2_pass_pct": _lead_float(r.get("q2_pass_pct")),
+                    "q2_box_contacts": _lead_float(r.get("q2_box_contacts_per_session")),
+                    "q3_best_lap_med_s": _lead_float(r.get("q3_best_lap_med_s")),
+                    "q3_best_lap_min_s": _lead_float(r.get("q3_best_lap_min_s"))})
     return out
 
 
@@ -282,7 +356,7 @@ def lpm_trend(prog, n_avg=5, max_pts=60):
     return out
 
 
-def summary(root, name, now=None):
+def summary(root, name, now=None, leads=None):
     now = time.time() if now is None else now
     d = os.path.join(root, name)
     prog = os.path.join(d, "progress.jsonl")
@@ -328,7 +402,7 @@ def summary(root, name, now=None):
             "laps_per_min_5": rc["laps_per_min_5"], "speed_5": rc["speed_5"], "sec_per_update": rc["sec_per_update"],
             "eta_s": eta, "gpu": gpu, "parent": {"name": pm.group(1), "update": int(pm.group(2))} if pm else None,
             "score_rows": [{k: r[k] for k in SCORE_KEYS if k in r} for r in sc["rows"]],
-            "rules_rows": rules_rows(root, name), "rehit": rehits(root, name), "extra_rows": extra_rows(root, name),
+            "rules_rows": rules_rows(root, name, leads), "rehit": rehits(root, name), "extra_rows": extra_rows(root, name),
             "lpm_trend": lpm_trend(prog),
             "recipe": a.get("recipe", ""), "world": a.get("world", ""), "tracks": _world_tracks(a.get("world", "")),
             "init": a.get("init", ""), "envs": a.get("envs"), "save_every": a.get("save_every"),
@@ -348,10 +422,11 @@ def runs(root):
     out = []
     if not root or not os.path.isdir(root):
         return out
+    leads = lead_rows(root)
     for prog in glob.glob(os.path.join(root, "*", "progress.jsonl")):
         name = os.path.basename(os.path.dirname(prog))
         try:
-            out.append(summary(root, name))
+            out.append(summary(root, name, leads=leads))
         except OSError:
             continue
     return order(out)
