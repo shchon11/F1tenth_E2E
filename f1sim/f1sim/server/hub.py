@@ -27,6 +27,8 @@ PC마다 ssh 경로(`~/.config/tenth/training.yaml`의 hops)로 ACE를 직접 �
                                                    (tenth-launch)가 시작할 때 읽어 자기 VERSION과 다르면 받는다. 없으면 404
   GET /v1/app/bundle?sha=<sha256>              -> 그 설치본 묶음(tar.gz: app/ + data/ + MANIFEST.json). Range: bytes=N- 를
                                                    받아 이어받기(206). 배포는 packaging/tenth/publish.py가 <자료>/hub/app/에
+  GET /v1/app/manifest?sha=<sha256>            -> 그 판의 파일 목록(publish.py manifest-*.json: 파일마다 sha256·크기·gz 크기)
+  GET /v1/app/file?sha=<sha256>                -> 파일 하나의 gzip(내용 주소). Range 이어받기. 실행기가 바뀐 파일만 받는다(12-01)
   GET /v1/health                               -> {hub}
 묶음 id: 허브 PC 자신의 실행 = 허브 이름(kind "host", 설정 name, 비우면 호스트 이름), 원격 = training.yaml의 원격 이름(kind "remote").
 
@@ -499,6 +501,24 @@ class Hub:
             raise KeyError("배포된 설치본이 없습니다")
         return {"hub": self.meta(), "app": app}
 
+    def app_manifest(self, sha: str) -> str:
+        """판의 파일 목록(manifest-<sha 앞 16자>.json). 최신·바로 앞 판만 있다."""
+        if not SHA_RE.match(str(sha)):
+            raise KeyError("목록 sha256이 아닙니다")
+        p = os.path.join(self.app_dir(), f"manifest-{sha[:16]}.json")
+        if not os.path.isfile(p):
+            raise KeyError("그 판의 목록이 없습니다")
+        return p
+
+    def app_file(self, sha: str) -> str:
+        """파일 하나의 gzip(files/<sha 앞 2자>/<sha>.gz)."""
+        if not SHA_RE.match(str(sha)):
+            raise KeyError("파일 sha256이 아닙니다")
+        p = os.path.join(self.app_dir(), "files", sha[:2], sha + ".gz")
+        if not os.path.isfile(p):
+            raise KeyError("그 파일이 없습니다")
+        return p
+
     def app_bundle(self, sha: str) -> str:
         """sha256(64자)의 묶음 파일 경로. 최신 것과 바로 앞 것(받는 도중 새로 배포된 경우)이 남아 있다."""
         if not SHA_RE.match(str(sha)):
@@ -557,6 +577,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, h.app_doc())
             elif u.path == "/v1/app/bundle":
                 self._bundle(h.app_bundle(q.get("sha", "")))
+            elif u.path == "/v1/app/manifest":
+                self._bundle(h.app_manifest(q.get("sha", "")))
+            elif u.path == "/v1/app/file":
+                self._bundle(h.app_file(q.get("sha", "")))
             else:
                 self._json(404, {"hub": h.meta(), "error": f"모르는 주소 {u.path}"})
         except KeyError as exc:

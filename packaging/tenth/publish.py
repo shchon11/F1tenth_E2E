@@ -13,6 +13,10 @@ latest.json(허브가 /v1/app으로 그대로 내보냄): {schema, id, commit, b
   requires, published_at}. id = "<commit> <빌드 시각>"(VERSION의 두 줄): 같은 커밋의 다시 빌드도 다른 판이다.
 묶음과 latest.json은 임시 이름으로 다 쓴 뒤 바꿔 단다(받는 쪽이 반쯤 쓴 것을 보지 않음). 묶음은 최신 것과 바로 앞 것만 남긴다
 (받는 도중에 새로 배포돼도 받던 것을 마저 받게).
+(12-01) 바뀐 파일만 받기: 파일마다 gzip 한 벌을 내용 주소로(files/<sha 앞 2자>/<sha>.gz, 같은 내용은 한 번만) + 이 판의 목록
+(manifest-<목록 sha 앞 16자>.json = 묶음의 MANIFEST.json에 파일마다 gz 크기). latest.json의 manifest·manifest_sha256이 가리킨다.
+실행기는 목록을 받아 자기 설치본·server_home의 파일과 sha256을 견주고 다른 것만 받는다(평소 화면 수정 = tenth.pck와 몇 파일).
+최신·바로 앞 판의 목록이 쓰는 것만 남기고 나머지 gz는 지운다.
 --out이 없으면 이 PC가 허브 PC(~/.config/tenth/hub.yaml)일 때만 배포하고, 아니면 아무것도 하지 않는다.
 """
 from __future__ import annotations
@@ -156,8 +160,27 @@ def build_bundle(dist: str, out_dir: str, level: int = 6, with_data: bool = True
     for src, arc in entries:
         st = os.stat(src)
         files[arc] = {"size": st.st_size, "sha256": sha256_file(src), "mode": 0o755 if st.st_mode & 0o111 else 0o644}
-    manifest = {"schema": SCHEMA_BUNDLE, "id": version_id(v), "version": v, "files": files}
     os.makedirs(out_dir, exist_ok=True)
+    store = os.path.join(out_dir, "files")
+    for src, arc in entries:                              # 파일마다 gzip 한 벌(내용 주소; 이미 있으면 그대로)
+        sha = files[arc]["sha256"]
+        gz = os.path.join(store, sha[:2], sha + ".gz")
+        if not os.path.isfile(gz):
+            os.makedirs(os.path.dirname(gz), exist_ok=True)
+            tmp_gz = f"{gz}.{os.getpid()}.tmp"
+            with open(src, "rb") as f, open(tmp_gz, "wb") as raw:
+                with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=level, mtime=0) as g:
+                    for blk in iter(lambda: f.read(1 << 20), b""):
+                        g.write(blk)
+            os.replace(tmp_gz, gz)
+        files[arc]["gz"] = os.path.getsize(gz)
+    manifest = {"schema": SCHEMA_BUNDLE, "id": version_id(v), "version": v, "files": files}
+    mtext = json.dumps(manifest, ensure_ascii=False, indent=0).encode("utf-8")
+    msha = hashlib.sha256(mtext).hexdigest()
+    mname = f"manifest-{msha[:16]}.json"
+    with open(os.path.join(out_dir, mname + ".tmp"), "wb") as f:
+        f.write(mtext)
+    os.replace(os.path.join(out_dir, mname + ".tmp"), os.path.join(out_dir, mname))
     tmp = os.path.join(out_dir, f".bundle-{os.getpid()}.part")
     mtime = int(time.time())
     with open(tmp, "wb") as raw:
@@ -177,17 +200,34 @@ def build_bundle(dist: str, out_dir: str, level: int = 6, with_data: bool = True
     os.replace(tmp, os.path.join(out_dir, name))
     latest_p = os.path.join(out_dir, "latest.json")
     try:
-        prev = json.load(open(latest_p, encoding="utf-8")).get("file")
+        prev_doc = json.load(open(latest_p, encoding="utf-8"))
+        prev, prev_man = prev_doc.get("file"), prev_doc.get("manifest")
     except (OSError, ValueError, AttributeError):
-        prev = None
+        prev, prev_man = None, None
     doc = {"schema": SCHEMA_APP, "id": version_id(v), "commit": v["commit"], "built": v["built"],
            "source": v.get("source", ""), "file": name, "bytes": os.path.getsize(os.path.join(out_dir, name)),
            "sha256": sha, "unpacked_bytes": sum(f["size"] for f in files.values()), "files": len(files),
-           "requires": requires, "published_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+           "requires": requires, "published_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+           "manifest": mname, "manifest_sha256": msha,
+           "delta_bytes": sum(f["gz"] for f in files.values())}
     with open(latest_p + ".tmp", "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)
     os.replace(latest_p + ".tmp", latest_p)
     keep_names = {name} | ({prev} if prev and keep > 1 else set())
+    keep_mans = {mname} | ({prev_man} if prev_man and keep > 1 else set())
+    used = set()
+    for mn in keep_mans:                                   # 남길 목록들이 쓰는 gz만 남김
+        try:
+            used |= {e["sha256"] for e in json.load(open(os.path.join(out_dir, mn), encoding="utf-8"))["files"].values()}
+        except (OSError, ValueError, KeyError):
+            pass
+    for d, _dirs, fns in os.walk(store):
+        for fn in fns:
+            if fn.endswith(".gz") and fn[:-3] not in used:
+                os.remove(os.path.join(d, fn))
+    for fn in os.listdir(out_dir):
+        if fn.startswith("manifest-") and fn.endswith(".json") and fn not in keep_mans:
+            os.remove(os.path.join(out_dir, fn))
     for fn in os.listdir(out_dir):
         if fn.startswith("bundle-") and fn.endswith(".tar.gz") and fn not in keep_names:
             os.remove(os.path.join(out_dir, fn))

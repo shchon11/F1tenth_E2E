@@ -26,6 +26,7 @@ import argparse
 import ctypes
 import fcntl
 import glob
+import gzip
 import hashlib
 import http.client
 import json
@@ -426,7 +427,7 @@ NOTE_FAIL = "업데이트 확인 실패"
 NOTE_BAD = "업데이트 실패 · 이전 버전 실행"
 NOTE_NEEDS = "업데이트에 필요: %s"
 NOTE_DISK = "업데이트에 디스크 %.1f GB 필요"
-SAY_DOWNLOAD = "업데이트 받는 중  %.0f / %.0f MB"
+SAY_DOWNLOAD = "업데이트 받는 중  %s / %s MB"        # 실제로 받는 양(바뀐 파일만이면 그 합)
 SAY_CHECK = "확인 중"
 SAY_INSTALL = "설치 중"
 SAY_SERVER = "서버 시작 중"
@@ -605,7 +606,8 @@ class UpdateUI:
             pass
 
     def bytes(self, got: int, total: int) -> None:
-        self.say(SAY_DOWNLOAD % (got / 1e6, total / 1e6), 100.0 * got / max(1, total))
+        f = "%.1f" if total < 20e6 else "%.0f"                    # 작은 갱신은 소수 한 자리(예: 2.1 / 5.8 MB)
+        self.say(SAY_DOWNLOAD % (f % (got / 1e6), f % (total / 1e6)), 100.0 * got / max(1, total))
 
     def cancelled(self) -> bool:
         if self.p is None or self.p.poll() is None:
@@ -668,6 +670,145 @@ def download_bundle(hub: str, app: dict, part: str, ui: UpdateUI, timeout: float
     if _sha256(part) != app["sha256"]:
         os.remove(part)
         raise RuntimeError("묶음 sha256이 다름(지움)")
+
+
+#: 바뀐 파일만 받는 양이 전체 묶음의 이만큼을 넘으면 전체 묶음(오래된 판·설치본이 목록과 많이 다를 때)
+DELTA_MAX_FRAC = 0.6
+
+
+def _safe_arc(arc: str) -> list:
+    parts = arc.split("/")
+    if arc.startswith("/") or ".." in parts or len(parts) < 2 or parts[0] not in ("app", "data"):
+        raise RuntimeError(f"목록에 모르는 항목: {arc}")
+    return parts
+
+
+def delta_plan(hub: str, app: dict, cfg: dict, timeout: float = 20.0) -> Optional[dict]:
+    """(12-01) 바뀐 파일만 받을 계획: 허브의 판 목록(파일마다 sha256·크기·gz 크기)을 이 설치본(app/)·server_home(data/)의
+    파일과 견준다(sha256까지). 같은 파일은 그대로 쓰고(reuse), 다르거나 없는 것만 받는다(fetch). 목록이 없는 옛 허브면 None."""
+    msha = str(app.get("manifest_sha256") or "")
+    if not msha:
+        return None
+    c, r = hub_get(hub, "/v1/app/manifest?" + urllib.parse.urlencode({"sha": msha}), timeout)
+    try:
+        body = r.read()
+    finally:
+        c.close()
+    if r.status != 200:
+        raise RuntimeError(f"허브 응답 {r.status}")
+    if hashlib.sha256(body).hexdigest() != msha:
+        raise RuntimeError("목록 sha256이 다름")
+    man = json.loads(body.decode("utf-8"))
+    if str(man.get("id") or "") != str(app.get("id") or ""):
+        raise RuntimeError("목록의 판이 다름")
+    sh = cfg.get("server_home")
+    reuse, fetch = {}, {}
+    for arc, ent in (man.get("files") or {}).items():
+        parts = _safe_arc(arc)
+        rel = os.path.join(*parts[1:])
+        if parts[0] == "app":
+            src = os.path.join(APP_DIR, rel)
+            if os.path.isfile(src) and not os.path.islink(src) and os.path.getsize(src) == ent["size"] \
+                    and _sha256(src) == ent["sha256"]:
+                reuse[arc] = src
+                continue
+        else:
+            if not sh:
+                continue                                    # server_home이 비면 자료는 그대로(install_server_data와 같음)
+            dst = os.path.join(sh, rel)
+            if os.path.isfile(dst) and os.path.getsize(dst) == ent["size"] and _sha256(dst) == ent["sha256"]:
+                continue
+        fetch[arc] = ent
+    uniq = {e["sha256"]: e for e in fetch.values()}
+    return {"man": man, "reuse": reuse, "fetch": fetch, "bytes": sum(int(e.get("gz") or e["size"]) for e in uniq.values()),
+            "files": len(uniq)}
+
+
+def download_blobs(hub: str, plan: dict, blobs: str, ui: UpdateUI, timeout: float = 20.0) -> None:
+    """받을 파일의 gzip을 blobs/<sha>.gz로(있으면 이어받음: Range). 진행 = 받는 양의 합."""
+    os.makedirs(blobs, exist_ok=True)
+    uniq = {e["sha256"]: e for e in plan["fetch"].values()}
+    for fn in os.listdir(blobs):                            # 다른 판을 받다 남은 조각
+        if fn.split(".")[0] not in uniq:
+            os.remove(os.path.join(blobs, fn))
+    total, done_b = int(plan["bytes"]), 0
+    ui.bytes(0, total)
+    for sha, ent in uniq.items():
+        size = int(ent.get("gz") or 0)
+        done = os.path.join(blobs, sha + ".gz")
+        if os.path.isfile(done) and os.path.getsize(done) == size:
+            done_b += size
+            continue
+        part = done + ".part"
+        have = os.path.getsize(part) if os.path.isfile(part) else 0
+        if have > size:
+            os.remove(part)
+            have = 0
+        if have < size:
+            c, r = hub_get(hub, "/v1/app/file?" + urllib.parse.urlencode({"sha": sha}), timeout,
+                           {"Range": f"bytes={have}-"} if have else None)
+            try:
+                if r.status == 200:
+                    have, mode = 0, "wb"
+                    n = r.getheader("Content-Length")
+                    if n is not None and int(n) != size:
+                        raise RuntimeError(f"파일 크기가 다름({sha[:12]}: 목록 {size}, 허브 {n})")
+                elif r.status == 206:
+                    mode = "ab"
+                else:
+                    raise RuntimeError(f"허브 응답 {r.status}: {r.read()[:200].decode('utf-8', 'replace')}")
+                with open(part, mode) as f:
+                    while True:
+                        if ui.cancelled():
+                            raise Cancelled()
+                        b = r.read(1 << 18)
+                        if not b:
+                            break
+                        f.write(b)
+                        have += len(b)
+                        ui.bytes(done_b + have, total)
+            finally:
+                c.close()
+        if have != size:
+            raise RuntimeError(f"받다 끊김({(done_b + have) / 1e6:.1f} / {total / 1e6:.1f} MB, 다음에 이어받음)")
+        os.replace(part, done)
+        done_b += size
+        ui.bytes(done_b, total)
+    ui.say(SAY_CHECK, 99, force=True)
+
+
+def assemble_delta(plan: dict, blobs: str, new_dir: str, data_dir: str, ui: UpdateUI) -> dict:
+    """새 판을 임시 폴더에 조립: 같은 파일은 지금 설치본에서, 바뀐 것은 받은 gzip에서. 파일마다 목록의 sha256과 맞춰 봄.
+    목록에 없는 파일(새 판에서 지운 것)은 새 폴더에 없다. 반환: 목록(unpack_bundle과 같은 꼴)."""
+    for d in (new_dir, data_dir):
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+    man = plan["man"]
+    for arc, ent in (man.get("files") or {}).items():
+        parts = _safe_arc(arc)
+        if parts[0] == "data" and arc not in plan["fetch"]:
+            continue                                        # server_home에 같은 것이 있음
+        dst = os.path.join(new_dir if parts[0] == "app" else data_dir, *parts[1:])
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if arc in plan["reuse"]:
+            src = open(plan["reuse"][arc], "rb")
+        elif arc in plan["fetch"]:
+            src = gzip.open(os.path.join(blobs, ent["sha256"] + ".gz"), "rb")
+        else:
+            raise RuntimeError(f"빠진 파일: {arc}")
+        h = hashlib.sha256()
+        with src, open(dst, "wb") as f:
+            for blk in iter(lambda: src.read(1 << 20), b""):
+                h.update(blk)
+                f.write(blk)
+        if h.hexdigest() != ent["sha256"]:
+            if arc in plan["fetch"]:
+                os.remove(os.path.join(blobs, ent["sha256"] + ".gz"))   # 다음에는 새로 받게
+            raise RuntimeError(f"파일 확인 실패: {arc}")
+        os.chmod(dst, int(ent.get("mode") or 0o644))
+        if ui.cancelled():
+            raise Cancelled()
+    return man
 
 
 def unpack_bundle(bundle: str, new_dir: str, data_dir: str, ui: UpdateUI) -> dict:
@@ -899,15 +1040,32 @@ def auto_update(cfg: dict, log: Log, show: bool = True, dry: bool = False) -> di
     ui = UpdateUI(show)
     new_dir, data_dir = side_dir("new"), os.path.join(work, "data")
     part = os.path.join(work, f"{app['sha256'][:16]}.tar.gz.part")
+    blobs = os.path.join(work, "blobs")
     t0 = time.time()
     try:
         for f in glob.glob(os.path.join(work, "*.tar.gz.part")):
             if f != part:
                 os.remove(f)                                # 지난번 다른 판의 받다 만 것
-        log(f"새 판 받기: {res['from'] or '(판 없음)'} -> {res['to']} ({int(app['bytes']) / 1e6:.0f} MB, 허브 {hub})")
-        download_bundle(hub, app, part, ui)
-        t_dl = time.time() - t0
-        man = unpack_bundle(part, new_dir, data_dir, ui)
+        # (12-01) 바뀐 파일만: 목록을 받아 이 설치본·server_home과 견주고, 받는 양이 전체의 DELTA_MAX_FRAC 이하면 그것만
+        plan = None
+        try:
+            plan = delta_plan(hub, app, cfg)
+        except Exception as exc:
+            log(f"바뀐 파일 목록을 쓰지 못함(전체 묶음으로): {exc!r}")
+        if plan is not None and plan["bytes"] <= DELTA_MAX_FRAC * int(app["bytes"]):
+            res["mode"], res["bytes"] = "delta", int(plan["bytes"])
+            log(f"새 판 받기(바뀐 파일만): {res['from'] or '(판 없음)'} -> {res['to']} (파일 {plan['files']}개 "
+                f"{plan['bytes'] / 1e6:.1f} MB / 전체 묶음 {int(app['bytes']) / 1e6:.0f} MB, 그대로 쓰는 파일 {len(plan['reuse'])}개, 허브 {hub})")
+            download_blobs(hub, plan, blobs, ui)
+            t_dl = time.time() - t0
+            man = assemble_delta(plan, blobs, new_dir, data_dir, ui)
+        else:
+            res["mode"], res["bytes"] = "full", int(app["bytes"])
+            log(f"새 판 받기: {res['from'] or '(판 없음)'} -> {res['to']} ({int(app['bytes']) / 1e6:.0f} MB, 허브 {hub}"
+                + (f"; 바뀐 파일만이면 {plan['bytes'] / 1e6:.0f} MB라 전체로" if plan is not None else "") + ")")
+            download_bundle(hub, app, part, ui)
+            t_dl = time.time() - t0
+            man = unpack_bundle(part, new_dir, data_dir, ui)
         new_files = {k[4:]: v for k, v in (man.get("files") or {}).items() if k.startswith("app/")}
         kept = carry_user_files(APP_DIR, new_dir, new_files)
         nb = fix_bank_root(new_dir, cfg)
@@ -920,12 +1078,13 @@ def auto_update(cfg: dict, log: Log, show: bool = True, dry: bool = False) -> di
         shutil.rmtree(prev, ignore_errors=True)
         swap_dirs(APP_DIR, new_dir)
         os.rename(new_dir, prev)
-        for f in (part,):
-            os.remove(f)
+        if os.path.exists(part):
+            os.remove(part)
+        shutil.rmtree(blobs, ignore_errors=True)
         shutil.rmtree(data_dir, ignore_errors=True)
         log(f"새 판 달음: {res['to']} (받기 {t_dl:.1f} s, 모두 {time.time() - t0:.1f} s; 옮긴 사용자 파일 {len(kept)}개"
             f"{': ' + ', '.join(kept[:8]) if kept else ''}; 상자 경로 {nb}개; 서버 자료 새로 {added}·바뀜 {replaced}; 앞 판 {prev})")
-        return dict(res, state="installed", prev=prev, seconds=round(time.time() - t0, 1), download_s=round(t_dl, 1),
+        return dict(res, state="installed", prev=prev, seconds=round(time.time() - t0, 1), download_s=round(t_dl, 1),  # mode·bytes = 받은 길·양
                     kept=kept, data_added=added, data_replaced=replaced)
     except Cancelled:
         log("새 판 받기를 그만둠(받은 것은 다음에 이어받음)")

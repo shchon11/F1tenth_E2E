@@ -258,7 +258,8 @@ def test_interrupted_download_resumes(env, monkeypatch):
     orig = HUB.Handler._bundle
 
     def spy(self, path):
-        ranges.append(self.headers.get("Range"))
+        if path.endswith(".tar.gz"):                              # 묶음만(바뀐 파일 목록 요청은 따로)
+            ranges.append(self.headers.get("Range"))
         return orig(self, path)
     monkeypatch.setattr(HUB.Handler, "_bundle", spy)
     env["write_cfg"]()
@@ -274,13 +275,44 @@ def test_wrong_checksum_rejected(env):
     d = env["hub"].app_dir()
     fake = "0" * 64
     shutil.copy(os.path.join(d, doc["file"]), os.path.join(d, f"bundle-{fake[:16]}.tar.gz"))
-    doc = dict({k: v for k, v in doc.items() if not k.startswith("_")}, sha256=fake)
+    # 전체 묶음 길(바뀐 파일 목록이 없는 옛 허브 꼴): 묶음 sha256이 다르면 지우고 실패
+    doc = dict({k: v for k, v in doc.items() if not k.startswith("_") and not k.startswith("manifest")}, sha256=fake)
     with open(os.path.join(d, "latest.json"), "w") as f:
         json.dump(doc, f)
     res, r = env["run"]("update")
     assert res["state"] == "failed" and "sha256" in res["why"], r.stderr
     _unchanged(env)
     assert not [f for f in os.listdir(os.path.join(env["apps"], ".TENTH-update")) if f.endswith(".part")]
+
+
+def test_delta_corrupt_file_rejected(env):
+    """바뀐 파일만 받는 길: 받은 파일이 목록의 sha256과 다르면 지금 판 그대로(실패)."""
+    new = _build(env["tmp"], "ffff00000006", "2026-11-30 14:30:00")
+    doc = env["publish"](new)
+    pck = PUB.sha256_file(os.path.join(new, "tenth.pck"))
+    import gzip as _gz
+    with _gz.open(os.path.join(env["hub"].app_dir(), "files", pck[:2], pck + ".gz"), "wb") as g:
+        g.write(b"PCK tampered!!!!!!")
+    res, r = env["run"]("update")
+    assert res["state"] == "failed" and ("확인 실패" in res["why"] or "크기가 다름" in res["why"]), r.stderr
+    _unchanged(env)
+    # 크기는 같고 내용만 다른 경우: 조립에서 sha256이 걸림
+    body = open(os.path.join(new, "tenth.pck"), "rb").read()
+    with _gz.open(os.path.join(env["hub"].app_dir(), "files", pck[:2], pck + ".gz"), "wb", compresslevel=1) as g:
+        g.write(body[:-1] + (b"X" if body[-1:] != b"X" else b"Y"))
+    man_p = os.path.join(env["hub"].app_dir(), doc["manifest"])
+    man = json.load(open(man_p))
+    man["files"]["app/tenth.pck"]["gz"] = os.path.getsize(os.path.join(env["hub"].app_dir(), "files", pck[:2], pck + ".gz"))
+    mtext = json.dumps(man, ensure_ascii=False, indent=0).encode("utf-8")
+    import hashlib as _h
+    msha = _h.sha256(mtext).hexdigest()
+    open(os.path.join(env["hub"].app_dir(), f"manifest-{msha[:16]}.json"), "wb").write(mtext)
+    lat = dict({k: v for k, v in doc.items() if not k.startswith("_")}, manifest=f"manifest-{msha[:16]}.json", manifest_sha256=msha)
+    json.dump(lat, open(os.path.join(env["hub"].app_dir(), "latest.json"), "w"))
+    shutil.rmtree(os.path.join(env["apps"], ".TENTH-update", "blobs"), ignore_errors=True)
+    res, r = env["run"]("update")
+    assert res["state"] == "failed" and "확인 실패" in res["why"], (res, r.stderr[-500:])
+    _unchanged(env)
 
 
 def test_python_requirements_block(env):
@@ -401,3 +433,90 @@ def test_new_build_that_does_not_start_rolls_back(env):
     assert open(os.path.join(env["app"], "library", "courses_user", "mine.course.yaml")).read() == "id: mine\n"
     again, _ = env["run"]("update")
     assert again["state"] == "bad" and again["note"] == L.NOTE_BAD
+
+
+# ------------------------------------------------------------------ (12-01) 바뀐 파일만 받기
+def _big(path, seed=7):
+    import random
+    rnd = random.Random(seed)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(bytes(rnd.getrandbits(8) for _ in range(1_500_000)))      # 압축 안 되는 1.5 MB(실행 파일·캐시 몫)
+
+
+def test_delta_update_gets_only_changed_files(env):
+    """화면 수정 꼴(tenth.pck·VERSION·목록만 바뀜): 받는 양은 바뀐 파일의 gzip 합, 같은 큰 파일은 지금 설치본에서. 지운 파일은 없어짐."""
+    _big(os.path.join(env["app"], "data_cache", "big.bin"))
+    open(os.path.join(env["app"], "gone.txt"), "w").write("old only\n")
+    new = _build(env["tmp"], "cccc00000003", "2026-12-01 01:00:00")
+    _big(os.path.join(new, "data_cache", "big.bin"))
+    PUB.write_app_manifest(new)
+    doc = env["publish"](new)
+    assert doc["manifest"].startswith("manifest-") and doc["delta_bytes"] > 0
+    res, r = env["run"]("update")
+    assert res["state"] == "installed" and res["mode"] == "delta", r.stderr
+    assert res["bytes"] < 50_000 and doc["bytes"] > 1_000_000, (res["bytes"], doc["bytes"])
+    app = env["app"]
+    assert _ver(app) == "commit cccc00000003"
+    assert open(os.path.join(app, "tenth.pck")).read() == "PCK cccc00000003"
+    assert PUB.sha256_file(os.path.join(app, "data_cache", "big.bin")) == PUB.sha256_file(os.path.join(new, "data_cache", "big.bin"))
+    assert not os.path.exists(os.path.join(app, "gone.txt"))                       # 새 판 목록에 없는 파일
+    assert open(os.path.join(app, "library", "courses_user", "mine.course.yaml")).read() == "id: mine\n"
+    assert not os.path.exists(os.path.join(env["apps"], ".TENTH-update", "blobs"))  # 받은 조각은 치움
+
+
+def test_delta_changed_executable_is_fetched(env):
+    """실행 파일이 바뀐 판: 그 파일을 받는다(큰 파일이 같으면 여전히 바뀐 것만)."""
+    _big(os.path.join(env["app"], "data_cache", "big.bin"))
+    new = _build(env["tmp"], "dddd00000004", "2026-12-01 02:00:00")
+    _big(os.path.join(new, "data_cache", "big.bin"))
+    _big(os.path.join(new, "tenth.x86_64"), seed=9)                                 # 새 실행 파일(1.5 MB, 압축 안 됨)
+    os.chmod(os.path.join(new, "tenth.x86_64"), 0o755)
+    PUB.write_app_manifest(new)
+    doc = env["publish"](new)
+    res, r = env["run"]("update")
+    assert res["state"] == "installed" and res["mode"] == "delta", r.stderr
+    assert 1_400_000 < res["bytes"] < 1_700_000, res["bytes"]
+    exe = os.path.join(env["app"], "tenth.x86_64")
+    assert PUB.sha256_file(exe) == PUB.sha256_file(os.path.join(new, "tenth.x86_64")) and os.access(exe, os.X_OK)
+
+
+def test_delta_falls_back_to_full_bundle(env):
+    """지금 설치본이 목록과 많이 다르면(받을 양이 전체의 60 % 넘음) 전체 묶음."""
+    new = _build(env["tmp"], "eeee00000005", "2026-12-01 03:00:00")
+    _big(os.path.join(new, "data_cache", "big.bin"))                                # 이 PC에 없는 큰 파일
+    PUB.write_app_manifest(new)
+    env["publish"](new)
+    res, r = env["run"]("update")
+    assert res["state"] == "installed" and res["mode"] == "full", r.stderr
+    assert os.path.isfile(os.path.join(env["app"], "data_cache", "big.bin"))
+
+
+def test_delta_interrupted_file_resumes(env, monkeypatch):
+    """바뀐 파일만 받는 길도 끊긴 곳부터(Range) 이어받는다."""
+    _big(os.path.join(env["app"], "data_cache", "big.bin"))
+    new = _build(env["tmp"], "abab00000007", "2026-12-01 04:00:00")
+    _big(os.path.join(new, "data_cache", "big.bin"))
+    _big(os.path.join(new, "tenth.x86_64"), seed=11)
+    os.chmod(os.path.join(new, "tenth.x86_64"), 0o755)
+    PUB.write_app_manifest(new)
+    env["publish"](new)
+    exe = PUB.sha256_file(os.path.join(new, "tenth.x86_64"))
+    gz = os.path.join(env["hub"].app_dir(), "files", exe[:2], exe + ".gz")
+    blobs = os.path.join(env["apps"], ".TENTH-update", "blobs")
+    os.makedirs(blobs)
+    have = os.path.getsize(gz) // 2
+    with open(gz, "rb") as f, open(os.path.join(blobs, exe + ".gz.part"), "wb") as w:
+        w.write(f.read(have))                                       # 지난번에 반쯤 받다 끊긴 것
+    ranges = []
+    orig = HUB.Handler._bundle
+
+    def spy(self, path):
+        if path.endswith(exe + ".gz"):
+            ranges.append(self.headers.get("Range"))
+        return orig(self, path)
+    monkeypatch.setattr(HUB.Handler, "_bundle", spy)
+    res, r = env["run"]("update")
+    assert res["state"] == "installed" and res["mode"] == "delta", r.stderr
+    assert ranges == [f"bytes={have}-"]
+    assert PUB.sha256_file(os.path.join(env["app"], "tenth.x86_64")) == exe
