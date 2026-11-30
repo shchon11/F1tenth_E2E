@@ -21,6 +21,9 @@
   - A plan that runs into a wall or a box within its second (any footprint corner of its poses inside one) costs
     PLAN_HIT_SHARE of the contact it would be, at the plan's speed there: drawn every 0.1 s, a second of such plans
     costs about one contact.
+  - (12-01, plan_rl --plan-hit-lap, `LapKnown`) ... only for the boxes this car knows by a lap of its own driving: none in
+    a session's first lap, from the second on every box the course had all along -- in view now or hidden; never walls
+    (11-22: every wall-plan charge was the plan tail's prediction error), never the other cars.
 * (11-25, plan_rl --wrong-way-cost; the user: "후진은 상관없는데 뒤돌아서 가는경우가 있어서") facing backwards and driving --
   the heading more than 90 deg from the distance field's downhill direction and the body-frame forward speed above WW_V --
   pays K per metre the distance to go grows and, past WW_HEAD_DEG, K x WW_HEAD_M a decision (`wrong_way_cost`). Reversing
@@ -805,3 +808,49 @@ class PlanReward:
         if restarted is not None and bool(restarted.any()):
             self.begin(torch.nonzero(restarted)[:, 0])
         return out
+
+
+class LapKnown:
+    """(12-01, plan_rl --plan-hit-lap; set by the person in charge) the boxes each learner row knows by a lap of its own
+    driving -- no input, no side task, no label: a box is known once this car has driven forward along the track at least
+    the course's lap (`GoalField.lap`, the field the reward's progress is measured on) since the box was placed, or since
+    the episode began for a box there from its start. Backward driving is taken off: the count is the running maximum of the
+    signed progress (`PlanReward.decision`'s "progress") since the placement, so driving back and forth over a stretch counts
+    it once, and backing up never makes a known box unknown. A restart -- a new episode, one begun from a stored scene
+    included (the memory starts again there too) -- begins every count at 0. Only a slot holding a box now can be known (a
+    removed box is a dead slot, `p_sid` -1); walls and the other cars never are.
+    With `PlanReward.plan_known` set to `known_now`'s mask (walls off) the plan-hit price charges a plan drawn through a known
+    box at the decision that drew it, whether that box is in view or not: nothing in a session's first lap, from the second
+    on the course's boxes are knowable -- the memory can hold them -- and a plan still drawn through one pays.
+    Use: `known_now(sid, lap)` before a decision's plan is drawn, `driven(progress, restarted)` after the decision."""
+
+    def __init__(self, Bl: int, C: int, device):
+        self.cum = torch.zeros(Bl, device=device)                 # [m] signed progress since the row's episode began
+        self.p0 = torch.zeros(Bl, C, device=device)               # ... where each slot's box was placed
+        self.hi = torch.zeros(Bl, C, device=device)               # ... its running maximum since then
+        self.sid = torch.full((Bl, C), -1, dtype=torch.long, device=device)   # each slot's box at the last look (-1: none)
+        self.known = torch.zeros(Bl, C, dtype=torch.bool, device=device)
+
+    def known_now(self, sid: torch.Tensor, lap: torch.Tensor) -> torch.Tensor:
+        """(B_l, C) bool: the slots whose box each row knows now. `sid` (B_l, C) the layout's slot ids (`p_sid`, -1 = no box),
+        `lap` (B_l,) [m] each row's lap. A slot holding a box it did not hold at the last look (one placed, or another
+        one) starts its count where the car is"""
+        live = sid >= 0
+        new = live & (sid != self.sid)
+        c = self.cum[:, None].expand_as(self.p0)
+        self.p0 = torch.where(new, c, self.p0)
+        self.hi = torch.where(new, c, self.hi)
+        self.sid = torch.where(live, sid, torch.full_like(sid, -1))
+        self.known = live & (self.hi - self.p0 >= lap[:, None])
+        return self.known
+
+    def driven(self, progress: torch.Tensor, restarted: torch.Tensor) -> None:
+        """after a decision: `progress` (B_l,) [m] along the track (`PlanReward.decision`'s: 0 for a row restarted in it),
+        `restarted` (B_l,) bool: rows that began a new episode in it -- every count of theirs starts again"""
+        self.cum = torch.where(restarted, torch.zeros_like(self.cum), self.cum + progress)
+        self.hi = torch.maximum(self.hi, self.cum[:, None])
+        r = restarted[:, None]
+        self.sid = torch.where(r, torch.full_like(self.sid, -1), self.sid)
+        self.p0 = torch.where(r, torch.zeros_like(self.p0), self.p0)
+        self.hi = torch.where(r, torch.zeros_like(self.hi), self.hi)
+        self.known = self.known & ~r

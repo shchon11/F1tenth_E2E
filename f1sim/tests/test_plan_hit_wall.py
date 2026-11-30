@@ -29,6 +29,7 @@ class _Boxes:
 def _pr(wall_x=1e9, box_x=None, wall_n=None, box_y=0.0, size=0.2):
     pr = object.__new__(PlanReward)
     pr.plan_known, pr.plan_known_walls = None, False   # (11-21 fields; __init__ sets them)
+    pr.cond = None                                     # (11-26, --contact-cond; __init__ sets it: None = c 1 everywhere)
     sim = types.SimpleNamespace(tid=torch.zeros(1, dtype=torch.long), eid=torch.zeros(1, dtype=torch.long), track=_Track(wall_x))
     pr.env = types.SimpleNamespace(sim=sim, procedural=None if box_x is None else _Boxes(box_x, box_y, size))
     pr.lid = torch.zeros(1, dtype=torch.long)

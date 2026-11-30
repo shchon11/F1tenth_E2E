@@ -63,7 +63,7 @@ from .plan_policy import scan_encoder_of, set_enc_chunk, RIMG
 from . import scan3d as S3
 from .. import plan_steps3 as P3
 from ..gym_env import PRIV_V2_PROP_KEYS, PRIV_V2_PROP_SLOTS
-from .plan_reward import CONTACT_S, CONTACT_S_PER_MPS, PlanReward, SEEN_S, T_REF, hard_end_shaping, ww_totals
+from .plan_reward import CONTACT_S, CONTACT_S_PER_MPS, LapKnown, PlanReward, SEEN_S, T_REF, hard_end_shaping, ww_totals
 from .plan_policy import EpiBank
 from . import plan_car_cost as PCC
 from . import plan_grad_cost as PG
@@ -292,6 +292,21 @@ def first_wall_seen(env, lid: torch.Tensor, pr, x: torch.Tensor, y: torch.Tensor
     sn = env.sim.state[lid, :3].float()
     sxy = torch.stack([sn[:, 0] + mount_x * torch.cos(sn[:, 2]), sn[:, 1] + mount_x * torch.sin(sn[:, 2])], 1)
     return is_wall, points_in_view(env, lid, sxy, sn[:, 2], lo, is_wall, rmax)
+
+
+def first_hit_slots(env, lid: torch.Tensor, pr, x: torch.Tensor, y: torch.Tensor, psi: torch.Tensor, pc: dict) -> torch.Tensor:
+    """(12-01, --plan-hit-lap's log) (B_l, C) bool: the box slots the car's outline (`PlanReward.outline`) is in at the pose
+    of a plan's first hit (`plan_cost`'s "first"); all False for a plan that hits nothing. x, y, psi (B_l, n): the plan's
+    dense poses in the world, as `plan_cost` read them"""
+    rows = torch.arange(x.shape[0], device=x.device)
+    f = pc["first"]
+    X, Y, Pz = x[rows, f], y[rows, f], psi[rows, f]
+    c, s = torch.cos(Pz)[:, None], torch.sin(Pz)[:, None]
+    O = pr.outline
+    pts = torch.stack([X[:, None] + O[:, 0] * c - O[:, 1] * s, Y[:, None] + O[:, 0] * s + O[:, 1] * c], -1)   # (B_l, k, 2)
+    k = O.shape[0]
+    cl = env.procedural.slot_clearance(pts.reshape(-1, 2), env.sim.eid[lid].repeat_interleave(k)).view(x.shape[0], k, -1)
+    return (cl <= 0.0).any(1) & pc["hit"][:, None]
 
 
 def boxes_passed(seen, prev_ds, prev_pos, ds, live, pos):
@@ -684,6 +699,8 @@ class Driver:
         self.scene = None                                      # `SceneReplay`: told where in the decision each step is
         self.wall_seen = None                                  # --plan-hit-wall-seen: (mount_x, range_max) of the scanner
         self.n_wall_hidden = 0.0                               # ... plan hits it did not charge (a wall out of view)
+        self.hit_slots = False                                 # (12-01) --plan-hit-lap's log: the slots of each plan's first hit
+        self.last_hit_slots = None                             # ... (B_l, C), as the plan was drawn (`first_hit_slots`)
         self.act0 = torch.zeros(env.B, env.act_dim, device=env.device)
         from ..lidar import HIT_CAR
         self._hit_car = HIT_CAR
@@ -705,6 +722,8 @@ class Driver:
             p = PS.roll(a, st[:, dyn.IVX], st[:, dyn.ISTEER], self.lim)
         x, y, psi = plan_world(p, st)
         pc = self.pr.plan_cost(x, y, psi, p["v"])
+        if self.hit_slots:                                     # (12-01, a log only) before the boxes can move
+            self.last_hit_slots = first_hit_slots(env, lid, self.pr, x, y, psi, pc)
         wall_hidden = None
         if self.wall_seen is not None and charge_from is not None and bool(pc["hit"].any()):
             # (11-23) a wall out of view where the plan first meets it is not charged: the policy could not see it
@@ -989,7 +1008,7 @@ def apply_recipe(args, ap=None) -> str:
             rec = {**allr[base], **{k: v for k, v in rec.items() if k != "_doc"}, "_doc": rec.get("_doc", "")}
     args.recipe_dict = rec
     known = {"_doc", "exec", "actor", "session", "reencounter", "box_history", "reward", "monitor", "contact_lagrange", "net",
-             "sensors", "vehicle"}
+             "sensors", "vehicle", "plan_hit"}
     if set(rec) - known:
         return f"--recipe {name}: unknown sections {sorted(set(rec) - known)}"
     net = rec.get("net") or {}
@@ -1045,6 +1064,17 @@ def apply_recipe(args, ap=None) -> str:
         sets["scene_replay"] = float(args.reenc["share"]); sets["scene_episode_s"] = float(args.reenc["episode_s"])
     if rec.get("box_history"):
         args.box_hist = dict(rec["box_history"])
+    if rec.get("plan_hit"):
+        # (12-01) the plan-hit price: "lap" = --plan-hit-lap, "share" = --plan-hit-share, "ramp" = --plan-hit-ramp
+        ph = dict(rec["plan_hit"])
+        if set(ph) - {"_doc", "lap", "share", "ramp"}:
+            return f"--recipe {name}: plan_hit has unknown keys {sorted(set(ph) - {'_doc', 'lap', 'share', 'ramp'})}"
+        if "lap" in ph:
+            sets["plan_hit_lap"] = bool(ph["lap"])
+        if "share" in ph:
+            sets["plan_hit_share"] = float(ph["share"])
+        if "ramp" in ph:
+            sets["plan_hit_ramp"] = str(ph["ramp"])
     if rec.get("reward"):
         rw = dict(rec["reward"])
         if str(rw.get("lap", "lap")) not in ("lap", "distance"):
@@ -1212,6 +1242,8 @@ def _arg_problem(args) -> str:
         (args.plan_hit_seen and (args.plan_hit_known or not args.plan_hit_share > 0),
          "--plan-hit-seen: --plan-hit-share > 0, not with --plan-hit-known"),
         (args.plan_hit_seen and args.plan_hit_wall_s is None, "--plan-hit-seen: give --plan-hit-wall-s"),
+        (args.plan_hit_lap and (args.plan_hit_known or args.plan_hit_seen or not args.plan_hit_share > 0),
+         "--plan-hit-lap: --plan-hit-share > 0, not with --plan-hit-known / --plan-hit-seen"),
         (bool(args.noise_corr_known) and not args.mem_aux_seen, "--noise-corr-known needs --mem-aux-seen"),
         ((args.mem_value > 0 or args.mem_keep_s > 0) and not args.memory, "--mem-value / --mem-keep-s need --memory"),
         (args.mem_keep_s > 0 and bool(args.init), "--mem-keep-s is a starting value: it has no meaning with --init"),
@@ -1545,6 +1577,15 @@ def main(argv=None):
                          "-- no walls, no unseen boxes. A box hit is paid once, 1 s and more after the line was chosen; its memory "
                          "already knows it 4-8 m ahead (97 % in the exam) yet the same blind box is hit lap after lap. A plan drawn "
                          "through a known box pays at the decision that drew it (--plan-hit-share of a contact)")
+    ap.add_argument("--plan-hit-lap", action="store_true",
+                    help="(12-01, set by the person in charge) the plan-hit cost only for the boxes this car knows by a lap of its "
+                         "own driving (`plan_reward.LapKnown`): a box is known once the car has driven forward the course's lap since "
+                         "it was placed (since the episode began, for a box there from its start; driving backwards is taken off; "
+                         "a restart, a scene's too, begins at 0). A plan drawn through a known box pays at the decision that drew "
+                         "it, in view now or hidden (--plan-hit-share of a contact; --plan-hit-ramp applies). Nothing in a session's "
+                         "first lap; no walls (11-22: every wall charge was the plan tail's prediction error), no cars, no removed "
+                         "boxes; no side task needed (not --mem-aux-seen). Logged: the charged plans' share by whether the box hit "
+                         "is in view now (`boxes_in_view`), the share of decisions with a known box")
     ap.add_argument("--plan-hit-wall-s", type=float, default=None,
                     help="(11-18) walls only this far into the plan [s] (boxes still --plan-hit-s); default: as --plan-hit-s")
     ap.add_argument("--hold-p", type=float, default=0.0,
@@ -2601,6 +2642,20 @@ def main(argv=None):
         pr.plan_known, pr.plan_known_walls = sb_seen, True
         if args.plan_hit_wall_seen:
             drv.wall_seen = (sb_mx, sb_rmax)
+    lap_on = bool(args.plan_hit_lap)                                 # (12-01) --plan-hit-lap: boxes known by a lap of driving
+    lapk = None
+    if lap_on:
+        if args.plan_hit_known or seen_on or env.procedural is None or not args.plan_hit_share > 0:
+            raise SystemExit("--plan-hit-lap: a world with boxes, --plan-hit-share > 0, not with --plan-hit-known / --plan-hit-seen")
+        lapk = LapKnown(Bl, env.procedural.C, dev)
+        lk_mx = float(args.lidar_mount_x) if args.lidar_mount_x else 0.297     # the log's view test (`boxes_in_view`)
+        lk_rmax = float(env.cfg.lidar.range_max)
+        pr.plan_known, pr.plan_known_walls = lapk.known, False          # set again before every decision (`known_now`)
+        drv.hit_slots = True
+        print(f"[plan_rl] 한 바퀴 뒤 아는 상자 계획 벌점(--plan-hit-lap): 상자가 놓인 뒤(판 시작부터 있었으면 판 시작부터) 이 차가 앞으로 "
+              f"한 바퀴(벽 기준 거리장 한 바퀴, 뒤로 간 만큼 뺌; 다시 시작·장면 시작이면 0부터) 간 뒤의 상자를 지나는 계획에 그 결정에서 "
+              f"접촉의 {args.plan_hit_share:g}배" + (f"(--plan-hit-ramp {args.plan_hit_ramp})" if args.plan_hit_ramp else "")
+              + "; 지금 보이든 안 보이든, 벽·차·치운 상자는 대상 아님", flush=True)
     known_on = bool(args.noise_corr_known)
     if known_on:
         kn_rho, kn_std, kn_d0, kn_d1 = (float(x) for x in args.noise_corr_known.split(","))
@@ -2977,7 +3032,8 @@ def main(argv=None):
     tap_kinds = [0, 1] + ([2] if env.M > 1 else []) + ([3] if args.stall_s > 0 else [])
     tap_ph = args.plan_hit_share > 0
     tap_names = (["바퀴 완주", "전진 shaping", "벽 접촉", "상자 접촉"] + (["차 접촉(내 잘못)" if args.car_fault else "차 접촉"] if env.M > 1 else [])
-                 + (["멈춤"] if args.stall_s > 0 else []) + (["박는 plan(벽·상자)"] if tap_ph else [])
+                 + (["멈춤"] if args.stall_s > 0 else [])
+                 + ([("박는 plan(아는 상자)" if args.plan_hit_lap else "박는 plan(벽·상자)")] if tap_ph else [])
                  + (["plan 약속 바꿈"] if cm_on else []) + (["역주행"] if ww_on else []))
     for tp_ in taps:
         tp_.set_parts(tap_names, late="차 겹침 plan" if car_on else None)
@@ -3115,6 +3171,7 @@ def main(argv=None):
         hb_wall = torch.zeros(Bl, device=dev); hb_box = torch.zeros(Bl, device=dev)   # --hold-new-block: plans ended early
         vest_err = []
         stats = {k: torch.zeros(Bl, device=dev) for k in ("lap", "shaping", "contact", "plan_hit_cost", "plan_hit")}
+        lk_acc = torch.zeros(3, Bl, device=dev) if lap_on else None   # --plan-hit-lap: charged (box in view / hidden), known box
         ww_acc = torch.zeros(3, Bl, device=dev)                        # --wrong-way-cost: cost [laps], decisions charged, metres
         speed_sum, stop_sum = torch.zeros(Bl, device=dev), torch.zeros(Bl, device=dev)
         c0 = pr.n_contacts.clone()
@@ -3175,6 +3232,11 @@ def main(argv=None):
                     sb_seen = (sb_seen & ~_moved) | _passed | sb_view
                     sb_ds = torch.where(_live, _ds, torch.full_like(_ds, float("nan"))); sb_pos = _pos
                     pr.plan_known = sb_seen
+                if lap_on:                                         # (12-01) --plan-hit-lap: the boxes known by a lap of driving
+                    lk_known = lapk.known_now(env.procedural.p_sid[lid], pr.goal.lap[env.sim.tid[lid]].float())
+                    pr.plan_known = lk_known                       # prices this decision's plan
+                    # (a log only) which of them the LiDAR sees now -- `boxes_in_view`'s test, at the pose the plan is drawn from
+                    lk_view = boxes_in_view(env, lid, env.procedural.p_poses[lid, :, :2].float(), lk_known, lk_mx, lk_rmax)
                 if pg_box:                                         # --plan-grad-cost: boxes seen or passed this episode
                     _ds2, _live2, _pos2 = box_along(env, pr.goal, lid)
                     _mv2 = ((_pos2 - pg_pos).abs().sum(-1) > 0.05) | ~_live2
@@ -3555,6 +3617,13 @@ def main(argv=None):
                 out, p, (xw_, yw_, pw_) = drv.decision(torch.tanh(u), p, charge=newp if hold else None,
                                                        charge_from=roll_cf if roll_on else None, charge_to=roll_ct if roll_on else None,
                                                        opp_planned=pc_orc)
+                if lap_on:
+                    # (12-01, a log only) the plans charged (their price may be 0 under --plan-hit-ramp), by whether a known box
+                    # their first hit is in was in view when they were drawn; the decisions with a known box
+                    _lh = out["plan_hit"] > 0
+                    _lv = _lh & (drv.last_hit_slots & lk_known & lk_view).any(1)
+                    lk_acc += torch.stack([_lv, _lh & ~_lv, lk_known.any(1)]).float()
+                    lapk.driven(out["progress"], out["restarted"])     # the counts on; a restart (a scene's too) starts them at 0
                 if bh is not None:
                     # each box's encounters: their results (the critic's history input) and the re-encounter counts
                     _dc = (env.sim.contact_counts[lid] - bh_c0).clamp_min(0)
@@ -5118,6 +5187,10 @@ def main(argv=None):
             row["roll_c"] = grow_c
         if args.plan_hit_wall_seen:                                 # plan hits not charged: a wall out of view, per decision
             row["plan_wall_hidden_share"] = drv.n_wall_hidden / max(1.0, float(T * Bl)); drv.n_wall_hidden = 0.0
+        if lap_on:                                                  # (12-01) --plan-hit-lap, the ordinary races' decisions
+            # charged plans whose known box was in view when drawn / hidden then; decisions with a known box (by a lap driven)
+            row.update(plan_lap_hit_seen=float(lk_acc[0][ordm].mean()) / T, plan_lap_hit_hidden=float(lk_acc[1][ordm].mean()) / T,
+                       plan_lap_known_share=float(lk_acc[2][ordm].mean()) / T, plan_hit_share_now=float(pr.plan_hit_share))
         if hce_on:                                                  # (11-26) --hard-contact-ends: returns ended (ordinary races)
             _ne = float(E_[:, ordm].sum())
             row.update(hard_ends=_ne, hard_ends_per_min=_ne / mins)
@@ -5166,6 +5239,9 @@ def main(argv=None):
                  f"{row['branch_switch'] * 100:.1f} % (확률 큰 쪽 바뀜 {row['branch_arg_switch'] * 100:.1f} %), 큰 쪽 확률 "
                  f"{row['branch_pmax'] * 100:.0f} % | " if two else "")
               + (f"아는 상자 앞 길 탐색 {row['known_share'] * 100:.1f} % | " if known_on else "")
+              + (f"한 바퀴 뒤 아는 상자 지나는 plan: 보이는 상자 {row['plan_lap_hit_seen'] * 100:.2f} % · 안 보이는 상자 "
+                 f"{row['plan_lap_hit_hidden'] * 100:.2f} % (아는 상자 있는 결정 {row['plan_lap_known_share'] * 100:.0f} %, 몫 "
+                 f"{row['plan_hit_share_now']:g}) | " if lap_on else "")
               + ("속도 단계 " + " · ".join(f"{'없음' if k_ == 0 else f'{float(actor.pace_v[k_]):g}'} {v_ * 100:.0f} %"
                                           for k_, v_ in enumerate(row["pace_share"])) + " | " if pace_on and not line_on else "")
               + ("라인 단계 " + " · ".join(f"{float(actor.line_dy[k_]):+g} m {v_ * 100:.0f} %" for k_, v_ in enumerate(row["pace_share"]))
