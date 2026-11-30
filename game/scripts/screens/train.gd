@@ -32,7 +32,7 @@ const ROW_H := 92.0
 const ROW_LOW := 72.0
 const RUN_ROW_H := 104.0              # 실행 줄(두 줄: 이름 + 네 목표 / 도는 중 · update · 남은 시간)
 ## 네 목표 칸의 오른쪽 끝(줄 안 x): 상자 접촉 · 또 닿음 · 5초 넘는 멈춤 · 최고 랩
-const GOAL_RIGHT := [372.0, 460.0, 548.0, 624.0]
+const GOAL_RIGHT := [348.0, 438.0, 528.0, 624.0]     # (12-01) 머리 "5초 정지"·"베스트 랩"이 겹치지 않게 간격 90~96
 const GOAL_HEAD := [Copy.GOAL_BOX, Copy.GOAL_REHIT, Copy.GOAL_STALL, Copy.GOAL_BEST]
 const LIST_TOP := 262.0
 const LIST_BOTTOM := 830.0
