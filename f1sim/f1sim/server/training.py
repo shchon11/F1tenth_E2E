@@ -651,35 +651,71 @@ class FleetWatch:
         self.proc = None
         self.dead = False
         self.closed = False
+        self._after, self._last_seq = 0, None                 # 허브: 받은 묶음 번호, 학습 쪽 마지막 seq
+        self.live = False                                     # 앱이 wt로 재생(train_watch live): 고르게 다시 내보내지 않음
         if hub is not None:
             threading.Thread(target=self._hub_loop, daemon=True).start()
         elif rem is not None:
             self._start_remote()
 
-    # 허브: /v1/fleet를 0.25 s마다(받은 번호 뒤의 것만). 허브 시각 -> 이 PC 시각으로 옮겨 빠르기를 잼. 10 s 넘게 못 읽으면 끝
+    # 허브: /v1/fleet/stream 한 줄 흐름(묶음이 허브에 오는 즉시; 0.25 s 폴링의 몰림·늦음 없음). 허브 시각 -> 이 PC 시각으로 옮겨
+    # 빠르기를 잼(K 줄로 시계를 맞춤). 같은 묶음(seq)은 한 번만. 스트림이 없는 옛 허브면 예전처럼 0.25 s 폴링. 10 s 넘게 못 읽으면 끝
     def _hub_loop(self) -> None:
         import base64
-        after, t_ok = 0, time.time()
+        t_ok, off, poll = time.time(), 0.0, False
         while not self.closed:
             try:
                 # 아직 고른 차가 없으면(-1) rep를 보내지 않음: 다른 PC가 고른 차를 덮지 않는다
                 q = {"rep": self.rep, "rep_t": f"{self.rep_t:.3f}"} if self.rep >= 0 else {}
-                d = self.hub.get("/v1/fleet", timeout=8.0, source=self.source, name=self.name, after=after, **q)
-                t_ok = time.time()
-                if d.get("head") is not None:
-                    self.head = d["head"]
-                off = time.time() - float(d.get("now") or time.time())
-                for fr in d.get("frames") or []:
-                    after = max(after, int(fr.get("n", 0)))
-                    try:
-                        self._got(base64.b64decode(fr["b"]), float(fr.get("t", 0.0)) + off)
-                    except Exception:
-                        pass
+                if poll:
+                    d = self.hub.get("/v1/fleet", timeout=8.0, source=self.source, name=self.name, after=self._after, **q)
+                    t_ok = time.time()
+                    if d.get("head") is not None:
+                        self.head = d["head"]
+                    off = time.time() - float(d.get("now") or time.time())
+                    for fr in d.get("frames") or []:
+                        self._after = max(self._after, int(fr.get("n", 0)))
+                        self._got_once(base64.b64decode(fr["b"]), float(fr.get("t", 0.0)) + off)
+                    time.sleep(0.25)
+                    continue
+                with self.hub._open("/v1/fleet/stream", 10.0, dict(source=self.source, name=self.name, **q)) as r:
+                    for ln in r:
+                        if self.closed:
+                            break
+                        t_ok = time.time()
+                        c = ln[:1]
+                        if c == b"F":
+                            n, t, b = ln[1:].split(b" ", 2)
+                            self._after = max(self._after, int(n))
+                            self._got_once(base64.b64decode(b), float(t) + off)
+                        elif c == b"K":
+                            off = time.time() - float(ln[1:])
+                        elif c == b"H":
+                            self.head = json.loads(ln[1:].decode("utf-8"))
+            except RuntimeError as exc:
+                if "404" in str(exc) or "모르는 주소" in str(exc):
+                    poll = True                                # 옛 허브(스트림 없음)
+                elif time.time() - t_ok > 10.0:
+                    break
+                else:
+                    time.sleep(1.0)
             except Exception:
                 if time.time() - t_ok > 10.0:
                     break
-            time.sleep(0.25)
+                time.sleep(1.0)
         self.dead = True
+
+    def _got_once(self, buf: bytes, t: float) -> None:
+        """허브에서 온 묶음: 학습 쪽 번호(seq)가 앞의 것과 같으면 버림(스트림을 다시 열 때 마지막 것이 한 번 더 옴)."""
+        from ..learn.live_fleet import HEAD
+        try:
+            seq = HEAD.unpack_from(buf, 0)[1]
+        except Exception:
+            return
+        if seq == self._last_seq:
+            return
+        self._last_seq = seq
+        self._got(buf, t)
 
     # 원격: ssh로 작은 고리를 띄우고 줄을 읽음
     def _start_remote(self) -> None:
@@ -718,6 +754,16 @@ class FleetWatch:
         self.skip_rep = (self.rep, time.time()) if self.rep >= 0 else None
         self.t_want = 0.0
         self._send_rep()
+        if self.hub is not None and self.rep >= 0:            # 허브 스트림은 그대로 두고 고른 차만 알림(한 번)
+            rep, rep_t = self.rep, self.rep_t
+
+            def tell():
+                try:
+                    self.hub.get("/v1/fleet", timeout=8.0, source=self.source, name=self.name, after=1 << 62, rep=rep,
+                                 rep_t=f"{rep_t:.3f}")
+                except Exception:
+                    pass
+            threading.Thread(target=tell, daemon=True).start()
 
     def _send_rep(self) -> None:
         """원격 고리에 대표 차 번호 한 줄(살려 두기 겸)."""
@@ -774,6 +820,14 @@ class FleetWatch:
         """고르게 내보낼 다음 묶음(때가 아니면 None). 20 s치 넘게 밀리면 오래된 것을 버림. (12-01) 따라가는 차를 바꾼 뒤 그 차의
         계획이 실린 첫 묶음이 오면 그 앞의 쌓인 묶음을 버리고 거기로 건너뜀: 고르게 내보내려 쌓아 둔 몫(롤아웃 동안 최대 십여 초)을
         기다리지 않고 그 차의 계획이 곧바로 보이게(장면은 한 번 앞으로 뜀). 30 s 안에 오지 않으면 그만 기다림."""
+        if self.live:                                        # 앱이 학습 쪽 시각(wt)으로 재생: 쌓지 않고 받은 즉시, 크게 밀리면 최근 3 s만
+            if not self.frames:
+                return None
+            newest = float(self.frames[-1].get("t") or 0.0)
+            while len(self.frames) > 1 and float(self.frames[0].get("t") or 0.0) < newest - 3.0:
+                self.frames.popleft()
+            self.skip_rep = None
+            return self.frames.popleft()
         r = self.rate()
         sk = getattr(self, "skip_rep", None)
         if sk is not None:
@@ -831,7 +885,7 @@ def fleet_message(lib, w: FleetWatch, f: dict) -> dict:
         if cs:
             courses.append({"id": cs[0]["id"], "name": cs[0]["name"], "base": k, "n": int(np.sum(f["base"] == k))})
     pick = next((c for c in courses if c["id"] == w.course), courses[0] if courses else None)
-    out = {"source": w.source, "name": w.name, "seq": int(f["seq"]), "update": int(f["update"]),
+    out = {"source": w.source, "name": w.name, "seq": int(f["seq"]), "update": int(f["update"]), "wt": float(f["t"]),
            "courses": [{k: c[k] for k in ("id", "name", "n")} for c in courses], "rate": round(w.rate(), 2),
            "car": head.get("car", [0.58, 0.31])}
     if pick is None:
@@ -1140,6 +1194,7 @@ class Training:
                 w.set_rep(int(m["rep"]))
             if m.get("course") is not None:
                 w.course = str(m["course"])
+            w.live = bool(m.get("live"))                      # 앱이 학습 쪽 시각(wt)으로 재생하면 받은 즉시 넘김
         elif op == "train_unwatch":
             if self.watch is not None:
                 self.watch.close()

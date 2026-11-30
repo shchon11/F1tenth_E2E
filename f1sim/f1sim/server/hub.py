@@ -20,6 +20,8 @@ PC마다 ssh 경로(`~/.config/tenth/training.yaml`의 hops)로 ACE를 직접 �
                                                    부르면 끝). rep = 계획을 내보낼 차 하나(학습은 바꾸지 않음): 여러 PC가 같은
                                                    실행을 보면 가장 나중에 고른 것(rep_t = 고른 시각)이 이긴다 -- 매번 부를 때마다
                                                    서로 덮어쓰지 않게. rep_t가 없으면(예전 앱) 부를 때마다 그 값
+  GET /v1/fleet/stream?source=&name=&rep=&rep_t= -> 같은 장면을 끊지 않고 흘려보냄(줄: H<json>, F<번호> <시각> <base64>,
+                                                   K<허브 시각> 1 s마다). 폴링(0.25 s)의 몰림·늦음 없이 묶음이 오는 즉시
   GET /v1/checkpoint?source=&name=&update=     -> 체크포인트 파일(원격은 허브가 ssh로 받아 두며 흘려보냄; X-Size = 크기)
   GET /v1/app                                  -> {hub, app: 최신 설치본(id·commit·built·bytes·sha256·requires...)} 실행기
                                                    (tenth-launch)가 시작할 때 읽어 자기 VERSION과 다르면 받는다. 없으면 404
@@ -136,6 +138,7 @@ class FleetTap:
         self.closed = False
         self.proc = None
         self.lock = threading.Lock()
+        self.cond = threading.Condition(self.lock)            # 새 묶음이 오면 스트림(/v1/fleet/stream)을 깨움
         threading.Thread(target=self._remote if rem is not None else self._local, daemon=True).start()
 
     def touch(self, rep: Optional[int], rep_t: Optional[float] = None) -> None:
@@ -156,9 +159,16 @@ class FleetTap:
         return self.closed or time.time() - self.seen > FLEET_IDLE_S
 
     def _add(self, buf: bytes) -> None:
-        with self.lock:
+        with self.cond:
             self.n += 1
             self.frames.append((self.n, time.time(), buf))
+            self.cond.notify_all()
+
+    def wait_new(self, after: int, timeout: float) -> None:
+        """after 뒤의 묶음이 오거나 timeout이 지날 때까지 기다림."""
+        with self.cond:
+            if self.n <= after:
+                self.cond.wait(timeout)
 
     def since(self, after: int) -> List[tuple]:
         with self.lock:
@@ -423,15 +433,21 @@ class Hub:
         tr = TS.trend_of((d.get("run") or {}).get("series")) if d is not None else None
         return {"hub": self.meta(), "source": sid, "name": name, "read_at": (d or {}).get("read_at"), "trend": tr}
 
-    def fleet_doc(self, sid: str, name: str, rep: Optional[int], after: int, rep_t: Optional[float] = None) -> dict:
+    def fleet_tap(self, sid: str, name: str, rep: Optional[int], rep_t: Optional[float] = None) -> FleetTap:
+        """그 실행의 장면 받기(없거나 끝났으면 새로) + 보는 쪽이 불렀음(살려 둠·계획을 내보낼 차)."""
         s, r = self._find(sid, name)
         key = (sid, name)
-        tap = self.taps.get(key)
-        if tap is None or tap.closed:
-            rem = self._rem(sid) if s.get("kind") == "remote" else None
-            run_dir = (f"{rem['runs']}/{name}" if rem is not None else os.path.join(r["root"], name))
-            tap = self.taps[key] = FleetTap(run_dir, rem, -1 if rep is None else rep, rep_t)
+        with self.lock:
+            tap = self.taps.get(key)
+            if tap is None or tap.closed:
+                rem = self._rem(sid) if s.get("kind") == "remote" else None
+                run_dir = (f"{rem['runs']}/{name}" if rem is not None else os.path.join(r["root"], name))
+                tap = self.taps[key] = FleetTap(run_dir, rem, -1 if rep is None else rep, rep_t)
         tap.touch(rep, rep_t)
+        return tap
+
+    def fleet_doc(self, sid: str, name: str, rep: Optional[int], after: int, rep_t: Optional[float] = None) -> dict:
+        tap = self.fleet_tap(sid, name, rep, rep_t)
         fr = tap.since(int(after))
         return {"hub": self.meta(), "now": time.time(), "head": tap.head, "rep": tap.rep,
                 "frames": [{"n": n, "t": t, "b": base64.b64encode(b).decode()} for n, t, b in fr]}
@@ -531,6 +547,10 @@ class Handler(BaseHTTPRequestHandler):
                 rep = int(q["rep"]) if q.get("rep") not in (None, "") else None
                 rep_t = float(q["rep_t"]) if q.get("rep_t") not in (None, "") else None
                 self._json(200, h.fleet_doc(q.get("source", ""), q.get("name", ""), rep, int(q.get("after") or 0), rep_t))
+            elif u.path == "/v1/fleet/stream":
+                rep = int(q["rep"]) if q.get("rep") not in (None, "") else None
+                rep_t = float(q["rep_t"]) if q.get("rep_t") not in (None, "") else None
+                self._fleet_stream(q.get("source", ""), q.get("name", ""), rep, rep_t)
             elif u.path == "/v1/checkpoint":
                 self._checkpoint(q.get("source", ""), q.get("name", ""), int(q.get("update") or -1))
             elif u.path == "/v1/app":
@@ -546,6 +566,44 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"hub": h.meta(), "error": str(exc)})
             except OSError:
                 pass
+
+    def _fleet_stream(self, sid: str, name: str, rep: Optional[int], rep_t: Optional[float]) -> None:
+        """학습 차 장면을 끊지 않고 흘려보냄(묶음이 허브에 오는 즉시). 한 줄씩(본문 길이 없음, 받는 쪽이 끊으면 끝):
+          H<json>                 live_fleet.json(처음 + 바뀔 때)
+          F<번호> <허브가 받은 시각> <base64(live_fleet.bin)>
+          K<허브 시각>            1 s마다(살아 있음 + 시계 맞추기)
+        처음에는 가장 최근 묶음 하나부터. 계획을 내보낼 차를 바꾸려면 /v1/fleet?rep=&rep_t= 를 한 번 부른다(스트림은 그대로)."""
+        tap = self.hub.fleet_tap(sid, name, rep, rep_t)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.close_connection = True
+        after = max(0, tap.n - 1)
+        head, t_k = None, 0.0
+        try:
+            while True:
+                if tap.closed:                              # 원격 고리가 끝남: 새로 받기(보는 쪽은 그대로)
+                    tap = self.hub.fleet_tap(sid, name, None)
+                    after = 0
+                tap.touch(None)
+                out = []
+                if tap.head is not None and tap.head is not head:
+                    head = tap.head
+                    out.append("H" + json.dumps(head, ensure_ascii=False) + "\n")
+                for n, t, b in tap.since(after):
+                    after = n
+                    out.append(f"F{n} {t:.3f} {base64.b64encode(b).decode()}\n")
+                now = time.time()
+                if now - t_k >= 1.0:
+                    t_k = now
+                    out.append(f"K{now:.3f}\n")
+                if out:
+                    self.wfile.write("".join(out).encode("utf-8"))
+                    self.wfile.flush()
+                tap.wait_new(after, 1.0)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return                                          # 보는 쪽이 끊음
 
     def _bundle(self, path: str) -> None:
         """설치본 묶음: 통째로(200) 또는 Range: bytes=N- 부터(206, 이어받기). 커널이 파일에서 바로 보냄(sendfile)."""

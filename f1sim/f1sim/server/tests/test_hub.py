@@ -426,3 +426,96 @@ def test_fleet_skips_to_new_rep_frame():
     assert w.next_frame()["seq"] == 4 and w.skip_rep is None   # 7의 첫 묶음으로 건너뜀
     assert [f["seq"] for f in w.frames] == [5]
     w.close()
+
+
+def test_fleet_stream_frames_as_they_come(tmp_path, monkeypatch):
+    """학습 차 장면을 허브가 끊지 않고 흘려보냄(/v1/fleet/stream): 새 묶음이 폴링 없이 곧바로 오고, 앱 메시지에 학습 쪽 묶음
+    시각(wt)이 실린다. 고른 차를 바꾸면 스트림은 그대로 두고 허브의 want만 바뀐다. 스트림이 없는 옛 허브면 예전 폴링으로."""
+    import urllib.request
+    h, root, rroot = _hub(tmp_path, monkeypatch)
+    d = os.path.join(root, "h1")
+    f1 = _write_fleet(d)
+    h.collect_once()
+    srv, url = _serve(h)
+    try:
+        r = urllib.request.urlopen(url + "/v1/fleet/stream?source=hubpc&name=h1", timeout=10)
+        kinds = []
+        while "F" not in kinds:
+            kinds.append(r.readline()[:1].decode())
+        assert "H" in kinds
+        time.sleep(0.3)
+        t_w = time.time()
+        _write_fleet(d, seq=2)
+        ln = b""
+        while not ln.startswith(b"F"):
+            ln = r.readline()
+        assert time.time() - t_w < 0.5                                             # 폴링(0.25 s) 없이
+        r.close()
+        # 다른 PC의 앱 서버: 스트림으로 받고, 메시지에 wt
+        monkeypatch.setenv(TR.HUB_ENV, url)
+        monkeypatch.setattr(TR.HubClient, "is_self", lambda self: False)
+        monkeypatch.setattr(TR, "CACHE", str(tmp_path / "cache"))
+        app = _Srv()
+        t = TR.Training(app, _cfg(tmp_path, str(tmp_path / "mine"), []))
+        app.training = t
+        t.handle(1, {"op": "train_list"})
+        _drain(t)
+        t.handle(1, {"op": "train_watch", "source": "hubpc", "name": "h1", "rep": 2})
+        got = None
+        for _ in range(200):
+            t.tick()
+            got = next((x for x in app.sent if x.get("k") == "train_fleet"), None)
+            if got:
+                break
+            time.sleep(0.05)
+        assert got is not None and abs(got["wt"] - f1["t"]) < 60 and got["seq"] == 2
+        want = os.path.join(d, "live_fleet.want")
+        t.handle(1, {"op": "train_watch", "source": "hubpc", "name": "h1", "rep": 4})
+        for _ in range(100):
+            if json.load(open(want)).get("rep") == 4:
+                break
+            time.sleep(0.05)
+        assert json.load(open(want))["rep"] == 4
+        w = t.watch
+        t.handle(1, {"op": "train_unwatch"})
+        assert w.closed
+        # 옛 허브(스트림 없음): 폴링으로 같은 장면
+        orig = HUB.Handler._fleet_stream
+
+        def old(self, *a):
+            self._json(404, {"hub": self.hub.meta(), "error": "모르는 주소 /v1/fleet/stream"})
+        monkeypatch.setattr(HUB.Handler, "_fleet_stream", old)
+        app2 = _Srv()
+        t2 = TR.Training(app2, _cfg(tmp_path, str(tmp_path / "mine"), []))
+        app2.training = t2
+        t2.handle(1, {"op": "train_list"})
+        _drain(t2)
+        t2.handle(1, {"op": "train_watch", "source": "hubpc", "name": "h1"})
+        got = None
+        for _ in range(200):
+            t2.tick()
+            got = next((x for x in app2.sent if x.get("k") == "train_fleet"), None)
+            if got:
+                break
+            time.sleep(0.05)
+        assert got is not None and got["n"] == 4
+        t2.handle(1, {"op": "train_unwatch"})
+        monkeypatch.setattr(HUB.Handler, "_fleet_stream", orig)
+    finally:
+        srv.shutdown()
+
+
+def test_fleet_live_passes_frames_at_once():
+    """앱이 학습 쪽 시각(wt)으로 재생할 때(train_watch live): 서버는 고르게 다시 내보내지 않고 받은 즉시 넘기며, 크게 밀리면
+    가장 최근 3 s만 남긴다. live가 아니면 예전처럼 고르게(옛 앱)."""
+    w = TR.FleetWatch(1, "hubpc", "h1", "", None, -1, "")
+    w.live = True
+    for k in range(10):
+        w.frames.append({"seq": k, "t": 100.0 + 0.5 * k})
+    got = [w.next_frame() for _ in range(10)]
+    assert [f["seq"] for f in got if f] == [3, 4, 5, 6, 7, 8, 9]        # 3 s보다 오래된 것(0..2)은 버림, 나머지는 바로
+    assert w.next_frame() is None
+    w.live = False
+    w.frames.extend({"seq": k, "t": 200.0 + k} for k in range(3))
+    first = w.next_frame()
+    assert first is not None and w.next_frame() is None                   # 고르게: 한 번에 하나, 다음은 때가 되어야
