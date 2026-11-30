@@ -2412,8 +2412,9 @@ def main(argv=None):
         from .box_history import ContactLagrange
         clg = ContactLagrange(args.contact_lg, pr.contact_scale * (CONTACT_S + CONTACT_S_PER_MPS * 1.0) / T_REF,
                               float(args.lap_reward["ref_m"]), dev)
-        print(f"[plan_rl] 벽·상자 접촉 승수(--recipe): 세게 닿음을 끊지 않고 승수 x {clg.base:.3f}기준 바퀴로; 목표 벽 "
-              f"{clg.t_w:g}/기준 바퀴, 상자 {clg.t_b:g}/통과, 시작 승수 {clg.lam}", flush=True)
+        print(f"[plan_rl] 벽·상자 접촉 승수(--recipe): 세게 닿음을 끊지 않고 승수 x {clg.base:.3f}기준 바퀴로; 목표 벽·상자 "
+              + (f"처음 {clg.calib_k} update의 측정값 x {clg.calib_f:g}(그동안 승수 고정)" if clg.calib_k > 0 else
+                 f"{clg.t_w:g}/기준 바퀴, 상자 {clg.t_b:g}/통과") + f", 시작 승수 {clg.lam}, 갱신 속도 {clg.lr}, 상한 {clg.mx}", flush=True)
     mon = None                                                     # (recipe "monitor") the slowing-down watch
     if args.monitor is not None:
         from .box_history import SlowWatch
@@ -3491,7 +3492,7 @@ def main(argv=None):
                     _bcl = ((env.procedural.slot_clearance(env.sim.state[lid, :2].float(), env.sim.eid[lid]) - cp_r)
                             if args.critic_plus else None)
                     bh.step(_ds, _lv, _pos, env.sim.state[lid, :2].float(), _dc[:, 1] > 0, _dc[:, 4] > 0, out["restarted"],
-                            torch.ones(Bl, dtype=torch.bool, device=dev), clr=_bcl)
+                            torch.ones(Bl, dtype=torch.bool, device=dev), clr=_bcl, count_ord=ordm if clg is not None else None)
                     if mon is not None:                            # (recipe) is the car slowing down for the boxes
                         _st = env.sim.state[lid].float()
                         _c, _s = torch.cos(_st[:, 2])[:, None], torch.sin(_st[:, 2])[:, None]
@@ -3510,7 +3511,9 @@ def main(argv=None):
                         mon.step(_ds, _lv, _pos, _st[:, :2], _st[:, dyn.IVX], out["lap"], _tid, out["restarted"],
                                  _dc[:, 1] > 0, _clr, s_pos=_spos, car_near=_cn)
                 if clg is not None:                                # (recipe) reference laps driven, for the wall rate
-                    clg.drive(out["progress"], torch.ones(Bl, dtype=torch.bool, device=dev))
+                    # (11-30) on the rows whose hard contacts it counts (the ordinary races, `ordm`): before, the distance
+                    # (and the passes) took every row, the re-encounter / stuck scenes too, against contacts of `ordm` only
+                    clg.drive(out["progress"], ordm)
                 if hce_on:
                     # a hard contact in this decision (a car's only if the reward charges it, as the scenes count them) ends the
                     # return: the potential after it is left out of the shaping (terminal Phi = 0 -- exact per segment); the
@@ -4855,7 +4858,7 @@ def main(argv=None):
                # (11-30, recipe reward.lap_value "laptime") completed laps: the share without a box contact, the clean laps'
                # median time, a completed lap's mean worth
                "lap_reward": (pr.lap_stats_reset() if pr.lap_mode == "laptime" else None),
-               "contact_lagrange": (clg.update(float(bh.n_enc)) if clg is not None else None),
+               "contact_lagrange": (clg.update(float(bh.n_enc_ord)) if clg is not None else None),
                "reenc": ({k_: v_ for k_, v_ in RE.items() if k_ != "k"} if reenc is not None else None),
                "aux_loss": (sum(als) / len(als)) if als else None, "aux_acc": (sum(aac) / len(aac)) if aac else None,
                "aux_far_recall": (sum(aac_far) / len(aac_far)) if aac_far else None,

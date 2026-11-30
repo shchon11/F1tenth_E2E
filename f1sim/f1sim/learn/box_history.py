@@ -40,6 +40,7 @@ class BoxHistory:
         z = lambda: torch.zeros((), device=self.dev)
         self.n_enc, self.n_reenc_hit, self.n_reenc_hit_hit, self.n_reenc_clean, self.n_reenc_clean_hit = z(), z(), z(), z(), z()
         self.n_dec, self.n_dec_appr = z(), z()
+        self.n_enc_ord = z()                                     # (11-30) encounters on the `count_ord` rows (ContactLagrange)
 
     def reset_rows(self, rows_mask: torch.Tensor) -> None:
         m = rows_mask[:, None]
@@ -57,12 +58,14 @@ class BoxHistory:
 
     @torch.no_grad()
     def step(self, ds: torch.Tensor, live: torch.Tensor, pos: torch.Tensor, car_xy: torch.Tensor, prop_on: torch.Tensor,
-             prop_hard: torch.Tensor, restarted: torch.Tensor, count: torch.Tensor, clr: torch.Tensor = None) -> None:
+             prop_hard: torch.Tensor, restarted: torch.Tensor, count: torch.Tensor, clr: torch.Tensor = None,
+             count_ord: torch.Tensor = None) -> None:
         """one decision, after it was driven: `ds` (Bl, C) along-track distance ahead, `live` (Bl, C), `pos` (Bl, C, 2) box
         centres, `car_xy` (Bl, 2), `prop_on` / `prop_hard` (Bl,) a box contact began in this decision / a hard one, `restarted`
         (Bl,) the row began a new episode in it, `count` (Bl,) rows whose events are counted (the ordinary races). `clr` (Bl, C)
         (recipe net.critic_plus): the car's true clearance to each box now [m] -- each encounter's smallest is kept
-        (`critic_cols_plus`); None = not kept (everything else the same)"""
+        (`critic_cols_plus`); None = not kept (everything else the same). `count_ord` (Bl,) bool (11-30): encounters on these rows
+        are also counted in `n_enc_ord` -- the passes `ContactLagrange` divides by, on the rows whose contacts it counts"""
         if clr is not None:
             # the encounter's smallest clearance over its decisions (those with the car within `near_m` of the box's centre)
             d_ = (pos - car_xy[:, None, :]).norm(dim=-1)
@@ -85,6 +88,8 @@ class BoxHistory:
         cnt = count[:, None]
         # a new encounter: its predecessor's result decides what kind of re-encounter it is (counted at its end)
         self.n_enc += (start & cnt).sum()
+        if count_ord is not None:
+            self.n_enc_ord += (start & count_ord[:, None]).sum()
         self.cur = torch.where(start, torch.full_like(self.cur, CLEAN), self.cur)
         self.cur = torch.where(self.in_enc | start, torch.maximum(self.cur, hitc), self.cur)
         end = self.in_enc & ~near
@@ -163,7 +168,18 @@ class ContactLagrange:
     def __init__(self, cfg: Dict, base: float, ref_m: float, device):
         self.base, self.ref_m, self.dev = float(base), float(ref_m), torch.device(device)
         w, b = dict(cfg["wall"]), dict(cfg["box"])
-        self.t_w, self.t_b = float(w["target_per_ref_lap"]), float(b["target_per_pass"])
+        #: (11-30) "calibrate_updates" K > 0: the targets are the rates measured over this run's first K updates (x
+        #: "calibrate_factor", floored at "target_floor"), the multipliers held at their start until then -- "hold the contacts at
+        #: the level the policy has now" without guessing it; the targets given are then unused (may be null)
+        self.calib_k = int(cfg.get("calibrate_updates", 0) or 0)
+        self.calib_f = float(cfg.get("calibrate_factor", 1.0))
+        self.t_floor = float(cfg.get("target_floor", 1e-4))
+        self.n_upd = 0
+        self.calib = [0.0, 0.0, 0.0, 0.0]                       # wall contacts, reference laps, box contacts, passes
+        self.t_w = float(w["target_per_ref_lap"]) if w.get("target_per_ref_lap") is not None else float("nan")
+        self.t_b = float(b["target_per_pass"]) if b.get("target_per_pass") is not None else float("nan")
+        if self.calib_k <= 0 and not (self.t_w > 0 and self.t_b > 0):
+            raise ValueError("contact_lagrange: wall.target_per_ref_lap and box.target_per_pass > 0, or calibrate_updates > 0")
         self.lam = [float(w.get("init", 0.0)), float(b.get("init", 0.0))]
         self.lr = [float(w.get("lr", 1.0)), float(b.get("lr", 1.0))]
         self.mx = [float(w.get("max", 100.0)), float(b.get("max", 100.0))]
@@ -186,12 +202,23 @@ class ContactLagrange:
         r_w = ev_w / max(laps, 1e-6)
         r_b = ev_b / max(float(passes), 1e-6)
         used = list(self.lam)
-        for k, (r, t) in enumerate(((r_w, self.t_w), (r_b, self.t_b))):
-            if (laps if k == 0 else passes) > 0:
-                self.lam[k] = min(self.mx[k], max(0.0, self.lam[k] + self.lr[k] * (r / t - 1.0)))
+        self.n_upd += 1
+        calibrating = self.n_upd <= self.calib_k
+        if calibrating:                                         # (11-30) measure the targets first, the multipliers held
+            for i, x in enumerate((ev_w, laps, ev_b, float(passes))):
+                self.calib[i] += x
+            if self.n_upd == self.calib_k:
+                cw, cl, cb, cp = self.calib
+                self.t_w = max(self.t_floor, self.calib_f * cw / max(cl, 1e-6))
+                self.t_b = max(self.t_floor, self.calib_f * cb / max(cp, 1e-6))
+        else:
+            for k, (r, t) in enumerate(((r_w, self.t_w), (r_b, self.t_b))):
+                if (laps if k == 0 else passes) > 0:
+                    self.lam[k] = min(self.mx[k], max(0.0, self.lam[k] + self.lr[k] * (r / t - 1.0)))
         self.ev.zero_(); self.dist.zero_()
         return {"wall_per_ref_lap": r_w, "box_per_pass": r_b, "lam_wall": used[0], "lam_box": used[1],
-                "lam_wall_next": self.lam[0], "lam_box_next": self.lam[1], "ref_laps": laps, "passes": float(passes)}
+                "lam_wall_next": self.lam[0], "lam_box_next": self.lam[1], "ref_laps": laps, "passes": float(passes),
+                "target_wall": self.t_w, "target_box": self.t_b, "calibrating": calibrating}
 
 
 class SlowWatch:
