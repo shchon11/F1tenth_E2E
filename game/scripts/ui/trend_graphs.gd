@@ -18,8 +18,9 @@ signal picked(u: int)
 
 const PX0 := 20.0                    # 그림 x 범위(이 컨트롤 안)
 const PX1 := 880.0
-const GH := 150.0                    # 그림 하나의 선 높이
-const GTOP := 34.0                   # 그림 이름 아래 선이 시작하는 높이
+const GH := 124.0                    # 그림 하나의 선 높이(눈금 값과 다음 그림 이름이 닿지 않게 150 -> 124)
+const GTOP := 48.0                   # 그림 이름 아래 선이 시작하는 높이(이름과 맨 위 눈금 값 사이를 띄움)
+const NAME_Y := 20.0                 # 그림 이름의 글줄
 const GSTEP := 186.0                 # 그림 사이
 const SMOOTH := 5
 const PARENT_A := 0.35
@@ -187,7 +188,7 @@ func _draw() -> void:
 	for gi in sp.size():
 		var g: Array = sp[gi]
 		var top := gi * GSTEP
-		draw_string(_font, Vector2(PX0, top + 22), String(g[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+		draw_string(_font, Vector2(PX0, top + NAME_Y), String(g[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
 		if not any:
 			continue
 		var ends: Array = []              # [y, 글, 색]
@@ -285,7 +286,8 @@ func _draw() -> void:
 		draw_string(_font, Vector2(float(t[2]), yb + 24), "u%d" % int(t[0]), t[1], 200, 22, Color(Look.WHITE, 0.60))
 
 
-## 세로 눈금 값(그림 왼쪽 바깥, 오른쪽 맞춤) + 옅은 가로선. 단위는 위쪽 눈금에만
+## 세로 눈금 값(그림 왼쪽 바깥, 오른쪽 맞춤) + 옅은 가로선. 단위는 위쪽 눈금에만. 맨 아래 눈금은 선만(값을 쓰면 다음
+## 그림의 이름·맨 위 눈금 값과 붙어 보였다): 값은 위·가운데 둘
 func _ticks(key: String, yf: Callable, inv: bool) -> void:
 	if not SCALES.has(key):
 		return
@@ -293,9 +295,12 @@ func _ticks(key: String, yf: Callable, inv: bool) -> void:
 	if ts.is_empty():
 		return
 	var top_v: float = float(ts[0]) if inv else float(ts[ts.size() - 1])
+	var bottom_v: float = float(ts[ts.size() - 1]) if inv else float(ts[0])
 	for v in ts:
 		var y: float = yf.call(float(v))
 		draw_line(Vector2(PX0, y), Vector2(PX1, y), Color(Look.WHITE, 0.10), 1.0)
+		if is_equal_approx(float(v), bottom_v):
+			continue
 		var txt := ("%d" % int(v)) if is_equal_approx(float(v), roundf(float(v))) else "%.1f" % float(v)
 		if is_equal_approx(float(v), top_v):
 			txt += String(UNITS.get(key, ""))
