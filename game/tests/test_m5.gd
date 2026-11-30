@@ -447,6 +447,37 @@ func test_fleet_view_instances_and_styles() -> void:
 	f.queue_free()
 
 
+## (12-01 PM "연기 덩어리처럼 보인다") 그리는 차끼리는 겹치지 않는다: 가까운 차부터 고르되 이미 고른 차(따라가는 차 포함)와
+## SEP_M 안의 차는 건너뜀. 따라가기·위 = 가까운 cap대까지, 전체 = 겹치지 않는 차 모두(SEP_FULL_M)
+func test_fleet_pick_keeps_cars_apart() -> void:
+	var f := FleetView.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(f)
+	var focus := Node3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(focus)
+	f.focus_node = focus
+	# 같은 줄 위에 0.1 m 간격으로 40대(학습 차가 몇 cm씩 어긋나 겹친 꼴) + 따라가는 차 자리(0, 0)
+	var x := PackedFloat32Array()
+	var y := PackedFloat32Array()
+	for k in 40:
+		x.append(0.1 * k)
+		y.append(0.0)
+	f.set_view(8, 1.0)
+	var p := f._pick(x, y)
+	check(p.size() <= 8 and p.size() >= 5, "가까운 8대까지: %d" % p.size())
+	for a in p.size():
+		check(absf(x[p[a]]) >= FleetView.SEP_M - 1e-4, "따라가는 차와 겹치지 않음: %.2f" % x[p[a]])
+		for b in range(a + 1, p.size()):
+			check(absf(x[p[a]] - x[p[b]]) >= FleetView.SEP_M - 1e-4, "고른 차끼리 겹치지 않음")
+	f.set_view(0, 0.6)
+	p = f._pick(x, y)
+	check(p.size() >= 3 and p.size() <= 4, "전체: 1 m씩 떨어진 차만 %d" % p.size())
+	for a in p.size():
+		for b in range(a + 1, p.size()):
+			check(absf(x[p[a]] - x[p[b]]) >= FleetView.SEP_FULL_M - 1e-4, "전체 시점도 겹치지 않음")
+	focus.queue_free()
+	f.queue_free()
+
+
 ## (12-01) 입체 실루엣 = 대표 차 3D 모형을 줄인 것: 바닥 외곽이 모형 외곽 안에 들고 크기가 거의 같다, 바퀴·차체가 바닥에서 시작
 func test_fleet_silhouette_matches_model() -> void:
 	var f := FleetView.new()

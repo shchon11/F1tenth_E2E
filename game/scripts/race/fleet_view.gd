@@ -1,10 +1,12 @@
 ## 학습 중인 차 전부(M5-D → 12-01 입체): 따라가는 차와 같은 모형을 단순하게 줄인 입체(차체 · 위 판 · LiDAR · 바퀴 넷, 정점
 ## 약 300개)를 한 번에(MultiMesh) 반투명으로 그린다. 12-01 책임자 "평면으로 저렇게 되어 있으니까 징그러워": 바닥에 납작한 윤곽선
-## 수십 개가 겹쳐 지저분했다 -> 윤곽선 없이 면만, 바닥에 가까운 차분한 한 톤(위를 보는 면이 조금 밝음), 아주 옅게(한 대
-## ALPHA_CAR). 깊이를 쓰지 않고 섞기(mix)로 겹쳐 겹친 만큼만 조금 짙어진다 -- 같은 색을 섞으므로 아무리 겹쳐도 TINT(중간 회색)를
-## 넘지 않는다(12-01 PM: 깊이로 앞 차만 보이게 하면 단단한 블록 더미로 보였다). 차가 많아도 덩어리로 보이지 않게(set_view):
-## 따라가는 차에서 가까운 cap대만 그리고(가장 먼 그 차까지가 반지름 R, 천천히 따라 바뀜) R의 40 %부터 R까지 빨리 사라진다.
-## 따라가는 차 바로 곁(0.9 m 안)의 차는 투명하게 사라진다(진짜 모형을 덮지 않게). 전체 시점은 cap 없이 모두 더 옅게.
+## 수십 개가 겹쳐 지저분했다 -> 윤곽선 없이 면만, 바닥에 가까운 차분한 한 톤. 차 모양 유지(책임자): 차 하나하나가 구분되게
+## 한 대의 불투명도를 차 전체에 같게(꼭짓점마다 옅어지지 않음 -- 12-01 PM: 차마다 몸통 중간부터 옅어져 겹친 곳이 연기 덩어리로
+## 보였다) 하고, 위를 보는 면과 옆면의 밝기를 달리해 면이 갈린다. 깊이를 쓰지 않고 섞기(mix)로 겹치므로 겹친 만큼만 조금 짙어지고
+## 아무리 겹쳐도 TINT(중간 회색)를 넘지 않는다(깊이로 앞 차만 보이게 하면 단단한 블록 더미로 보였다). 덩어리로 보이지 않게(set_view):
+## 따라가는 차에서 가까운 cap대만 그리고(가장 먼 그 차까지가 반지름 R, 천천히 따라 바뀜) 차 가운데가 R의 60 %를 넘으면 그 차가 통째로
+## 옅어져 R에서 없어진다. 따라가는 차 바로 곁(가운데 0.9 m 안)의 차는 통째로 투명하게(진짜 모형을 덮지 않게). 어느 시점이든 그리는
+## 차끼리는 겹치지 않는다(_pick). 전체 시점은 겹치지 않는 차 모두를 옅게.
 ## 시간(12-01 "왜 이렇게 버벅여"): 묶음을 보낸 쪽 시각(wt)과 함께 쌓고(push_at), 재생 시계(PlayClock, 지터 버퍼) 시각의 두 묶음
 ## 사이를 화면 주기마다 셰이더가 이어 그린다(phase). 받은 때가 아니라 묶음 시각으로 재생하므로 전송이 흔들려도 고르게 흐른다.
 ## 가장 최근 묶음 뒤로는 시계가 정한 만큼(간격의 40 %)만 같은 빠르기로 앞으로(외삽), 그 뒤로는 선다. 판이 새로 시작해 SNAP_M 넘게
@@ -13,9 +15,11 @@
 class_name FleetView
 extends Node3D
 
-const ALPHA_CAR := 0.14
+const ALPHA_CAR := 0.34
 const R_MIN := 2.0                  # 그리는 반지름의 범위 [m]
 const R_MAX := 12.0
+const SEP_M := 0.5                  # 그리는 차끼리(따라가는 차 포함) 이만큼 떨어진 차만 [m]
+const SEP_FULL_M := 1.0             # 전체 시점: 차가 작게 보이므로 더 넓게 [m]
 const ALPHA_TRAIL := 0.03
 const SEGS := 5                      # 꼬리 토막: 지금 구간 + 지난 4구간
 const TRAIL_SEGS := 4.0              # 꼬리 길이 = 묶음 넷
@@ -45,15 +49,16 @@ void vertex() {
 	v.xz += phase * INSTANCE_CUSTOM.xy;
 	VERTEX = v;
 	NORMAL = n;
-	vec3 wp = (MODEL_MATRIX * vec4(v, 1.0)).xyz;
 	v_n = normalize((MODEL_MATRIX * vec4(n, 0.0)).xyz);
-	float dn = length(wp.xz - focus);
+	// 차 가운데(이번 구간의 지금 자리)로 잰 거리: 한 차의 불투명도는 차 전체에 같다
+	vec3 cp = (MODEL_MATRIX * vec4(phase * INSTANCE_CUSTOM.x, 0.0, phase * INSTANCE_CUSTOM.y, 1.0)).xyz;
+	float dn = length(cp.xz - focus);
 	// 멀수록 옅게 + 따라가는 차(진짜 모형) 바로 곁(0.9 m 안)의 차는 투명하게: 반투명 차가 따라가는 차를 덮지 않게
 	v_a = INSTANCE_CUSTOM.w * mix(1.0, far_alpha, smoothstep(fade_near, fade_far, dn)) * smoothstep(0.35, 0.9, dn);
 }
 void fragment() {
 	float up = clamp(v_n.y, 0.0, 1.0);
-	ALBEDO = tint * (0.68 + 0.32 * up);
+	ALBEDO = tint * (0.55 + 0.45 * up);        // 위를 보는 면이 밝고 옆면이 어두워 면이 갈림
 	ALPHA = v_a;
 }
 """
@@ -242,12 +247,12 @@ func set_view(p_cap: int, p_alpha_mul: float) -> void:
 		_mat.set_shader_parameter("fade_far", 2e4)
 
 
-## 그리는 반지름(가까운 cap대 가운데 가장 먼 차까지)을 천천히 따라가 셰이더의 옅어지는 거리로(R의 40 %부터 R에서 0)
+## 그리는 반지름(가까운 cap대 가운데 가장 먼 차까지)을 천천히 따라가 셰이더의 옅어지는 거리로(R의 60 %부터 R에서 0)
 func _update_fade(dt: float) -> void:
 	if cap == 0:
 		return
 	_r = _r_goal if _r < 0.0 else lerpf(_r, _r_goal, 1.0 - exp(-dt / 0.6))
-	_mat.set_shader_parameter("fade_near", _r * 0.4)
+	_mat.set_shader_parameter("fade_near", _r * 0.6)
 	_mat.set_shader_parameter("fade_far", _r)
 
 
@@ -403,31 +408,50 @@ func _fill(a: int, b: int) -> void:
 		cost_us.remove_at(0)
 
 
-## 그릴 차(번호): cap이 있으면 따라가는 차에서 가까운 cap대(그 반지름을 R 목표로), 없으면 모두
+## 그릴 차(번호): 따라가는 차에서 가까운 차부터(따라가는 차가 없으면 번호 순), 이미 고른 차(따라가는 차 포함)와 겹치지 않는
+## 차만. cap이 있으면 cap대까지(그 반지름을 R 목표로), 없으면(전체 시점) 겹치지 않는 차 모두. 학습 차들은 같은 줄을 거의 같은
+## 자리로 달려 여러 대가 몇 cm씩 어긋나 겹치면 가장자리가 번진 연기 덩어리로 보였다(12-01 PM) -> 그리는 차는 하나하나 떨어져
+## 차 모양 그대로 구분된다. 전체 시점은 차가 작게 보이므로 더 넓게 띄운다(SEP_FULL_M).
 func _pick(xa: PackedFloat32Array, ya: PackedFloat32Array) -> PackedInt32Array:
 	var n := xa.size()
 	var out := PackedInt32Array()
-	if cap == 0 or n <= cap or focus_node == null:
-		out.resize(n)
-		for i in n:
-			out[i] = i
-		if cap > 0:
-			_r_goal = R_MAX
-		return out
-	var o := focus_node.global_transform.origin if focus_node.is_inside_tree() else focus_node.transform.origin
-	var fx := o.x
-	var fy := -o.z
+	var has_focus := focus_node != null
+	var fx := 0.0
+	var fy := 0.0
+	if has_focus:
+		var o := focus_node.global_transform.origin if focus_node.is_inside_tree() else focus_node.transform.origin
+		fx = o.x
+		fy = -o.z
 	var d := PackedFloat32Array()
 	d.resize(n)
 	for i in n:
-		d[i] = (xa[i] - fx) * (xa[i] - fx) + (ya[i] - fy) * (ya[i] - fy)
-	var sd := d.duplicate()
-	sd.sort()
-	_r_goal = clampf(sqrt(sd[cap - 1]), R_MIN, R_MAX)
-	var lim := maxf(sd[cap - 1], R_MIN * R_MIN) * 1.21          # 반지름 1.1배까지(가장자리는 셰이더가 이미 0)
+		d[i] = (xa[i] - fx) * (xa[i] - fx) + (ya[i] - fy) * (ya[i] - fy) if has_focus else 0.0
+	var keys := PackedFloat64Array()
+	keys.resize(n)
 	for i in n:
-		if d[i] <= lim:
-			out.append(i)
+		keys[i] = floorf(d[i] * 1e4) * 65536.0 + float(i)
+	keys.sort()
+	var sep := SEP_M if cap > 0 else SEP_FULL_M
+	var px := PackedFloat32Array([fx] if has_focus else [])
+	var py := PackedFloat32Array([fy] if has_focus else [])
+	var last := 0.0
+	for kk in keys:
+		var i := int(fposmod(kk, 65536.0))
+		var ok := true
+		for m in px.size():
+			if (xa[i] - px[m]) * (xa[i] - px[m]) + (ya[i] - py[m]) * (ya[i] - py[m]) < sep * sep:
+				ok = false
+				break
+		if not ok:
+			continue
+		out.append(i)
+		px.append(xa[i])
+		py.append(ya[i])
+		last = d[i]
+		if cap > 0 and out.size() >= cap:
+			break
+	if cap > 0:
+		_r_goal = clampf(sqrt(last) * 1.1, R_MIN, R_MAX) if has_focus else R_MAX   # 가장 먼 그린 차가 옅어지는 끝 안쪽에
 	return out
 
 
