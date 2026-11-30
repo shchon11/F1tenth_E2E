@@ -1,4 +1,7 @@
-## 학습 중인 차 전부(M5-D, 11-29 2차): 차 크기의 모서리 둥근 실루엣(가장자리 안티에일리어싱)을 아주 옅게(한 대 불투명도
+## 학습 중인 차 전부(M5-D, 11-29 2차, 12-01 차 모양): 차 모형을 바로 위에서 한 번 그린 실루엣(SHAPE_PX 텍스처, 밉맵)을 아주 옅게
+## (한 대 불투명도 ALPHA_CAR) 겹쳐 그리고, 그 외곽선(화면 1.5 px)을 EDGE_K배 진하게 그린다 -- 12-01 책임자 "흐리게는 좋은데 차
+## 모양은 남겨": 둥근 사각형은 겹치면 띠·얼룩으로만 보였다. 실루엣을 굽지 못하면(헤드리스 시험) 예전 둥근 사각형.
+## (이전 설명) 차 크기의 모서리 둥근 실루엣(가장자리 안티에일리어싱)을 아주 옅게(한 대 불투명도
 ## ALPHA_CAR) 겹쳐 그린다. 실루엣 크기·자리 = 대표 차로 그리는 3D 모형의 바닥 외곽(car_view.model_footprint(): glb 메시 AABB,
 ## 무게중심 기준 x −0.242 ~ +0.314, y ±0.170) -- 묶음 머리의 0.58 × 0.31(시뮬 충돌 상자, 가운데 = 무게중심)을 쓰면 따라가기
 ## 화면에서 옆의 실루엣이 모형과 크기·자리가 어긋나 보였다(M6-S 11-29). 섞기는 가산이 아니라 덮어 섞기(mix): 같은 회백색 TINT를 n대 겹치면 밝기 = 바닥 + (TINT − 바닥) ×
@@ -18,6 +21,8 @@ const SEGS := 5                      # 꼬리 토막: 지금 묶음 구간 + 지
 const SNAP_M := 1.5
 const TINT := Color(0.45, 0.46, 0.47)   # 상한(선형 값; 화면에선 회색 약 0.70): 겹친 띠 위에서도 계획 궤적·대표 차가 보이게
 const PAD := 0.06                    # 실루엣 둘레 여백 [m] (가장자리 안티에일리어싱 자리)
+const SHAPE_PX := 320                # 구운 실루엣 텍스처의 가로 [px] (세로는 외곽 비율)
+const EDGE_K := 2.5                  # 외곽선 = 속 불투명도의 몇 배
 
 const CAR_SHADER := """
 shader_type spatial;
@@ -28,6 +33,9 @@ uniform vec2 half_car = vec2(0.29, 0.155);
 uniform vec2 center = vec2(0.0);     // 외곽 가운데의 자리(인스턴스 원점 = 무게중심 기준, x 앞, z 오른쪽) [m]
 uniform float radius = 0.07;
 uniform vec3 tint = vec3(0.86, 0.87, 0.88);
+uniform sampler2D shape : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
+uniform float use_shape = 0.0;
+uniform float edge_k = 2.5;
 varying float v_a;
 varying vec2 v_p;
 void vertex() {
@@ -42,11 +50,22 @@ void vertex() {
 	v_a = INSTANCE_CUSTOM.w;
 }
 void fragment() {
-	vec2 q = abs(v_p) - (half_car - vec2(radius));
-	float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
-	float w = max(fwidth(d), 1e-5);
 	ALBEDO = tint;
-	ALPHA = clamp(0.5 - d / w, 0.0, 1.0) * v_a;
+	if (use_shape > 0.5) {
+		// 구운 실루엣(위에서 본 차 모형: u = 앞, v = 오른쪽) + 외곽선(화면 1.5 px 안쪽 띠)
+		vec2 uv = v_p / quad + 0.5;
+		vec2 dd = max(fwidth(uv), vec2(1e-5)) * 1.5;
+		float a = texture(shape, uv).a;
+		float m = min(min(texture(shape, uv + vec2(dd.x, 0.0)).a, texture(shape, uv - vec2(dd.x, 0.0)).a),
+			min(texture(shape, uv + vec2(0.0, dd.y)).a, texture(shape, uv - vec2(0.0, dd.y)).a));
+		float edge = clamp(a - m, 0.0, 1.0);
+		ALPHA = clamp(a + edge * edge_k, 0.0, 1.0 + edge_k) * v_a;
+	} else {
+		vec2 q = abs(v_p) - (half_car - vec2(radius));
+		float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+		float w = max(fwidth(d), 1e-5);
+		ALPHA = clamp(0.5 - d / w, 0.0, 1.0) * v_a;
+	}
 }
 """
 
@@ -101,6 +120,69 @@ var _last_frame_us := 0
 
 func _ready() -> void:
 	_ensure()
+	_bake_shape()
+
+
+## 구운 실루엣(한 번 구워 모든 FleetView가 같이 씀)
+static var _shape_tex: Texture2D
+static var _baking := false
+
+
+## 차 모형(대표 차와 같은 car_view)을 바로 위에서 정사영으로 한 번 그려(투명 바탕) 알파를 실루엣으로 쓴다. 그림이 나오지 않으면
+## (헤드리스 렌더러) 예전 둥근 사각형 그대로
+func _bake_shape() -> void:
+	if _shape_tex != null:
+		_use_shape()
+		return
+	if _baking or not is_inside_tree() or DisplayServer.get_name() == "headless":
+		return
+	_baking = true
+	var q := Vector2(foot.size.x + 2.0 * PAD, foot.size.y + 2.0 * PAD)
+	var vp := SubViewport.new()
+	vp.size = Vector2i(SHAPE_PX, int(round(SHAPE_PX * q.y / q.x)))
+	vp.transparent_bg = true
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var car: Node3D = (load("res://scripts/race/car_view.gd") as GDScript).new()
+	vp.add_child(car)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.keep_aspect = Camera3D.KEEP_HEIGHT
+	cam.size = q.y
+	cam.near = 0.05
+	cam.far = 10.0
+	# 아래를 봄: 화면 오른쪽 = 차 앞(+x), 화면 아래 = 차 오른쪽(+z)
+	cam.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)),
+		Vector3(foot.get_center().x, 3.0, -foot.get_center().y))
+	vp.add_child(cam)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_CLEAR_COLOR
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color.WHITE
+	e.ambient_light_energy = 1.0
+	env.environment = e
+	vp.add_child(env)
+	add_child(vp)
+	for k in 3:
+		await RenderingServer.frame_post_draw
+	var img := vp.get_texture().get_image()
+	vp.queue_free()
+	_baking = false
+	if img == null or img.is_empty() or img.get_pixel(img.get_width() / 2, img.get_height() / 2).a < 0.5:
+		return                                # 그림이 안 나옴: 둥근 사각형 그대로
+	img.convert(Image.FORMAT_RGBA8)
+	img.generate_mipmaps()
+	_shape_tex = ImageTexture.create_from_image(img)
+	if is_inside_tree():
+		_use_shape()
+
+
+func _use_shape() -> void:
+	_mat.set_shader_parameter("shape", _shape_tex)
+	_mat.set_shader_parameter("use_shape", 1.0)
+	_mat.set_shader_parameter("edge_k", EDGE_K)
 
 
 ## 부품을 한 번 만든다(트리 밖에서 불러도 되게: 시험)
@@ -232,6 +314,13 @@ func push(x: PackedFloat32Array, y: PackedFloat32Array, yaw: PackedFloat32Array,
 	cost_us.append(Time.get_ticks_usec() - t0)
 	if cost_us.size() > 2000:
 		cost_us.remove_at(0)
+
+
+## 실루엣을 그리지 않을 차(진짜 모형으로 그리는 따라가는 차)만 바꿈: 지금 묶음 그대로, 이어 그리기 그대로
+func set_hide(h: int) -> void:
+	_hide = h
+	if count > 0 and not _sx.is_empty():
+		_fill_cars()
 
 
 func _phase() -> float:

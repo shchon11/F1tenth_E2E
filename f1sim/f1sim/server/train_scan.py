@@ -7,6 +7,7 @@
   python3 - list <runs>                 -> {"runs": [요약...], "gpus": [...], "now": t}
   python3 - run <runs> <이름>           -> {"run": 자세히}
   python3 - details <runs> <이름>...    -> {"runs": {이름: 자세히}} (훈련 허브가 바뀐 실행만 한 번에 읽음, `hub.py`)
+  python3 - trend <runs> <이름>         -> {"trend": 추이 열만} (훈련 목록의 추이 그래프, TREND_KEYS)
 """
 import glob
 import json
@@ -16,8 +17,13 @@ import subprocess
 import sys
 import time
 
-#: 진행 곡선에 싣는 값(progress.jsonl 키)
-SERIES_KEYS = ("speed", "laps_per_min", "stopped", "contacts_wall_per_min", "contacts_prop_per_min", "contacts_car_per_min")
+#: 진행 곡선에 싣는 값(progress.jsonl 키). LAP_KEYS는 progress의 "lap_reward" 묶음 안(랩 시간 보상 실행만, 11-30 recipe
+#: reward.lap_value "laptime"): 상자에 닿지 않은 랩의 몫, 그 깨끗한 랩 시간의 중앙값 [s]. 없거나 NaN이면 None
+LAP_KEYS = ("lap_clean_share", "lap_clean_time_med")
+SERIES_KEYS = ("speed", "laps_per_min", "stopped", "contacts_wall_per_min", "contacts_prop_per_min", "contacts_car_per_min") + LAP_KEYS
+#: (12-01) 훈련 목록의 추이 그래프가 쓰는 열(업데이트마다): 분당 바퀴, 평균 속도, 분당 접촉(벽 + 상자), 멈춤 몫, 깨끗한 랩
+#: 몫·시간(랩 시간 보상 실행만)
+TREND_KEYS = ("laps_per_min", "speed", "contacts_per_min", "stopped") + LAP_KEYS
 #: 최근 progress가 이보다 오래되면 멈춘 것으로 봄(초)
 STALE_S = 15 * 60
 CK_RE = re.compile(r"^plan_u(\d+)\.pt$")
@@ -432,24 +438,69 @@ def runs(root):
     return order(out)
 
 
-def detail(root, name):
-    s = summary(root, name)
-    d = os.path.join(root, name)
+def _finite(v):
+    """수(유한)면 float, 아니면(없음·글·NaN·무한) None"""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    v = float(v)
+    return v if v == v and v not in (float("inf"), float("-inf")) else None
+
+
+def series(prog):
+    """progress.jsonl -> {update: [...], SERIES_KEYS: [...]} (업데이트마다 한 칸, 없는 값은 None)"""
     ser = {k: [] for k in ("update",) + SERIES_KEYS}
     try:
-        with open(os.path.join(d, "progress.jsonl"), encoding="utf-8", errors="replace") as f:
+        with open(prog, encoding="utf-8", errors="replace") as f:
             for ln in f:
                 try:
                     e = json.loads(ln)
                 except ValueError:
                     continue
+                if not isinstance(e, dict):
+                    continue
+                lr = e.get("lap_reward") if isinstance(e.get("lap_reward"), dict) else {}
                 ser["update"].append(int(e.get("update", 0) or 0))
                 for k in SERIES_KEYS:
-                    v = e.get(k)
-                    ser[k].append(float(v) if isinstance(v, (int, float)) else None)
+                    ser[k].append(_finite(lr.get(k) if k in LAP_KEYS else e.get(k)))
     except OSError:
         pass
-    s["series"] = ser
+    return ser
+
+
+def _r4(v):
+    return None if v is None else float(f"{v:.4g}")
+
+
+def trend_of(ser):
+    """진행 곡선(series) -> 추이 그래프 열만(TREND_KEYS, 유효 숫자 넷). 분당 접촉 = 벽 + 상자(차끼리 접촉은 뺌; 둘 중 하나라도
+    없으면 None). 깨끗한 랩 열은 값이 하나라도 있을 때만(랩 시간 보상 실행) -- 없으면 열이 없다"""
+    ser = ser or {}
+    ups = [int(u) for u in ser.get("update") or []]
+    n = len(ups)
+
+    def col(k):
+        c = list(ser.get(k) or [])
+        return (c + [None] * n)[:n]
+    wall, prop = col("contacts_wall_per_min"), col("contacts_prop_per_min")
+    out = {"update": ups, "laps_per_min": [_r4(v) for v in col("laps_per_min")], "speed": [_r4(v) for v in col("speed")],
+           "contacts_per_min": [_r4(a + b) if a is not None and b is not None else None for a, b in zip(wall, prop)],
+           "stopped": [_r4(v) for v in col("stopped")]}
+    for k in LAP_KEYS:
+        c = col(k)
+        if any(v is not None for v in c):
+            out[k] = [_r4(v) for v in c]
+    return out
+
+
+def trend(root, name):
+    """그 실행의 추이 열만(이 PC 실행 폴더): progress.jsonl을 바로 읽음"""
+    return trend_of(series(os.path.join(root, name, "progress.jsonl")))
+
+
+def detail(root, name):
+    s = summary(root, name)
+    d = os.path.join(root, name)
+    s["series"] = series(os.path.join(d, "progress.jsonl"))
     s["scores"] = scores(d)
     s["checkpoint_files"] = checkpoints(d)
     return s
@@ -479,6 +530,8 @@ def main(argv):
                          ensure_ascii=False))
     elif len(argv) >= 3 and argv[0] == "run":
         print(json.dumps({"run": detail(argv[1], argv[2]), "now": time.time()}, ensure_ascii=False))
+    elif len(argv) >= 3 and argv[0] == "trend":
+        print(json.dumps({"trend": trend(argv[1], argv[2]), "now": time.time()}, ensure_ascii=False))
     elif len(argv) >= 2 and argv[0] == "details":
         out = {}
         for name in argv[2:]:
@@ -489,7 +542,7 @@ def main(argv):
                     continue
         print(json.dumps({"runs": out, "now": time.time()}, ensure_ascii=False))
     else:
-        print(json.dumps({"error": "usage: list <runs> | run <runs> <name> | details <runs> <name>..."}))
+        print(json.dumps({"error": "usage: list <runs> | run <runs> <name> | details <runs> <name>... | trend <runs> <name>"}))
         return 2
     return 0
 

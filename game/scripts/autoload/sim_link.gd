@@ -311,7 +311,7 @@ func _on_payload(p: PackedByteArray) -> void:
 			_push(stats.rtt_ms, (Time.get_unix_time_from_system() - float(m.get("t", 0.0))) * 1000.0)
 		"layouts", "layout", "check", "replay", "cars", "car", "car_check", "car_reset", "records", "record", "lap_compare", \
 				"hoses", "hose_check", "course_saved", "course_gen", "bag_list", "bag_status", "bag_result", "bag_diff", "bag_saved", \
-				"train_list", "train_run", "train_registered", "train_status", "train_new", "train_command", "train_fleet", \
+				"train_list", "train_run", "train_trend", "train_registered", "train_status", "train_new", "train_command", "train_fleet", \
 				"race_check":
 			data_received.emit(String(m.get("k", "")), m)
 		"error":

@@ -128,69 +128,216 @@ func test_eta_format() -> void:
 	eq(T.CONDS["rules"], "규칙 시험 · 기본 차", "기본 차로 잰 예전 점수는 따로")
 
 
-## 4차 설계 06 + 규칙 기준(11-30 PM): 지점·조건·점수 넷(상자 접촉 · 닿은 뒤 다음 만남에 또 닿음 · 5초 넘게 멈춘 세션 · 최고 랩;
-## 채점이 없으면 —), 달려 보기 = 등록 요청, 받는 중(09)
-func test_run_page_checkpoint_scores_and_fetch() -> void:
+## (12-01) 오른쪽(고른 실행): 지점(기본 = 고른 조건의 가장 최근 채점 지점) + 그 지점의 점수 넷(없으면 '채점 전'), ←/→·‹ ›·그래프
+## 누름으로 지점, 자세히 = 그림 자리에 구성 · 자리 · 질문, 달려 보기 = 고른 지점을 등록(원격은 받는 중), Esc = 받기를 그만둠
+func test_list_side_scores_checkpoint_and_fetch() -> void:
 	var t := _mount()
 	t.visible = true
 	t.cond = "rules"
 	t._on_data("train_list", _list_msg())
-	t._open_run("local", "p1a3cr")
-	eq(t.page, "run", "실행 하나")
-	var ser := {"update": [], "speed": [], "laps_per_min": [], "stopped": []}
-	for u in range(1, 121):
-		ser.update.append(u); ser.speed.append(0.5 + u * 0.01); ser.laps_per_min.append(u * 0.02); ser.stopped.append(0.3)
+	t._on_focus("local", "p1a3cr")
+	check(t._side.visible, "실행을 고르면 오른쪽에 그 실행")
 	t._on_data("train_run", {"source": "local", "run": {"name": "p1a3cr", "question": "질문: 덜 박는가", "update": 120,
-		"updates": 1000, "status": "running", "series": ser, "checkpoint_files": [{"update": 50}, {"update": 100}, {"update": 150}],
-		"scores": {"columns": ["update", "condition", "clean_streak_laps"], "rows": [
-			{"update": 100.0, "condition": "real", "clean_streak_laps": 4.25, "best_lap_s": 7.91}]},
-		"rules_rows": [{"update": 100.0, "sessions": 128.0, "autonomy_pct": 91.0, "q2_box_contacts": 2.41, "q3_best_lap_med_s": 8.54}],
-		"rehit": {"100": {"rate": 0.283, "pairs": 53, "sessions": 1024}, "50": {"rate": 0.3, "pairs": 400, "sessions": 128}},
-		"extra_rows": [{"update": 100.0, "map": "ifac", "box_contacts": 0.84, "stall5_pct": 10.2}]},
-		"baselines": [{"name": "scan31b u475", "condition": "rules", "box": 4.56, "stall": 2.0, "best": 7.72}]})
-	check(t._q.text.contains("자리 이 PC") and t._q.text.ends_with("질문  덜 박는가"), "자세히 = 자리 · 질문(로그 첫 줄)")
-	check(not t._q.visible, "자세히는 누르기 전에는 숨김")
-	Kit.word_button(t._run_words, "자세히").pressed.emit()
-	check(t._q.visible, "자세히: 누르면 보임")
-	eq(t._run_vals.keys(), ["course", "eta"], "오른쪽 위 = 코스 · 남은 시간만")
-	eq(t._run_rows.ck.value_text(), "u100", "지점 = 고른 조건의 가장 최근 채점 지점(u150은 채점 전): 왼쪽과 그래프가 같은 값")
-	eq(t._run_rows.cond.value_text(), "규칙 시험 · 기본 차", "조건 = 규칙 시험 · 기본 차")
-	eq(t._run_rows.box.value_text(), "2.41", "상자 접촉 = Q2 세션당")
-	eq(t._run_rows.rehit.value_text(), "28.3 %", "재접촉 = 1,024세션 합산 판")
-	check(t._run_rows.rehit._value.has_theme_color_override("font_color"), "쌍이 적으면(53) 흐리게")
-	eq(t._run_rows.stall.value_text(), "9 %", "5초 넘게 멈춘 세션 = 100 - 완전 자율")
-	eq(t._run_rows.best.value_text(), "8.54 s", "최고 랩 = Q3 최고 랩 중앙값")
-	t._run_step("cond", 1)
-	eq(t._run_rows.cond.value_text(), "평소 시험 · 기본 차", "조건 바꿈")
-	eq(t._run_rows.box.value_text(), "0.84", "120 s: 덧붙임 표의 상자 접촉")
-	eq(t._run_rows.stall.value_text(), "10 %", "120 s: 5초 넘게 멈춘 세션")
-	eq(t._run_rows.best.value_text(), "7.91 s", "120 s: 최고 랩")
-	t._step_ck(-1)
-	eq(t._run_rows.ck.value_text(), "u50", "지점 옮기기")
-	check(t._run_rows.none.visible and not t._run_rows.box.visible, "채점 없는 지점: '—' 넷 대신 흐린 '채점 전' 한 줄")
-	check(not t._go.disabled, "채점 없는 지점도 달려 보기")
-	t._run_step("cond", -1)
-	t._run_step("cond", -1)
-	eq(t._run_rows.cond.value_text(), "규칙 시험 · 대회 차", "대회 차")
-	eq(t._run_rows.ck.value_text(), "u150", "그 조건의 채점이 없으면 가장 최근 지점")
-	check(t._run_rows.none.visible, "대회 차 물리 점수가 없는 실행: 채점 전")
-	t._run_step("cond", 1)
-	check(Kit.word_button(t._run_words, "멈춤").visible, "이 PC의 도는 실행: 멈춤")
+		"updates": 1000, "status": "running", "recipe": "p1_a3", "checkpoint_files": [{"update": 50}, {"update": 100}, {"update": 150}],
+		"rules_rows": [{"update": 100.0, "sessions": 128.0, "autonomy_pct": 91.0, "q2_box_contacts": 2.41, "q3_best_lap_med_s": 8.54}]}})
+	eq(t._ck_val.text, "u50", "지점 = 고른 조건의 가장 최근 채점 지점(목록 값의 규칙 시험 u50; u150은 채점 전)")
+	eq(t._stat_vals[0].text, "1.58", "상자 접촉 = 그 지점의 Q2 세션당")
+	eq(t._stat_vals[2].text, "8 %", "5초 넘게 멈춘 세션 = 100 - 완전 자율")
+	eq(t._stat_vals[3].text, "8.63 s", "최고 랩 = Q3 최고 랩 중앙값")
+	t._step_ck(1)
+	eq(t._ck_val.text, "u100", "→ = 다음 지점")
+	check(t._none.visible and not (t._stat_boxes[0] as Control).visible, "그 조건의 점수가 없는 지점: 흐린 '채점 전' 한 칸")
+	t._pick_ck(150)
+	eq(t.ck_u, 150, "그래프를 누름 = 그 지점")
+	t._pick_ck(77)
+	eq(t.ck_u, 150, "지점이 아닌 업데이트는 고르지 않음")
+	t._on_data("train_list", _list_msg())
+	eq(t.ck_u, 150, "30 s마다 목록을 다시 읽어도 고른 지점 그대로")
+	check(not t._more.visible and t.graphs.visible, "자세히는 누르기 전에는 숨김")
+	Kit.word_button(t._side_words, "자세히").pressed.emit()
+	check(t._more.visible and not t.graphs.visible, "자세히 = 그림 자리에")
+	check(t._more.text.contains("구성 p1_a3") and t._more.text.contains("자리 이 PC") and t._more.text.ends_with("질문  덜 박는가"),
+		"자세히 = 구성 · 자리 · 질문: %s" % t._more.text)
+	check(Kit.word_button(t._side_words, "멈춤").visible, "이 PC의 도는 실행: 멈춤")
 	t._on_stop()
-	check(Kit.word_button(t._run_words, "멈춤").text.contains("p1a3cr"), "멈춤 확인: 실행 이름을 보임")
-	# 원격(닿지 않음): 받아 둔 지점만 달려 보기
-	t._open_run("ACE", "p1a3")
-	check(t._go.disabled, "닿지 않고 받아 둔 것 없음: 꺼짐")
-	check(not Kit.word_button(t._run_words, "멈춤").visible, "원격 실행: 멈춤 없음")
+	check(Kit.word_button(t._side_words, "멈춤").text.contains("p1a3cr"), "멈춤 확인: 실행 이름을 보임")
+	check(not t._watch_btn.disabled, "도는 실행: 관전")
+	# 원격(닿지 않음): 관전 꺼짐, 받아 둔 지점만 달려 보기
+	t._on_focus("ACE", "p1a3")
+	check(not t._more.visible, "다른 실행: 자세히 접힘")
+	check(t._watch_btn.disabled, "닿지 않는 원격: 관전 꺼짐")
+	check(Kit.word_button(t._side_words, "달려 보기").disabled, "닿지 않고 받아 둔 것 없음: 달려 보기 꺼짐")
+	check(not Kit.word_button(t._side_words, "멈춤").visible, "원격 실행: 멈춤 없음")
 	t.sources[1].reachable = true
+	t._refresh_side()
 	t._on_go()
-	check(t._wait_box.visible, "받는 중: 버튼이 진행 표시로")
+	eq(Kit.word_button(t._side_words, "달려 보기").text, "받는 중", "받는 중: 낱말이 그 자리에서")
 	t._on_stage({"job": "download", "code": "fetch", "state": "progress", "ratio": 0.62, "note": "3.2 / 5.1 MB"})
-	eq(t._wait_r.text, "3.2 / 5.1 MB", "받은 바이트")
-	near(float(t.fetch.ratio), 0.62, 1e-6, "아래 변 흰 선 비율")
-	t._back()
-	check(not t._wait_box.visible and t.page == "run", "Esc = 받기를 그만둠(화면은 그대로)")
+	eq(Kit.word_button(t._side_words, "달려 보기").text, "받는 중  3.2 / 5.1 MB", "받은 바이트")
+	near(float(t.fetch.ratio), 0.62, 1e-6, "아래 흰 선 비율")
+	check(t.handle_cancel() and t.page == "list" and t.fetch.is_empty(), "Esc = 받기를 그만둠(화면은 그대로)")
+	eq(Kit.word_button(t._side_words, "달려 보기").text, "달려 보기", "그만둔 뒤 낱말 그대로")
+	t._cond_step(-1)
+	eq(t.cond, "comp", "조건 줄: 목록 아래")
+	eq(t._cond_row.value_text(), "규칙 시험 · 대회 차", "조건 이름")
 	t.queue_free()
+
+
+## (12-01) 추이 그림: 업데이트마다 학습 값(최근 5 업데이트 평균 선), 랩 시간 보상 실행이면 깨끗한 랩 시간(굵은 선) + 분당 바퀴 /
+## 분당 접촉 + 깨끗한 랩 %(옅은 선), 채점 최고 랩 = 같은 s 축의 점. 올림 = 그 업데이트 값만 보임, 누름 = 가장 가까운 지점
+func test_trend_graphs_series_hover_and_pick() -> void:
+	var g := TrendGraphs.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(g)
+	g.size = Vector2(1100, 760)
+	var tr := {"update": [], "laps_per_min": [], "speed": [], "contacts_per_min": [], "stopped": []}
+	for u in range(301, 321):
+		tr.update.append(u); tr.laps_per_min.append(3.0 + u * 0.001); tr.speed.append(2.5); tr.contacts_per_min.append(null if u == 305 else 0.9)
+		tr.stopped.append(0.01)
+	var par := {"update": [1, 2, 300, 301], "laps_per_min": [1.0, 1.0, 2.0, 9.0], "speed": [1.0, 1.0, 2.0, 9.0],
+		"contacts_per_min": [1.0, 1.0, 1.0, 1.0], "stopped": [0.1, 0.1, 0.1, 0.1]}
+	g.set_run(tr, par, 300, [], [150, 300, 320], 300, 320, 1000, true)
+	eq(String(g.specs()[0][0]), "분당 바퀴", "예전 보상 실행: 분당 바퀴")
+	eq(g.specs().size(), 4, "그림 넷")
+	var pp := TrendGraphs.points(par, "laps_per_min", 1.0, 300)
+	eq(pp.size(), 3, "부모 구간 = 갈라진 지점(u300)까지")
+	var op := TrendGraphs.points(tr, "contacts_per_min", 1.0)
+	check(op[4] == null and op[5] != null, "빈 값(u305)은 선을 끊음")
+	near((TrendGraphs.points(tr, "laps_per_min", 1.0)[4] as Vector2).y, (3.301 + 3.302 + 3.303 + 3.304 + 3.305) / 5.0, 1e-6,
+		"선 = 최근 5 업데이트 평균")
+	tr["lap_clean_time_med"] = []
+	tr["lap_clean_share"] = []
+	for u in range(301, 321):
+		tr.lap_clean_time_med.append(null if u < 304 else 15.0 - u * 0.01)
+		tr.lap_clean_share.append(null if u < 304 else 0.95)
+	g.set_run(tr, par, 300, [{"u": 320, "best": 8.3}], [150, 300, 320], 300, 320, 1000, false)
+	var sp: Array = g.specs()
+	eq(String(sp[0][0]), "깨끗한 랩 시간 · 분당 바퀴", "랩 시간 보상 실행: 깨끗한 랩 시간 + 분당 바퀴")
+	check(bool(sp[0][2]) and bool(sp[0][1][0][3]), "첫 그림의 점 = 채점 최고 랩(같은 s 축), 작을수록 위")
+	eq(String(sp[2][1][1][0]), "lap_clean_share", "접촉 그림에 깨끗한 랩 몫")
+	eq(TrendGraphs.raw_at(tr, "speed", 310), 2.5, "올려 둔 자리의 값 = 그 업데이트 그대로")
+	# 올림: 값만 보임(고른 지점 그대로), 누름: 가장 가까운 지점
+	var picks: Array = []
+	g.picked.connect(func(u): picks.append(u))
+	var mm := InputEventMouseMotion.new()
+	mm.position = Vector2(g.x_of(200.0), 100)
+	g._gui_input(mm)
+	eq(g.hover_u, 200, "올린 자리의 업데이트")
+	eq(g.sel_u, 300, "올림만으로 고른 지점 그대로")
+	eq(picks.size(), 0, "올림만으로 고르지 않음")
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	mb.position = Vector2(g.x_of(140.0), 100)
+	g._gui_input(mb)
+	eq(picks, [150], "누름 = 가장 가까운 지점(u150)")
+	g.queue_free()
+
+
+## 관전 시험용 장면(서버·렌더러 없이): train.gd가 쓰는 world의 부품만 기록
+func _fake_world() -> Node3D:
+	var gs := GDScript.new()
+	gs.source_code = """extends Node3D
+class Rec:
+	extends RefCounted
+	var visible := false
+	var calls: Array = []
+	func set_plan(p): calls.append(["plan", p])
+	func setup(b): calls.append(["setup", b])
+	func set_poses(a, b, c = []): calls.append(["poses", a])
+	func set_state(d): calls.append(["state", d])
+	func push(d, t, s): calls.append(["push", d, t])
+var plan_view := Rec.new()
+var boxes_view := Rec.new()
+var car_view := Rec.new()
+var cam := Camera3D.new()
+var fx: Array = []
+func contact_fx(x, y, hard): fx.append([x, y, hard])
+"""
+	gs.reload()
+	var w := Node3D.new()
+	w.set_script(gs)
+	return w
+
+
+func _fleet_msg(rep: int, seq: int, flags: Array, xs: Array = []) -> Dictionary:
+	var n := flags.size()
+	var x := PackedFloat32Array()
+	var y := PackedFloat32Array()
+	var idx := PackedInt32Array()
+	for i in n:
+		x.append(float(xs[i]) if i < xs.size() else float(i))
+		y.append(0.0)
+		idx.append(i)
+	var m := {"name": "p1a3cr", "seq": seq, "update": 61, "course": "kr26-hall", "courses": [{"id": "kr26-hall", "name": "IFAC 2026", "n": n}],
+		"rate": 5.0, "idx": idx, "x": x, "y": y, "yaw": PackedFloat32Array(Array(x).map(func(_v): return 0.0)),
+		"spd": PackedFloat32Array(Array(x).map(func(v): return 1.0 + float(v))), "flags": PackedByteArray(flags)}
+	if rep >= 0:
+		m["rep"] = {"i": rep, "x": x[rep], "y": 0.0, "yaw": 0.0, "v": 1.0, "plan": PackedFloat32Array([0, 0, 3, 1, 0, 3]), "boxes": []}
+	return m
+
+
+## (12-01) 관전: Enter·두 번 누름·관전 = 들어감, 처음 따라가는 차 = 가장 빠른 차(바탕 지도), ←/→·‹ › = 다음 / 앞 차(바탕 지도의
+## 차만, 차 n / 전체), 계획은 학습이 그 차의 것을 내보낼 때만, 접촉 표시, ↑/↓ = 시점(따라가기 → 위 → 전체), Esc = 목록
+func test_spectate_follow_switch_views_and_back() -> void:
+	var t := _mount()
+	t.visible = true
+	t.world = _fake_world()
+	t._on_data("train_list", _list_msg())
+	t._on_focus("local", "p1a3cr")
+	t.primary_button().pressed.emit()
+	eq(t.page, "watch", "주 버튼 관전 = 관전")
+	eq(t._w_vals.run.text, "p1a3cr", "오른쪽 위 실행 이름")
+	# 차 다섯: 0·1·3은 바탕 지도(bit2), 2는 변형 지도, 4는 바탕 지도 + 닿음. 처음 = 가장 빠른 바탕 지도 차(4)
+	t._on_data("train_fleet", _fleet_msg(-1, 10, [4, 4, 0, 4, 5]))
+	eq(int(t.watch.rep), 4, "처음 따라가는 차 = 가장 빠른 차")
+	eq(t._w_vals.car.text, "4 / 4", "차 n / 전체(바탕 지도의 차)")
+	eq(t._w_vals.upd.text, "u61", "update")
+	eq(t._w_speed.text, "5.0", "속도 = 그 차의 속도")
+	check(t.world.fx.size() == 1, "닿은 결정: 바닥에 고리")
+	check(t._contact_until > App.elapsed_s(), "접촉 표시가 켜짐")
+	var pushes: Array = t.world.car_view.calls.filter(func(c): return c[0] == "push")
+	eq(pushes.size(), 1, "따라가는 차 = 진짜 모형(재생 시계로 보간)")
+	near(float(pushes[0][2]), 1.0, 1e-6, "시각 = 묶음 번호 × 0.1 s")
+	check(t.world.plan_view.calls.filter(func(c): return c[0] == "plan" and c[1] != null).is_empty(), "학습이 내보내는 계획이 다른 차: 그리지 않음")
+	t._on_data("train_fleet", _fleet_msg(4, 11, [4, 4, 0, 4, 4]))
+	check(t.world.plan_view.visible and t._plan_on, "따라가는 차의 계획이 오면 그림")
+	check(t.world.fx.size() == 1, "닿음이 이어지지 않으면 고리 하나")
+	t._unhandled_input(_key_action("ui_right"))
+	eq(int(t.watch.rep), 0, "→ = 다음 차(끝에서 처음으로, 변형 지도 차 2는 건너뜀)")
+	var last_state: Array = t.world.car_view.calls.filter(func(c): return c[0] == "state").back()
+	near(float(last_state[1].x), 0.0, 1e-6, "바꾼 차의 마지막 자리로 곧바로(묶음이 끊긴 동안에도)")
+	eq(t._w_vals.car.text, "1 / 4", "차 n / 전체도 곧바로")
+	check(not t._plan_on, "차를 바꾸면 그 차의 계획이 올 때까지 계획 없음")
+	t._unhandled_input(_key_action("ui_left"))
+	eq(int(t.watch.rep), 4, "← = 앞 차")
+	t._w_prev.pressed.emit()
+	eq(int(t.watch.rep), 3, "화면의 ‹ = 앞 차(2는 건너뜀)")
+	eq(t.nearest_car(Vector2(1.2, 0.1), 0.9), 1, "누른 자리에서 가장 가까운 바탕 지도 차")
+	eq(t.nearest_car(Vector2(2.0, 0.0), 0.5), -1, "변형 지도 차(2)는 고르지 않음")
+	eq(t.watch_cam, "follow", "시점 기본 = 따라가기")
+	t._unhandled_input(_key_action("ui_down"))
+	eq(t.watch_cam, "bev", "↓ = 위")
+	t._unhandled_input(_key_action("ui_down"))
+	eq(t.watch_cam, "full", "↓ = 전체")
+	t._unhandled_input(_key_action("ui_up"))
+	eq(t.watch_cam, "bev", "↑ = 앞 시점")
+	t._step_view(-1)
+	t._unhandled_input(_key_action("ui_cancel"))
+	eq(t.page, "list", "Esc = 목록")
+	check(t.watch.is_empty(), "목록으로 오면 보기를 멈춤")
+	# 끝난 실행: 관전 꺼짐, Enter로도 들어가지 않음
+	t._on_focus("local", "p1old")
+	t._activate("local", "p1old")
+	eq(t.page, "list", "끝난 실행은 관전하지 않음")
+	t.world.free()
+	t.queue_free()
+
+
+func _key_action(a: String) -> InputEventAction:
+	var e := InputEventAction.new()
+	e.action = a
+	e.pressed = true
+	return e
 
 
 ## 4차 설계 07: 처음 켜진 실행 = 온 실행과 그 부모(같은 코스), 켬 / 끔, 기준 바꾸기는 설정에 남음

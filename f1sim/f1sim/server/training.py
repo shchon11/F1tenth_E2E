@@ -15,11 +15,16 @@
 앱 -> 서버  req {op: train_list}                         -> train_list {sources: [{id, name, kind, reachable, read_at, runs}]}
                                                           runs: 도는 것 먼저 -> 최근 것부터, 시험 실행은 trial: true(앱이 접음)
             req {op: train_run, source, name}            -> train_run {source, run, baselines}
+            req {op: train_trend, source, name}          -> train_trend {source, name, trend, read_at} (12-01 목록의 추이
+                                                          그래프: progress.jsonl의 쓰는 열만, train_scan.TREND_KEYS. 이 PC는
+                                                          곧바로, 허브·원격은 읽어 둔 것을 곧바로 + 새로 읽은 것을 뒤에)
             req {op: train_register, source, name, update} -> train_registered {driver, name} + catalog (원격은 내려받은 뒤)
             req {op: train_new}                          -> train_new {courses, recipes, inits, wheres}
             req {op: train_command, ...}                 -> train_command {command, world, launchable: false, problems}
             req {op: train_watch, source, name, rep?, course?} -> 이후 train_fleet 묶음(학습 차 전부, 고른 코스만; M5-D)
-                                                          2 s마다 다시 보내 살려 둠(8 s 끊기면 멈춤)
+                                                          2 s마다 다시 보내 살려 둠(8 s 끊기면 멈춤). rep = 계획을 내보낼 차
+                                                          (관전에서 따라가는 차). 허브에는 고른 시각을 함께 보낸다(여러 PC가 같은
+                                                          실행을 보면 가장 나중에 고른 것이 이김)
             req {op: train_unwatch}                      -> 멈춤
             req {op: train_stop, source: local, name}    -> train_status {state: stopped} + train_list (4차 설계: 이 PC의
                                                           도는 실행만. <실행 폴더>/<이름>.pid의 프로세스가 그 실행의
@@ -97,6 +102,8 @@ HUB_ENV = "TENTH_TRAINING_HUB"
 HUB_TIMEOUT_S = 6.0
 #: 허브 목록을 다시 읽는 간격(허브는 디스크에 모아 둔 것을 보내므로 싸다; 허브 자신은 period_s마다 모음) [s]
 HUB_EVERY_S = 5.0
+#: (12-01) 추이(목록 그래프)를 허브·원격에서 다시 읽는 간격: 이보다 새 것은 읽어 둔 것만 보냄 [s]
+TREND_EVERY_S = 10.0
 #: 목록에 싣는 실행 값(앱의 목록·비교·서버의 등록이 쓰는 것만; 12-01 "쓰잘데기 없는 값" 정리). 구성·자리·update당 초·질문·
 #: 분당 바퀴·속도·그래프·채점 표 전체는 실행 자세히(train_run)에서만. 허브(/v1/sources)와 이 PC 묶음이 같은 모양
 LIST_KEYS = ("name", "root", "status", "update", "updates", "updated_at", "eta_s", "tracks", "parent", "checkpoints",
@@ -632,6 +639,8 @@ class FleetWatch:
         self.rem = rem
         self.hub = hub
         self.rep, self.course = int(rep), str(course or "")
+        self.rep_t = time.time()                              # 그 차를 고른 시각(허브: 가장 나중에 고른 것이 이김)
+        self.skip_rep = None                                  # (번호, 고른 시각): 그 차의 계획이 실린 묶음으로 건너뛸 때까지
         self.alive_at = time.time()
         self.head: Optional[dict] = None
         self.frames = collections.deque(maxlen=400)
@@ -653,7 +662,9 @@ class FleetWatch:
         after, t_ok = 0, time.time()
         while not self.closed:
             try:
-                d = self.hub.get("/v1/fleet", timeout=8.0, source=self.source, name=self.name, rep=self.rep, after=after)
+                # 아직 고른 차가 없으면(-1) rep를 보내지 않음: 다른 PC가 고른 차를 덮지 않는다
+                q = {"rep": self.rep, "rep_t": f"{self.rep_t:.3f}"} if self.rep >= 0 else {}
+                d = self.hub.get("/v1/fleet", timeout=8.0, source=self.source, name=self.name, after=after, **q)
                 t_ok = time.time()
                 if d.get("head") is not None:
                     self.head = d["head"]
@@ -703,6 +714,8 @@ class FleetWatch:
         if int(rep) == self.rep:
             return
         self.rep = int(rep)
+        self.rep_t = time.time()
+        self.skip_rep = (self.rep, time.time()) if self.rep >= 0 else None
         self.t_want = 0.0
         self._send_rep()
 
@@ -758,8 +771,20 @@ class FleetWatch:
         return min(10.0, max(0.2, len(recent) / span))
 
     def next_frame(self) -> Optional[dict]:
-        """고르게 내보낼 다음 묶음(때가 아니면 None). 20 s치 넘게 밀리면 오래된 것을 버림."""
+        """고르게 내보낼 다음 묶음(때가 아니면 None). 20 s치 넘게 밀리면 오래된 것을 버림. (12-01) 따라가는 차를 바꾼 뒤 그 차의
+        계획이 실린 첫 묶음이 오면 그 앞의 쌓인 묶음을 버리고 거기로 건너뜀: 고르게 내보내려 쌓아 둔 몫(롤아웃 동안 최대 십여 초)을
+        기다리지 않고 그 차의 계획이 곧바로 보이게(장면은 한 번 앞으로 뜀). 30 s 안에 오지 않으면 그만 기다림."""
         r = self.rate()
+        sk = getattr(self, "skip_rep", None)
+        if sk is not None:
+            k = next((i for i, f in enumerate(self.frames) if int(f.get("rep", -1)) == sk[0]), None)
+            if k is not None:
+                for _ in range(k):
+                    self.frames.popleft()
+                self.skip_rep = None
+                self.last_emit = 0.0
+            elif time.time() - sk[1] > 30.0:
+                self.skip_rep = None
         while len(self.frames) > r * 20:
             self.frames.popleft()
         now = time.time()
@@ -842,6 +867,8 @@ class Training:
         self.remote_state: Dict[str, dict] = {}         # 이름 -> {reachable, read_at, error, runs, gpus}
         self.remote_runs: Dict[tuple, dict] = {}        # (원격, 실행) -> 자세히(마지막으로 읽은 것)
         self.jobs: List[dict] = []                      # 뒤 스레드 일: {kind, cid, thread, out, ...}
+        self.trends: Dict[tuple, dict] = {}             # (12-01) (원천, 실행) -> {trend, read_at, t}: 허브·원격의 추이
+        self._local_trend: Dict[str, tuple] = {}        # 이 PC progress 경로 -> (수정 시각, 크기, 추이)
         self._last_remote = {}
         self._list_stage: List[tuple] = []              # (11-30) (훈련 목록 읽기 일, 아직 읽는 원격 이름들)
         self.watch: Optional[FleetWatch] = None
@@ -1051,6 +1078,8 @@ class Training:
                                 source=src, name=name)
                 else:
                     self._start("run", cid, lambda: run_scan_remote(rem, ["run", rem["runs"], name])["run"], source=src, name=name)
+        elif op == "train_trend":
+            self._trend(cid, str(m.get("source") or "local"), str(m.get("name") or ""))
         elif op == "train_register":
             src, name, upd = str(m.get("source") or "local"), str(m.get("name") or ""), int(m.get("update"))
             if src == "local":
@@ -1129,6 +1158,49 @@ class Training:
         else:
             raise LibraryError(f"모르는 훈련 요청 {op}")
         return True
+
+    # -------------------------------------------------------------- (12-01) 추이(목록의 그래프)
+    def _trend_local(self, root: str, name: str) -> dict:
+        """이 PC 실행의 추이: progress.jsonl이 바뀌었을 때만 다시 읽음(목록에서 줄을 오갈 때마다 수 MB를 읽지 않게)"""
+        p = os.path.join(root, name, "progress.jsonl")
+        try:
+            st = os.stat(p)
+        except OSError:
+            return TS.trend_of({})
+        c = self._local_trend.get(p)
+        if c is not None and c[0] == st.st_mtime_ns and c[1] == st.st_size:
+            return c[2]
+        tr = TS.trend(root, name)
+        self._local_trend[p] = (st.st_mtime_ns, st.st_size, tr)
+        return tr
+
+    def _trend(self, cid, src: str, name: str) -> None:
+        """train_trend: 이 PC는 곧바로. 허브·원격은 읽어 둔 것을 곧바로 보내고, TREND_EVERY_S보다 오래됐으면 뒤에서 다시 읽어 보냄"""
+        if src == "local":
+            root = self._local_root(name)
+            if not root:
+                raise LibraryError(f"실행 {name}이 이 PC에 없습니다")
+            self.srv.send(P.msg("train_trend", source=src, name=name, trend=self._trend_local(root, name), read_at=time.time()), cid)
+            return
+        key = (src, name)
+        c = self.trends.get(key)
+        if c is None:                                     # 읽어 둔 자세히(이번 실행 중 또는 디스크)의 진행 곡선에서
+            run = self.remote_runs.get(key) or self._run_cache_read(src, name)
+            if run is not None and run.get("series"):
+                c = self.trends[key] = {"trend": TS.trend_of(run.get("series")), "read_at": run.get("read_at"), "t": 0.0}
+        if c is not None:
+            self.srv.send(P.msg("train_trend", source=src, name=name, trend=c["trend"], read_at=c.get("read_at"),
+                                stale=time.time() - float(c.get("t") or 0.0) > TREND_EVERY_S), cid)
+        if c is not None and time.time() - float(c.get("t") or 0.0) <= TREND_EVERY_S:
+            return
+        if any(j["kind"] == "trend" and j.get("source") == src and j.get("name") == name for j in self.jobs):
+            return
+        if self._is_hub(src):
+            self._start("trend", cid, lambda: self.hub.get("/v1/trend", timeout=20.0, source=src, name=name), source=src, name=name)
+        else:
+            rem = self._remote(src)
+            self._start("trend", cid, lambda: dict(run_scan_remote(rem, ["trend", rem["runs"], name]), read_at=time.time()),
+                        source=src, name=name)
 
     def stop_local(self, name: str) -> int:
         """이 PC의 도는 실행을 멈춘다: <실행 폴더>/<이름>.pid의 프로세스가 그 실행의 학습(plan_rl, --name <이름>, --runs <이 실행
@@ -1311,6 +1383,15 @@ class Training:
                     else:
                         st.update(reachable=False, error=j["err"])
                     srv.send(self.list_message(), j["cid"])
+                elif j["kind"] == "trend":
+                    if j["err"] is None:
+                        o = j["out"] or {}
+                        c = self.trends[(j["source"], j["name"])] = {"trend": o.get("trend"), "read_at": o.get("read_at"),
+                                                                     "t": time.time()}
+                        srv.send(P.msg("train_trend", source=j["source"], name=j["name"], trend=c["trend"],
+                                       read_at=c["read_at"]), j["cid"])
+                    else:                                  # 추이를 못 읽음: 목록의 닿음 표시는 목록 읽기가 정한다
+                        print(f"[training] {j['source']} {j['name']} 추이를 읽지 못함: {j['err']}", flush=True)
                 elif j["kind"] == "run":
                     if j["err"] is None:
                         run = self._decorate([j["out"]], j["source"], full=True)[0]

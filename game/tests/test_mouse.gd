@@ -288,3 +288,52 @@ func test_setup_row_press_selects_not_steps() -> void:
 	eq(r.value_text(), before, "레이스 준비: 줄을 누르기만 해서는 값이 넘어가지 않음")
 	check(r.armed, "레이스 준비: 누른 줄을 고름")
 	s.queue_free()
+
+
+## (12-01) 훈련 목록의 새 오른쪽·관전: 그래프 위 올림 = 그 업데이트 값만 보임(고른 실행·지점 그대로), 그래프 한 번 누름 = 지점 고름,
+## 실행 줄 한 번 누름 = 고름만, 두 번 누름 = 관전, 관전의 ‹ › = 차 바꿈(화면이 바뀌지 않음), Esc = 목록
+func test_train_trends_hover_press_and_double_press_spectate() -> void:
+	var t := _mount_script("res://scripts/screens/train.gd")
+	t.visible = true
+	var w := Node3D.new()
+	var gs := GDScript.new()
+	gs.source_code = "extends Node3D\nclass Rec:\n\textends RefCounted\n\tvar visible := false\n\tfunc set_plan(_p): pass\n" + \
+		"\tfunc setup(_b): pass\n\tfunc set_poses(_a, _b, _c = []): pass\n\tfunc set_state(_d): pass\n\tfunc push(_d, _t, _s): pass\n" + \
+		"var plan_view := Rec.new()\nvar boxes_view := Rec.new()\nvar car_view := Rec.new()\nvar cam := Camera3D.new()\n" + \
+		"func contact_fx(_x, _y, _h): pass\n"
+	gs.reload()
+	w.set_script(gs)
+	t.world = w
+	t.sources = [{"id": "local", "kind": "local", "runs": [
+		{"name": "run_a", "status": "running", "update": 120, "checkpoints": [50, 100]},
+		{"name": "run_b", "status": "running", "update": 80, "checkpoints": [50]}]}]
+	t._rebuild()
+	var rb: Button = t._btns[1]
+	_click(rb)
+	eq(String(t.focused.get("name", "")), "run_b", "한 번 누름 = 고름")
+	eq(t.page, "list", "한 번 누름은 관전으로 가지 않음")
+	_click(t._btns[0])
+	eq(t.ck_u, 100, "고른 실행의 지점 = 가장 최근 지점")
+	var mm := InputEventMouseMotion.new()
+	mm.position = Vector2(t.graphs.x_of(60.0), 120)
+	t.graphs._gui_input(mm)
+	eq(t.graphs.hover_u, 60, "그래프 위 올림: 그 업데이트의 값을 보임")
+	eq(String(t.focused.get("name", "")), "run_a", "올림만으로 고른 실행 그대로")
+	eq(t.ck_u, 100, "올림만으로 지점 그대로")
+	var p := _press(Vector2(t.graphs.x_of(55.0), 120))
+	t.graphs._gui_input(p)
+	eq(t.ck_u, 50, "그래프 한 번 누름 = 가장 가까운 지점을 고름")
+	eq(t.page, "list", "그래프 누름은 화면을 바꾸지 않음")
+	_click(t._btns[0], true)
+	eq(t.page, "watch", "두 번 누름 = 관전")
+	var before: Dictionary = t.watch.duplicate()
+	t._w_next.pressed.emit()
+	eq(t.page, "watch", "‹ ›는 화면을 바꾸지 않음")
+	eq(t.watch.get("name"), before.get("name"), "같은 실행")
+	var esc := InputEventAction.new()
+	esc.action = "ui_cancel"
+	esc.pressed = true
+	t._unhandled_input(esc)
+	eq(t.page, "list", "Esc = 목록")
+	w.free()
+	t.queue_free()

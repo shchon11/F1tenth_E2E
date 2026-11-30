@@ -673,6 +673,8 @@ func _focus_screen() -> bool:
 		return false
 	if screen in ["live", "replay"] and not (screen == "live" and live.pause_mode() != ""):
 		return false
+	if screen == "train" and train.page == "watch":
+		return false                           # (12-01) 관전: 초점을 둘 줄이 없다(방향키 = 차·시점, 첫 키를 먹지 않음)
 	return true
 
 
@@ -689,7 +691,7 @@ func _keep_focus() -> void:
 		return
 	if screen == "bag" and (bag_import.is_naming() or bag_import._dialog.visible):
 		return
-	if screen == "train" and train.is_naming():
+	if screen == "train" and (train.is_naming() or train.page == "watch"):
 		return
 	if screen == "setup" and setup.prep_active() and setup.prep.focus_target() == null:
 		return                                 # 준비 중: 초점은 아무 데도(오래 걸리면 그만, 실패하면 다시)
@@ -937,6 +939,15 @@ func _run_steps() -> void:
 		setup.apply_spec(s.spec)
 	elif s.has("fleet_style"):
 		train.set_fleet_style(String(s.fleet_style))
+	elif s.has("train_view"):
+		train.set_watch_camera(String(s.train_view))     # (12-01) 관전 시점(다음 관전도 이 시점으로 시작)
+	elif s.has("train_click_car"):
+		# (12-01) 관전: 따라갈 수 있는 차 가운데 n번째(지금 따라가는 차 말고)의 화면 자리를 실제로 누른다
+		var cp: Variant = train.car_screen(int(s.train_click_car))
+		if cp == null:
+			print("TENTH_STEP_MISS ", JSON.stringify(s))
+		else:
+			_click(cp, MOUSE_BUTTON_LEFT)
 	elif s.has("screen"):
 		show_screen(String(s.screen))          # 자동 흐름: 메뉴가 흐린 화면(차고·기록 확인 전)도 바로 연다
 	elif s.has("diag"):
@@ -1135,6 +1146,9 @@ func _probe(tag: String) -> void:
 		"train":
 			out["page"] = train.page
 			out["run"] = train.focused
+			out["watch"] = train.watch.duplicate()
+			out["view"] = train.watch_cam
+			out["ck"] = train.ck_u
 	var armed: Array = []
 	for c in _screen_root().find_children("*", "Button", true, false):
 		if c is ValueRow and (c as ValueRow).get("armed") == true:

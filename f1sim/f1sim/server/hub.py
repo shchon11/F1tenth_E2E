@@ -13,8 +13,13 @@ PC마다 ssh 경로(`~/.config/tenth/training.yaml`의 hops)로 ACE를 직접 �
   GET /v1/sources                              -> {hub, sources: [{id, name, kind, reachable, read_at, error, gpus,
                                                    rules_baselines, runs: [목록 값만(training.LIST_KEYS)]}]}
   GET /v1/run?source=&name=                    -> {hub, source, run: 자세히(그래프·채점 표 전체·체크포인트 파일·구성·자리·질문)}
-  GET /v1/fleet?source=&name=&rep=&after=      -> {hub, now, head, frames: [{n, t, b: base64(live_fleet.bin)}]} 학습 차 장면.
-                                                   부른 동안만 학습에 보는 사람이 있다고 알린다(live_fleet.want, 15 s 안 부르면 끝)
+  GET /v1/trend?source=&name=                  -> {hub, source, name, read_at, trend: 추이 열만(train_scan.TREND_KEYS,
+                                                   업데이트마다; 자세히를 아직 못 읽었으면 null)} 훈련 목록의 추이 그래프
+  GET /v1/fleet?source=&name=&rep=&rep_t=&after= -> {hub, now, head, rep, frames: [{n, t, b: base64(live_fleet.bin)}]} 학습 차
+                                                   장면. 부른 동안만 학습에 보는 사람이 있다고 알린다(live_fleet.want, 15 s 안
+                                                   부르면 끝). rep = 계획을 내보낼 차 하나(학습은 바꾸지 않음): 여러 PC가 같은
+                                                   실행을 보면 가장 나중에 고른 것(rep_t = 고른 시각)이 이긴다 -- 매번 부를 때마다
+                                                   서로 덮어쓰지 않게. rep_t가 없으면(예전 앱) 부를 때마다 그 값
   GET /v1/checkpoint?source=&name=&update=     -> 체크포인트 파일(원격은 허브가 ssh로 받아 두며 흘려보냄; X-Size = 크기)
   GET /v1/health                               -> {hub}
 묶음 id: 허브 PC 자신의 실행 = 허브 이름(kind "host", 설정 name, 비우면 호스트 이름), 원격 = training.yaml의 원격 이름(kind "remote").
@@ -95,9 +100,14 @@ def _safe(s: str) -> str:
     return re.sub(r"[^0-9A-Za-z_.-]+", "_", str(s))
 
 
+#: 자세히의 꼴이 바뀌면 올림: 디스크에 남은 예전 자세히를 한 번 다시 읽는다(12-01 판 2: 진행 곡선에 깨끗한 랩 열)
+DETAIL_VERSION = 2
+
+
 def _sig(run: dict) -> str:
-    """요약이 바뀌었나(바뀌면 자세히를 다시 읽음): 시각에 따라 바뀌는 남은 시간은 뺌."""
+    """요약이 바뀌었나(바뀌면 자세히를 다시 읽음): 시각에 따라 바뀌는 남은 시간은 뺌. 자세히의 꼴(DETAIL_VERSION)도 넣는다."""
     d = {k: v for k, v in run.items() if k != "eta_s"}
+    d["_detail_version"] = DETAIL_VERSION
     return hashlib.sha1(json.dumps(d, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
@@ -105,9 +115,10 @@ def _sig(run: dict) -> str:
 class FleetTap:
     """한 실행의 live_fleet.bin을 받아 번호를 붙여 쌓아 둔다. 이 PC는 파일 직접, 원격은 ssh 고리(training.FLEET_REMOTE)."""
 
-    def __init__(self, run_dir: str, rem: Optional[dict], rep: int = -1):
+    def __init__(self, run_dir: str, rem: Optional[dict], rep: int = -1, rep_t: Optional[float] = None):
         self.dir, self.rem = run_dir, rem
         self.rep = int(rep)
+        self.rep_t = float(rep_t) if rep_t is not None else 0.0      # 그 차를 고른 시각(보는 쪽 시계): 늦게 고른 것이 이김
         self.seen = time.time()
         self.head: Optional[dict] = None
         self.frames = collections.deque(maxlen=FLEET_KEEP)     # (n, t, bytes)
@@ -117,9 +128,17 @@ class FleetTap:
         self.lock = threading.Lock()
         threading.Thread(target=self._remote if rem is not None else self._local, daemon=True).start()
 
-    def touch(self, rep: Optional[int]) -> None:
+    def touch(self, rep: Optional[int], rep_t: Optional[float] = None) -> None:
+        """보는 쪽이 불렀음(살려 둠) + 계획을 내보낼 차. rep_t(고른 시각)가 있으면 지금 것보다 나중에 고른 것만 받는다(여러 PC가
+        같은 실행을 볼 때 부를 때마다 서로 덮어쓰지 않게). 학습에 닿는 것은 want 파일의 그 번호 하나뿐(내보내는 차만 바뀜)."""
         self.seen = time.time()
-        if rep is not None and int(rep) != self.rep:
+        if rep is None:
+            return
+        if rep_t is not None:
+            if float(rep_t) < self.rep_t:
+                return
+            self.rep_t = float(rep_t)
+        if int(rep) != self.rep:
             self.rep = int(rep)
             self._send_rep()
 
@@ -387,17 +406,24 @@ class Hub:
     def _rem(self, sid: str) -> Optional[dict]:
         return next((r for r in self.cfg.get("remote") or [] if str(r.get("name")) == sid), None)
 
-    def fleet_doc(self, sid: str, name: str, rep: Optional[int], after: int) -> dict:
+    def trend_doc(self, sid: str, name: str) -> dict:
+        """추이 열만(훈련 목록의 그래프): 모아 둔 자세히의 진행 곡선에서. 자세히를 아직 못 읽었으면 trend = None"""
+        self._find(sid, name)
+        d = self.details.get((sid, name))
+        tr = TS.trend_of((d.get("run") or {}).get("series")) if d is not None else None
+        return {"hub": self.meta(), "source": sid, "name": name, "read_at": (d or {}).get("read_at"), "trend": tr}
+
+    def fleet_doc(self, sid: str, name: str, rep: Optional[int], after: int, rep_t: Optional[float] = None) -> dict:
         s, r = self._find(sid, name)
         key = (sid, name)
         tap = self.taps.get(key)
         if tap is None or tap.closed:
             rem = self._rem(sid) if s.get("kind") == "remote" else None
             run_dir = (f"{rem['runs']}/{name}" if rem is not None else os.path.join(r["root"], name))
-            tap = self.taps[key] = FleetTap(run_dir, rem, -1 if rep is None else rep)
-        tap.touch(rep)
+            tap = self.taps[key] = FleetTap(run_dir, rem, -1 if rep is None else rep, rep_t)
+        tap.touch(rep, rep_t)
         fr = tap.since(int(after))
-        return {"hub": self.meta(), "now": time.time(), "head": tap.head,
+        return {"hub": self.meta(), "now": time.time(), "head": tap.head, "rep": tap.rep,
                 "frames": [{"n": n, "t": t, "b": base64.b64encode(b).decode()} for n, t, b in fr]}
 
     def checkpoint(self, sid: str, name: str, update: int) -> tuple:
@@ -467,9 +493,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, h.sources_doc())
             elif u.path == "/v1/run":
                 self._json(200, h.run_doc(q.get("source", ""), q.get("name", "")))
+            elif u.path == "/v1/trend":
+                self._json(200, h.trend_doc(q.get("source", ""), q.get("name", "")))
             elif u.path == "/v1/fleet":
                 rep = int(q["rep"]) if q.get("rep") not in (None, "") else None
-                self._json(200, h.fleet_doc(q.get("source", ""), q.get("name", ""), rep, int(q.get("after") or 0)))
+                rep_t = float(q["rep_t"]) if q.get("rep_t") not in (None, "") else None
+                self._json(200, h.fleet_doc(q.get("source", ""), q.get("name", ""), rep, int(q.get("after") or 0), rep_t))
             elif u.path == "/v1/checkpoint":
                 self._checkpoint(q.get("source", ""), q.get("name", ""), int(q.get("update") or -1))
             else:

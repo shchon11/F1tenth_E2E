@@ -1,0 +1,299 @@
+## 훈련 목록 오른쪽의 추이 그래프(12-01): 고른 실행의 업데이트마다 학습 값(progress.jsonl, 서버 train_trend).
+## 그림 넷, 모두 위가 좋음(작을수록 좋은 값은 뒤집어 그림). 범례·축 상자·눈금 없음, 선 끝에 값.
+##   1 분당 바퀴             (랩 시간 보상 실행: 깨끗한 랩 시간 = 굵은 선 + 분당 바퀴 = 옅은 선, 채점의 최고 랩 = 점(같은 s 축))
+##   2 평균 속도 m/s
+##   3 분당 접촉(벽 + 상자)  (랩 시간 보상 실행: + 깨끗한 랩 % = 옅은 선)
+##   4 멈춤 %(0.3 m/s 아래인 결정의 몫)
+## 선 = 최근 SMOOTH 업데이트 평균(업데이트마다 값은 흔들림이 커서). 올려 둔 자리의 값은 그 업데이트의 값 그대로.
+## 이어 받은 실행은 부모 구간(갈라진 지점까지)을 흐리게 앞에 그린다: 자기 구간이 읽히게 부모는 갈라진 지점 앞 PARENT_CTX
+## 업데이트(자기 구간이 더 길면 그만큼)만. 고른 지점(체크포인트) = 세로선, 지점들 = 아래 짧은 눈금.
+## 마우스: 올리기 = 그 업데이트의 값을 보임(아무것도 바뀌지 않음), 한 번 누름 = 가장 가까운 지점을 고름(picked).
+class_name TrendGraphs
+extends Control
+
+signal picked(u: int)
+
+const PX0 := 20.0                    # 그림 x 범위(이 컨트롤 안)
+const PX1 := 880.0
+const GH := 150.0                    # 그림 하나의 선 높이
+const GTOP := 34.0                   # 그림 이름 아래 선이 시작하는 높이
+const GSTEP := 186.0                 # 그림 사이
+const SMOOTH := 5
+const PARENT_A := 0.35
+const SECOND_A := 0.45
+const DRAW_IN_S := 0.4
+const PARENT_CTX := 150
+
+var own: Dictionary = {}             # 추이 열(update + TREND_KEYS)
+var parent: Dictionary = {}          # 부모 실행의 추이(갈라진 지점까지 그림)
+var parent_u := 0
+var scores: Array = []               # [{u, best}] 채점(최고 랩 s): 깨끗한 랩 시간과 같은 축의 점
+var cks: Array = []                  # 지점(체크포인트) 업데이트들
+var sel_u := -1
+var now_u := 0
+var total_u := 0
+var hover_u := -1
+var _anim_t0 := -10.0
+var _font: Font
+var _fb: Font
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	mouse_exited.connect(func():
+		hover_u = -1
+		queue_redraw())
+
+
+func _fonts() -> void:
+	if _font == null:
+		_font = Look.font(500)
+		_fb = Look.font(700, true)
+
+
+## 실행 하나의 값(바뀌면 0.4 s에 왼쪽에서 오른쪽으로 그려짐; 같은 실행의 새 값이면 그대로)
+func set_run(p_own: Dictionary, p_parent: Dictionary, p_parent_u: int, p_scores: Array, p_cks: Array, p_sel: int, p_now: int,
+		p_total: int, animate: bool) -> void:
+	own = p_own
+	parent = p_parent
+	parent_u = p_parent_u
+	scores = p_scores
+	cks = p_cks
+	sel_u = p_sel
+	now_u = p_now
+	total_u = p_total
+	if animate:
+		_anim_t0 = App.elapsed_s()
+	queue_redraw()
+
+
+func lap_run() -> bool:
+	return own.has("lap_clean_time_med") or parent.has("lap_clean_time_med")
+
+
+## 그림 넷: [이름, [[열, 형식, 배율, 뒤집음(작을수록 좋음), 굵은 선인가], ...], 점(채점)을 그 그림의 첫 선 축에]
+func specs() -> Array:
+	var g1: Array = ["분당 바퀴", [["laps_per_min", "%.2f", 1.0, false, true]], false]
+	var g3: Array = ["분당 접촉", [["contacts_per_min", "%.2f", 1.0, true, true]], false]
+	if lap_run():
+		g1 = ["깨끗한 랩 시간 · 분당 바퀴", [["lap_clean_time_med", "%.2f s", 1.0, true, true],
+			["laps_per_min", "%.2f", 1.0, false, false]], true]
+		g3 = ["분당 접촉 · 깨끗한 랩", [["contacts_per_min", "%.2f", 1.0, true, true],
+			["lap_clean_share", "%.0f %%", 100.0, false, false]], false]
+	return [g1, ["평균 속도", [["speed", "%.2f m/s", 1.0, false, true]], false], g3,
+		["멈춤", [["stopped", "%.1f %%", 100.0, true, true]], false]]
+
+
+## 가로축 시작: 1, 이어 받은 실행은 갈라진 지점 앞 max(자기 구간, PARENT_CTX) 업데이트
+func _xmin() -> float:
+	if parent_u <= 0:
+		return 1.0
+	return maxf(1.0, float(parent_u) - maxf(_xmax() - float(parent_u), float(PARENT_CTX)))
+
+
+func _xmax() -> float:
+	var m := maxf(float(now_u), 2.0)
+	var ou: Array = own.get("update", [])
+	if not ou.is_empty():
+		m = maxf(m, float(ou[ou.size() - 1]))
+	return m
+
+
+func x_of(u: float) -> float:
+	var a := _xmin()
+	return PX0 + (PX1 - PX0) * clampf((u - a) / maxf(_xmax() - a, 1.0), 0.0, 1.0)
+
+
+func u_of(x: float) -> int:
+	var a := _xmin()
+	return int(round(a + clampf((x - PX0) / (PX1 - PX0), 0.0, 1.0) * maxf(_xmax() - a, 1.0)))
+
+
+## (업데이트, 값) 쌍: 부모(갈라진 지점까지) / 자기. 값 = 최근 SMOOTH 업데이트 평균(없는 값은 건너뜀, 빈 구간은 끊음)
+static func points(tr: Dictionary, key: String, scale: float, upto: int = -1, smooth: int = SMOOTH) -> Array:
+	var out: Array = []
+	var us: Array = tr.get("update", [])
+	var vs: Array = tr.get(key, [])
+	var win: Array = []
+	for i in mini(us.size(), vs.size()):
+		var u := int(us[i])
+		if upto >= 0 and u > upto:
+			break
+		var v = vs[i]
+		if v == null:
+			win.clear()
+			out.append(null)                   # 끊음
+			continue
+		win.append(float(v) * scale)
+		if win.size() > smooth:
+			win.pop_front()
+		var s := 0.0
+		for w in win:
+			s += float(w)
+		out.append(Vector2(u, s / win.size()))
+	return out
+
+
+## 그 업데이트의 값 그대로(올려 둔 자리): 없으면 null
+static func raw_at(tr: Dictionary, key: String, u: int) -> Variant:
+	var us: Array = tr.get("update", [])
+	var i := us.bsearch(u)
+	if i < us.size() and int(us[i]) == u:
+		var vs: Array = tr.get(key, [])
+		return vs[i] if i < vs.size() else null
+	return null
+
+
+static func _range(vals: Array) -> Vector2:
+	var a := vals.duplicate()
+	a.sort()
+	var lo: float = a[int(0.02 * (a.size() - 1))]
+	var hi: float = a[int(ceil(0.98 * (a.size() - 1)))]
+	var pad := maxf((hi - lo) * 0.10, maxf(absf(hi) * 0.02, 1e-3))
+	return Vector2(lo - pad, hi + pad)
+
+
+func _draw() -> void:
+	_fonts()
+	var frac := clampf((App.elapsed_s() - _anim_t0) / DRAW_IN_S, 0.0, 1.0)
+	var xclip := lerpf(PX0, PX1, frac) if frac < 1.0 else INF
+	var xlo := _xmin()
+	var any := not (own.get("update", []) as Array).is_empty()
+	var sp := specs()
+	for gi in sp.size():
+		var g: Array = sp[gi]
+		var top := gi * GSTEP
+		draw_string(_font, Vector2(PX0, top + 22), String(g[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+		if not any:
+			continue
+		var ends: Array = []              # [y, 글, 색]
+		for li in (g[1] as Array).size():
+			var ln: Array = g[1][li]
+			var key := String(ln[0])
+			var scale := float(ln[2])
+			var inv := bool(ln[3])
+			var main := bool(ln[4])
+			var pp := _from(points(parent, key, scale, parent_u), xlo) if parent_u > 0 else []
+			var op := points(own, key, scale)
+			var vals: Array = []
+			for p in pp + op:
+				if p != null:
+					vals.append((p as Vector2).y)
+			var dots: Array = []
+			if li == 0 and bool(g[2]):
+				for s in scores:
+					if s.get("best") != null and float(s.u) >= xlo:
+						dots.append(Vector2(float(s.u), float(s.best)))
+						vals.append(float(s.best))
+			if vals.is_empty():
+				continue
+			var r := _range(vals)
+			var y0 := top + GTOP
+			var yf := func(v: float) -> float:
+				var k := clampf((v - r.x) / maxf(r.y - r.x, 1e-9), 0.0, 1.0)
+				return (y0 + GH * k) if inv else (y0 + GH - GH * k)
+			var col := Look.WHITE if main else Color(Look.WHITE, SECOND_A)
+			var w := 3.0 if main else 2.0
+			_line(pp, yf, Color(col, col.a * PARENT_A), w, xclip)
+			_line(op, yf, col, w, xclip)
+			for d in dots:
+				var dp := Vector2(x_of(d.x), yf.call(d.y))
+				if dp.x <= xclip:
+					draw_circle(dp, 7.0, Look.INK)
+					draw_arc(dp, 7.0, 0, TAU, 20, Look.WHITE, 2.5, true)
+			# 선 끝 값(자기 구간의 마지막 값, 없으면 부모의)
+			var last: Variant = null
+			for p in op:
+				if p != null:
+					last = p
+			if last == null:
+				for p in pp:
+					if p != null:
+						last = p
+			if last != null and frac >= 1.0:
+				ends.append([yf.call((last as Vector2).y), String(ln[1]) % (last as Vector2).y, col, main])
+			# 올려 둔 자리의 값(그 업데이트 그대로)
+			if hover_u >= 1:
+				var src: Dictionary = parent if (parent_u > 0 and hover_u <= parent_u) else own
+				var hv = raw_at(src, key, hover_u)
+				if hv != null:
+					var hy: float = yf.call(float(hv) * scale)
+					var hx := x_of(hover_u)
+					draw_circle(Vector2(hx, hy), 5.0, col)
+					var right := hx < PX1 - 200
+					draw_string(_fb, Vector2(hx + 12 if right else hx - 212, hy - 8), String(ln[1]) % (float(hv) * scale),
+						HORIZONTAL_ALIGNMENT_LEFT if right else HORIZONTAL_ALIGNMENT_RIGHT, 200, 22, col)
+		ends.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		var yprev := -INF
+		for e in ends:
+			var y := maxf(float(e[0]), yprev + 30.0)
+			yprev = y
+			draw_string(_fb if bool(e[3]) else _font, Vector2(PX1 + 18, y + 10), String(e[1]), HORIZONTAL_ALIGNMENT_LEFT, -1,
+				28 if bool(e[3]) else 24, e[2])
+	if not any:
+		return
+	var yb := sp.size() * GSTEP - 6.0
+	# 지점들(짧은 눈금) + 고른 지점(세로선)
+	for c in cks:
+		if float(c) < xlo:
+			continue
+		var cx := x_of(float(c))
+		draw_line(Vector2(cx, yb - 14), Vector2(cx, yb - 4), Color(Look.WHITE, 0.35), 2.0)
+	if sel_u >= xlo:
+		var sx := x_of(float(sel_u))
+		draw_line(Vector2(sx, GTOP - 6), Vector2(sx, yb - 4), Color(Look.WHITE, 0.45), 2.0)
+	if hover_u >= 1:
+		var hx := x_of(float(hover_u))
+		draw_line(Vector2(hx, GTOP - 6), Vector2(hx, yb - 4), Color(Look.WHITE, 0.25), 1.5)
+		draw_string(_fb, Vector2(hx - 80, yb + 24), "u%d" % hover_u, HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Look.WHITE)
+	if hover_u < 1 or x_of(float(hover_u)) > PX0 + 140:
+		draw_string(_font, Vector2(PX0, yb + 24), "u%d" % int(xlo), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Look.WHITE, 0.60))
+	var right_txt := "u%d" % int(_xmax()) + ((" / %d" % total_u) if total_u > 0 else "")
+	if hover_u < 1 or x_of(float(hover_u)) < PX1 - 260:
+		draw_string(_font, Vector2(PX1 - 300, yb + 24), right_txt, HORIZONTAL_ALIGNMENT_RIGHT, 300, 22, Color(Look.WHITE, 0.60))
+
+
+## 가로축 시작 앞의 점은 뺌(끊음 표시는 남김)
+static func _from(pts: Array, xlo: float) -> Array:
+	return pts.filter(func(p): return p == null or (p as Vector2).x >= xlo)
+
+
+## 끊긴 구간(null)은 따로, xclip 오른쪽은 그리지 않음(들어올 때 0.4 s)
+func _line(pts: Array, yf: Callable, col: Color, w: float, xclip: float) -> void:
+	var seg := PackedVector2Array()
+	for p in pts + [null]:
+		if p == null:
+			if seg.size() >= 2:
+				draw_polyline(seg, col, w, true)
+			elif seg.size() == 1:
+				draw_circle(seg[0], w, col)
+			seg = PackedVector2Array()
+			continue
+		var v := Vector2(x_of((p as Vector2).x), yf.call((p as Vector2).y))
+		if v.x > xclip:
+			continue
+		seg.append(v)
+
+
+func _gui_input(ev: InputEvent) -> void:
+	if ev is InputEventMouseMotion:
+		var u := u_of((ev as InputEventMouseMotion).position.x)
+		if u != hover_u:
+			hover_u = u
+			queue_redraw()
+	elif ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed \
+			and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var u2 := u_of((ev as InputEventMouseButton).position.x)
+		if not cks.is_empty():
+			var best: int = int(cks[0])
+			for c in cks:
+				if absi(int(c) - u2) < absi(best - u2):
+					best = int(c)
+			picked.emit(best)
+		accept_event()
+
+
+func _process(_dt: float) -> void:
+	if App.elapsed_s() - _anim_t0 < DRAW_IN_S + 0.05:
+		queue_redraw()

@@ -306,3 +306,123 @@ def test_comp_car_lead_folder_score_md(tmp_path):
     assert rr[("comp_car_map08x23", 300.0)]["q2_box_contacts"] == 0.95
     b = TS.rules_baselines(root)
     assert [(x["update"], x["car"], x["q2_box_contacts"]) for x in b] == [("scan31b_u475", "comp_car_map08x23", 4.1)]
+
+
+def _lap_progress(d, upd=40, lap_from=21):
+    """랩 시간 보상 실행의 progress.jsonl: lap_from부터 lap_reward 묶음(처음 몇 줄은 NaN = 아직 끝난 랩 없음)"""
+    with open(os.path.join(d, "progress.jsonl"), "w") as f:
+        for u in range(1, upd + 1):
+            e = {"update": u, "speed": 2.0 + u / 100, "laps_per_min": 3.0, "stopped": 0.01, "contacts_wall_per_min": 0.7,
+                 "contacts_prop_per_min": 0.1 if u != 5 else None, "contacts_car_per_min": 0.0}
+            if u >= lap_from:
+                e["lap_reward"] = ({"lap_clean_share": float("nan"), "lap_clean_time_med": float("nan"), "laps_completed": 0.0}
+                                   if u == lap_from else {"lap_clean_share": 0.9 + u / 1000, "lap_clean_time_med": 15.0 - u / 100,
+                                                          "lap_value_mean": 0.06, "laps_completed": 1000.0})
+            f.write(json.dumps(e) + "\n")
+
+
+def test_trend_columns_through_hub_and_app(tmp_path, monkeypatch):
+    """(12-01) 목록의 추이: progress.jsonl의 쓰는 열만(분당 바퀴·속도·분당 접촉 = 벽 + 상자·멈춤 + 랩 시간 보상 실행의 깨끗한 랩
+    몫·시간, NaN은 None). 허브 /v1/trend로(원격은 허브가 모은 자세히에서), 앱 서버 train_trend로(이 PC는 직접, 허브 묶음은 허브)."""
+    from f1sim.server import train_scan as TS
+    h, root, rroot = _hub(tmp_path, monkeypatch)
+    _lap_progress(os.path.join(rroot, "r1a"))
+    tr = TS.trend(rroot, "r1a")
+    assert set(tr) == {"update", *TS.TREND_KEYS} and tr["update"][:3] == [1, 2, 3]
+    assert tr["contacts_per_min"][0] == 0.8 and tr["contacts_per_min"][4] is None          # 벽 + 상자, 하나라도 없으면 None
+    assert tr["lap_clean_share"][20] is None and tr["lap_clean_share"][21] == pytest.approx(0.922)
+    assert tr["lap_clean_time_med"][-1] == pytest.approx(14.6) and tr["lap_clean_share"][:20] == [None] * 20
+    assert "lap_clean_share" not in TS.trend(root, "h1")                                   # 예전 보상 실행: 깨끗한 랩 열 없음
+    # 같은 읽기를 원격에서(파일을 ssh 표준 입력으로)
+    rem = TR.run_scan_remote({"hops": [], "python": "python3"}, ["trend", rroot, "r1a"])["trend"]
+    assert rem == json.loads(json.dumps(tr))
+    h.collect_once()
+    srv, url = _serve(h)
+    try:
+        d = _get(url + "/v1/trend?source=FAR&name=r1a")
+        assert d["hub"]["collected_at"] and d["trend"] == rem and d["read_at"]
+        assert _get(url + "/v1/run?source=FAR&name=r1a")["run"]["series"]["lap_clean_time_med"][-1] == pytest.approx(14.6)
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(url + "/v1/trend?source=FAR&name=nope", timeout=5)
+        assert e.value.code == 404
+        # 앱 서버(다른 PC): 허브 묶음은 허브의 추이, 이 PC 묶음은 직접
+        monkeypatch.setenv(TR.HUB_ENV, url)
+        monkeypatch.setattr(TR.HubClient, "is_self", lambda self: False)
+        monkeypatch.setattr(TR, "CACHE", str(tmp_path / "cache"))
+        app = _Srv()
+        mine = str(tmp_path / "mine")
+        _fake_runs(mine, "loc1")
+        t = TR.Training(app, _cfg(tmp_path, mine))
+        t.handle(1, {"op": "train_list"})
+        _drain(t)
+        t.handle(1, {"op": "train_trend", "source": "FAR", "name": "r1a"})
+        _drain(t)
+        got = [x for x in app.sent if x.get("k") == "train_trend"]
+        assert got and got[-1]["name"] == "r1a" and got[-1]["trend"] == rem
+        n = len(got)
+        t.handle(1, {"op": "train_trend", "source": "FAR", "name": "r1a"})            # 방금 읽은 것: 곧바로, 다시 읽지 않음
+        assert not t.jobs and len([x for x in app.sent if x.get("k") == "train_trend"]) == n + 1
+        t.handle(1, {"op": "train_trend", "source": "local", "name": "loc1"})
+        loc = [x for x in app.sent if x.get("k") == "train_trend"][-1]
+        assert loc["source"] == "local" and loc["trend"]["update"][-1] == 60 and loc["trend"]["contacts_per_min"][0] == 2.5
+    finally:
+        srv.shutdown()
+
+
+def test_fleet_rep_latest_choice_wins(tmp_path, monkeypatch):
+    """(12-01) 관전: 따라가는 차를 바꾸면 그 차의 계획이 내보내진다(허브가 want에 그 번호를 씀 -- 학습은 바꾸지 않음). 두 PC가
+    같은 실행을 보면 가장 나중에 고른 것이 이긴다(부를 때마다 서로 덮지 않음). 고른 차가 없는 쪽(-1)은 rep를 보내지 않는다."""
+    h, root, rroot = _hub(tmp_path, monkeypatch)
+    _write_fleet(os.path.join(root, "h1"))
+    h.collect_once()
+    srv, url = _serve(h)
+    try:
+        want = os.path.join(root, "h1", "live_fleet.want")
+        d = _get(url + "/v1/fleet?source=hubpc&name=h1&rep=3&rep_t=100.0")
+        assert d["rep"] == 3
+        assert _get(url + "/v1/fleet?source=hubpc&name=h1&rep=1&rep_t=90.0")["rep"] == 3       # 앞서 고른 PC: 덮지 않음
+        assert _get(url + "/v1/fleet?source=hubpc&name=h1")["rep"] == 3                         # rep 없이 부름: 그대로
+        assert _get(url + "/v1/fleet?source=hubpc&name=h1&rep=5&rep_t=101.0")["rep"] == 5       # 나중에 고름: 바뀜
+        for _ in range(60):
+            if os.path.isfile(want) and json.load(open(want)).get("rep") == 5:
+                break
+            time.sleep(0.05)
+        assert json.load(open(want))["rep"] == 5
+        # 앱 서버: 고른 차가 없으면 rep를 보내지 않고, 고르면 그 시각과 함께
+        monkeypatch.setenv(TR.HUB_ENV, url)
+        monkeypatch.setattr(TR.HubClient, "is_self", lambda self: False)
+        monkeypatch.setattr(TR, "CACHE", str(tmp_path / "cache"))
+        app = _Srv()
+        t = TR.Training(app, _cfg(tmp_path, str(tmp_path / "mine")))
+        t.handle(1, {"op": "train_list"})
+        _drain(t)
+        t.handle(1, {"op": "train_watch", "source": "hubpc", "name": "h1", "rep": -1})
+        time.sleep(0.6)
+        assert h.taps[("hubpc", "h1")].rep == 5
+        t.handle(1, {"op": "train_watch", "source": "hubpc", "name": "h1", "rep": 2})
+        for _ in range(60):
+            if h.taps[("hubpc", "h1")].rep == 2:
+                break
+            time.sleep(0.05)
+        assert h.taps[("hubpc", "h1")].rep == 2
+        t.handle(1, {"op": "train_unwatch"})
+    finally:
+        srv.shutdown()
+
+
+def test_fleet_skips_to_new_rep_frame():
+    """(12-01) 따라가는 차를 바꾸면: 고르게 내보내려 쌓아 둔 묶음 가운데 그 차의 계획이 실린 첫 묶음으로 건너뛴다(그 앞은 버림).
+    아직 오지 않았으면 평소대로 차례로 내보낸다."""
+    w = TR.FleetWatch(1, "local", "x", "", None, rep=3)
+    for i, rep in enumerate([3, 3, 3, 3, 7, 7]):
+        w.frames.append({"seq": i, "rep": rep})
+        w.made.append(time.time())
+    w.last_emit = 0.0
+    assert w.next_frame()["seq"] == 0                       # 바꾸기 전: 차례로
+    w.set_rep(9)                                            # 아직 그 차의 묶음 없음: 차례로
+    w.last_emit = 0.0
+    assert w.next_frame()["seq"] == 1 and w.skip_rep is not None
+    w.set_rep(7)
+    assert w.next_frame()["seq"] == 4 and w.skip_rep is None   # 7의 첫 묶음으로 건너뜀
+    assert [f["seq"] for f in w.frames] == [5]
+    w.close()
