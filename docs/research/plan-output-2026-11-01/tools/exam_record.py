@@ -73,7 +73,12 @@ plan_rl --contact-cond로 배운 checkpoint: 상태 마지막 입력 log(c), c =
 실패하면 그 세션은 끝. 모든 차가 출발선 0.6 m 뒤에 서서 출발. Q2의 상자 2개 = 줄 시험 은행(exam3) 배치의 상자 3개 중 2개로, 규칙의
 크기(0.5 m 미만)·간격(발자국 사이 1 m 이상)·통로(0.5 m 이상)를 지키는 조합만, 세션마다 다른 조합(고정 시드로 섞음). 모든 세션이
 끝나면 멈춤 -> 초 인자는 상한(규칙 전부 = 600 권장), 치우는 시각 인자는 안 씀. 기록에 rules_* (단계, 상자 자리, 검사 결과)를 더함;
-채점은 docs/pm/rules-exam-2026-11-30/rules_score.py (같은 심판을 기록에 다시 돌리고 단계 변화가 같은지 확인)."""
+채점은 docs/pm/rules-exam-2026-11-30/rules_score.py (같은 심판을 기록에 다시 돌리고 단계 변화가 같은지 확인).
+F1SIM_EXAM_CAR=<f1sim/profiles의 이름> (11-30, 시험의 차 물리를 그 프로필로; 없으면 지금까지처럼 params.py 기본 차 + 기본 무작위화):
+프로필 값을 Config에 얹고 프로필이 잰 값 중 범위가 절대값인 것은 그 값에 고정(compbench `apply_physics`, pin_identified -- 지연·서보·모터
+시간상수 등; 나머지 무작위화는 코드 기본). 마찰은 세계의 고정(x1.0)을 그대로 둬 프로필의 명목 마찰이 됨. 정책의 계획은 배운 차(기본 차)의
+한계로 풂(compbench plan_limits "trained": 같은 출력 = 같은 계획). 예: comp_car_map08x23(대회 bag으로 맞춘 차: 마찰 1.35, 속도 지연
+0.043 + 0.144 s·루프 0.053 s, 조향 지연 0.043·서보 0.030). 기록 이름에 +car_<이름>, 적용 내역은 기록의 car_profile·car_applied."""
 import os, sys, json, argparse, hashlib, time
 os.environ["F1SIM_NO_STAGGER"] = "1"      # whole episodes: no staggered first-episode restarts (11-10)
 os.environ.pop("F1SIM_WORLD_TRACKS", None)
@@ -280,8 +285,34 @@ if mode == "map":
     a.plan_format, a.repeat = "tw", 4
 torch.manual_seed(SEED)
 _extra = dict({"spawn_speed_max": 0.0} if (REST or RULES) else {}, **({"procedural_raceline_corridor": "on"} if CORRIDOR else {}))
+# (11-30) F1SIM_EXAM_CAR: the car's physics from a profile (see the docstring); "" = params.py's default car, as before
+CAR = os.environ.get("F1SIM_EXAM_CAR", "")
+CAR_DONE = {}
+if CAR:
+    from f1sim.compbench.engine_exam import apply_physics
+    from f1sim.learn import common as _C
+    _mk_env = _C.make_env
+
+    def _make_env_car(*a_, **k_):
+        cfg_ = k_.get("cfg")
+        assert cfg_ is not None, "F1SIM_EXAM_CAR: make_env without a Config"
+        CAR_DONE.update(apply_physics(cfg_, {"physics_profile": CAR, "pin_identified": True}))
+        return _mk_env(*a_, **k_)
+    _C.make_env = _make_env_car
+    EXAM = EXAM + f"+car_{CAR}"
 env = SR.build_env(a, dev, extra=_extra or None)
-lim = PS.Limits.from_nominal(env.tracker.nominal, env.tracker.map.lut, M.GRIP_LEVELS.index(1.0), dev)
+if CAR:
+    _C.make_env = _mk_env
+    _P = env.sim.P
+    print(f"[car] {CAR}: " + " · ".join(f"{k_} {float(_P[k_].float().min()):.4g}-{float(_P[k_].float().max()):.4g}"
+                                         for k_ in ("mu", "mu_f_scale", "cmd_delay", "motor_delay", "motor_tau", "a_max", "a_brake",
+                                                    "servo_tau", "steer_gain", "steer_bias", "m") if k_ in _P), flush=True)
+    # the policy's plan decoded with the limits of the car it trained on (params.py's default car and its steering table)
+    from f1sim.params import Config as _Cfg
+    _lut_t, _nom_t = M.config_lut(_Cfg(), device=dev)
+    lim = PS.Limits.from_nominal(_nom_t, _lut_t, M.GRIP_LEVELS.index(1.0), dev)
+else:
+    lim = PS.Limits.from_nominal(env.tracker.nominal, env.tracker.map.lut, M.GRIP_LEVELS.index(1.0), dev)
 if mode == "ideal":
     env.enable_ideal()
 elif RACE4:
@@ -1173,6 +1204,8 @@ D.update(edt=trk.edt.float().cpu().numpy(), t_off=trk.t_off.cpu().numpy(), t_H=t
          lidar_mount_x=np.array(_mx), lat_margin=np.array(float(_mg) if _mg is not None else 1.0), opp_slot=np.array(OPP_SLOT), start_rest=np.array(REST), half_lap=np.array(HALF))
 if RACE4:
     D.update(R_c, ref=np.array(REF), per=np.array(PER))
+if CAR:
+    D.update(car_profile=np.array(CAR), car_applied=np.array(json.dumps(CAR_DONE, default=str)))
 if RULES:
     # the referee's inputs the scorer needs to replay it (rules_score.py), its stages, and the boxes it was given
     D["rules_stage"] = D.pop("stage")
