@@ -47,6 +47,11 @@ const BEV_SPAN_DEFAULT := 10.0             # 11-29 PM: 14 m는 차·LiDAR 점이
 const BEV_SPAN_MIN := 4.0
 const BEV_SPAN_MAX := 60.0
 var bev_span := BEV_SPAN_DEFAULT
+## (12-01) 위에서 보기(plan)의 확대 배율(1 = 코스 전체, 작을수록 확대)과 이동(시뮬 m). plan으로 들어갈 때마다 처음으로
+var plan_zoom := 1.0
+var plan_pan := Vector2.ZERO
+const PLAN_ZOOM_MIN := 0.06
+const PLAN_ZOOM_MAX := 1.5
 var bev_heading := "map"
 var _ch_pos := Vector3.ZERO
 var _ch_head := 0.0
@@ -113,6 +118,9 @@ func set_mode(m: String, instant: bool = false, blend_s: float = BLEND_S) -> voi
 			begin_prep(prep_T)
 		return
 	mode = nm
+	if nm == "plan":
+		plan_zoom = 1.0
+		plan_pan = Vector2.ZERO
 	_blend_dur = maxf(blend_s, 0.01)
 	if follow_main != null:
 		follow = follow_rival if (nm == "rival" and follow_rival != null) else follow_main
@@ -128,6 +136,14 @@ func set_mode(m: String, instant: bool = false, blend_s: float = BLEND_S) -> voi
 	if nm == "result" and was != nm:
 		orbit_yaw = 0.9
 	_apply_static()
+
+
+## (12-01) 위에서 보기의 확대·이동(주행 준비의 장애물 놓기). zoom은 범위 안으로
+func set_plan_view(zoom: float, pan: Vector2) -> void:
+	plan_zoom = clampf(zoom, PLAN_ZOOM_MIN, PLAN_ZOOM_MAX)
+	plan_pan = pan
+	if mode == "plan":
+		_apply_static()
 
 
 ## 세션 준비 카메라를 지금 자리에서 시작한다(T = 지난번 준비 시간)
@@ -192,7 +208,7 @@ func _apply_static() -> void:
 		var w := track_rect.size.y if rot else track_rect.size.x
 		var h := track_rect.size.x if rot else track_rect.size.y
 		var area := Vector2(1160.0, 1060.0)
-		size = maxf(h * 1200.0 / area.y, w * 1200.0 / area.x) * 1.06
+		size = maxf(h * 1200.0 / area.y, w * 1200.0 / area.x) * 1.06 * plan_zoom
 		var px := size / 1200.0                     # 화면 1 px의 m
 		var c := track_rect.get_center()
 		var shift := (1300.0 - 960.0) * px          # 영역 가운데(1300)가 코스 가운데에 오도록 카메라를 왼쪽으로
@@ -200,7 +216,7 @@ func _apply_static() -> void:
 		if rot:
 			basis = Basis(Vector3.UP, -PI / 2.0) * basis
 		var right := basis.x
-		var eye := Geo.to_godot(c.x, c.y, 30.0) - right * shift
+		var eye := Geo.to_godot(c.x + plan_pan.x, c.y + plan_pan.y, 30.0) - right * shift
 		global_transform = Transform3D(basis, eye)
 		near = 0.1
 		far = 100.0

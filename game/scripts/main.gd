@@ -752,6 +752,8 @@ func _input(ev: InputEvent) -> void:
 		or (ev is InputEventJoypadMotion and absf((ev as InputEventJoypadMotion).axis_value) > 0.5)
 	if not key_like or not _mouse_mode or ev.has_meta("synthetic"):
 		return
+	if screen == "setup" and setup.placing():
+		return                                    # 장애물 놓기: 키(Space·Delete·[ ])는 배치에, 초점을 줄로 되돌리지 않음
 	_mouse_mode = false
 	if _screen_has_focus() or not _focus_screen():
 		return
@@ -958,7 +960,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 # ------------------------------------------------------------------ 자동 흐름(--steps)
 ## 단계(차례로): {"wait_screen": 이름} {"wait_event": 종류} {"wait_status": 상태} {"sleep": 초} {"shot": 이름}
 ## {"action": 동작} {"click": [x, y]} {"click_rel": [앞 m, 왼쪽 m]}(출발 자리 기준 코스 위 점) {"drag_rel": [[앞, 왼], [앞, 왼]]}
-## {"rdrag_rel": [[앞, 왼], 가로 px]} {"key": "Delete"} {"type": "글자"} {"layers": {...}} {"seek": 초} {"quit": true}
+## {"rdrag_rel": [[앞, 왼], 가로 px]} {"dclick_rel": [앞, 왼]} {"wheel_rel": [앞, 왼, 칸]} {"key": "Delete"} {"type": "글자"} {"layers": {...}} {"seek": 초} {"quit": true}
 ## {"camera": 시점}(확인용 wheel 포함) {"burst": [길이 초, 간격 초, 가로 px, 폴더]}(지금부터 연속 캡처).
 ## M4: {"click_sim": [x, y]} {"rclick_sim": [x, y]} {"drag_sim": [[x, y], [x, y]]}(시뮬 좌표, 편집 화면) {"hose_drag": [x, y, dx, dy]}
 ## (그 자리 호스를 통째로 끌기) {"wait_data": 종류}(서버 자료 메시지가 올 때까지, 예: course_saved).
@@ -1028,6 +1030,17 @@ func _run_steps() -> void:
 		_probe(String(s.probe))
 	elif s.has("click_rel"):
 		_click(_rel(s.click_rel), MOUSE_BUTTON_LEFT)
+	elif s.has("dclick_rel"):                       # (12-01) 출발 자리 기준 코스 위 점을 두 번 누름
+		var q := _rel(s.dclick_rel)
+		_click(q, MOUSE_BUTTON_LEFT)
+		_mouse(q, MOUSE_BUTTON_LEFT, true, true)
+		_mouse(q, MOUSE_BUTTON_LEFT, false)
+	elif s.has("wheel_rel"):                        # [앞, 왼, 칸 수(+ 아래 = 축소, − 위 = 확대)]
+		var q := _rel([s.wheel_rel[0], s.wheel_rel[1]])
+		_hover(q)
+		for k in absi(int(s.wheel_rel[2])):
+			_mouse(q, MOUSE_BUTTON_WHEEL_DOWN if int(s.wheel_rel[2]) > 0 else MOUSE_BUTTON_WHEEL_UP, true)
+			_mouse(q, MOUSE_BUTTON_WHEEL_DOWN if int(s.wheel_rel[2]) > 0 else MOUSE_BUTTON_WHEEL_UP, false)
 	elif s.has("click_sim"):
 		_click(editor._to_screen(Vector2(float(s.click_sim[0]), float(s.click_sim[1]))), MOUSE_BUTTON_LEFT)
 	elif s.has("rclick_sim"):

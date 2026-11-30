@@ -132,3 +132,45 @@ func test_save_new_and_overwrite() -> void:
 	s.end_placing()
 	SimLink.requested.disconnect(_on_req)
 	s.queue_free()
+
+
+func test_labels_group_same_reason_and_dodge_others() -> void:
+	var c := Control.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(c)
+	# 카메라가 없으면 모든 점이 화면 (0, 0): 같은 까닭 셋 = 낱말 하나, 다른 까닭 = 겹치지 않게 비킴
+	var boxes: Array = []
+	for i in 4:
+		boxes.append({"x": float(i) * 0.3, "y": 0.0, "yaw": 0.0, "w": 0.25, "d": 0.2})
+	var bad := {0: ["box"], 1: ["box"], 2: ["box"], 3: ["wall"]}
+	var ls: Array = BoxPlace.labels(c, boxes, bad)
+	eq(ls.size(), 2, "같은 까닭 셋은 하나로: %s" % [ls.map(func(l): return l.txt)])
+	eq(int(ls[0].n), 3, "묶인 장애물 수")
+	check(not (ls[0].rect as Rect2).intersects(ls[1].rect), "다른 낱말끼리 겹치지 않음")
+	c.queue_free()
+
+
+func test_small_boxes_still_pickable() -> void:
+	var boxes := [{"x": 0.0, "y": 0.0, "yaw": 0.0, "w": 0.2, "d": 0.2}]
+	eq(BoxPlace.box_at(boxes, Vector2(0.25, 0.0)), -1, "기본 여유(6 cm) 밖")
+	eq(BoxPlace.box_at(boxes, Vector2(0.25, 0.0), 0.2), 0, "화면에서 작으면 여유를 넓힘(24 px 이상)")
+
+
+func test_plan_camera_zoom_and_pan() -> void:
+	var cam := Camera3D.new()
+	cam.set_script(load("res://scripts/race/race_camera.gd"))
+	(Engine.get_main_loop() as SceneTree).root.add_child(cam)
+	cam.set_track_rect(Rect2(0, 0, 30, 12))
+	cam.set_mode("plan", true)
+	var s0: float = cam.size
+	var p0: Vector3 = cam.transform.origin
+	cam.set_plan_view(0.5, Vector2(2.0, -1.0))
+	near(cam.size, s0 * 0.5, 1e-4, "확대 = 보이는 범위 반")
+	# 눈 = 코스 가운데 + 이동 - 오른쪽 * (왼쪽 기둥 몫 340 px × 1 px의 m): 배율이 반이면 그 몫도 반
+	var shift0 := 340.0 * s0 / 1200.0
+	near(cam.transform.origin.x - p0.x, 2.0 + shift0 * 0.5, 1e-3, "이동: 시뮬 x +2 m")
+	near(cam.transform.origin.z - p0.z, 1.0, 1e-3, "이동: 시뮬 y -1 m(고도 좌표 z = -y)")
+	cam.set_plan_view(0.0001, Vector2.ZERO)
+	near(float(cam.plan_zoom), cam.PLAN_ZOOM_MIN, 1e-9, "확대 한계")
+	cam.set_mode("plan", true)
+	eq([cam.plan_zoom, cam.plan_pan], [1.0, Vector2.ZERO], "위에서 보기로 다시 들어가면 처음 보기")
+	cam.queue_free()

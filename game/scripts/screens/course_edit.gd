@@ -665,7 +665,7 @@ func set_start(at: Vector2) -> void:
 
 
 func box_at(p: Vector2) -> int:
-	return BoxPlace.box_at(doc.boxes, p)
+	return BoxPlace.box_at(doc.boxes, p, BoxPlace.pick_pad(_map))
 
 
 ## 중심선에서 가장 가까운 점과 그 방향(상자를 차로 방향으로 놓는다)

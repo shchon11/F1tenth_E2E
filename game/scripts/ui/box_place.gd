@@ -7,16 +7,29 @@ extends RefCounted
 const STEP_ROT := deg_to_rad(15.0)
 const DEFAULT_SIZE := {"w": 0.29, "d": 0.23, "h": 0.30}
 const PICK_PAD := 0.06                # 누른 점이 상자 가장자리에서 이만큼 밖이어도 그 상자
+const PICK_MIN_PX := 24.0             # 화면에서 작아도: 누름 판정은 적어도 이 폭(px, 가장자리 밖으로 반씩)
+const LABEL_GROUP_PX := 140.0         # 같은 까닭의 장애물이 이만큼 안에 몰리면 낱말 하나
 
 
 ## 그 점의 상자(위에 그린 것 = 뒤에 놓은 것 먼저). 없으면 -1
-static func box_at(boxes: Array, p: Vector2) -> int:
+## pad = 가장자리 밖 여유(m). 화면에서 작은 상자는 pick_pad(컨트롤)로 PICK_MIN_PX를 맞춘다
+static func box_at(boxes: Array, p: Vector2, pad: float = PICK_PAD) -> int:
 	for i in range(boxes.size() - 1, -1, -1):
 		var b: Dictionary = boxes[i]
 		var d := (p - Vector2(float(b.x), float(b.y))).rotated(-float(b.yaw))
-		if absf(d.x) <= float(b.w) * 0.5 + PICK_PAD and absf(d.y) <= float(b.d) * 0.5 + PICK_PAD:
+		if absf(d.x) <= float(b.w) * 0.5 + pad and absf(d.y) <= float(b.d) * 0.5 + pad:
 			return i
 	return -1
+
+
+## 화면 1 px이 바닥에서 몇 m인가(위에서 보는 시점·지금 확대)
+static func m_per_px(c: Control) -> float:
+	return to_sim(c, Vector2.ZERO).distance_to(to_sim(c, Vector2(100.0, 0.0))) / 100.0
+
+
+## 누름 여유(m): PICK_PAD와 화면 PICK_MIN_PX의 반 중 큰 것
+static func pick_pad(c: Control) -> float:
+	return maxf(PICK_PAD, m_per_px(c) * PICK_MIN_PX * 0.5)
 
 
 ## 중심선에서 가장 가까운 점과 그 방향: [점, 방향, 그 점까지 길이, 전체 길이]. 중심선이 없으면 [p, 0, 0]
@@ -137,22 +150,62 @@ static func outline(c: Control, b: Dictionary, grow_px: float = 0.0) -> PackedVe
 
 ## 고른 상자(흰 테)와 문제 있는 상자(붉은 테 + 낱말)를 그린다. words = 낱말도 쓸지
 static func draw(c: Control, boxes: Array, sel: int, bad: Dictionary, words: bool = true) -> void:
-	var font := Look.font(600)
-	var taken: Array = []                    # 이미 그린 낱말 자리: 몰린 상자들의 낱말은 겹치지 않게 하나만
 	for i in boxes.size():
 		var b: Dictionary = boxes[i]
 		if bad.has(i):
 			c.draw_polyline(outline(c, b, 6.0), Tokens.C_DANGER, 3.0, true)
-			if words:
-				var txt := why(bad[i])
-				if txt != "":
-					var sc := to_screen(c, Vector2(float(b.x), float(b.y)))
-					var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-					var at := sc + Vector2(-tw * 0.5, -30.0)
-					var r := Rect2(at + Vector2(-8, -24), Vector2(tw + 16, 32))
-					if not taken.any(func(q): return (q as Rect2).intersects(r)):
-						taken.append(r)
-						c.draw_rect(r, Color(0.035, 0.039, 0.047, 0.82))
-						c.draw_string(font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Tokens.C_DANGER)
 		if i == sel:
 			c.draw_polyline(outline(c, b, 10.0 if bad.has(i) else 8.0), Look.WHITE, 3.0, true)
+	if not words:
+		return
+	var font := Look.font(600)
+	for l in labels(c, boxes, bad):
+		var r: Rect2 = l.rect
+		c.draw_rect(r, Color(0.035, 0.039, 0.047, 0.82))
+		c.draw_string(font, r.position + Vector2(8, 24), String(l.txt), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Tokens.C_DANGER)
+
+
+## 까닭 낱말의 자리: [{txt, rect}]. 같은 까닭의 장애물이 화면에서 몰려 있으면(LABEL_GROUP_PX) 낱말 하나를 그 무리 위에,
+## 다른 낱말과 겹치면 위·아래로 한 칸씩 비킨다(여섯 번까지)
+static func labels(c: Control, boxes: Array, bad: Dictionary) -> Array:
+	var groups: Array = []                   # [{txt, pts: [화면 점]}]
+	for i in boxes.size():
+		if not bad.has(i):
+			continue
+		var txt := why(bad[i])
+		if txt == "":
+			continue
+		var b: Dictionary = boxes[i]
+		var sc := to_screen(c, Vector2(float(b.x), float(b.y)))
+		var g: Dictionary = {}
+		for gg in groups:
+			if String(gg.txt) == txt and _centroid(gg.pts).distance_to(sc) <= LABEL_GROUP_PX:
+				g = gg
+				break
+		if g.is_empty():
+			groups.append({"txt": txt, "pts": [sc]})
+		else:
+			(g.pts as Array).append(sc)
+	var font := Look.font(600)
+	var out: Array = []
+	for g in groups:
+		var txt := String(g.txt)
+		var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		var top := INF
+		for q in g.pts:
+			top = minf(top, (q as Vector2).y)
+		var r := Rect2(Vector2(_centroid(g.pts).x - tw * 0.5 - 8.0, top - 54.0), Vector2(tw + 16, 32))
+		for k in [0, -1, 1, -2, 2, -3, 3]:
+			var rk := Rect2(r.position + Vector2(0, 36.0 * k), r.size)
+			if not out.any(func(q): return (q.rect as Rect2).intersects(rk)):
+				r = rk
+				break
+		out.append({"txt": txt, "rect": r, "n": (g.pts as Array).size()})
+	return out
+
+
+static func _centroid(pts: Array) -> Vector2:
+	var s := Vector2.ZERO
+	for q in pts:
+		s += q
+	return s / maxf(1.0, float(pts.size()))
