@@ -765,7 +765,14 @@ class PlanReward:
                 ok = ok & ~restarted
             ww = wrong_way_cost(-adv, cos_h, known, st[:, IVX].float(), self.ww_k, ok)
         wc = ww["cost"] if ww is not None else torch.zeros_like(adv)
-        val = self._lap_value(lap, d, adv, L, tid) if self.lap_mode == "laptime" else lap
+        val = lap
+        if self.lap_mode == "laptime":
+            val = self._lap_value(lap, d, adv, L, tid)
+            # (11-30, p1r1 stood still) the potential jumps by -1 / +1 where the line is crossed forwards / backwards; the +1 a
+            # lap used to cancel it (exactly, at shaping weight 1). With the lap's worth by its time that cancellation is gone --
+            # a slow lap's worth ~0 made every forward crossing cost ~-1 and backing over the line pay ~+1 (each car begins on
+            # its own line) -- so the shaping carries its own: the crossing x its weight, part of the shaping (0 once faded)
+            shaping = shaping + self.shaping_w * lap
         out = {"lap": lap, "lap_value": val, "shaping": shaping, "contact": -self.cost, "plan_hit": -pp,
                "reward": val + shaping - self.cost - pp - wc, "progress": adv, "wrong_way": -wc}
         if ww is not None:                                     # charged at full K (whatever K is this update)

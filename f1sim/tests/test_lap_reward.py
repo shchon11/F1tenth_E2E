@@ -17,6 +17,7 @@ from f1sim.learn import plan_reward as R
 LAP = 40.0
 RES = 0.05
 X0, X1, Y0, Y1 = -5.0, 5.0, -1.0, 1.0           # a straight strip, driven towards +x; the finish line at x = 0
+GF = R.GoalField                                # the class (the tests patch the module's name)
 RECIPES = os.path.join(os.path.dirname(__file__), "..", "f1sim", "learn", "configs", "recipes.json")
 
 
@@ -28,7 +29,7 @@ def strip_goal():
     tr = SimpleNamespace(edt=torch.zeros(H * W), t_res=torch.tensor([RES]), t_origin=torch.tensor([[X0, Y0]]),
                          t_H=torch.tensor([H]), t_W=torch.tensor([W]), t_off=torch.tensor([0]))
     tr.sample_edt = lambda xy, tid, field=None, with_inside=False: TrackTensors.sample_edt(tr, xy, tid, field, with_inside)
-    g = R.GoalField.__new__(R.GoalField)
+    g = GF.__new__(GF)
     g.track, g.field, g.lap = tr, D.reshape(-1).float(), torch.tensor([LAP])
     return g
 
@@ -230,3 +231,89 @@ def test_recipe_p1_r1_is_p1_a10_with_the_lap_reward_only():
     assert {k: v for k, v in ra["reward"].items() if k != "_doc"} == {"lap": "distance", "ref_m": 41.817818}
     assert b.lap_reward["lap_value"] == "laptime" and b.lap_reward["line"] == "car"
     assert (b.lap_reward["t_ref_s"], b.lap_reward["p"], b.lap_reward["cap"]) == (7.5, 4.0, 2.0)
+
+
+# --------------------------------------------------------------- whole laps on a ring: the shaping and the lap's worth together
+RING_R = LAP / (2 * 3.141592653589793)
+
+
+def ring_goal():
+    """a ring of radius RING_R (a lap of LAP m), driven anticlockwise; distance left = (LAP - R theta) mod LAP, the line at
+    theta = 0 (x > 0, y = 0); NaN off the ring"""
+    res, half = 0.05, RING_R + 1.5
+    n = int(round(2 * half / res)) + 1
+    jj, ii = torch.meshgrid(torch.arange(n), torch.arange(n), indexing="xy")
+    x, y = -half + jj * res, -half + ii * res
+    th = torch.remainder(torch.atan2(y, x), 2 * 3.141592653589793)
+    D = torch.remainder(LAP - RING_R * th, LAP)
+    D = torch.where(((x * x + y * y).sqrt() - RING_R).abs() > 0.8, torch.full_like(D, float("nan")), D)
+    tr = SimpleNamespace(edt=torch.zeros(n * n), t_res=torch.tensor([res]), t_origin=torch.tensor([[-half, -half]]),
+                         t_H=torch.tensor([n]), t_W=torch.tensor([n]), t_off=torch.tensor([0]))
+    tr.sample_edt = lambda xy, tid, field=None, with_inside=False: TrackTensors.sample_edt(tr, xy, tid, field, with_inside)
+    g = GF.__new__(GF)
+    g.track, g.field, g.lap = tr, D.reshape(-1).float(), torch.tensor([LAP])
+    return g
+
+
+def ring_drive(monkeypatch, speeds, w=1.0, own=True, th0=1.0, mode="laptime"):
+    """one car on the ring from angle th0 at speed speeds[k] [m/s] for decision k (0.1 s each, the plan's points at the car):
+    the decisions' rewards and lap crossings"""
+    g = ring_goal()
+    monkeypatch.setattr(R, "GoalField", lambda track, device: g)
+    state = torch.zeros(1, 8)
+    sim = SimpleNamespace(state=state, tid=torch.zeros(1, dtype=torch.long), track=None, control_dt=0.025,
+                          corners=torch.tensor([[0.29, 0.155], [0.29, -0.155], [-0.29, -0.155], [-0.29, 0.155]]))
+    env = SimpleNamespace(sim=sim, learner_ids=torch.arange(1), last_result=None, procedural=None)
+    pr = R.PlanReward(env, 0.995, "cpu")
+    if mode == "laptime":
+        pr.set_lap_reward("laptime", own_line=own, t_ref_s=7.5, ref_m=LAP, p=4.0, cap=2.0)
+    pr.shaping_w = w
+    th = th0
+    place = lambda t: (RING_R * torch.cos(torch.tensor(t)), RING_R * torch.sin(torch.tensor(t)))
+    state[0, 0], state[0, 1] = place(th)
+    pr.begin(torch.arange(1))
+    pts = lambda: torch.stack([state[:, 0:1].expand(1, 10), state[:, 1:2].expand(1, 10)], -1)
+    pr.phi[:] = pr._phi_pts(pts(), pr.d_prev)
+    rew, laps = [], []
+    for v in speeds:
+        for _ in range(4):
+            pr.control_step()
+        th += v * 0.1 / RING_R
+        state[0, 0], state[0, 1] = place(th)
+        out = pr.decision(pts(), restarted=torch.zeros(1, dtype=torch.bool))
+        rew.append(float(out["reward"])); laps.append(float(out["lap"]))
+    return rew, laps
+
+
+@pytest.mark.parametrize("w", [1.0, 0.5, 0.0])
+def test_a_lap_pays_more_the_faster_and_crossing_never_costs(monkeypatch, w):
+    tot = {}
+    for v in (LAP / 30.0, LAP / 9.0, LAP / 7.5):                   # a 30 s, a 9 s and a 7.5 s lap from the car's own line
+        n = int(round(LAP / v / 0.1)) + 2
+        rew, laps = ring_drive(monkeypatch, [v] * n, w=w)
+        assert sum(l > 0 for l in laps) == 1
+        k = laps.index(1.0)
+        assert rew[k] >= -1e-3                                       # the decision over the line: not a loss
+        tot[v] = sum(r_ * 0.995 ** i for i, r_ in enumerate(rew))     # the return PPO maximises (0.995 a decision)
+        assert tot[v] > 0
+    vs = sorted(tot)
+    assert tot[vs[0]] < tot[vs[1]] < tot[vs[2]]
+
+
+def test_backing_over_the_own_line_at_the_start_pays_nothing(monkeypatch):
+    rew, laps = ring_drive(monkeypatch, [-0.5, -0.5, 0.0, 0.0], w=1.0)
+    assert laps[0] == -1.0 and sum(rew) <= 1e-3                      # p1r1 (no cancellation): +1 here
+
+
+def test_standing_pays_less_than_driving_and_nothing_once_faded(monkeypatch):
+    stand, _ = ring_drive(monkeypatch, [0.0] * 20, w=1.0)
+    drive_, _ = ring_drive(monkeypatch, [1.0] * 20, w=1.0)
+    assert sum(stand) < sum(drive_)
+    assert max(stand) <= (1 - 0.995) + 1e-6                          # the potential's (1 - gamma)|Phi|, as with +1 a lap
+    stand0, _ = ring_drive(monkeypatch, [0.0] * 20, w=0.0)
+    assert max(abs(r) for r in stand0) == 0.0
+
+
+def test_count_mode_on_the_ring_is_unchanged(monkeypatch):
+    rew, laps = ring_drive(monkeypatch, [LAP / 9.0] * 92, w=1.0, own=False, mode="count")
+    assert sum(l > 0 for l in laps) == 1 and abs(rew[laps.index(1.0)]) < 0.05   # +1 cancels the potential's jump

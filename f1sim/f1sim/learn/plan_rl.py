@@ -2761,6 +2761,15 @@ def main(argv=None):
                 if _w_sd is not None:
                     c_sd = _w_sd
                     print(f"[plan_rl] critic: 의도 입력 {iK + 1}칸을 끝에 붙임 (가중치 0에서 시작)", flush=True)
+            _lt = lambda a_: str(((a_ or {}).get("lap_reward") or {}).get("lap_value", "count"))
+            if _lt(vars(args)) == "laptime" and _lt(ck0.get("args")) != "laptime":
+                # (11-30, recipe reward.lap_value "laptime") from a checkpoint without it: the critic's two new inputs (this lap's
+                # time, a box contact this lap) are its last -- zero weights, statistics mean 0 / variance 1, so the value starts
+                # as the parent's; the distance to the line keeps its column (with reward.line "car": to the car's own line)
+                _w_sd = IN.widen_critic(c_sd, critic)
+                if _w_sd is not None:
+                    c_sd = _w_sd
+                    print("[plan_rl] critic: 바퀴 경과 시간·상자 접촉 입력 2칸을 끝에 붙임 (가중치 0에서 시작)", flush=True)
             if all(k_ in c_sd and c_sd[k_].shape == v_.shape for k_, v_ in critic.state_dict().items()):
                 critic.load_state_dict(c_sd)
                 print("[plan_rl] critic too (its inputs match)", flush=True)
