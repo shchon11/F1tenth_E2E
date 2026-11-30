@@ -125,7 +125,19 @@ def resolve_spec(lib: Library, spec: dict, formats: tuple = ("qualifier",)) -> d
     count = int(b.get("count", bx.get("count", 3)))
     if source == "random" and (not can_random or count <= 0):
         source = "none"
-    if source not in ("layout", "random", "none"):
+    blist = None
+    if source == "list":                                       # (12-01) 주행 준비에서 직접 놓은 상자(저장 전)
+        from .boxes import clean_box
+        try:
+            blist = [clean_box(x) for x in (b.get("list") or [])]
+        except LibraryError as exc:
+            raise SpecError(str(exc)) from exc
+        if len(blist) > 18:
+            raise SpecError("장애물은 18개까지 놓을 수 있습니다")
+        count = len(blist)
+        if not blist:
+            source = "none"
+    if source not in ("layout", "random", "none", "list"):
         raise SpecError(f"상자 배치 방식 {source!r}를 모릅니다")
     if source == "layout" and not b.get("id"):
         raise SpecError("고른 배치가 없습니다")
@@ -141,7 +153,8 @@ def resolve_spec(lib: Library, spec: dict, formats: tuple = ("qualifier",)) -> d
     if plan_limits not in ("car", "trained"):
         raise SpecError(f"계획 한계 {plan_limits!r}를 모릅니다(car 또는 trained)")
     return {"course": course, "driver": driver, "rules": rules, "physics": physics, "car": car, "exec": exec_mode,
-            "duration_s": dur, "boxes": {"source": source, "count": count, "seed": seed, "id": str(b.get("id") or "")},
+            "duration_s": dur, "boxes": dict({"source": source, "count": count, "seed": seed, "id": str(b.get("id") or "")},
+                                             **({"list": blist, "name": str(b.get("name") or "")} if source == "list" else {})),
             "remove_at_s": rm if (rm is not None and source != "none" and rm < dur) else None,
             "steer_table": steer_table, "plan_limits": plan_limits,
             "seed": (int(spec["seed"]) if spec.get("seed") not in (None, "") else None)}
@@ -160,6 +173,9 @@ def resolve_boxes(lib: Library, course: dict, choice: dict, track) -> dict:
 def _resolve_boxes(lib: Library, course: dict, choice: dict, track) -> dict:
     from . import boxes as BX
     src = choice.get("source", "none")
+    if src == "list":
+        return {"boxes": [BX.clean_box(x) for x in (choice.get("list") or [])], "name": str(choice.get("name") or "직접 놓음"),
+                "source": "list"}
     if src == "layout":
         doc = BX.load_layout(course["id"], choice["id"])
         return {"boxes": doc["boxes"], "name": doc["name"], "source": "layout", "id": doc["id"]}

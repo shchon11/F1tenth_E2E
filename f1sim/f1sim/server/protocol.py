@@ -16,6 +16,8 @@ M1 추가(레이스 화면: 준비 -> 주행 -> 결과)
   앱 -> 서버  req     : {op: catalog}                       -> catalog(코스·드라이버·규칙·물리 프로필·실행 방식)
                         {op: preview, course, boxes}       -> preview(미니맵 윤곽 + 상자 배치 미리 보기)
               session : {op: start, spec{...}, autostart}  -> stage(만드는 단계) ... session(표기·상자·규칙) + track + state
+                        spec.boxes = {source: none | random(seed, count) | layout(id) | list(list[상자], name)}; list = 주행 준비에서
+                        직접 놓은 상자(저장 전, 12-01). 기록에는 그 상자가 남는다
   서버 -> 앱  stage   : 준비 단계 알림(아래 "준비 단계" 형식; 11-30부터 이 형식 하나)
               session : 세션 정보(사람용 이름, 상자, 치우는 시각, 채점 항목, 물리 프로필 적용 확인)
               result  : 세션이 끝나면 대회 채점 결과(바퀴 표, 접촉 목록, 저장 경로)
@@ -26,7 +28,7 @@ M2 추가(코스 고르기·장애물 편집·다시 보기)
               req {op: layouts, course}              -> layouts(배치 목록, 크기 빠른 선택, 상자 수 상한)
               req {op: layout_get|layout_copy|layout_delete, course, id} -> layout / layouts
               req {op: layout_save, course, layout{id?, name, boxes}, start?{x, y}} -> layout(저장 + 검사 결과)
-              req {op: layout_check, course, boxes, start?} -> check(검사만)
+              req {op: layout_check, course, boxes, start?, rules?} -> check(검사만; 1대1 규칙이면 상대 출발 자리도)
               req {op: start_save, course, start{x, y}} -> preview(출발선을 코스 파일에 저장)
               req {op: course_reverse, course}        -> catalog + preview(주행 방향 뒤집기: 지도 이름에 ~rev 붙이기·떼기)
               req {op: replay, path?}                -> replay(기록 파일을 화면이 재생할 자세 줄로: 차·상자·사건)

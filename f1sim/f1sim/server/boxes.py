@@ -270,15 +270,17 @@ class Checker:
     def _cell(self, x, y):
         return int(math.floor((y - self.oy) / self.res)), int(math.floor((x - self.ox) / self.res))
 
-    def start_footprint(self) -> np.ndarray:
-        """출발 자리의 차(출발선 뒤 behind, 차 길이 × 폭) 다각형."""
-        st = self.start
+    def start_footprint(self, st: Optional[Dict[str, float]] = None) -> np.ndarray:
+        """출발 자리의 차(출발선 뒤 behind, 차 길이 × 폭) 다각형. st = 다른 출발 자리(1대1의 상대), 없으면 내 출발 자리."""
+        st = st or self.start
         b = {"x": st["spawn_x"], "y": st["spawn_y"], "yaw": st.get("spawn_yaw", st["yaw"]), "w": self.car_length + 0.10,
              "d": 2 * self.half}
         return corners(b)
 
-    def check(self, boxes: List[dict]) -> dict:
-        """상자마다 문제(wall 벽과 겹침, box 다른 상자와 겹침, start 출발 자리, gap 차가 지나갈 틈 없음)와 배치 상태."""
+    def check(self, boxes: List[dict], other_starts: Tuple[Dict[str, float], ...] = ()) -> dict:
+        """상자마다 문제(wall 벽과 겹침, box 다른 상자와 겹침, start 출발 자리, gap 차가 지나갈 틈 없음)와 배치 상태.
+        출발 자리 = 차가 서는 자리(차 크기)만: 예선은 내 차 하나, 1대1은 other_starts(상대 출발 자리)도. 그 밖의 거리 규칙은 없다."""
+        feet = [self.start_footprint()] + [self.start_footprint(s) for s in other_starts if s]
         problems: Dict[int, set] = {}
         polys = [corners(b) for b in boxes]
         H, W = self.occ.shape
@@ -290,7 +292,7 @@ class Checker:
                 if _sat_overlap(p, polys[j]):
                     problems.setdefault(i, set()).add("box")
                     problems.setdefault(j, set()).add("box")
-            if _sat_overlap(p, self.start_footprint()):
+            if any(_sat_overlap(p, f) for f in feet):
                 problems.setdefault(i, set()).add("start")
         ok, gap = self._passable(polys)
         if not ok:

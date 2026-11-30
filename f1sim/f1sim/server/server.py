@@ -20,6 +20,7 @@ import signal
 import sys
 import time
 import traceback
+from typing import Optional
 
 import numpy as np
 
@@ -195,7 +196,7 @@ class RaceServer:
         out["layout"] = name
         if boxes and m.get("check", True):
             try:
-                out["check"] = self.courses.checker(course).check(boxes)
+                out["check"] = self.courses.checker(course).check(boxes, (out.get("start_b"),) if out.get("start_b") else ())
             except Exception as exc:
                 traceback.print_exc()
                 out["check"] = {"status": "unknown", "problems": [], "error": str(exc)}
@@ -303,6 +304,17 @@ class RaceServer:
         return {"levels": {k: v["level"] for k, v in t.items()}, "why": {k: v["reasons"] for k, v in t.items() if v["reasons"]},
                 "runnable": sum(1 for v in t.values() if v["level"] != "no"), "total": len(t)}
 
+    def _opp_start_for(self, course: dict, rules_id) -> Optional[dict]:
+        """1대1 규칙이면 그 코스의 상대 출발 자리(미리 보기·세션과 같은 함수), 아니면 None."""
+        try:
+            rl = self.lib.get("rules", str(rules_id))
+        except Exception:
+            return None
+        if rl.get("format") != "head_to_head":
+            return None
+        stt = rl.get("start") or {}
+        return self.courses.opp_start(course, float(stt.get("offset_lap_frac", 0.5)), float(stt.get("behind_m", 1.0)))
+
     def handle_layout(self, cid, m: dict) -> None:
         from . import boxes as BX
         op = m["op"]
@@ -315,7 +327,9 @@ class RaceServer:
             self.send(P.msg("layout", course=course["id"], layout=_public(doc), check=chk), cid)
         elif op == "layout_check":
             boxes = [BX.clean_box(b) for b in (m.get("boxes") or [])]
-            chk = self.courses.checker(course).check(boxes) if boxes else {"status": "ok", "problems": []}
+            # (12-01) 1대1 규칙을 고른 주행 준비: 상대 출발 자리도 비어야 함(예선은 내 출발 자리만)
+            others = (self._opp_start_for(course, m.get("rules")),) if m.get("rules") else ()
+            chk = self.courses.checker(course).check(boxes, tuple(o for o in others if o)) if boxes else {"status": "ok", "problems": []}
             self.send(P.msg("check", course=course["id"], check=chk, seq=m.get("seq")), cid)
         elif op == "layout_save":
             doc = dict(m.get("layout") or {})

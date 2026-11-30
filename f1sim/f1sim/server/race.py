@@ -335,8 +335,8 @@ class RaceSession(QualiSession):
         self.box_times = BX.resolve_times(lay["boxes"], r["remove_at_s"], r["duration_s"])
         self.alive = [BX.alive_at(b, 0.0) for b in self.box_times]
         try:
-            self.box_check = self.courses.checker(course, behind_m).check(lay["boxes"]) if lay["boxes"] else \
-                {"status": "ok", "problems": []}
+            self.box_check = self.courses.checker(course, behind_m).check(lay["boxes"], (self.start_b,)) if lay["boxes"] \
+                else {"status": "ok", "problems": []}
         except Exception as exc:
             self.box_check = {"status": "unknown", "problems": [], "error": str(exc)}
         # 시뮬을 지을 저장 파일과 행마다 드라이버

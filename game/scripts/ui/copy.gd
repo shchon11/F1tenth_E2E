@@ -80,6 +80,15 @@ const SETUP_OPP_CAR := OPP_CAR
 const SETUP_GO := "출발"
 const SETUP_GO_ANYWAY := "그래도 출발"
 
+# ---- 주행 준비 · 장애물 놓기(12-01) ----
+const SETUP_EDITED := " · 수정"            # 장애물 줄 값 뒤: 고른 배치를 이 화면에서 고침(저장 전)
+const SETUP_EDITED_NAME := "%s 수정"        # 저장 안 하고 출발한 판의 기록에 남는 배치 이름
+const PLACE_SIZE := "크기"
+const PLACE_SAVE_NEW := "새 배치로 저장"
+const PLACE_OVERWRITE := "덮어쓰기"
+const PLACE_NONE := "직접 놓음"            # 없음에서 놓기 시작한 배치의 이름 바탕
+const BOX_WHY := {"wall": "벽과 겹침", "box": "장애물끼리 겹침", "start": "출발 자리", "gap": "통로 좁음"}
+
 # ---- 준비·로딩·실패 ---- (단계 이름은 서버 stages.py)
 const PREP_CLOCK := "준비"
 const PREP_CANCEL := CANCEL

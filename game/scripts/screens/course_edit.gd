@@ -1,7 +1,7 @@
 ## 코스 편집(round3 14): 위에서 본 코스 위에 상자를 놓고·끌어 옮기고·돌리고·크기를 바꾸고·지운다. 출발선도 옮긴다.
 ## 왼쪽 기둥: 코스 이름 / 배치(저장된 배치 고르기) / 도구(호스·상자·출발선) — 상자를 고르면 도구 대신 그 상자의 줄
 ## (크기·가로·세로·높이·방향·놓임·치움) / 재는 값 / 시험 주행 / 저장·복제·삭제·뒤로.
-## 오른쪽 위: 상자 수, 가장 좁은 틈, 상태(통과 | 막힘). 막힌 상자는 장면에서 흰 고리.
+## 오른쪽 위: 장애물 수, 최소 통과 폭, 상태(통과 가능 | 통과 불가). 문제 있는 상자는 붉은 테 + 까닭 낱말(BoxPlace, 12-01).
 ## 조작
 ##   마우스: 빈 곳 누름 = 상자 놓기(도구 상자) 또는 출발선 옮기기(도구 출발선) / 상자 누름 = 고르기 / 끌기 = 옮기기 /
 ##           오른쪽 끌기·Shift+휠 = 돌리기 / 휠 = 고른 줄 값 / Delete = 지우기 / Esc = 고름 풀기
@@ -26,7 +26,7 @@ signal test_drive_ftg(course_id: String)
 signal course_switched(course_id: String)
 
 const STEP_MOVE := 0.05
-const STEP_ROT := deg_to_rad(15.0)
+const STEP_ROT := BoxPlace.STEP_ROT
 const OFF_CHOICES := ["rule", 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 90.0, 120.0, "never"]
 const ON_CHOICES := [0.0, 5.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0]
 
@@ -486,7 +486,7 @@ func _refresh() -> void:
 
 
 func _size_text(b: Dictionary) -> String:
-	return "%.2f × %.2f m" % [float(b.w), float(b.d)]
+	return BoxPlace.size_text(b)
 
 
 func _refresh_status() -> void:
@@ -548,17 +548,9 @@ func _on_box_step(key: String, d: int) -> void:
 	var lim: Dictionary = layouts.get("limits", {"w": [0.1, 0.45], "d": [0.1, 0.45], "h": [0.1, 0.4]})
 	match key:
 		"size":
-			var ps: Array = _presets()
-			if ps.is_empty():
+			if _presets().is_empty():
 				return
-			var i := -1
-			for k in ps.size():
-				if absf(float(ps[k].w) - float(b.w)) < 0.004 and absf(float(ps[k].d) - float(b.d)) < 0.004 and absf(float(ps[k].h) - float(b.h)) < 0.004:
-					i = k
-			i = (i + d + ps.size()) % ps.size() if i >= 0 else (0 if d > 0 else ps.size() - 1)
-			b.w = float(ps[i].w)
-			b.d = float(ps[i].d)
-			b.h = float(ps[i].h)
+			BoxPlace.step_size(b, _presets(), d)
 		"w", "d", "h":
 			var l: Array = lim.get(key, [0.1, 0.45])
 			b[key] = clampf(snappedf(float(b[key]) + 0.01 * d, 0.01), float(l[0]), float(l[1]))
@@ -626,8 +618,8 @@ func _request_check() -> void:
 func add_box(at: Vector2) -> int:
 	if doc.boxes.size() >= int(layouts.get("max_boxes", 18)):
 		return -1
-	var b := {"x": at.x, "y": at.y, "yaw": _lane_yaw(at), "w": float(last_size.w), "d": float(last_size.d),
-		"h": float(last_size.h), "on": 0.0, "off": "rule"}
+	var b := BoxPlace.new_box(at, null, last_size)
+	b.yaw = _lane_yaw(at)
 	doc.boxes.append(b)
 	sel = doc.boxes.size() - 1
 	_changed()
@@ -673,12 +665,7 @@ func set_start(at: Vector2) -> void:
 
 
 func box_at(p: Vector2) -> int:
-	for i in range(doc.boxes.size() - 1, -1, -1):
-		var b: Dictionary = doc.boxes[i]
-		var d := (p - Vector2(float(b.x), float(b.y))).rotated(-float(b.yaw))
-		if absf(d.x) <= float(b.w) * 0.5 + 0.06 and absf(d.y) <= float(b.d) * 0.5 + 0.06:
-			return i
-	return -1
+	return BoxPlace.box_at(doc.boxes, p)
 
 
 ## 중심선에서 가장 가까운 점과 그 방향(상자를 차로 방향으로 놓는다)
@@ -686,30 +673,7 @@ func _project_cl(p: Vector2) -> Array:
 	var cl = view.get("centerline", PackedFloat32Array())
 	if hd != null and (draft or hdirty) and hcheck.get("centerline") is PackedFloat32Array:
 		cl = hcheck.centerline
-	if not (cl is PackedFloat32Array) or (cl as PackedFloat32Array).size() < 4:
-		return [p, 0.0, 0.0]
-	var a: PackedFloat32Array = cl
-	var n := a.size() / 2
-	var best := INF
-	var bp := p
-	var by := 0.0
-	var s := 0.0
-	var bs := 0.0
-	for i in n:
-		var p0 := Vector2(a[2 * i], a[2 * i + 1])
-		var j := (i + 1) % n
-		var p1 := Vector2(a[2 * j], a[2 * j + 1])
-		var ab := p1 - p0
-		var t := clampf((p - p0).dot(ab) / maxf(ab.length_squared(), 1e-9), 0.0, 1.0)
-		var q := p0 + ab * t
-		var dd := q.distance_squared_to(p)
-		if dd < best:
-			best = dd
-			bp = q
-			by = ab.angle()
-			bs = s + ab.length() * t
-		s += ab.length()
-	return [bp, by, bs, s]
+	return BoxPlace.project_cl(cl, p)
 
 
 func _lane_yaw(p: Vector2) -> float:
@@ -742,29 +706,11 @@ func shift_start(ds: float) -> void:
 
 # ------------------------------------------------------------------ 지도 입력(마우스)
 func _to_sim(local: Vector2) -> Vector2:
-	if get_viewport() == null:
-		return Vector2.ZERO
-	var cam: Camera3D = get_viewport().get_camera_3d()
-	if cam == null:
-		return Vector2.ZERO
-	var vp := _map.get_global_transform_with_canvas() * local
-	var o := cam.project_ray_origin(vp)
-	var d := cam.project_ray_normal(vp)
-	if absf(d.y) < 1e-6:
-		return Vector2.ZERO
-	var t := -o.y / d.y
-	var g := o + d * t
-	return Vector2(g.x, -g.z)
+	return BoxPlace.to_sim(_map, local)
 
 
 func _to_screen(p: Vector2) -> Vector2:
-	if get_viewport() == null:
-		return Vector2.ZERO
-	var cam: Camera3D = get_viewport().get_camera_3d()
-	if cam == null:
-		return Vector2.ZERO
-	var vp := cam.unproject_position(Geo.to_godot(p.x, p.y, 0.0))
-	return _overlay.get_global_transform_with_canvas().affine_inverse() * vp
+	return BoxPlace.to_screen(_overlay, p)
 
 
 func _map_input(ev: InputEvent) -> void:
@@ -1051,10 +997,7 @@ func _process(_dt: float) -> void:
 
 # ------------------------------------------------------------------ 그리기(고른 상자·막힌 상자·십자·출발선 손잡이)
 func _problem_set() -> Dictionary:
-	var out := {}
-	for p in check.get("problems", []):
-		out[int(p.i)] = true
-	return out
+	return BoxPlace.problems(check)
 
 
 func _draw_overlay() -> void:
@@ -1064,26 +1007,8 @@ func _draw_overlay() -> void:
 		print("TENTH_OVERLAY n=%d sel=%d p0=%s" % [doc.boxes.size(), sel, str(_to_screen(Vector2(float(doc.boxes[0].x), float(doc.boxes[0].y)))) if doc.boxes.size() > 0 else "-"])
 	if hd != null and (tool == "hose" or hdirty):
 		_draw_hoses_overlay()
-	var bad: Dictionary = _problem_set()
-	for i in doc.boxes.size():
-		var b: Dictionary = doc.boxes[i]
-		var c := Vector2(float(b.x), float(b.y))
-		var hw := float(b.w) * 0.5
-		var hd := float(b.d) * 0.5
-		var pts := PackedVector2Array()
-		for k in [Vector2(-hw, -hd), Vector2(hw, -hd), Vector2(hw, hd), Vector2(-hw, hd), Vector2(-hw, -hd)]:
-			pts.append(_to_screen(c + (k as Vector2).rotated(float(b.yaw))))
-		if i == sel:
-			# 고른 상자: 6 px 바깥에 흰 테
-			var sc0 := _to_screen(c)
-			var out := PackedVector2Array()
-			for q in pts:
-				out.append(q + (q - sc0).normalized() * 8.0)
-			_overlay.draw_polyline(out, Look.WHITE, 3.0, true)
-		if bad.has(i):
-			var sc := _to_screen(c)
-			var r := (pts[0] - pts[2]).length() * 0.5 + 12.0
-			_overlay.draw_arc(sc, r, 0.0, TAU, 40, Look.WHITE, 3.0, true)
+	# 고른 상자(흰 테)·문제 있는 상자(붉은 테 + 까닭 낱말): 주행 준비의 배치 상태와 같은 그림(BoxPlace)
+	BoxPlace.draw(_overlay, doc.boxes, sel, _problem_set())
 	# 출발선 손잡이: 도구가 출발선이면 채운 점 + 고리
 	if tool == "start":
 		var sp := _to_screen(start_xy)

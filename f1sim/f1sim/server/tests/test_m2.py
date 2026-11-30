@@ -107,6 +107,38 @@ def test_checker_flags_wall_box_start_and_gap(kr26):
     assert r["status"] == "blocked" and any("gap" in p["kinds"] for p in r["problems"])
 
 
+
+def test_checker_start_spot_by_mode(kr26):
+    """(12-01) 출발 자리 검사는 차가 서는 자리만: 예선 = 내 출발 자리, 1대1 = 상대 출발 자리도(other_starts)."""
+    lib, cs, course = kr26
+    chk = cs.checker(course)
+    sb = cs.opp_start(course, 0.5, 1.0)
+    on_b = {"x": sb["spawn_x"], "y": sb["spawn_y"], "yaw": sb["spawn_yaw"], "w": 0.3, "d": 0.3, "h": 0.3}
+    assert chk.check([on_b])["status"] == "ok"                       # 예선: 상대 자리는 아무 뜻 없음
+    r = chk.check([on_b], (sb,))
+    assert r["status"] == "blocked" and r["problems"][0]["kinds"] == ["start"]
+    # 출발선에서 1 m 넘게 떨어진 곳(내 차가 서는 자리 밖)은 예선에서 막히지 않음: 출발 거리 규칙은 없다
+    st = cs.start(course)
+    x, y = _ahead(st, 1.2)
+    assert chk.check([{"x": x, "y": y, "yaw": st["yaw"], "w": 0.29, "d": 0.23, "h": 0.30}])["status"] == "ok"
+
+
+def test_spec_with_placed_list(kr26):
+    """(12-01) 주행 준비에서 직접 놓은 상자(저장 전): boxes {source: list} -> 세션의 배치 그대로, 이름과 함께."""
+    from f1sim.server.quali import resolve_boxes, resolve_spec, SpecError
+    lib, cs, course = kr26
+    st = cs.start(course)
+    x, y = _ahead(st, 3.0)
+    one = {"x": x, "y": y, "yaw": 0.4, "w": 0.29, "d": 0.23, "h": 0.30}
+    r = resolve_spec(lib, {"course": course["id"], "boxes": {"source": "list", "list": [one], "name": "무작위 #1 수정"}})
+    assert r["boxes"]["source"] == "list" and r["boxes"]["count"] == 1
+    lay = resolve_boxes(lib, course, r["boxes"], None)
+    assert lay["name"] == "무작위 #1 수정" and len(lay["boxes"]) == 1 and abs(lay["boxes"][0]["yaw"] - 0.4) < 1e-9
+    assert resolve_spec(lib, {"course": course["id"], "boxes": {"source": "list", "list": []}})["boxes"]["source"] == "none"
+    with pytest.raises(SpecError):
+        resolve_spec(lib, {"course": course["id"], "boxes": {"source": "list", "list": [one] * 19}})
+
+
 # ------------------------------------------------------------------ 물리·LiDAR (CPU 세션 한 번)
 def test_boxes_enter_physics_and_lidar_exactly(kr26, layouts_tmp, tmp_path, monkeypatch):
     if not os.path.isfile(os.path.expanduser("~/f1sim_runs/pick_scan31b_u475/state_latest.pt")):

@@ -125,6 +125,10 @@ func _ready() -> void:
 	setup.go_pressed.connect(go)
 	setup.back_pressed.connect(func(): _leave_setup())
 	setup.pick_changed.connect(_on_pick)
+	# (12-01) 주행 준비의 장애물 놓기: 위에서 보는 시점으로 들어가고 나오며, 고친 상자는 장면에 바로
+	setup.world = world
+	setup.placing_changed.connect(func(on): if screen == "setup": world.set_camera("plan" if on else "overview"))
+	setup.boxes_edited.connect(func(b): world.set_edit_boxes(b))
 	courses.focus_course.connect(func(cid): _request_preview(cid, {"source": "none"}))
 	courses.picked.connect(func(cid):
 		setup.choose(cid)
@@ -265,6 +269,8 @@ func _after_wait(w: WaitMark, then: Callable) -> void:
 
 func show_screen(name: String) -> void:
 	var prev := screen
+	if prev == "setup" and name != "setup" and setup.placing():
+		setup.end_placing()                      # 다른 화면으로 가면 배치 상태도 끝
 	screen = name
 	menu.visible = name == "main"
 	setup.visible = name == "setup"
@@ -559,8 +565,10 @@ func _on_preview(pv: Dictionary) -> void:
 	_scene_answered()
 	match screen:
 		"main", "setup":
-			if String(pv.get("course", "")) == String(setup.pick.course):
+			if String(pv.get("course", "")) == String(setup.pick.course) and not setup.placing():
 				world.build_preview(pv)
+				if screen == "setup":
+					setup.bind_preview(pv)          # 막힌 장애물 표시·배치 상태의 바탕
 		"records":
 			world.build_preview(pv)
 			world.set_camera("overview")
@@ -929,6 +937,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	if screen == "setup" and ev.is_action_pressed("ui_cancel"):
+		if setup.placing():
+			setup.end_placing()                  # 배치 상태에서 나옴(원래 시점)
+			get_viewport().set_input_as_handled()
+			return
 		if setup.prep_active():
 			if setup.prep.failed():
 				_prep_back()
