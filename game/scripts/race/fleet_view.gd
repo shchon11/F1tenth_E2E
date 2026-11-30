@@ -1,9 +1,10 @@
 ## 학습 중인 차 전부(M5-D → 12-01 입체): 따라가는 차와 같은 모형을 단순하게 줄인 입체(차체 · 위 판 · LiDAR · 바퀴 넷, 정점
 ## 약 300개)를 한 번에(MultiMesh) 반투명으로 그린다. 12-01 책임자 "평면으로 저렇게 되어 있으니까 징그러워": 바닥에 납작한 윤곽선
-## 수십 개가 겹쳐 지저분했다 -> 윤곽선 없이 면만, 옅은 한 톤(위를 보는 면이 조금 밝음). 겹친 곳이 흰 덩어리로 타지 않게
-## 깊이를 쓰고 카메라에서 가까운 차부터 그린다: 한 자리에는 가장 앞 차 한 겹만(한 대 ALPHA_CAR), 뒤 차는 그 뒤로 숨는다. 차가 많아도 덩어리로 보이지 않게(set_view): 따라가는 차에서 가까운
-## cap대만 그리고(가장 먼 그 차까지가 반지름 R, 천천히 따라 바뀜), R의 절반부터 R까지 0으로 옅어진다 -- 가까운 차는 입체로
-## 읽히고 그리는 차가 바뀌는 가장자리는 이미 보이지 않음. 전체 시점은 cap 없이 모두 옅게.
+## 수십 개가 겹쳐 지저분했다 -> 윤곽선 없이 면만, 바닥에 가까운 차분한 한 톤(위를 보는 면이 조금 밝음), 아주 옅게(한 대
+## ALPHA_CAR). 깊이를 쓰지 않고 섞기(mix)로 겹쳐 겹친 만큼만 조금 짙어진다 -- 같은 색을 섞으므로 아무리 겹쳐도 TINT(중간 회색)를
+## 넘지 않는다(12-01 PM: 깊이로 앞 차만 보이게 하면 단단한 블록 더미로 보였다). 차가 많아도 덩어리로 보이지 않게(set_view):
+## 따라가는 차에서 가까운 cap대만 그리고(가장 먼 그 차까지가 반지름 R, 천천히 따라 바뀜) R의 40 %부터 R까지 빨리 사라진다.
+## 따라가는 차 바로 곁(0.9 m 안)의 차는 투명하게 사라진다(진짜 모형을 덮지 않게). 전체 시점은 cap 없이 모두 더 옅게.
 ## 시간(12-01 "왜 이렇게 버벅여"): 묶음을 보낸 쪽 시각(wt)과 함께 쌓고(push_at), 재생 시계(PlayClock, 지터 버퍼) 시각의 두 묶음
 ## 사이를 화면 주기마다 셰이더가 이어 그린다(phase). 받은 때가 아니라 묶음 시각으로 재생하므로 전송이 흔들려도 고르게 흐른다.
 ## 가장 최근 묶음 뒤로는 시계가 정한 만큼(간격의 40 %)만 같은 빠르기로 앞으로(외삽), 그 뒤로는 선다. 판이 새로 시작해 SNAP_M 넘게
@@ -12,19 +13,19 @@
 class_name FleetView
 extends Node3D
 
-const ALPHA_CAR := 0.20
-const R_MIN := 3.0                  # 그리는 반지름의 범위 [m]
-const R_MAX := 20.0
+const ALPHA_CAR := 0.14
+const R_MIN := 2.0                  # 그리는 반지름의 범위 [m]
+const R_MAX := 12.0
 const ALPHA_TRAIL := 0.03
 const SEGS := 5                      # 꼬리 토막: 지금 구간 + 지난 4구간
 const TRAIL_SEGS := 4.0              # 꼬리 길이 = 묶음 넷
 const SNAP_M := 1.5
-const TINT := Color(0.50, 0.51, 0.52)   # 상한(선형 값): 겹친 곳에서도 계획 궤적·따라가는 차가 보이게
+const TINT := Color(0.26, 0.265, 0.27)  # 상한(선형 값, 화면에선 중간 회색): 바닥(0.075)에 가까운 차분한 한 톤
 const KEEP := 8
 
 const CAR_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_always, cull_back, shadows_disabled, fog_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 uniform float phase = 0.0;
 uniform vec3 tint = vec3(0.5);
 uniform vec2 focus = vec2(0.0);      // 따라가는 차(Godot x, z)
@@ -42,13 +43,12 @@ void vertex() {
 	vec3 n = NORMAL;
 	n.xz = vec2(n.x * c + n.z * s, -n.x * s + n.z * c);
 	v.xz += phase * INSTANCE_CUSTOM.xy;
-	v.y -= float(INSTANCE_ID) * 2e-5;    // 뒤에 그리는(먼) 차를 아주 조금 낮게: 위에서 볼 때 같은 높이의 지붕이 겹쳐 쌓이지 않음
 	VERTEX = v;
 	NORMAL = n;
 	vec3 wp = (MODEL_MATRIX * vec4(v, 1.0)).xyz;
 	v_n = normalize((MODEL_MATRIX * vec4(n, 0.0)).xyz);
 	float dn = length(wp.xz - focus);
-	// 멀수록 옅게 + 따라가는 차(진짜 모형) 바로 곁(0.9 m 안)의 차도 옅게: 반투명 차가 따라가는 차를 덮지 않게
+	// 멀수록 옅게 + 따라가는 차(진짜 모형) 바로 곁(0.9 m 안)의 차는 투명하게: 반투명 차가 따라가는 차를 덮지 않게
 	v_a = INSTANCE_CUSTOM.w * mix(1.0, far_alpha, smoothstep(fade_near, fade_far, dn)) * smoothstep(0.35, 0.9, dn);
 }
 void fragment() {
@@ -110,7 +110,7 @@ func _ensure() -> void:
 	if _mmi != null:
 		return
 	foot = (load("res://scripts/race/car_view.gd") as GDScript).call("model_footprint")
-	_mat = _material(CAR_SHADER, 1)
+	_mat = _material(CAR_SHADER, -1)
 	_tmat = _material(TRAIL_SHADER, -2)
 	_trail = _make(_tmat, _ribbon())
 	_mmi = _make(_mat, car_mesh())
@@ -122,8 +122,7 @@ func _material(code: String, prio: int) -> ShaderMaterial:
 	sh.code = code
 	var m := ShaderMaterial.new()
 	m.shader = sh
-	# 꼬리(−2)는 다른 반투명보다 먼저(밑에), 차(+1)는 계획 궤적(0) 뒤에: 차가 깊이를 쓰므로 궤적을 먼저 그려야 차 밑에 가리지
-	# 않고 반투명한 차 너머로 보인다
+	# 꼬리(−2), 차(−1)는 계획 궤적(0) 같은 다른 반투명보다 먼저(밑에): 궤적이 옅은 차들 위에 또렷이
 	m.render_priority = prio
 	m.set_shader_parameter("tint", Vector3(TINT.r, TINT.g, TINT.b))
 	return m
@@ -243,12 +242,12 @@ func set_view(p_cap: int, p_alpha_mul: float) -> void:
 		_mat.set_shader_parameter("fade_far", 2e4)
 
 
-## 그리는 반지름(가까운 cap대 가운데 가장 먼 차까지)을 천천히 따라가 셰이더의 옅어지는 거리로
+## 그리는 반지름(가까운 cap대 가운데 가장 먼 차까지)을 천천히 따라가 셰이더의 옅어지는 거리로(R의 40 %부터 R에서 0)
 func _update_fade(dt: float) -> void:
 	if cap == 0:
 		return
 	_r = _r_goal if _r < 0.0 else lerpf(_r, _r_goal, 1.0 - exp(-dt / 0.6))
-	_mat.set_shader_parameter("fade_near", _r * 0.5)
+	_mat.set_shader_parameter("fade_near", _r * 0.4)
 	_mat.set_shader_parameter("fade_far", _r)
 
 
@@ -362,13 +361,12 @@ func _fill(a: int, b: int) -> void:
 	var yb: PackedFloat32Array = fb.y
 	var yawb: PackedFloat32Array = fb.yaw
 	var pick := _pick(xa, ya)
-	if _hide >= 0:                       # 따라가는 차(진짜 모형)는 그리지 않음: 깊이도 쓰지 않게 빼 둠
+	if _hide >= 0:                       # 따라가는 차(진짜 모형)는 그리지 않음
 		var keep := PackedInt32Array()
 		for i in pick:
 			if ida[i] != _hide:
 				keep.append(i)
 		pick = keep
-	pick = _near_first(pick, xa, ya)
 	_buf.resize(pick.size() * 16)
 	var a_car := ALPHA_CAR * alpha_mul
 	for m in pick.size():
@@ -430,26 +428,6 @@ func _pick(xa: PackedFloat32Array, ya: PackedFloat32Array) -> PackedInt32Array:
 	for i in n:
 		if d[i] <= lim:
 			out.append(i)
-	return out
-
-
-## 카메라에서 가까운 차부터(깊이를 쓰므로 앞 차가 먼저 그려져야 뒤 차가 그 뒤로 숨는다)
-func _near_first(pick: PackedInt32Array, xa: PackedFloat32Array, ya: PackedFloat32Array) -> PackedInt32Array:
-	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
-	if cam == null or pick.size() < 2:
-		return pick
-	var o := cam.global_transform.origin
-	var keys := PackedFloat64Array()
-	keys.resize(pick.size())
-	for m in pick.size():
-		var i: int = pick[m]
-		var d := sqrt((xa[i] - o.x) * (xa[i] - o.x) + (ya[i] + o.z) * (ya[i] + o.z))
-		keys[m] = floorf(d * 1000.0) * 65536.0 + float(m)
-	keys.sort()
-	var out := PackedInt32Array()
-	out.resize(pick.size())
-	for m in keys.size():
-		out[m] = pick[int(fposmod(keys[m], 65536.0))]
 	return out
 
 
