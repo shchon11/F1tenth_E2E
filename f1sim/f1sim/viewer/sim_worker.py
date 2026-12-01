@@ -1271,9 +1271,11 @@ class SimWorker:
         from ..learn.common import plan_output_of
         _plan_out = plan_output_of(extra)
         _pf = str(getattr(cfg, "plan_follower", "auto") or "auto")
-        if skind == "plan" and _pf in ("map", "mpc", "ideal"):
+        if skind == "plan" and _pf in ("map", "mpc", "ideal", "track"):
             # (11-27) a plan_rl checkpoint: the console's follower choice (map / mpc / ideal) -- read below by the ideal switch,
-            # `state_policy.StatePolicyRunner` (PlanRunner's mode) and `state_policy.describe`; "auto" keeps F1SIM_PLAN_MODE
+            # `state_policy.StatePolicyRunner` (PlanRunner's mode) and `state_policy.describe`; "auto" keeps F1SIM_PLAN_MODE.
+            # (12-01) "track" = the time follower (`plan_follow.PlanFollower`), the simulator app's real-car default: the env is
+            # built as the checkpoint's own (its MAP stays for any traffic), the runner drives its rows on external commands
             os.environ["F1SIM_PLAN_MODE"] = _pf
         elif skind == "plan":                  # "auto": what the worker was started with (an earlier session's choice undone)
             if _PLAN_MODE0 is None:

@@ -60,6 +60,7 @@ const MAIN_QUIT := "종료"
 # ---- 주행 준비 ----
 const SETUP_TITLE := DRIVE
 const SETUP_EXEC := EXEC
+const SETUP_FOLLOWER := "추종기"          # (12-01) 실차 방식의 추종기 줄. 값 이름은 서버 library.py followers(계획 추종 (기본) · MAP)
 const SETUP_MODE := MODE
 const SETUP_H2H := "1대1"                  # 규칙 형식 head_to_head의 모드 값
 const SETUP_LAPS := "랩 수"

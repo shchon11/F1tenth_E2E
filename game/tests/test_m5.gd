@@ -184,6 +184,24 @@ func test_comp_prefers_fixed_low_speed_rows() -> void:
 	eq((T.scores_of({"rules_rows": rows}, "rules") as Array).size(), 1, "기본 차 열은 그대로")
 
 
+## (12-01 밤) 대회 차 열: 계획 추종기로 잰 판(차 표시 _track)이 있으면 그 판만 -- 고친 저속 조향 MAP 판(_lowv..)과 섞지 않음. 없으면
+## 전처럼 _lowv 판, 그것도 없으면 대회 차 판 모두
+func test_comp_prefers_plan_follower_rows() -> void:
+	var T: GDScript = load("res://scripts/screens/train.gd")
+	var rows := [{"update": 250.0, "car": "comp_car_map08x23", "q2_box_contacts": 3.51, "autonomy_pct": 88.0},
+		{"update": 300.0, "car": "comp_car_map08x23_lowv05", "q2_box_contacts": 1.49, "autonomy_pct": 98.0, "q3_best_lap_med_s": 8.05},
+		{"update": 300.0, "car": "comp_car_map08x23_track", "q2_box_contacts": 0.8, "autonomy_pct": 99.0, "q3_best_lap_med_s": 7.9},
+		{"update": 350.0, "car": "comp_car_map08x23_track", "q2_box_contacts": 0.6, "autonomy_pct": 99.0, "q3_best_lap_med_s": 7.8}]
+	var s: Array = T.scores_of({"rules_rows": rows}, "comp")
+	eq(s.size(), 2, "계획 추종 판만")
+	for x in s:
+		eq(String(x.car), "comp_car_map08x23_track", "차 표시")
+	eq(float(T.latest({"rules_rows": rows}, "comp").box), 0.6, "열 값 = 계획 추종 판의 가장 최근")
+	var lv: Array = T.scores_of({"rules_rows": rows.slice(0, 2)}, "comp")
+	eq(lv.size(), 1, "계획 추종 판이 없으면 저속 조향 MAP 판")
+	eq(String(lv[0].car), "comp_car_map08x23_lowv05", "그 판")
+
+
 ## (12-01) 오른쪽(고른 실행): 지점(기본 = 고른 조건의 가장 최근 채점 지점) + 그 지점의 점수 넷(없으면 '채점 전'), ←/→·‹ ›·그래프
 ## 누름으로 지점, 자세히 = 그림 자리에 구성 · 자리 · 질문, 달려 보기 = 고른 지점을 등록(원격은 받는 중), Esc = 받기를 그만둠
 func test_list_side_scores_checkpoint_and_fetch() -> void:

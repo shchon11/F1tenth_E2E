@@ -9,6 +9,8 @@
 ## 그 줄 값 뒤에 "함께 못 달림", 이유 문장은 아래 알림 줄에, 출발은 막는다. 장면에는 상대 출발선과 상대 차(반 바퀴 앞)가 보인다.
 ## (12-01 사용성) 값 줄은 눌러 고른 뒤에만 휠·끌기로 바뀐다(ValueRow). ‹ › 화살표는 바로 눌러도 된다. 마우스를 올리기만 하면
 ## 아무것도 바뀌지 않는다.
+## (12-01 밤) 추종기 줄: 실차 방식(주행 조건 = 실차)에서 학습된 드라이버의 궤적을 누가 따라가나 -- 계획 추종 (기본) | MAP(서버 목록
+## followers). 그때만 보인다. 고른 값은 Prefs("follower")에 남고 구성 follower로 넘어간다.
 ## (12-01) 장애물 놓기: 오른쪽 미리 보기를 누르거나 장애물 줄에서 Enter(두 번 누름) = 배치 상태(BoxPlacer). 위에서 보는 시점으로
 ## 바뀌고, 놓기·옮기기·돌리기·지우기·크기는 BoxPlacer, Esc = 나옴(원래 시점). 고친 배치는 저장 전에도 그 판에 쓰인다
 ## (boxes {source: list}). 장애물 줄 값 = 바탕 배치 이름 + ' · 수정'. '새 배치로 저장'·'덮어쓰기'(바탕이 저장된 배치일 때) =
@@ -25,7 +27,8 @@ signal placing_changed(on: bool)       # 배치 상태 들어감·나옴(main이
 signal boxes_edited(boxes: Array)       # 배치 상태에서 고친 상자(main이 장면에 바로 그림)
 
 const ROW := preload("res://scenes/ui/value_row.tscn")
-const ROW_KEYS := [["course", Copy.COURSE], ["driver", Copy.DRIVER], ["car", Copy.CAR], ["exec", Copy.SETUP_EXEC], ["rules", Copy.SETUP_MODE],
+const ROW_KEYS := [["course", Copy.COURSE], ["driver", Copy.DRIVER], ["car", Copy.CAR], ["exec", Copy.SETUP_EXEC],
+	["follower", Copy.SETUP_FOLLOWER], ["rules", Copy.SETUP_MODE],
 	["driver_b", Copy.SETUP_OPP_DRIVER], ["car_b", Copy.SETUP_OPP_CAR], ["laps", Copy.SETUP_LAPS],
 	["duration", Copy.SETUP_DURATION], ["layout", Copy.SETUP_LAYOUT], ["remove", Copy.SETUP_REMOVE],
 	["box_size", Copy.PLACE_SIZE]]
@@ -41,7 +44,7 @@ const DIAG_KEYS := ["steer_table", "plan_limits"]     # 서버 세션 구성의 
 
 var catalog: Dictionary = {}
 var pick := {
-	"course": "", "driver": "", "car": "", "exec": "real", "physics": "", "rules": "",
+	"course": "", "driver": "", "car": "", "exec": "real", "follower": "track", "physics": "", "rules": "",
 	"duration_s": 90.0, "remove_at_s": 50.0,
 	"boxes": {"source": "random", "seed": 1, "count": 3},
 	"driver_b": "", "car_b": "", "laps": 10,
@@ -342,6 +345,10 @@ func bind_catalog(cat: Dictionary) -> void:
 	var saved_exec := String(Prefs.get_value("exec", ""))
 	if saved_exec in _ids(cat.get("execs", [])):
 		pick.exec = saved_exec
+	# (12-01) 실차 방식의 추종기: 남긴 값이 목록에 있으면 그것, 아니면 목록의 기본(계획 추종)
+	var followers: Array = cat.get("followers", [])
+	var saved_f := String(Prefs.get_value("follower", ""))
+	pick.follower = saved_f if saved_f in _ids(followers) else (_default_id(followers) if not followers.is_empty() else "track")
 	if pick.rules == "":
 		pick.rules = _default_id(_rules_list())
 		_apply_rule_defaults(_find(_rules_list(), pick.rules))
@@ -532,6 +539,11 @@ func _learned() -> bool:
 	return String(_find(catalog.get("drivers", []), String(pick.driver)).get("kind", "learned")) == "learned"
 
 
+## (12-01) 추종기 줄이 뜻을 가지나: 학습된 드라이버가 실차 방식으로 달리고, 서버 목록에 추종기가 있을 때
+func _follower_shown() -> bool:
+	return _learned() and String(pick.exec) == "real" and not catalog.get("followers", []).is_empty()
+
+
 func _remove_choices() -> Array:
 	var out: Array = []
 	for v in _rule().get("boxes", {}).get("remove_choices", []):
@@ -620,6 +632,10 @@ func _on_step(key: String, d: int) -> void:
 			if _learned():
 				pick.exec = _cycle(_ids(catalog.get("execs", [])), String(pick.exec), d)
 				Prefs.set_value("exec", pick.exec)
+		"follower":
+			if _follower_shown():
+				pick.follower = _cycle(_ids(catalog.get("followers", [])), String(pick.follower), d)
+				Prefs.set_value("follower", pick.follower)
 		"rules":
 			pick.rules = _cycle(_ids(_rules_list()), String(pick.rules), d)
 			_apply_rule_defaults(_rule())
@@ -721,6 +737,9 @@ func _refresh() -> void:
 	rows.car.set_value(name_of.call(catalog.get("cars", []), pick.car), catalog.get("cars", []).size() > 1)
 	var learned := _learned()
 	rows.exec.set_value(name_of.call(catalog.get("execs", []), pick.exec if learned else "real"), learned)
+	rows.follower.visible = _follower_shown()
+	if rows.follower.visible:
+		rows.follower.set_value(name_of.call(catalog.get("followers", []), pick.follower), catalog.get("followers", []).size() > 1)
 	rows.rules.set_value(_rule_name(_rule()), _rules_list().size() > 1)
 	var race := is_race()
 	var opp_ok := true
@@ -813,6 +832,8 @@ func spec() -> Dictionary:
 	var out := {"course": pick.course, "driver": pick.driver, "exec": pick.exec if learned else "real",
 		"car": pick.car, "rules": pick.rules, "duration_s": pick.duration_s,
 		"remove_at_s": pick.remove_at_s if String(b.get("source", "none")) != "none" else null, "boxes": b}
+	if _follower_shown():
+		out["follower"] = String(pick.follower)
 	if is_race():
 		out["driver_b"] = pick.driver_b
 		out["car_b"] = pick.car_b
@@ -826,7 +847,7 @@ func spec() -> Dictionary:
 ## 자동 흐름(시험·캡처)용: 바깥에서 고른 값을 넣는다. 화면 줄과 같은 길로 반영된다.
 func apply_spec(d: Dictionary) -> void:
 	var course_before := String(pick.course)
-	for k in ["course", "driver", "car", "exec", "physics", "rules", "driver_b", "car_b"]:
+	for k in ["course", "driver", "car", "exec", "follower", "physics", "rules", "driver_b", "car_b"]:
 		if d.has(k):
 			pick[k] = String(d[k])
 			if k == "rules":

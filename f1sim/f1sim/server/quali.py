@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 
 from . import layouts as LY
-from .library import DATA_ROOT, EXEC_NAMES, LIBRARY as LIBRARY_DIR, Library, LibraryError
+from .library import DATA_ROOT, EXEC_NAMES, LIBRARY as LIBRARY_DIR, Library, LibraryError, exec_label_of
 from .rules import QualiScorer, describe_rules
 
 RESULTS = os.path.join(DATA_ROOT, "results")
@@ -113,6 +113,11 @@ def resolve_spec(lib: Library, spec: dict, formats: tuple = ("qualifier",)) -> d
     exec_mode = spec.get("exec", "real")
     if exec_mode not in ("real", "ideal", "response"):
         raise SpecError(f"실행 방식 {exec_mode!r}를 모릅니다(real, ideal, response)")
+    # (12-01) 실차 방식의 추종기: track = 계획 추종(기본), map = MAP. 이상 실행·차의 응답에는 추종기가 없음
+    from .engine import DEFAULT_FOLLOWER, FOLLOWERS
+    follower = str(spec.get("follower") or DEFAULT_FOLLOWER)
+    if follower not in FOLLOWERS:
+        raise SpecError(f"추종기 {follower!r}를 모릅니다({', '.join(FOLLOWERS)})")
     dur = float(spec.get("duration_s") or rules["duration_s"]["v"])
     bx = dict(rules.get("boxes") or {})
     b = dict(spec.get("boxes") or {})
@@ -153,7 +158,7 @@ def resolve_spec(lib: Library, spec: dict, formats: tuple = ("qualifier",)) -> d
     if plan_limits not in ("car", "trained"):
         raise SpecError(f"계획 한계 {plan_limits!r}를 모릅니다(car 또는 trained)")
     return {"course": course, "driver": driver, "rules": rules, "physics": physics, "car": car, "exec": exec_mode,
-            "duration_s": dur, "boxes": dict({"source": source, "count": count, "seed": seed, "id": str(b.get("id") or "")},
+            "follower": follower, "duration_s": dur, "boxes": dict({"source": source, "count": count, "seed": seed, "id": str(b.get("id") or "")},
                                              **({"list": blist, "name": str(b.get("name") or "")} if source == "list" else {})),
             "remove_at_s": rm if (rm is not None and source != "none" and rm < dur) else None,
             "steer_table": steer_table, "plan_limits": plan_limits,
@@ -359,7 +364,8 @@ class QualiSession:
                                  profile=None if r["car"] is not None else r["physics"].get("profile"),
                                  car_overrides=self.car_cfg, boxes=lay["boxes"],
                                  initial_alive=self.alive, start_behind_m=behind_m, start_xy=(self.start["x"], self.start["y"]),
-                                 stage=self.stage, lut_neutral=r["steer_table"] == "neutral", plan_limits=r["plan_limits"])
+                                 stage=self.stage, lut_neutral=r["steer_table"] == "neutral", plan_limits=r["plan_limits"],
+                                 follower=r["follower"])
         self.start_s = float(self.engine.start_s)              # 시뮬 중심선의 s(계시선·구간선이 이것으로 놓인다)
         # (M6-S 3단계) 궤적을 내지 않는 드라이버(출력 = 조향·속도 직접: FTG 같은 기준선)는 '드라이버 궤적'을 보내지 않는다.
         # 전에는 명령(조향·속도)을 운동학 자전거로 1초 굴린 호(`driver_viz.command_arc`)가 궤적 자리에 그려져 벽을 뚫고
@@ -582,9 +588,10 @@ class QualiSession:
     def labels(self) -> dict:
         r = self.r
         drv = r["driver"]
-        exec_label = EXEC_NAMES[r["exec"]] if drv["kind"] == "learned" else "직접 명령"
+        exec_label = exec_label_of(r["exec"], r["follower"]) if drv["kind"] == "learned" else "직접 명령"
         return {"course": r["course"]["name"], "driver": drv["name"], "driver_kind": drv["kind"],
                 "driver_summary": drv.get("summary", ""), "exec": r["exec"], "exec_label": exec_label,
+                "follower": r["follower"] if (r["exec"] == "real" and drv["kind"] == "learned") else "",
                 "physics": r["physics"]["name"] if r["car"] is None else "",
                 "car": r["car"]["name"] if r["car"] is not None else r["physics"].get("car_label", r["physics"]["name"]),
                 "car_id": r["car"]["id"] if r["car"] is not None else "",
@@ -611,7 +618,7 @@ class QualiSession:
                            "rules_file": r["rules"].get("_file")},
                 "spec": {"course": r["course"]["id"], "driver": r["driver"]["id"], "rules": r["rules"]["id"],
                          "physics": r["physics"]["id"], "car": r["car"]["id"] if r["car"] is not None else None,
-                         "exec": r["exec"], "duration_s": r["duration_s"],
+                         "exec": r["exec"], "follower": r["follower"], "duration_s": r["duration_s"],
                          "remove_at_s": r["remove_at_s"], "boxes": r["boxes"], "steer_table": r["steer_table"],
                          "plan_limits": r["plan_limits"], "seed": int(self.seed)},
                 "car_fingerprint": self.car_fingerprint}

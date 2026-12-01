@@ -492,5 +492,19 @@
    "why": {},
    "runnable": 3
   }
+ ],
+ "followers": [
+  {
+   "id": "track",
+   "name": "계획 추종 (기본)",
+   "default": true,
+   "summary": "궤적을 시각대로 따라갑니다: 학습 때와 같은 지연·속도 앞섬, 차의 조향표, 바퀴 속도·자이로로 잰 자기 움직임."
+  },
+  {
+   "id": "map",
+   "name": "MAP",
+   "default": false,
+   "summary": "궤적 위 1~2 m 앞 점을 쫓는 지도 기반 추종(ForzaETH MAP, 시험 설정)."
+  }
  ]
 }

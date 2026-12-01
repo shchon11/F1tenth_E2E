@@ -1,11 +1,14 @@
 #!/bin/bash
 # TENTH 규칙 시험 채점기(12-01): IFAC 2026 규칙 그대로의 예선 시험(exam_record rules_ifac2026: Q1 -> 완충 -> Q2 상자 2개 -> 완충 -> Q3
-# 60 s, exam3 은행, 세션 128개 = 차 256대, 상한 600 s, 실차 방식 MAP 추종기)을 대회 차 물리(F1SIM_EXAM_CAR)와 고친 저속 조향
-# (F1SIM_EXAM_MAP_LOWV)로, 실행의 체크포인트마다(EVERY update) 한 번씩. ACE의 docs/pm/rules-exam-2026-11-30/ace_rules_scorer.sh
+# 60 s, exam3 은행, 세션 128개 = 차 256대, 상한 600 s, 실차 방식)을 대회 차 물리(F1SIM_EXAM_CAR)로, 실행의 체크포인트마다(EVERY update)
+# 한 번씩. 추종기(MODE)는 12-01 밤부터 계획 추종(track, plan_follow.PlanFollower: 학습 실행기와 같은 지연·속도 앞섬 상수, 차가 재는
+# 바퀴 속도·자이로)이 기본, MAP(map)은 고를 수 있고 그때만 고친 저속 조향(F1SIM_EXAM_MAP_LOWV, LOWV)을 쓴다. 표의 차 표시가 추종기마다
+# 달라(<CAR>_track / <CAR>_lowv05) 두 판의 줄이 섞이지 않는다. ACE의 docs/pm/rules-exam-2026-11-30/ace_rules_scorer.sh
 # (+ rules_queue_lowk.sh의 조건)를 서버·실행에 묶이지 않게 일반화한 것. launch_run.sh가 같은 폴더에 있는 이 파일을 학습과 함께 띄운다.
 #   필수: NAME RUNS CODE(실행의 코드 사본; 시험 도구가 없으면 이 파일 옆 exam_code/F1tenth_E2E -- 아래 capable)
 #   선택: EXAM_CODE(시험 코드를 정함) PY(python) ENV_SH(먼저 source) EVERY(50) EXAM_ENVS(256) SECS(600) CAR(comp_car_map08x23; 비우면
-#         기본 차) LOWV(0.5; 비우면 끔) TAG(결과 표의 차 표시; 기본 <CAR>_lowv<LOWV의 숫자만>, CAR가 비면 없음)
+#         기본 차) MODE(track | map; 기본 track) LOWV(MODE map일 때만, 0.5; 비우면 끔) TAG(결과 표의 차 표시; 기본 track이면
+#         <CAR>_track, map이면 <CAR>_lowv<LOWV의 숫자만>, CAR가 비면 없음)
 #         EXAM_WORLD(시험 세계를 정함; 기본 = 비움: 체크포인트마다 exam_record가 정함 -- 학습 세계가 대회장 하나이고 그 시험
 #         은행이 이 기계에 있으면 그 대회장(IFAC 2026 실행은 IFAC 그대로, p3x 같은 다른 대회장 실행은 그 대회장), 대회장 여러 곳
 #         (p1b·p2)이면 IFAC 2026 예선 세계 -- world_of.rules_world)
@@ -32,19 +35,28 @@ for v in NAME RUNS CODE; do
 done
 PY=${PY:-python}
 EVERY=${EVERY:-50}; EXAM_ENVS=${EXAM_ENVS:-256}; SECS=${SECS:-600}; CONC=${CONC:-1}
-CAR=${CAR-comp_car_map08x23}; LOWV=${LOWV-0.5}
+CAR=${CAR-comp_car_map08x23}; MODE=${MODE:-track}
+case "$MODE" in
+  track) [ -n "${LOWV:-}" ] && echo "$(date +%T) LOWV=$LOWV 무시: 고친 저속 조향은 MAP 추종기에만"; LOWV="";;
+  map) LOWV=${LOWV-0.5};;
+  *) echo "FAIL MODE는 track 또는 map: $MODE"; exit 2;;
+esac
 if [ -z "${TAG+x}" ]; then
   TAG=""
-  [ -n "$CAR" ] && TAG=$CAR${LOWV:+_lowv$(printf '%s' "$LOWV" | tr -cd '0-9')}
+  if [ -n "$CAR" ]; then
+    if [ "$MODE" = track ]; then TAG=${CAR}_track; else TAG=$CAR${LOWV:+_lowv$(printf '%s' "$LOWV" | tr -cd '0-9')}; fi
+  fi
 fi
 case "$TAG" in ""|comp_car*) ;; *) echo "FAIL TAG는 comp_car로 시작해야 허브가 대회 차로 읽음: $TAG"; exit 2;; esac
 EXAM_WORLD=${EXAM_WORLD:-}
 capable() {   # 그 코드 사본에 이 시험의 도구가 다 있나: rules_ifac2026, (차) F1SIM_EXAM_CAR, (저속 조향) F1SIM_EXAM_MAP_LOWV, 채점기,
+              # (MODE track) 차가 재는 값으로 따라가는 계획 추종기(command_dr, 12-01 밤 -- 그 전 사본의 track은 참 자세·옛 상수),
               # (EXAM_WORLD를 안 주면) 시험 세계를 정하는 world_of.rules_world
   local x=$1/docs/research/plan-output-2026-11-01/tools/exam_record.py
   [ -s "$x" ] && grep -q rules_ifac2026 "$x" && [ -s "$1/docs/research/plan-output-2026-11-01/tools/rules_ifac2026.py" ] \
     && [ -s "$1/docs/pm/rules-exam-2026-11-30/rules_score.py" ] && [ -s "$1/docs/pm/audit-2026-11-28/C_scripts/comp_metrics.py" ] \
     && { [ -z "$CAR" ] || grep -q F1SIM_EXAM_CAR "$x"; } && { [ -z "$LOWV" ] || grep -q F1SIM_EXAM_MAP_LOWV "$x"; } \
+    && { [ "$MODE" != track ] || grep -q command_dr "$x"; } \
     && { [ -n "$EXAM_WORLD" ] || { grep -q rules_world "$x" \
          && grep -q "def rules_world" "$1/docs/research/plan-output-2026-11-01/tools/world_of.py" 2>/dev/null; }; }
 }
@@ -56,7 +68,7 @@ if [ -z "${EXAM_CODE:-}" ]; then
   for c in "$CODE" "$XC"; do capable "$c" && { EXAM_CODE=$c; break; }; done
 fi
 [ -n "${EXAM_CODE:-}" ] && capable "$EXAM_CODE" || {
-  echo "FAIL 시험 도구(rules_ifac2026 · F1SIM_EXAM_CAR · F1SIM_EXAM_MAP_LOWV · rules_score.py · comp_metrics.py$([ -n "$EXAM_WORLD" ] || printf ' · world_of.rules_world'))가 있는 코드 사본 없음: $CODE, $XC"
+  echo "FAIL 시험 도구(rules_ifac2026 · F1SIM_EXAM_CAR$([ -z "$LOWV" ] || printf ' · F1SIM_EXAM_MAP_LOWV')$([ "$MODE" != track ] || printf ' · 계획 추종기(command_dr)') · rules_score.py · comp_metrics.py$([ -n "$EXAM_WORLD" ] || printf ' · world_of.rules_world'))가 있는 코드 사본 없음: $CODE, $XC"
   exit 4; }
 # (12-01 저녁) EXAM_WORLD가 비면 체크포인트마다 exam_record가 정함: 학습 세계가 대회장 하나면 그 대회장(시험 은행이 이 기계에 없으면
 # 실패 -- 12-01 검토), 대회장 여러 곳이면 시험 코드의 IFAC 2026 예선 세계 가운데 이 기계에 시험 은행이 있는 것(_d1 = 서버, 없으면
@@ -94,10 +106,10 @@ pick_gpu() {   # -> "<GPU> <nice>": GPU가 정해졌으면 그것, 아니면 학
 exam() {   # 이름 체크포인트: 시험 한 판 -> 기록 $REC/<이름>.npz, 표에 한 줄
   local u=$1 ck=$2 g pr f line
   read -r g pr <<< "$(pick_gpu)"
-  echo "$(date +%T) $u rules_ifac2026 ${TAG:-기본 차} on GPU $g (nice $pr)"
+  echo "$(date +%T) $u rules_ifac2026 ${TAG:-기본 차} ($MODE) on GPU $g (nice $pr)"
   f=$REC/$u.npz
   CUDA_VISIBLE_DEVICES=$g nice -n "$pr" env F1SIM_SRC="$EXAM_CODE/f1sim" ${EXAM_WORLD:+F1SIM_EXAM_WORLD="$EXAM_WORLD"} ${CAR:+F1SIM_EXAM_CAR=$CAR} \
-    ${LOWV:+F1SIM_EXAM_MAP_LOWV=$LOWV} timeout 10800 "$PY" -u -W ignore "$T/exam_record.py" "$ck" "$f" map "$EXAM_ENVS" rules_ifac2026 \
+    ${LOWV:+F1SIM_EXAM_MAP_LOWV=$LOWV} timeout 10800 "$PY" -u -W ignore "$T/exam_record.py" "$ck" "$f" "$MODE" "$EXAM_ENVS" rules_ifac2026 \
     "$SECS" 60 > "$REC/$u.log" 2>&1
   if [ -s "$f" ]; then
     line="$u	$("$PY" "$SCORE" --tsv "$f" "$u" 2>>"$REC/score_err.log" | cut -f2-)"
@@ -137,7 +149,7 @@ alive() {
   [ -z "$PIDFILE" ] && return 0
   kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null
 }
-echo "$(date +%T) rules scorer for $NAME every $EVERY updates -> $OUT (${TAG:-기본 차}, 한 번에 $CONC)"
+echo "$(date +%T) rules scorer for $NAME every $EVERY updates -> $OUT (${TAG:-기본 차}, 추종기 $MODE, 한 번에 $CONC)"
 while true; do
   running=1; alive || running=0
   for ck in $(ls "$CKPTS"/plan_u*.pt 2>/dev/null | sort -V -r); do      # 새 체크포인트부터: 목록에 최근 값이 먼저 뜨게

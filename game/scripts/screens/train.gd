@@ -808,14 +808,19 @@ static func scores_of(r: Dictionary, c: String) -> Array:
 	var out: Array = []
 	var rh: Dictionary = r.get("rehit", {}) if r.get("rehit") is Dictionary else {}
 	if c == "rules" or c == "comp":
-		# (12-01) 대회 차: 고친 저속 조향으로 잰 판(차 표시 끝 _lowv..)이 하나라도 있으면 그 판만(옛 추종기 판과 섞지 않음)
-		var lowv := false
+		# (12-01) 대회 차: 한 추종기로 잰 판만(섞지 않음). 계획 추종으로 잰 판(차 표시 끝 _track)이 하나라도 있으면 그 판만, 없으면
+		# 고친 저속 조향 MAP 판(_lowv..)이 있으면 그 판만, 둘 다 없으면 대회 차 판 모두
+		var pick_tag := ""
 		if c == "comp":
-			for x in r.get("rules_rows", []):
-				var d0: Dictionary = x
-				var u0 = d0.get("update")
-				if (u0 is float or u0 is int) and d0.get("car") != null and String(d0.get("car")).contains("_lowv"):
-					lowv = true
+			for tag in ["_track", "_lowv"]:
+				for x in r.get("rules_rows", []):
+					var d0: Dictionary = x
+					var u0 = d0.get("update")
+					if (u0 is float or u0 is int) and d0.get("car") != null and String(d0.get("car")).contains(tag):
+						pick_tag = tag
+						break
+				if pick_tag != "":
+					break
 		for x in r.get("rules_rows", []):
 			var d: Dictionary = x
 			var u = d.get("update")
@@ -824,7 +829,7 @@ static func scores_of(r: Dictionary, c: String) -> Array:
 			var car := String(d.get("car", "")) if d.get("car") != null else ""
 			if (c == "comp") != (car != ""):
 				continue
-			if lowv and not car.contains("_lowv"):
+			if pick_tag != "" and not car.contains(pick_tag):
 				continue
 			var a = d.get("autonomy_pct")
 			out.append({"u": int(u), "box": d.get("q2_box_contacts"), "stall": (100.0 - float(a)) if a != null else null,

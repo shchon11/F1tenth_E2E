@@ -1,7 +1,7 @@
 """세션 배속 측정과 결과 대조(11-30): 서버의 빠른 길(`fast.py`)이 차의 궤적·랩·접촉을 바꾸지 않았는지 확인하는 도구.
 
   # 배속(화면 없이, 세션 step만 / 서버 tick까지): 같은 세션을 reps번, 가장 좋은 값과 중앙값
-  python -m f1sim.server.speedcheck bench --driver scan31b-u475 --exec real [--race --driver-b ftg] [--loop server] --reps 3
+  python -m f1sim.server.speedcheck bench --driver scan31b-u475 --exec real [--follower track|map] [--race --driver-b ftg] [--loop server] --reps 3
   # 기록: 제어 주기마다 차 상태(시뮬 상태 전체 비트) + 스캔 합 + 사건 + 결과 요약 -> npz
   python -m f1sim.server.speedcheck record --driver scan31b-u475 --exec real --out a.npz
   # 대조: 두 기록이 비트 단위로 같은가, 아니면 처음 갈라진 주기와 차이의 크기
@@ -31,7 +31,7 @@ import numpy as np
 def make_spec(a) -> dict:
     from .library import Library
     lib = Library()
-    spec = {"course": a.course, "driver": a.driver, "exec": a.exec, "duration_s": float(a.duration),
+    spec = {"course": a.course, "driver": a.driver, "exec": a.exec, "follower": a.follower, "duration_s": float(a.duration),
             "boxes": ({"source": "random", "count": int(a.boxes), "seed": int(a.seed)} if a.boxes > 0 else {"source": "none"}),
             "remove_at_s": float(a.duration) / 2.0}
     if a.race:
@@ -109,13 +109,15 @@ def cmd_bench(a) -> int:
     except ImportError:                      # 수정 전 트리(빠른 길 없음)
         _fast = None
     line = {"gpu": gpu, "driver": a.driver, "driver_b": (a.driver_b or a.driver) if a.race else None, "exec": a.exec,
+            "follower": getattr(q.engine, "follower", None),
             "race": bool(a.race), "loop": a.loop, "fast": getattr(q.engine, "fast_info", None),
             "best": round(max(xs), 3), "median": round(statistics.median(xs), 3), "all": [round(x, 3) for x in xs],
             "fast_stats": _fast.stats(q.engine) if _fast is not None else None}
     print("SPEEDCHECK " + json.dumps(line, ensure_ascii=False), flush=True)
-    print(f"SPEEDLINE {a.driver}{'/' + line['driver_b'] if a.race else ''} exec={a.exec} loop={a.loop} "
+    dt = float(q.engine.sim.control_dt)
+    print(f"SPEEDLINE {a.driver}{'/' + line['driver_b'] if a.race else ''} exec={a.exec} follower={line['follower']} loop={a.loop} "
           f"fast={'on' if (line['fast'] or {}).get('on') else 'off'}: best x{line['best']:.2f} median x{line['median']:.2f} "
-          f"all {line['all']}", flush=True)
+          f"(한 주기 {1e3 * dt / line['median']:.1f} ms) all {line['all']}", flush=True)
     return 0
 
 
@@ -204,6 +206,7 @@ def main(argv=None) -> int:
         p.add_argument("--race", action="store_true")
         p.add_argument("--laps", type=int, default=99)
         p.add_argument("--exec", default="real", choices=("real", "ideal", "response"))
+        p.add_argument("--follower", default="track", choices=("track", "map"))      # (12-01) 실차 방식의 추종기
         p.add_argument("--duration", type=float, default=30.0)
         p.add_argument("--boxes", type=int, default=3)
         p.add_argument("--seed", type=int, default=3)

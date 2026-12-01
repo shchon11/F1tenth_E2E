@@ -577,20 +577,29 @@ class PlanRunner:
         if mode == "mpc":                       # (11-27) the console's "MPC": mode "track" with plan_mpc.PlanMPC
             _use_mpc = True
             mode = self.mode = "track"
+        self.follower_dr = False                # (12-01) the follower reads the car's own measurements (`plan_follow.observe`)
+        self._trk_W = None                      # its plans in the world (x, y, heading, speed) for the viewers
         if mode == "track":
             from ..plan_follow import PlanFollower
-            # diagnosis knobs (11-10, the user: the car wobbles more and more in the console): F1SIM_TRACK_GAINS="k_v,k_lat,k_head",
-            # F1SIM_TRACK_SERVO_TAU (the servo-lag lead; 0 = none), F1SIM_TRACK_NOLUT=1 (the plan's own steering, no table)
-            _g = [float(v) for v in os.environ.get("F1SIM_TRACK_GAINS", "2.0,1.0,1.0").split(",")]
-            _kw = {"servo_tau": float(os.environ["F1SIM_TRACK_SERVO_TAU"])} if os.environ.get("F1SIM_TRACK_SERVO_TAU") else {}
+            # (12-01) the simulator app's real-car default and the rules exam's: `plan_follow`'s defaults (exec_response la6's
+            # constants, gains tuned in tools/follow_room.py), the car's own steering table (MAP's for this car), its state from
+            # what a real car measures (the VESC's wheel speed, the gyro). Diagnosis knobs (11-10), unset = the defaults:
+            # F1SIM_TRACK_GAINS="k_v,k_lat,k_head", F1SIM_TRACK_SERVO_TAU (the servo-lag lead; 0 = none), F1SIM_TRACK_NOLUT=1 (the
+            # plan's own steering, no table), F1SIM_TRACK_FFWIN, F1SIM_TRACK_SLOWTAU, F1SIM_TRACK_KYAW
+            _kw = {}
+            if os.environ.get("F1SIM_TRACK_GAINS"):
+                _kw.update(zip(("k_v", "k_lat", "k_head"), (float(v) for v in os.environ["F1SIM_TRACK_GAINS"].split(","))))
+            for _e, _k in (("F1SIM_TRACK_SERVO_TAU", "servo_tau"), ("F1SIM_TRACK_FFWIN", "ff_window"),
+                           ("F1SIM_TRACK_SLOWTAU", "slow_tau"), ("F1SIM_TRACK_KYAW", "k_yaw")):
+                if os.environ.get(_e):
+                    _kw[_k] = float(os.environ[_e])
             self.follower = PlanFollower(Bl, device, s_max=float(env.s_max),
                                          lut=None if os.environ.get("F1SIM_TRACK_NOLUT") == "1" else env.tracker.map.lut,
-                                         grip=M.GRIP_LEVELS.index(1.0), wheelbase=self.lim.wheelbase,
-                                         k_v=_g[0], k_lat=_g[1], k_head=_g[2],
-                                         ff_window=float(os.environ.get("F1SIM_TRACK_FFWIN", "0")),
-                                         slow_tau=float(os.environ.get("F1SIM_TRACK_SLOWTAU", "0")),
-                                         k_yaw=float(os.environ.get("F1SIM_TRACK_KYAW", "0")), **_kw)
+                                         grip=M.GRIP_LEVELS.index(1.0), wheelbase=self.lim.wheelbase, lr=self.lim.lr, **_kw)
+            self.follower_dr = True
+            _g = [float(v) for v in os.environ.get("F1SIM_TRACK_GAINS", "2.0,1.0,1.0").split(",")]
             if _use_mpc:
+                self.follower_dr = False
                 # 11-10 (the user: "제어기좀 똑바로 만들어라"): the model-predictive follower (`plan_mpc.PlanMPC`); weights
                 # F1SIM_MPC_W="w_lat,w_head,w_rate,w_yaw", horizon F1SIM_MPC_H, device F1SIM_MPC_DEV (cpu for one car)
                 from ..plan_mpc import PlanMPC
@@ -705,9 +714,22 @@ class PlanRunner:
         self.r_dec = self.r_dec + due.long()
         return p
 
+    def measured(self):
+        """(12-01) what the car measures of its own motion for the time follower, learner rows: the wheel speed the VESC
+        reports now (its odometry's speed: ERPM, the simulator's quantisation and noise) and the gyro's yaw rate averaged
+        over the control step that just ended (the IMU's samples; without an IMU, the odometry's yaw rate)"""
+        env, lid = self.env, self.lid
+        odo = env.sim.odom.state
+        lr = getattr(env, "last_result", None)
+        imu = getattr(lr, "imu", None) if lr is not None else None
+        r = imu[lid, :, 2].mean(1) if (imu is not None and imu.shape[1] > 0) else odo[lid, 4]
+        return odo[lid, 3], r
+
     @torch.no_grad()
     def __call__(self, scan=None, ego=None):
         env, lid = self.env, self.lid
+        if self.follower_dr:
+            self.follower.observe(*self.measured())               # the step that just ended, before any new plan
         ep = env.ep_step[lid]
         back = ep < self.last_ep                                  # an episode restarted (a reset, the console's 리셋)
         # (11-30) `host_counts` (unset = as before): a caller that already holds this step's `ep_step` / `_dec_cnt` of the
@@ -782,7 +804,16 @@ class PlanRunner:
                 # hit the walls 5 / min -- the car is off the plan's model 37 cm in 1 s); its servo angle as the kinematic
                 # steering of the same turn, which the follower turns back into the car's through MAP's table
                 d_kin = self.turn3.eff(p["delta"], p["v"]) if self.v3 else p["delta"]
-                self.follower.set_plan(due, x[due], y[due], psi[due], p["v"][due], d_kin[due])
+                if self.follower_dr:
+                    # (12-01) the plan in its own frame, its clock from this observation, its origin the follower's dead
+                    # reckoning now (a delay layer between, `server/obs_delay.FollowerDelay`, hands it on later with k0)
+                    self.follower.set_plan(due, p["x"][due], p["y"][due], p["psi"][due], p["v"][due], d_kin[due], k0=0,
+                                           origin=self.follower.pose()[due])
+                    W_ = torch.stack([x, y, psi, p["v"]], -1).float()
+                    self._trk_W = W_.clone() if (self._trk_W is None or self._trk_W.shape != W_.shape) else \
+                        torch.where(due[:, None, None], W_, self._trk_W)
+                else:
+                    self.follower.set_plan(due, x[due], y[due], psi[due], p["v"][due], d_kin[due])
             if self.mode == "ideal":
                 # (11-28, the user: "ideal 제어기로 하려니까 시각화에 보여지는 plan이 그냥 직선임") MAP is not run for rows on
                 # ideal execution (11-14, gym_env `map_rows`), so the viewers' plan (MAP's reference) stayed a straight line:
@@ -827,14 +858,19 @@ class PlanRunner:
         if self.follower is not None:
             from ..plan_follow import to_car
             st_now = env.sim.state[lid]
-            env.ext_cmd[lid] = to_car(env, lid, self.follower.command(st_now))
+            env.ext_cmd[lid] = to_car(env, lid, self.follower.command_dr() if self.follower_dr else self.follower.command(st_now))
             # the plan for the viewers (x, y, heading, speed in the car's frame now, `GymEnv.ext_ref`): the env does not run
             # MAP for a car on its own follower, and MAP's reference is what the console drew the plan from (11-09)
             f = self.follower
             c, s_ = torch.cos(st_now[:, 2:3]), torch.sin(st_now[:, 2:3])
             _d = st_now.device                                      # the follower may keep its plan elsewhere (an MPC on the cpu)
-            dx, dy = f.X.to(_d) - st_now[:, 0:1], f.Y.to(_d) - st_now[:, 1:2]
-            ref = torch.stack([dx * c + dy * s_, -dx * s_ + dy * c, f.PSI.to(_d) - st_now[:, 2:3], f.V.to(_d)], -1)
+            if self.follower_dr and self._trk_W is not None:
+                W_ = self._trk_W.to(_d)
+                fx, fy, fpsi, fv = W_[..., 0], W_[..., 1], W_[..., 2], W_[..., 3]
+            else:
+                fx, fy, fpsi, fv = f.X.to(_d), f.Y.to(_d), f.PSI.to(_d), f.V.to(_d)
+            dx, dy = fx - st_now[:, 0:1], fy - st_now[:, 1:2]
+            ref = torch.stack([dx * c + dy * s_, -dx * s_ + dy * c, fpsi - st_now[:, 2:3], fv], -1)
             if env.ext_ref is None or env.ext_ref.shape[1:] != ref.shape[1:]:
                 env.ext_ref = torch.zeros(env.B, *ref.shape[1:], device=self.device)
             env.ext_ref[lid] = ref

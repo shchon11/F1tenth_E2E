@@ -8,6 +8,8 @@
 - 넘어간 계획은 k의 자세를 기준으로 따라간다(그 사이 차가 움직인 만큼 계획이 차 뒤에 남는다 = 실차의 지연과 같음).
 - 지연이 0이면 아무것도 바꿔 끼우지 않는다(지금까지와 같은 동작).
 - 이상 실행(계획대로 정확히)에는 넣지 않는다(추종기가 없음).
+- (12-01) 실차 방식의 기본 추종기(계획 추종, `plan_follow.PlanFollower`)는 `FollowerDelay`: 같은 지연 n 뒤에 계획을 넘기되
+  계획의 시계를 n에서 시작한다(계획의 t = 0 = 관측 시각). 원점은 관측 시각의 추종기 자신의 추측 항법(바퀴 속도·자이로) 자세.
 
 명령 드라이버(기준선: Follow-the-Gap 등) — 그 주기의 스캔으로 낸 (조향, 속도)를 n 주기 뒤에 적용한다.
 
@@ -161,6 +163,100 @@ class PlanDelay:
                 "delay_ms_max": round(float(d.max()), 2), "steps_mean": round(float(n.mean()), 3)}
 
 
+class FollowerDelay:
+    """(12-01) 계획 드라이버 + 계획 추종기(실차 방식의 기본, `plan_follow.PlanFollower`): 결정 시각 k의 계획을 지연 n 주기 뒤에
+    추종기에 넘긴다. 그 전까지 추종기는 직전 계획을 그 계획의 시계대로 계속 따라간다. 넘어간 계획의 시계는 n에서 시작한다(계획의
+    t = 0은 관측 = 정책이 본 스캔의 시각, `set_plan(k0=n)`), 원점은 관측 시각의 추종기 추측 항법 자세(실행기가 결정 때 잡아 둔 것).
+    실행기(`PlanRunner`)의 추종기 자리에 넣는다: set_plan은 줄에 넣고, 주기마다 command_dr 앞에서 도착한 것을 넘긴다.
+    첫 계획(직전 계획이 없음)은 지연 없이 넘긴다(MAP 쪽 `PlanDelay`와 같음: 정지 상태에서 출발). `sampler.steps()`는 결정마다 한 번."""
+
+    def __init__(self, runner, sampler: DelaySampler):
+        object.__setattr__(self, "_f", runner.follower)
+        object.__setattr__(self, "s", sampler)
+        object.__setattr__(self, "k", 0)                      # command_dr 호출 수 = 제어 주기
+        object.__setattr__(self, "pending", [])
+        object.__setattr__(self, "seen", None)                # 계획을 받은 적이 있는 행(첫 계획은 바로)
+        object.__setattr__(self, "released", 0)
+        object.__setattr__(self, "delays_steps", [])
+        runner.follower = self
+
+    def __getattr__(self, k):
+        return getattr(object.__getattribute__(self, "_f"), k)
+
+    def __setattr__(self, k, v):
+        setattr(object.__getattribute__(self, "_f"), k, v)
+
+    def set_plan(self, rows, x, y, psi, v, delta, cmd_d=None, cmd_v=None, k0=0, origin=None) -> None:
+        f = object.__getattribute__(self, "_f")
+        m = torch.zeros(f.n, dtype=torch.bool, device=f.k.device)
+        m[rows] = True
+        seen = object.__getattribute__(self, "seen")
+        if seen is None:
+            seen = torch.zeros(f.n, dtype=torch.bool, device=f.k.device)
+            object.__setattr__(self, "seen", seen)
+        n = object.__getattribute__(self, "s").steps()
+        object.__getattribute__(self, "delays_steps").append(n)
+        first = not bool((m & seen).any())                    # 이 결정의 행 중 계획을 받은 적이 있는 행이 없다
+        seen |= m
+        if first:
+            n = 0
+        args = (x.clone(), y.clone(), psi.clone(), v.clone(), delta.clone(), None if origin is None else origin.clone())
+        # 첫 계획(그 행들이 처음 받는 계획)은 바로(지연 0), 나머지는 n 주기 뒤. 한 결정의 행들은 같은 n(예선 한 대; 본선은 행마다
+        # 실행기)
+        object.__getattribute__(self, "pending").append((object.__getattribute__(self, "k") + n, m, args, n))
+
+    def reset_rows(self, rows) -> None:
+        """판이 다시 시작한 행: 줄에 있던 그 행의 계획은 버린다(새 판의 첫 계획은 바로)"""
+        f = object.__getattribute__(self, "_f")
+        r = torch.zeros(f.n, dtype=torch.bool, device=f.k.device)
+        r[rows] = True
+        keep = []
+        for due_k, m, args, n in object.__getattribute__(self, "pending"):
+            m2 = m & ~r
+            if bool(m2.any()):
+                sel = m2[m]                                       # 이 계획에 든 행 중 남는 행
+                keep.append((due_k, m2, tuple(a[sel] if a is not None else None for a in args), n))
+        object.__setattr__(self, "pending", keep)
+        seen = object.__getattribute__(self, "seen")
+        if seen is not None:
+            seen &= ~r
+        if hasattr(f, "reset_rows"):
+            f.reset_rows(rows)
+
+    def _release(self) -> None:
+        f = object.__getattribute__(self, "_f")
+        k_now = object.__getattribute__(self, "k")
+        pend = object.__getattribute__(self, "pending")
+        ready = [p for p in pend if p[0] <= k_now]
+        if not ready:
+            return
+        object.__setattr__(self, "pending", [p for p in pend if p[0] > k_now])
+        for _, m, (x, y, psi, v, d, o), n in ready:                # 차례대로: 같은 행이 둘이면 나중 것
+            f.set_plan(m, x, y, psi, v, d, k0=n, origin=o)
+            object.__setattr__(self, "released", object.__getattribute__(self, "released") + 1)
+
+    def command_dr(self):
+        self._release()
+        out = object.__getattribute__(self, "_f").command_dr()
+        object.__setattr__(self, "k", object.__getattribute__(self, "k") + 1)
+        return out
+
+    def command(self, st):
+        self._release()
+        out = object.__getattribute__(self, "_f").command(st)
+        object.__setattr__(self, "k", object.__getattribute__(self, "k") + 1)
+        return out
+
+    def stats(self) -> dict:
+        s = object.__getattribute__(self, "s")
+        d = np.asarray(s.log or [0.0]) * 1000
+        n = np.asarray(object.__getattribute__(self, "delays_steps") or [0])
+        return {"kind": "plan_follower", "decisions": len(object.__getattribute__(self, "delays_steps")),
+                "released": object.__getattribute__(self, "released"),
+                "delay_ms_mean": round(float(d.mean()), 2), "delay_ms_min": round(float(d.min()), 2),
+                "delay_ms_max": round(float(d.max()), 2), "steps_mean": round(float(n.mean()), 3)}
+
+
 class CommandDelay:
     """명령 드라이버(기준선): 그 주기의 스캔으로 낸 명령을 n 주기 뒤에 적용(늦게 낸 명령이 먼저 도착하면 버림)."""
 
@@ -200,6 +296,10 @@ def install(engine, parts: dict, seed: int = 0):
     sess = engine.session
     if sess.get("policy_idle"):                         # 기준선이 차를 몬다(정책은 돌지 않음)
         return CommandDelay(engine, s)
-    if sess.get("state_kind") == "plan" and engine.exec_mode == "real" and getattr(engine.env, "tracker", None) is not None:
-        return PlanDelay(engine, s)
+    if sess.get("state_kind") == "plan" and engine.exec_mode == "real":
+        runner = sess.get("act_fn")
+        if getattr(runner, "follower_dr", False):        # (12-01) 계획 추종기(실차 방식의 기본)
+            return FollowerDelay(runner, s)
+        if getattr(engine.env, "tracker", None) is not None:
+            return PlanDelay(engine, s)
     return None

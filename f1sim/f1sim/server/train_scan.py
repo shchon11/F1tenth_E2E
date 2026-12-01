@@ -188,30 +188,35 @@ def _tsv(path):
 #: 대회 차 판(예 ACE rq_comp_lowk)과 저속 조향 판을 이것으로 가린다(폴더 이름은 그대로)
 LOG_CAR = re.compile(r"^\[car\] (comp_car[0-9A-Za-z_]*):", re.M)
 LOG_LOWV = re.compile(r"^MAP 저속 조향: \|v\| <= ([0-9.]+) m/s", re.M)
+#: (12-01) 계획 추종기로 잰 판(exam_record 제어기 track의 머리 줄)
+LOG_TRACK = re.compile(r"^\[follower\] 계획 추종", re.M)
 LOG_HEAD = 8192
 
 
 def _log_cond(path):
-    """시험 기록 로그 머리에서 (대회 차 프로필 또는 "", 고친 저속 조향 속도 글 또는 ""). 로그가 없으면 None"""
+    """시험 기록 로그 머리에서 (대회 차 프로필 또는 "", 고친 저속 조향 속도 글 또는 "", 계획 추종기로 잰 판인가). 로그가 없으면
+    None"""
     try:
         with open(path, "rb") as f:
             t = f.read(LOG_HEAD).decode("utf-8", "replace")
     except OSError:
         return None
     m, lv = LOG_CAR.search(t), LOG_LOWV.search(t)
-    return (m.group(1) if m else "", lv.group(1) if lv else "")
+    return (m.group(1) if m else "", lv.group(1) if lv else "", bool(LOG_TRACK.search(t)))
 
 
 def car_tag(name_tag, log_path):
     """그 줄의 차 표시: 폴더·파일 이름의 표시(name_tag)를 그 판의 기록 로그로 채움 -- 이름에 표시가 없는 대회 차 판은 로그의
-    프로필로, 고친 저속 조향으로 잰 판은 끝에 _lowv<속도의 숫자>(0.5 m/s -> comp_car_map08x23_lowv05). 로그가 없으면 이름의 표시
-    그대로. 기본 차(프로필 없음)는 저속 조향이 있어도 ""(기본 차 줄)"""
+    프로필로, 고친 저속 조향으로 잰 판은 끝에 _lowv<속도의 숫자>(0.5 m/s -> comp_car_map08x23_lowv05), 계획 추종기로 잰 판은 끝에
+    _track(12-01 시험 기본 -> comp_car_map08x23_track). 로그가 없으면 이름의 표시 그대로. 기본 차(프로필 없음)는 ""(기본 차 줄)"""
     c = _log_cond(log_path) if log_path else None
     if c is None:
         return name_tag
-    prof, lowv = c
+    prof, lowv, track = c
     tag = name_tag or prof
-    if tag and lowv and "_lowv" not in tag:
+    if tag and track and "_track" not in tag:
+        tag += "_track"
+    elif tag and lowv and "_lowv" not in tag:
         tag += "_lowv" + re.sub(r"[^0-9]", "", lowv)
     return tag
 
@@ -327,7 +332,8 @@ def _rules_sources(root, name, leads=None, rqs=None):
 def rules_rows(root, name, leads=None, rqs=None):
     """규칙 시험 표(그 실행 폴더 + 한 번 돌린 rq_<실행>, 대회 차 판은 이름 끝 _<프로필>과 rules_lead 폴더, 다른 rq_ 폴더의 그 실행
     이름 줄): [{update(수 또는 이름), car, sessions, autonomy_pct, q2_pass_pct, q2_box_contacts, q3_best_lap_med_s,
-    q3_best_lap_min_s}]. car = 차 표시(기본 차 "", 고친 저속 조향 판은 끝 _lowv..). 같은 차·update는 뒤의 것. 실패 줄은 뺌"""
+    q3_best_lap_min_s}]. car = 차 표시(기본 차 "", 고친 저속 조향 MAP 판은 끝 _lowv.., 계획 추종 판은 끝 _track). 같은 차·update는
+    뒤의 것. 실패 줄은 뺌"""
     out = {}
     for car, r in _rules_sources(root, name, leads, rqs):
         u = r.get("update", "")

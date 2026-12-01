@@ -1344,7 +1344,7 @@ class Training:
             name = str(r.get("update", "")).replace("_u", " u")
             cond = "comp" if r.get("car") else "rules"          # (12-01) 대회 차 물리로 잰 판 = comp, 기본 차 = rules
             car = str(r.get("car") or "")
-            # (12-01) 같은 이름·조건이라도 차 표시(예 고친 저속 조향 _lowv05)가 다르면 다른 줄
+            # (12-01) 같은 이름·조건이라도 차 표시(예 고친 저속 조향 _lowv05, 계획 추종 _track)가 다르면 다른 줄
             if not name or (name, cond, car) in seen:
                 continue
             seen.add((name, cond, car))
@@ -1352,8 +1352,9 @@ class Training:
             out.append({"name": name, "condition": cond, "car": car, "map": "kr26-hall", "box": r.get("q2_box_contacts"),
                         "stall": (100.0 - float(a)) if a is not None else None, "best": r.get("q3_best_lap_med_s"),
                         "sessions": r.get("sessions")})
-        # 앱은 이름·조건이 맞는 첫 줄을 기준으로 쓴다: 고친 저속 조향 판(차 표시 _lowv)을 그 이름의 다른 판보다 앞에
-        return sorted(out, key=lambda b: "_lowv" not in str(b.get("car") or ""))
+        # 앱은 이름·조건이 맞는 첫 줄을 기준으로 쓴다: 계획 추종으로 잰 판(차 표시 _track, 12-01 시험 기본)을 맨 앞, 그다음 고친
+        # 저속 조향 MAP 판(_lowv), 그 이름의 다른 판은 뒤에
+        return sorted(out, key=lambda b: 0 if "_track" in str(b.get("car") or "") else (1 if "_lowv" in str(b.get("car") or "") else 2))
 
     def baselines(self, run: Optional[dict]) -> List[dict]:
         """그 실행의 코스에 맞는 기준선 줄(같은 채점기: 120 s 실차 방식 + 규칙 시험)."""

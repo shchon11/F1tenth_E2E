@@ -264,7 +264,7 @@ def test_server_session_job(srv):
     assert codes == ["job", "spec", "course", "boxes", "import", "sim", "graph", "geometry", "send"]
     assert ms[0]["gen"] == srv.gen and ms[0]["stage"] == "세션 준비"
     v0 = ms[0]["values"]                                        # 준비 화면 줄 값: 코스·드라이버·차·시뮬(실행 방식)
-    assert v0["코스"] == srv.lib.courses[0]["name"] and v0["시뮬"] == "실차" and v0.get("드라이버")
+    assert v0["코스"] == srv.lib.courses[0]["name"] and v0["시뮬"] == "실차 · 계획 추종" and v0.get("드라이버")   # (12-01 밤) 추종기까지
     assert ms[-1]["code"] == "job" and ms[-1]["state"] == "end" and ms[-1]["ok"] is True
     assert any(m.get("value") == "없음" for m in ms if m.get("row") == ST.ROWS["boxes"])
     assert any(m.get("value") == srv.lib.courses[0]["name"] for m in ms if m.get("row") == "코스")

@@ -129,7 +129,10 @@ class RaceServer:
         rival = str(spec.get("driver_b") or driver) if fmt == "head_to_head" else ""
         boxes = "nobox" if (dict(spec.get("boxes") or {}).get("source") == "none") else "box"
         first = "first" if self.sessions_built == 0 else "again"
-        return "|".join(["session", fmt, course, driver, rival, str(spec.get("exec") or "real"), boxes, first])
+        ex = str(spec.get("exec") or "real")
+        if ex == "real":                                       # (12-01) 실차 방식의 추종기
+            ex += ":" + str(spec.get("follower") or "track")
+        return "|".join(["session", fmt, course, driver, rival, ex, boxes, first])
 
     def _session_values(self, spec: dict) -> dict:
         """준비 화면 줄의 값(대상의 이름): 코스·드라이버·상대·차·상자(상자 수는 배치를 고른 뒤 다시 알림)·시뮬(실행 방식)."""
@@ -150,6 +153,9 @@ class RaceServer:
         # (4차 설계) 시뮬 줄(시뮬레이터 만들기·그래프 캡처 등)의 값 = 그 시뮬이 도는 실행 방식의 이름
         ex = {e["id"]: e["name"] for e in self.catalog.get("execs", [])}
         out["시뮬"] = ex.get(str(spec.get("exec") or "real"), str(spec.get("exec") or "real"))
+        if str(spec.get("exec") or "real") == "real":            # (12-01) 실차 방식: 추종기까지(실차 · 계획 추종 / 실차 · MAP)
+            from .library import FOLLOWER_SHORT
+            out["시뮬"] += " · " + FOLLOWER_SHORT.get(str(spec.get("follower") or "track"), str(spec.get("follower")))
         return out
 
     def error(self, text: str, cid=None, op: str = "") -> None:

@@ -9,7 +9,9 @@
    상자마다 놓이는 시각·치우는 시각에 그 슬롯만 살리거나 비운다(빔·접촉·관측이 모두 그 텐서를 읽는다).
 4'. 메모리(M2, 11-29 측정): 실행기는 옛 콘솔에 보낼 3D 메시(`build_geometry`)를 만든다. ICCAS 2025에서 이 단계가 순간
    2.2 GB를 더 써서(최고 4.4 GB) 3 GB 상한에 걸렸다. 새 서버는 그 메시를 쓰지 않으므로 이 인스턴스에서만 빈 것으로 바꾼다.
-4. 실행 방식: 실차 방식 = MAP 추종기(`plan_follower=map`), 이상 실행 = 계획대로 정확히(`plan_follower=ideal`),
+4. 실행 방식: 실차 방식 = 추종기가 계획을 따라감 -- 기본 계획 추종(`plan_follower=track`, `plan_follow.PlanFollower`: 계획을
+   시각대로, 학습 실행기와 같은 지연·속도 앞섬 상수, 12-01 책임자 결정) 또는 MAP(`plan_follower=map`, 고를 수 있음; `follower`),
+   이상 실행 = 계획대로 정확히(`plan_follower=ideal`),
    차의 응답(M5) = 이상 실행 + 학습 환경과 같은 차의 응답(`exec_response`: 조향·속도 지연과 응답, 속도 앞섬, 관측 지연).
    실행기는 이상 실행에서 `env.enable_ideal()`을 부르므로 세션을 만드는 동안만 그 함수를 감싸 응답 설정을 넘긴다. 설정은
    드라이버가 차의 응답으로 학습했으면 그 저장 파일에 든 설정, 아니면 학습 환경의 설정 파일(`RESPONSE_CONFIG`).
@@ -44,6 +46,9 @@ RESPONSE_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(_
 #: 판마다 뽑는 응답 값의 난수 씨앗(같은 세션을 다시 달리면 같은 값)
 RESPONSE_SEED = 0
 EXECS = ("real", "ideal", "response")
+#: (12-01) 실차 방식의 추종기: track = 계획 추종(기본), map = MAP
+FOLLOWERS = ("track", "map")
+DEFAULT_FOLLOWER = "track"
 
 
 def response_config(ckpt: str) -> dict:
@@ -194,7 +199,7 @@ class Engine:
                  start_s: float = 0.0, stage: Optional[Callable[[str, str], None]] = None,
                  initial_alive: Optional[List[bool]] = None, start_xy: Optional[tuple] = None,
                  car_overrides: Optional[Dict[str, dict]] = None, lut_neutral: bool = True, plan_limits: str = "car",
-                 cars: int = 1, opp_line: Optional[Callable[["Engine"], float]] = None):
+                 cars: int = 1, opp_line: Optional[Callable[["Engine"], float]] = None, follower: str = DEFAULT_FOLLOWER):
         import torch
         from ..learn import watch as _watch
         from ..viewer import sim_worker as W
@@ -203,7 +208,11 @@ class Engine:
         self.torch = torch
         if exec_mode not in EXECS:
             raise ValueError(f"실행 방식 {exec_mode!r}")
+        if follower not in FOLLOWERS:
+            raise ValueError(f"추종기 {follower!r}")
         self.exec_mode = exec_mode
+        #: (12-01) 실차 방식의 추종기(이상 실행·차의 응답에는 추종기가 없음)
+        self.follower = follower if exec_mode == "real" else None
         self.cars = max(1, int(cars))
         if self.cars > 2:
             raise ValueError("차는 두 대까지입니다")
@@ -228,7 +237,7 @@ class Engine:
         ego = dict(ego or {})
         cfg = CP.SessionConfig(
             run=ckpt, map_name=track, device=device, randomize=False, collision_mode="soft",
-            plan_follower=("ideal" if exec_mode in ("ideal", "response") else "map"), mu_mode="random",
+            plan_follower=("ideal" if exec_mode in ("ideal", "response") else follower), mu_mode="random",
             procedural=bool(self.boxes), prop_layout=([] if self.boxes else None), episode_s=7200.0,
             ego_kind=ego.get("kind", "policy"), ego_options=dict(ego.get("options") or {}),
             ego_tuned=bool(ego.get("tuned", False)), max_render_cars=self.cars,
@@ -465,7 +474,7 @@ class Engine:
                 "scan_adapter": ({"kind": "slice3d", "band_m": self.scan_slice.band_m, "beams": self.scan_slice.n,
                                   "fov": self.scan_slice.fov} if getattr(self, "scan_slice", None) is not None else None),
                 "info": s.get("info_line", ""), "log": list(self.ctl.log)[-12:],
-                "fast": getattr(self, "fast_info", None)}
+                "fast": getattr(self, "fast_info", None), "follower": self.follower}
 
     # ------------------------------------------------------------------ 진행
     def reset(self) -> None:

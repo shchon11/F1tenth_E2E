@@ -34,7 +34,7 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 
 from . import race_rules as RR
-from .library import EXEC_NAMES, Library, LibraryError
+from .library import EXEC_NAMES, Library, LibraryError, exec_label_of
 from .quali import (Gate, Progress, QualiSession, RESULTS, SpecError, _baseline_settings_path, _json_default, gate_ok,
                     lane_half_widths, resolve_boxes, resolve_spec, session_seed)
 from .rules import QualiScorer, describe_rules
@@ -376,7 +376,7 @@ class RaceSession(QualiSession):
                                  profile=None, car_overrides=self.car_cfgs[0], boxes=lay["boxes"],
                                  initial_alive=self.alive, start_behind_m=behind_m, start_xy=(self.start["x"], self.start["y"]),
                                  stage=self.stage, lut_neutral=r["steer_table"] == "neutral", plan_limits=r["plan_limits"],
-                                 cars=2, opp_line=self._pick_opp_line)
+                                 cars=2, opp_line=self._pick_opp_line, follower=r["follower"])
         eng = self.engine
         env = eng.env
         # 상대 행의 드라이버(학습되지 않은 드라이버면 외부 드라이버로 덮음)
@@ -645,6 +645,8 @@ class RaceSession(QualiSession):
             for part in (self.delay.plan, self.delay.cmd):
                 for r, smp in (getattr(part, "samplers", None) or {}).items():
                     smp.rng = np.random.default_rng(int(self.seed) + 7 * r)
+            for r, fd in (getattr(self.delay, "follow", None) or {}).items():      # (12-01) 계획 추종기 행
+                fd.s.rng = np.random.default_rng(int(self.seed) + 7 * r)
 
     def restart(self) -> None:
         from . import boxes as BX
@@ -855,10 +857,11 @@ class RaceSession(QualiSession):
 
     def labels(self) -> dict:
         r = self.r
-        exec_label = EXEC_NAMES[r["exec"]] if self.policy_rows else "직접 명령"
+        exec_label = exec_label_of(r["exec"], r["follower"]) if self.policy_rows else "직접 명령"
         return {"course": r["course"]["name"], "driver": self.drivers[0]["name"], "driver_kind": self.drivers[0]["kind"],
                 "driver_b": self.drivers[1]["name"], "driver_b_kind": self.drivers[1]["kind"],
                 "driver_summary": self.drivers[0].get("summary", ""), "exec": r["exec"], "exec_label": exec_label,
+                "follower": r["follower"] if (r["exec"] == "real" and self.policy_rows) else "",
                 "physics": "", "car": self.car_docs[0]["name"], "car_id": self.car_docs[0]["id"],
                 "car_b": self.car_docs[1]["name"], "car_b_id": self.car_docs[1]["id"],
                 "plan_limits": {"trained": "학습한 차", "car": "이 차"}[r["plan_limits"]] if self.policy_rows else "",

@@ -290,7 +290,7 @@ def _rules_code(tmp_path, where=None):
     code = where or tmp_path / "code"
     t = code / "docs" / "research" / "plan-output-2026-11-01" / "tools"
     t.mkdir(parents=True)
-    (t / "exam_record.py").write_text("# fake: rules_ifac2026 F1SIM_EXAM_CAR F1SIM_EXAM_MAP_LOWV rules_world\n")
+    (t / "exam_record.py").write_text("# fake: rules_ifac2026 F1SIM_EXAM_CAR F1SIM_EXAM_MAP_LOWV rules_world command_dr\n")
     (t / "world_of.py").write_text("def rules_world(world, candidates):  # fake\n    pass\n")
     (t / "rules_ifac2026.py").write_text("# fake\n")
     (t / "box_rehit.py").write_text("# fake\n")
@@ -317,7 +317,7 @@ def _run_rules(tmp_path, env, timeout=60):
 
 
 def test_rules_scorer_deployed_and_scores_every_checkpoint(tmp_path):
-    """ensure_script가 rules_scorer.sh를 launch_run.sh 옆에 둔다. 채점기는 EVERY의 배수 체크포인트마다 대회 차 + 고친 저속 조향으로
+    """ensure_script가 rules_scorer.sh를 launch_run.sh 옆에 둔다. 채점기는 EVERY의 배수 체크포인트마다 대회 차 + 계획 추종기(12-01 밤 기본)로
     한 번씩 시험해 허브가 읽는 자리(<실행>/rules_<차 표시>.tsv)에 한 줄씩, 학습이 끝났고 다 채점했으면 멈춘다. 쓰는 중일 수 있는
     (60 s 안에 바뀐) 체크포인트는 다음 차례"""
     TL.ensure_script(None, str(tmp_path / "scripts"))
@@ -333,7 +333,7 @@ def test_rules_scorer_deployed_and_scores_every_checkpoint(tmp_path):
     (runs / "r1.pid").write_text("999999999")                           # 학습 끝남
     r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "3"})
     assert r.returncode == 0, r.stdout + r.stderr
-    tsv = run / "rules_comp_car_map08x23_lowv05.tsv"
+    tsv = run / "rules_comp_car_map08x23_track.tsv"
     rows = [ln.split("\t") for ln in tsv.read_text().splitlines()]
     assert rows[0][0] == "update" and sorted(x[0] for x in rows[1:]) == ["100", "50"]   # 25: 50의 배수 아님
     (run / "plan_u150.pt").write_text("ck")                             # 방금 쓴 것: 이번 차례엔 안 함
@@ -341,14 +341,14 @@ def test_rules_scorer_deployed_and_scores_every_checkpoint(tmp_path):
                               "ONLY": f"150:{run / 'plan_u150.pt'}"})
     assert r.returncode == 0 and "150\t" not in tsv.read_text()
     assert rows[1][1] == "128" and rows[1][7] == "1.25"
-    calls = (runs / "r1.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text().splitlines()
-    assert len(calls) == 2 and all("car=comp_car_map08x23 lowv=0.5 gpu=3" in c for c in calls)
-    assert all("args=map 256 rules_ifac2026 600" in c for c in calls)
+    calls = (runs / "r1.rules_comp_car_map08x23_track" / "calls.txt").read_text().splitlines()
+    assert len(calls) == 2 and all("car=comp_car_map08x23 lowv= gpu=3" in c for c in calls)
+    assert all("args=track 256 rules_ifac2026 600" in c for c in calls)
     # 허브가 읽는 모양: car = 차 표시, update 수
     from f1sim.server import train_scan as TS
     got = {(x["car"], x["update"]): x for x in TS.rules_rows(str(runs), "r1", leads=[])}
-    assert set(got) == {("comp_car_map08x23_lowv05", 50.0), ("comp_car_map08x23_lowv05", 100.0)}
-    assert got[("comp_car_map08x23_lowv05", 100.0)]["q2_box_contacts"] == 1.25
+    assert set(got) == {("comp_car_map08x23_track", 50.0), ("comp_car_map08x23_track", 100.0)}
+    assert got[("comp_car_map08x23_track", 100.0)]["q2_box_contacts"] == 1.25
     # 다시 돌리면 이미 있는 줄은 건너뜀(이제 60 s 지난 150만)
     os.utime(run / "plan_u150.pt", (old, old))
     r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "3"})
@@ -376,7 +376,7 @@ def test_rules_scorer_gpu_choice_and_tag(tmp_path):
                                   "PATH": f"{bin_}:{os.environ['PATH']}", "PIDFILE": "", "DONE": str(runs / "r2.done"),
                                   "ONLY": f"{50 * (k + 1)}:{ck}"})
         assert r.returncode == 0, r.stderr
-        last = (runs / "r2.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text().splitlines()[-1]
+        last = (runs / "r2.rules_comp_car_map08x23_track" / "calls.txt").read_text().splitlines()[-1]
         assert want in last and ("nice 19" in r.stdout) == (want == "gpu=0"), (last, r.stdout)
     # 기본 차: CAR·LOWV 비움 -> rules.tsv, 시험 환경에 대회 차 없음
     ck = runs / "r2" / "plan_u200.pt"
@@ -417,9 +417,9 @@ def test_rules_scorer_falls_back_to_the_exam_copy(tmp_path):
     _rules_code(tmp_path, where=xc)
     r = _run_rules(tmp_path, env)
     assert r.returncode == 0 and f"시험 코드: {xc}" in r.stdout, r.stdout
-    assert (runs / "r4" / "rules_comp_car_map08x23_lowv05.tsv").read_text().splitlines()[1].startswith("50\t")
+    assert (runs / "r4" / "rules_comp_car_map08x23_track.tsv").read_text().splitlines()[1].startswith("50\t")
     # (12-01 저녁) 시험 세계는 주지 않음: exam_record가 체크포인트의 학습 세계로 정함(대회장 하나 + 시험 은행 -> 그 대회장, 아니면 IFAC)
-    assert "world= " in (runs / "r4.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
+    assert "world= " in (runs / "r4.rules_comp_car_map08x23_track" / "calls.txt").read_text()
 
 
 def test_launch_starts_the_rules_scorer_too(tmp_path):
@@ -464,9 +464,9 @@ def test_rules_scorer_ignores_the_training_world_gpu_and_envs(tmp_path):
                               "WORLD": str(code / "f1sim" / "f1sim" / "learn" / "configs" / "plan_world_p2_all.json"),
                               "GPU": "2", "ENVS": "1536", "PATH": f"{bin_}:{os.environ['PATH']}", "ONLY": f"50:{ck}"})
     assert r.returncode == 0, r.stdout + r.stderr
-    call = (runs / "p2.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
+    call = (runs / "p2.rules_comp_car_map08x23_track" / "calls.txt").read_text()
     assert "gpu=1" in call and "world= " in call and "plan_world_p2_all" not in call     # (12-01 저녁) exam_record가 정함
-    assert "args=map 256 rules_ifac2026 600" in call
+    assert "args=track 256 rules_ifac2026 600" in call
     assert "env -u WORLD -u GPU -u ENVS" in open(TL.LAUNCH_SH).read()
 
 
@@ -484,7 +484,7 @@ def test_rules_scorer_box_rehit_columns(tmp_path):
     for u in (50, 100):
         (run / f"plan_u{u}.pt").write_text("ck")
         os.utime(run / f"plan_u{u}.pt", (old, old))
-    tsv = run / "rules_comp_car_map08x23_lowv05.tsv"
+    tsv = run / "rules_comp_car_map08x23_track.tsv"
     head12 = ("update\tsessions\tfull_autonomy_pct\tq1_pass_pct\tq1_time_med_s\tq2_pass_pct\tq2_time_med_s\t"
               "q2_box_contacts_per_session\tq3_best_lap_med_s\tq3_best_lap_min_s\tstages_3/2/1/0_pct\tunfinished")
     tsv.write_text(head12 + "\n" + "25\t128\t90\t100\t30\t90\t31\t2.0\t8.5\t8.1\t90/0/10/0\t0\n")     # an old table
@@ -498,7 +498,7 @@ def test_rules_scorer_box_rehit_columns(tmp_path):
     assert rows[0][:12] == head12.split("\t")
     assert rows[1][0] == "25" and len(rows[1]) == 12                          # the old row as it was
     assert rows[2][0] == "100" and rows[2][12:] == ["7/256", "2.7", "40.0", "icra2022+duct+smooth"]
-    assert f"world={w} " in (runs / "r5.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
+    assert f"world={w} " in (runs / "r5.rules_comp_car_map08x23_track" / "calls.txt").read_text()
     from f1sim.server import train_scan as TS
     got = {x["update"]: x for x in TS.rules_rows(str(runs), "r5", leads=[])}
     assert got[100.0]["q2_box_contacts"] == 1.25 and got[25.0]["q2_box_contacts"] == 2.0
@@ -524,7 +524,7 @@ def test_rules_scorer_needs_rules_world(tmp_path):
     TL.ensure_script(None, str(tmp_path / "scripts"))
     code, py = _rules_code(tmp_path)
     t = code / "docs" / "research" / "plan-output-2026-11-01" / "tools"
-    (t / "exam_record.py").write_text("# fake, between c9ed9298 and f042bd9d: rules_ifac2026 F1SIM_EXAM_CAR F1SIM_EXAM_MAP_LOWV\n")
+    (t / "exam_record.py").write_text("# fake, between c9ed9298 and f042bd9d (+ command_dr): rules_ifac2026 F1SIM_EXAM_CAR F1SIM_EXAM_MAP_LOWV command_dr\n")
     (t / "world_of.py").write_text("def world_path(ck):  # fake, no rules_world\n    pass\n")
     runs = tmp_path / "runs"
     (runs / "r6").mkdir(parents=True)
@@ -540,10 +540,10 @@ def test_rules_scorer_needs_rules_world(tmp_path):
     w.write_text("{}")
     r = _run_rules(tmp_path, dict(env, EXAM_WORLD=str(w)))                  # the world given: that copy can run it
     assert r.returncode == 0 and f"시험 코드: {code}" in r.stdout, r.stdout
-    assert f"world={w} " in (runs / "r6.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
+    assert f"world={w} " in (runs / "r6.rules_comp_car_map08x23_track" / "calls.txt").read_text()
     xc = tmp_path / "scripts" / "exam_code" / "F1tenth_E2E"
     _rules_code(tmp_path, where=xc)
-    (runs / "r6" / "rules_comp_car_map08x23_lowv05.tsv").unlink()
+    (runs / "r6" / "rules_comp_car_map08x23_track.tsv").unlink()
     r = _run_rules(tmp_path, env)
     assert r.returncode == 0 and f"시험 코드: {xc}" in r.stdout, r.stdout
 
@@ -563,7 +563,56 @@ def test_rules_scorer_failed_row_says_why(tmp_path):
     r = _run_rules(tmp_path, {"NAME": "r7", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "0", "PIDFILE": "",
                               "DONE": str(runs / "r7.done"), "ONLY": f"50:{ck}", "FAKE_EXAM_FAIL": why})
     assert r.returncode == 0, r.stdout + r.stderr
-    row = (runs / "r7" / "rules_comp_car_map08x23_lowv05.tsv").read_text().splitlines()[1].split("\t")
+    row = (runs / "r7" / "rules_comp_car_map08x23_track.tsv").read_text().splitlines()[1].split("\t")
     assert row[0] == "50" and row[1].startswith(f"FAILED: [rules] FAIL {why} (see ") and len(row) == 2
     from f1sim.server import train_scan as TS
     assert TS.rules_rows(str(runs), "r7", leads=[]) == []
+
+
+def test_rules_scorer_plan_follower_default_map_selectable(tmp_path):
+    """(12-01 밤) 시험의 추종기: 기본 계획 추종(MODE track -> exam_record 제어기 track, 저속 조향 없음, 표 차 표시 <CAR>_track),
+    MAP은 MODE=map(고친 저속 조향 0.5, 표 <CAR>_lowv05 -- 옛 줄과 같은 자리, 두 판은 섞이지 않음). track에 LOWV를 주면 무시.
+    계획 추종기를 모르는 옛 시험 코드(command_dr 없음)는 track 시험에 쓰지 않음. 허브는 두 판을 다른 차 표시로 읽음"""
+    TL.ensure_script(None, str(tmp_path / "scripts"))
+    code, py = _rules_code(tmp_path)
+    runs = tmp_path / "runs"
+    run = runs / "r8"
+    run.mkdir(parents=True)
+    ck = run / "plan_u50.pt"
+    ck.write_text("ck")
+    t0 = time.time() - 600
+    os.utime(ck, (t0, t0))
+    env = {"NAME": "r8", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "0", "PIDFILE": "",
+           "DONE": str(runs / "r8.done"), "ONLY": f"50:{ck}", "MODE": ""}
+    r = _run_rules(tmp_path, dict(env, LOWV="0.5"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "LOWV=0.5 무시" in r.stdout
+    call = (runs / "r8.rules_comp_car_map08x23_track" / "calls.txt").read_text()
+    assert "lowv= " in call and "args=track 256 rules_ifac2026 600" in call
+    r = _run_rules(tmp_path, dict(env, MODE="map"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    call = (runs / "r8.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
+    assert "lowv=0.5 " in call and "args=map 256 rules_ifac2026 600" in call
+    from f1sim.server import train_scan as TS
+    got = {(x["car"], x["update"]) for x in TS.rules_rows(str(runs), "r8", leads=[])}
+    assert got == {("comp_car_map08x23_track", 50.0), ("comp_car_map08x23_lowv05", 50.0)}
+    # 계획 추종기를 모르는 시험 코드: track은 거절(MAP은 됨)
+    t = code / "docs" / "research" / "plan-output-2026-11-01" / "tools"
+    (t / "exam_record.py").write_text("# fake, before the plan follower: rules_ifac2026 F1SIM_EXAM_CAR F1SIM_EXAM_MAP_LOWV rules_world\n")
+    r = _run_rules(tmp_path, env)
+    assert r.returncode == 4 and "계획 추종기(command_dr)" in r.stdout, r.stdout
+    assert _run_rules(tmp_path, dict(env, MODE="map")).returncode == 0
+    r = _run_rules(tmp_path, dict(env, MODE="pure_pursuit"))
+    assert r.returncode == 2 and "MODE" in r.stdout
+
+
+def test_hub_reads_the_plan_follower_tag_from_the_log(tmp_path):
+    """(12-01 밤) 차 표시가 없는 표 폴더(예 ACE rq_)의 판: 시험 기록 로그 머리의 "[follower] 계획 추종" 줄이면 <프로필>_track,
+    MAP 저속 조향 줄이면 <프로필>_lowv05(전과 같음)"""
+    from f1sim.server import train_scan as TS
+    a, b = tmp_path / "a.log", tmp_path / "b.log"
+    a.write_text("[car] comp_car_map08x23: mu 1.35-1.35\n[follower] 계획 추종 (plan_follow.PlanFollower): 조향 앞섬 0.0495 s\n")
+    b.write_text("[car] comp_car_map08x23: mu 1.35-1.35\nMAP 저속 조향: |v| <= 0.5 m/s에서 계획 그대로의 조향\n")
+    assert TS.car_tag("", str(a)) == "comp_car_map08x23_track"
+    assert TS.car_tag("", str(b)) == "comp_car_map08x23_lowv05"
+    assert TS.car_tag("comp_car_map08x23_track", str(a)) == "comp_car_map08x23_track"

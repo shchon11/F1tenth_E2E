@@ -1,7 +1,9 @@
 """시험 기록 (exam1, 11-12). 학습 표(plan_validate ideal -> plan_table)는 학습 세계 그대로라 "학습이 움직이나"만 말해 줌(11-11: 같은
 트랙 변형·같은 상자 은행·plan대로 정확히·40 s·세션 단위 점수 없음·기준 행 없음). 이 도구는 조건을 한 번 정해 얼려 둔 시험:
   - 트랙: 실제 Korea 2025 지도 하나 (뒤튼 변형·크기 변형 없음)
-  - 실행: 물리 전부 + 제어기 (map = MAP이 plan을 따라감, 실차 방식 / track = 콘솔 기본인 시간 추종기 / ideal = plan대로 정확히, 비교용)
+  - 실행: 물리 전부 + 제어기 (map = MAP이 plan을 따라감 / track = 계획 추종기(plan_follow.PlanFollower: plan을 시각대로, 학습 실행기와
+    같은 지연·속도 앞섬 상수, 차가 재는 바퀴 속도·자이로로 자기 움직임을 셈 -- 12-01 밤부터 앱 실차 방식과 규칙 시험의 기본) /
+    ideal = plan대로 정확히, 비교용)
   - 상자: 학습에 쓰인 적 없는 은행(prop_banks_exam1, 11-12 새로 뽑음), 개수는 인자 (max2 = 대회처럼 2개 / uniform = 1개~전부, 학습 분포)
   - 세션: 90 s 통째(약 10바퀴), 상자가 있는 세션은 50 s에 모두 치움 (대회 형식: 고정 배치 -> 치우면 가장 빠른 길로)
   - 네 경우(혼자·상대 차 x 상자 유무)는 학습 세계와 같은 반반 추첨, 상대 차는 학습 세계의 종류·속도 배율 0.4~1.2 그대로,
@@ -427,16 +429,35 @@ if MU > 0:
     print(f"[mu] 타이어 최대 마찰 {MU:g} (모든 차; 조향표·계획 한계는 그대로)", flush=True)
 lid = env.learner_ids; Bl = int(lid.numel())
 follower = None
+FOLLOW_DR = False
+
+
+def car_measured():
+    """(12-01) what the car measures of its own motion, learner rows: the VESC odometry's wheel speed now and the gyro's yaw
+    rate averaged over the control step that just ended (`plan_policy.PlanRunner.measured`)"""
+    odo_ = env.sim.odom.state
+    imu_ = getattr(env.last_result, "imu", None)
+    r_ = imu_[lid, :, 2].mean(1) if (imu_ is not None and imu_.shape[1] > 0) else odo_[lid, 4]
+    return odo_[lid, 3], r_
+
+
 if mode == "track":
-    # the console's follower with its default gains (`plan_policy.PlanRunner`, mode "track")
+    # (12-01) the time follower as the app's real-car mode drives it (`plan_policy.PlanRunner`, mode "track"): its defaults
+    # (exec_response la6's constants, gains tuned in tools/follow_room.py), the car's own steering table (MAP's for this car),
+    # the car's state from what it measures. No observation delay here (the plan is handed on at its decision: k0 = 0)
     from f1sim.plan_follow import PlanFollower, to_car
-    follower = PlanFollower(Bl, dev, k_v=2.0, k_lat=1.0, k_head=1.0, s_max=float(env.s_max), lut=env.tracker.map.lut,
-                            grip=M.GRIP_LEVELS.index(1.0), wheelbase=float(env.tracker.nominal["lf"]) + float(env.tracker.nominal["lr"]))
+    follower = PlanFollower(Bl, dev, s_max=float(env.s_max), lut=env.tracker.map.lut, grip=M.GRIP_LEVELS.index(1.0),
+                            wheelbase=lim.wheelbase, lr=lim.lr)
+    FOLLOW_DR = True
+    print(f"[follower] 계획 추종 (plan_follow.PlanFollower): 조향 앞섬 {follower.delay + 0.5 * follower.h:.4f} s, 서보 {follower.servo_tau:g} s, "
+          f"속도 앞섬 {follower.speed_lead:g} s, 이득 k_lat {follower.k_lat:g} k_head {follower.k_head:g} k_v {follower.k_v:g} "
+          f"k_yaw {follower.k_yaw:g}, 조향표 늦춤 {follower.slow_tau:g} s; 바퀴 속도·자이로로 추측 항법", flush=True)
     if TRACK_MPC:
         # (11-24, the controller room's reference row) the model-predictive follower with its defaults (`plan_policy.PlanRunner`'s
         # F1SIM_TRACK_MPC=1: horizon 20, weights 400/100/2500/0, k_v 2)
         from f1sim.plan_mpc import PlanMPC
         follower = PlanMPC(Bl, dev, env.tracker.nominal, s_max=float(env.s_max), lut=env.tracker.map.lut, grip=M.GRIP_LEVELS.index(1.0))
+        FOLLOW_DR = False
     env.ext_mask[lid] = True; env._ext_ids.update(int(i) for i in lid.tolist())
 actor = load_actor2(ck, dev)
 if STEER_STD_FLOOR > 0:                     # the first step's turn: exploration at least this wide (plan_rl's log_std_floor)
@@ -1168,6 +1189,10 @@ for kd in range(T):
         PLN["act"].append(torch.tanh(u_).float().cpu()); PLN["v0"].append(p["v"][:, 0].float().cpu()); PLN["d0"].append(p["delta"][:, 0].float().cpu())
     if mode == "map":
         k_, v_ = plan_segments(p, lim); kk[lid] = k_; vv[lid] = v_; env.ext_plan_kv = (kk, vv)
+    elif mode == "track" and FOLLOW_DR:
+        # (12-01) the plan in its own frame, its clock from this decision, its origin the follower's dead reckoning now
+        follower.observe(*car_measured())
+        follower.set_plan(slice(None), p["x"], p["y"], p["psi"], p["v"], p["delta"], k0=0, origin=follower.pose())
     elif mode == "track":
         follower.set_plan(slice(None), x, y, psi, p["v"], p["delta"])
     else:
@@ -1184,7 +1209,11 @@ for kd in range(T):
     for j in range(PS.SUB):
         if mode == "ideal":
             env.ideal_cmd[lid, 0] = p["cmd_d"][:, j]; env.ideal_cmd[lid, 1] = p["cmd_v"][:, j]
-        if follower is not None:
+        if follower is not None and FOLLOW_DR:
+            if j > 0:
+                follower.observe(*car_measured())
+            env.ext_cmd[lid] = to_car(env, lid, follower.command_dr())
+        elif follower is not None:
             env.ext_cmd[lid] = to_car(env, lid, follower.command(env.sim.state[lid]))
         if SLIP:
             turn = slip_turn(p["delta"][:, PS.SUB]); env.sim.P["mount_yaw"][lid] = yaw0 + turn
@@ -1290,6 +1319,11 @@ if CAR:
     D.update(car_profile=np.array(CAR), car_applied=np.array(json.dumps(CAR_DONE, default=str)))
 if MU > 0:
     D["mu_override"] = np.array(MU)
+if FOLLOW_DR:                                               # (12-01) the time follower's constants and gains
+    D["follower"] = np.array(json.dumps({"kind": "plan_follow", "delay": follower.delay, "servo_tau": follower.servo_tau,
+                                         "speed_lead": follower.speed_lead, "k_lat": follower.k_lat, "k_head": follower.k_head,
+                                         "k_v": follower.k_v, "k_yaw": follower.k_yaw, "slow_tau": follower.slow_tau,
+                                         "state": "dead reckoning: odometry wheel speed + gyro mean"}))
 if _VEH:
     D["vehicle_cfg"] = np.array(json.dumps(_VEH))
 if STEER_CUT is not None:

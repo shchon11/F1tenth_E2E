@@ -44,8 +44,10 @@ class PlanMPC(PlanFollower):
             lut = lut.to(device)                                       # the fallback's table where this follower runs (the cpu)
         # the parent's own law (MAP's table + feedback) is the fallback below 1 m/s and when the plan stops or backs out:
         # the model and the path cost assume forward motion (11-10: without it 12-21 % of the cars stood against walls)
+        # (12-01) the parent's 11-10 law exactly (its defaults moved to the time follower's: the speed lead, the slow table)
         super().__init__(n, device, motor_tau=f("motor_tau"), servo_tau=f("servo_tau"), delay=f("cmd_delay"), k_v=k_v,
-                         k_lat=1.0, k_head=1.0, s_max=s_max, wheelbase=f("lf") + f("lr"), lut=lut, grip=grip)
+                         k_lat=1.0, k_head=1.0, s_max=s_max, wheelbase=f("lf") + f("lr"), lut=lut, grip=grip,
+                         slow_tau=0.0, k_yaw=0.0, speed_lead=0.0)
         self.m, self.Iz, self.lf, self.lr, self.hcg = f("m"), f("Iz"), f("lf"), f("lr"), f("h")
         self.muf, self.mur = f("mu") * f("mu_f_scale"), f("mu") * f("mu_r_scale")
         kB = (f("mu_ref") / f("mu")) ** (1.0 - f("mu_stiffness_exp"))
