@@ -325,13 +325,13 @@ def test_rules_scorer_deployed_and_scores_every_checkpoint(tmp_path):
         (run / f"plan_u{u}.pt").write_text("ck")
         os.utime(run / f"plan_u{u}.pt", (old, old))
     (runs / "r1.pid").write_text("999999999")                           # 학습 끝남
-    r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "3"})
+    r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "3"})
     assert r.returncode == 0, r.stdout + r.stderr
     tsv = run / "rules_comp_car_map08x23_lowv05.tsv"
     rows = [ln.split("\t") for ln in tsv.read_text().splitlines()]
     assert rows[0][0] == "update" and sorted(x[0] for x in rows[1:]) == ["100", "50"]   # 25: 50의 배수 아님
     (run / "plan_u150.pt").write_text("ck")                             # 방금 쓴 것: 이번 차례엔 안 함
-    r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "3",
+    r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "3",
                               "ONLY": f"150:{run / 'plan_u150.pt'}"})
     assert r.returncode == 0 and "150\t" not in tsv.read_text()
     assert rows[1][1] == "128" and rows[1][7] == "1.25"
@@ -345,7 +345,7 @@ def test_rules_scorer_deployed_and_scores_every_checkpoint(tmp_path):
     assert got[("comp_car_map08x23_lowv05", 100.0)]["q2_box_contacts"] == 1.25
     # 다시 돌리면 이미 있는 줄은 건너뜀(이제 60 s 지난 150만)
     os.utime(run / "plan_u150.pt", (old, old))
-    r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "3"})
+    r = _run_rules(tmp_path, {"NAME": "r1", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "3"})
     assert r.returncode == 0 and sorted(ln.split("\t")[0] for ln in tsv.read_text().splitlines()[1:]) == ["100", "150", "50"]
 
 
@@ -376,12 +376,12 @@ def test_rules_scorer_gpu_choice_and_tag(tmp_path):
     ck = runs / "r2" / "plan_u200.pt"
     ck.write_text("ck")
     os.utime(ck, (old, old))
-    r = _run_rules(tmp_path, {"NAME": "r2", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "1", "CAR": "", "LOWV": "",
+    r = _run_rules(tmp_path, {"NAME": "r2", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "1", "CAR": "", "LOWV": "",
                               "ONLY": f"200:{ck}"})
     assert r.returncode == 0 and (runs / "r2" / "rules.tsv").read_text().splitlines()[1].startswith("200\t")
     assert "car= lowv= gpu=1" in (runs / "r2.rules" / "calls.txt").read_text()
     (code / "docs" / "pm" / "rules-exam-2026-11-30" / "rules_score.py").unlink()
-    r = _run_rules(tmp_path, {"NAME": "r2", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "GPU": "1"})
+    r = _run_rules(tmp_path, {"NAME": "r2", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "1"})
     assert r.returncode == 4 and "FAIL 시험 도구" in r.stdout and "rules_score.py" in r.stdout
 
 
@@ -404,7 +404,7 @@ def test_rules_scorer_falls_back_to_the_exam_copy(tmp_path):
     py = tmp_path / "exampy"
     py.write_text(FAKE_EXAM_PY)
     py.chmod(0o755)
-    env = {"NAME": "r4", "RUNS": str(runs), "CODE": str(old), "PY": str(py), "GPU": "3", "ONLY": f"50:{ck}"}
+    env = {"NAME": "r4", "RUNS": str(runs), "CODE": str(old), "PY": str(py), "EXAM_GPU": "3", "ONLY": f"50:{ck}"}
     r = _run_rules(tmp_path, env)
     assert r.returncode == 4 and "FAIL 시험 도구" in r.stdout and str(old) in r.stdout
     xc = tmp_path / "scripts" / "exam_code" / "F1tenth_E2E"
@@ -436,3 +436,28 @@ def test_launch_starts_the_rules_scorer_too(tmp_path):
     time.sleep(0.5)
     assert not (runs / "t3.rules_scorer.pid").exists()
     TL.stop(None, pid)
+
+
+def test_rules_scorer_ignores_the_training_world_gpu_and_envs(tmp_path):
+    """(12-01, p2m2) launch_run.sh가 받은 학습 설정(WORLD = 학습 세계, GPU = 학습 GPU, ENVS = 학습 차 수)이 환경으로 있어도 규칙 시험은
+    시험 코드의 IFAC 2026 예선 세계, 빈 GPU, 256대로 돈다(시험 설정은 EXAM_ 이름만). launch_run.sh도 그 셋을 지우고 넘긴다"""
+    TL.ensure_script(None, str(tmp_path / "scripts"))
+    code, py = _rules_code(tmp_path)
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "nvidia-smi").write_text("#!/bin/bash\nprintf '%s' '0, 21000\n1, 300\n2, 20000\n'\n")
+    (bin_ / "nvidia-smi").chmod(0o755)
+    runs = tmp_path / "runs"
+    (runs / "p2").mkdir(parents=True)
+    ck = runs / "p2" / "plan_u50.pt"
+    ck.write_text("ck")
+    t0 = time.time() - 600
+    os.utime(ck, (t0, t0))
+    r = _run_rules(tmp_path, {"NAME": "p2", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "TRAIN_GPUS": "2",
+                              "WORLD": str(code / "f1sim" / "f1sim" / "learn" / "configs" / "plan_world_p2_all.json"),
+                              "GPU": "2", "ENVS": "1536", "PATH": f"{bin_}:{os.environ['PATH']}", "ONLY": f"50:{ck}"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    call = (runs / "p2.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
+    assert "gpu=1" in call and "plan_world_korea26scan_qual_d1.json" in call and "plan_world_p2_all" not in call
+    assert "args=map 256 rules_ifac2026 600" in call
+    assert "env -u WORLD -u GPU -u ENVS" in open(TL.LAUNCH_SH).read()

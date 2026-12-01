@@ -221,6 +221,7 @@ from f1sim.learn.graph_runtime import prepare_graph_runtime
 from f1sim.learn.plan_reward import PlanReward
 from f1sim.learn.plan_policy import PlanObs2, load_actor2, plan_v2, plan_world, plan_segments, PT_IDX
 from f1sim.learn.plan_rl import WORLD
+WORLD_DEFAULT = WORLD                                       # (12-01) this code's configs folder (the IFAC qualifier worlds)
 from f1sim import plan_steps as PS
 from f1sim import map_controller as M
 from f1sim import dynamics as dyn
@@ -234,6 +235,17 @@ if os.environ.get("F1SIM_EXAM_WORLD"):
     # (11-23) another map's exam for this checkpoint: the references (qual26r, ...) trained on the old map, examined on the new
     # bag-scan map (`configs/plan_world_korea26scan_qual.json`) so a new run there has its baseline
     WORLD = os.path.abspath(os.environ["F1SIM_EXAM_WORLD"])
+#: (12-01) the IFAC 2026 qualifier's worlds (this machine's bank paths: _d1 = the lab servers', plain = this PC's, _ace = ACE's NAS)
+IFAC_QUAL = ("plan_world_korea26scan_qual_d1.json", "plan_world_korea26scan_qual.json", "plan_world_korea26scan_qual_ace.json")
+if count == "rules_ifac2026" and not os.environ.get("F1SIM_EXAM_WORLD") and os.path.basename(WORLD) not in IFAC_QUAL:
+    # (12-01) the qualifier is IFAC 2026's whatever the checkpoint trained on: p2m2 trained on 10 other venues (no IFAC) and its
+    # rules exam stopped at "one map" in its training world. Its IFAC world beside the training world (or in this code's configs),
+    # the first whose exam bank is on this machine. A run trained on IFAC keeps its own world (every p1 run: as before)
+    _cand = [os.path.join(d_, n_) for d_ in (os.path.dirname(WORLD), os.path.dirname(WORLD_DEFAULT)) for n_ in IFAC_QUAL]
+    _ok = [c_ for c_ in _cand if os.path.isfile(c_) and os.path.isdir(exam_bank(c_))]
+    assert _ok, f"rules_ifac2026: no IFAC 2026 qualifier world with its exam bank here ({_cand}); give F1SIM_EXAM_WORLD"
+    print(f"[rules] 학습 세계 {os.path.basename(WORLD)} 대신 IFAC 2026 예선 세계 {_ok[0]}", flush=True)
+    WORLD = _ok[0]
 BANK = exam_bank(WORLD)
 # (11-18, the user: "시험에서는 막 쭈르륵 장애물 깔지 말고, 빈 트랙에서 가는 길에 장애물을 그 근처에서 뽑히게", "맵당 한 대략 3개 씩?",
 # "좀 더 균일하고 라인쪽에 밀집되게", then "ㄱㅊ네" to the preview) count "line3" = exam2: the exam2 bank (exam_line_bank.py: 3 boxes a

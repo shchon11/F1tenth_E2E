@@ -100,7 +100,8 @@ if [ -n "$SCORER" ] && [ -f "$SCORER" ]; then
 fi
 RS=$(dirname "$0")/rules_scorer.sh
 if [ "${RULES_SCORER:-1}" != 0 ] && [ -f "$RS" ]; then
-  env NAME="$NAME" RUNS="$RUNS" CODE="$CODE" PY="$PY" EVERY="${RULES_EVERY:-50}" TRAIN_GPUS="$GPU" FALLBACK_GPU="$GPU" \
+  # (12-01) 학습의 WORLD·GPU·ENVS는 시험 설정이 아님(p2m2: 학습 세계·학습 GPU·1536대가 새어 들어가 시험이 멈춤) -> 지우고 넘김
+  env -u WORLD -u GPU -u ENVS NAME="$NAME" RUNS="$RUNS" CODE="$CODE" PY="$PY" EVERY="${RULES_EVERY:-50}" TRAIN_GPUS="$GPU" FALLBACK_GPU="$GPU" \
     setsid nohup nice -n 10 bash "$RS" > "$RUNS/$NAME.rules_scorer.log" 2>&1 < /dev/null &
   echo $! > "$RUNS/$NAME.rules_scorer.pid"
 fi
