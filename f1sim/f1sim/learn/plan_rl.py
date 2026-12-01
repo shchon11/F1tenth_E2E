@@ -993,7 +993,7 @@ RECIPE_DEFAULTS = dict(exec="ideal", exec_config="", exec_nominal=False, prev_pl
                        venue_prop_keep=None)
 #: (2026-12-01) recipe sections' keys (`apply_recipe` refuses others)
 RECIPE_CONTACT = {"_doc", "box", "box_hard_lap", "stop_lap", "return_cut"}
-RECIPE_EXPLORE = {"_doc", "kind", "steer_floor", "speed_floor"}
+RECIPE_EXPLORE = {"_doc", "kind", "steer_floor", "speed_floor", "features"}
 RECIPE_MEMORY = {"_doc", "write_grad", "window", "window_lap_factor", "window_v_ref", "scene_slots"}
 RECIPE_VENUE = {"_doc", "relative"}
 #: recipe "net" keys -> (args field, type)
@@ -1177,6 +1177,8 @@ def apply_recipe(args, ap=None) -> str:
         ex_ = dict(rec["explore"])
         if str(ex_.get("kind", "")) != "gsde":
             return f"--recipe {name}: explore.kind 'gsde'"
+        if str(ex_.get("features", "raw")) not in ("raw", "unit"):
+            return f"--recipe {name}: explore.features 'raw' (the trunk's features) or 'unit' (unit-normalised)"
         args.explore = ex_
         # the floors on the two outputs' std (today's), and no held noise of any kind: the draw per episode holds it
         sets.update(steer_std_floor=float(ex_.get("steer_floor", 0.3)), speed_std_floor=float(ex_.get("speed_floor", 0.4)),
@@ -2892,7 +2894,7 @@ def main(argv=None):
                     **({"scan_enc": args.actor_enc} if args.actor_enc != "conv" else {}),
                     **({"scan_in": scan_in} if scan_in is not None else {}),
                     **({"epi_mem": args.epi_mem} if args.epi_mem else {}),
-                    **({"gsde": True} if args.explore else {})) if v2
+                    **({"gsde": "unit" if args.explore.get("features") == "unit" else True} if args.explore else {})) if v2
              else Actor(obs.beams, std0=args.std0)).to(dev)
     gsde_on = bool(getattr(actor, "gsde", False))                  # (2026-12-01, recipe explore) gSDE on the two RL outputs
     gsde_Z = gsde_gen = None
@@ -2903,8 +2905,11 @@ def main(argv=None):
               "rows": []}
         print(f"[plan_rl] 탐색(--recipe explore gsde): 첫 0.1 s 조향·속도에 상태 따라 정해지는 잡음 W·phi(s) (phi = 몸통 마지막 특징 "
               f"{actor.gsde_log_sigma.shape[1]}개, 기울기 끊음), W는 판마다(장면 시작 포함) 새로 뽑아 판 내내 고정; 표준편차 "
-              f"sqrt(sum sigma^2 phi^2), 바닥 조향 {args.steer_std_floor:g} 속도 {args.speed_std_floor:g}; 시작 표준편차 {args.std0:g}에 "
-              "맞춰(제곱평균) sigma를 첫 결정의 상태로 정하고 첫 update 뒤 첫 롤아웃의 모든 상태로 한 번 더 맞춤; update는 롤아웃 때의 phi로 표준편차를 계산; 이어지는 잡음(noise_corr)·상자 근처 잇는 잡음 없음", flush=True)
+              f"sqrt(sum sigma^2 phi^2), 바닥 조향 {args.steer_std_floor:g} 속도 {args.speed_std_floor:g}; "
+              + (f"phi는 단위 길이로 정규화(phi / |phi|) -- 표준편차는 sigma의 가중 평균이라 몸통 크기와 무관, sigma는 모두 "
+                 f"{args.std0:g}에서 시작(맞추기 없음)" if actor.gsde_unit else
+                 f"시작 표준편차 {args.std0:g}에 맞춰(제곱평균) sigma를 첫 결정의 상태로 정하고 첫 update 뒤 첫 롤아웃의 모든 상태로 한 번 더 맞춤")
+              + "; update는 롤아웃 때의 phi로 표준편차를 계산; 이어지는 잡음(noise_corr)·상자 근처 잇는 잡음 없음", flush=True)
     if intent_on:
         # the intents' start in metres (a checkpoint with intents, --init, keeps its own: `init_actor` loads them over this)
         actor.intent_init(lim, args.intent_lat)
@@ -3304,7 +3309,8 @@ def main(argv=None):
         return {"opp_plan": torch.stack([sp_[0] + x_ * c_ - y_ * s_, sp_[1] + x_ * s_ + y_ * c_], -1),
                 "opp_live": drv.opp.live[oi_]}
     tap_rows = torch.tensor([tp_.row for tp_ in taps], dtype=torch.long, device=dev)
-    gsde_ready = gsde_on and float(actor.gsde_calib) > 0           # (12-01) a gSDE checkpoint (--init) keeps its sigma
+    gsde_ready = gsde_on and float(actor.gsde_calib) > 0           # (12-01) a gSDE checkpoint (--init) keeps its sigma; unit
+    #                                                               features (recipe explore.features) start at std0: no fitting
     gsde_refit = False                                             # (12-01 evening) sigma fitted again after the first update
     prev_epi = None                                                # (12-01) memory.write_grad: the prefix decisions' slots
     t0 = time.time()

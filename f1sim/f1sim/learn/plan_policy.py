@@ -1276,7 +1276,7 @@ class Actor2(nn.Module):
                  pred_opp: bool = False, pred_smooth: bool = False, pred_kin=None, pred_clear: bool = False, pc_geom=None,
                  intent: str = "", intent_trunk: bool = False, prev_plan_in: bool = False, std_param: str = "max",
                  mean_bound: float = 0.0, plan_start: str = "estimate", scan_enc: str = "conv",
-                 scan_in: Optional[dict] = None, epi_mem: Optional[dict] = None, gsde: bool = False):
+                 scan_in: Optional[dict] = None, epi_mem: Optional[dict] = None, gsde=False):
         super().__init__()
         self.epi = epi_config(epi_mem)
         if self.epi is not None and not (bool(mem_front) and int(memory) > 0):
@@ -1482,6 +1482,13 @@ class Actor2(nn.Module):
         # std is sqrt(sum_j sigma_ij^2 phi_j^2), floored like `eff_log_std` (`gsde_log_std`); `heads` returns it in those two
         # columns of the per-row log-std. Made last, from zeros (no random draw: every other weight as without it); the
         # trainer sets sigma over its first rollout so the start's std is std0 in root mean square (`gsde_calib` then 1, saved)
+        # (12-01 night, recipe p3_a "explore": features "unit"; gsde="unit") the features unit-normalised, phi^ = phi / |phi|_2
+        # (detached), in the noise and in the std: std_i^2 = sum_j sigma_ij^2 phi^_j^2 is a weighted mean of sigma_i.^2 -- within
+        # [min_j sigma_ij, max_j sigma_ij] whatever the trunk's scale. sigma starts at std0 everywhere (the start's std is std0 in
+        # every state; no fitting). With the raw features (gsde=True, p3i1 / p3x1) the std followed the trunk's feature norm: on
+        # Hinton the effective steer std went 0.69 -> 1.54 between u5 and u16 while sigma stayed at ~0.35. A checkpoint made so
+        # carries the buffer `gsde_unit_flag`
+        self.gsde_unit = gsde == "unit"
         self.gsde = bool(gsde)
         self.phi_out = self.gsde_ls_raw = None
         #: (12-01 review) the update scores a decision's std with the features the rollout drew it with (the trainer sets
@@ -1492,8 +1499,10 @@ class Actor2(nn.Module):
         if self.gsde:
             if self.branches != 1 or self.pace_levels or self.intent_k:
                 raise ValueError("gsde: one plan, no pace / line levels, no intent")
-            self.gsde_log_sigma = nn.Parameter(torch.zeros(len(self.GSDE_IDX), hidden))
-            self.register_buffer("gsde_calib", torch.zeros(()))
+            self.gsde_log_sigma = nn.Parameter(torch.full((len(self.GSDE_IDX), hidden), math.log(std0) if self.gsde_unit else 0.0))
+            self.register_buffer("gsde_calib", torch.full((), 1.0 if self.gsde_unit else 0.0))
+            if self.gsde_unit:
+                self.register_buffer("gsde_unit_flag", torch.ones(()))
 
     #: (2026-12-01) gSDE's outputs: the first step's steering and speed (plan_rl's `rl_mask`)
     GSDE_IDX = (0, PS.N_STEP)
@@ -1593,7 +1602,12 @@ class Actor2(nn.Module):
         if self.intent_k:                                    # pi_high's logits; the mean returned is without the intent
             self.intent_logits_out = self.intent_head(f)     # (the caller picks z and adds `intent_mean`)
         if self.gsde:                                        # (2026-12-01) the two RL outputs' std from the features
-            phi = f.detach() if self.gsde_phi_fixed is None else self.gsde_phi_fixed.to(f.dtype)
+            if self.gsde_phi_fixed is not None:              # the update: the rollout's stored features (as they were used)
+                phi = self.gsde_phi_fixed.to(f.dtype)
+            else:
+                phi = f.detach()
+                if self.gsde_unit:
+                    phi = phi / phi.norm(dim=1, keepdim=True).clamp_min(1e-6)
             raw, ls = self.gsde_log_std(phi)
             self.phi_out, self.gsde_ls_raw = phi, raw.detach()
             log_std = log_std.expand(f.shape[0], -1).clone()
@@ -2089,7 +2103,7 @@ def p1_actor_kwargs(ck: dict) -> dict:
     if a.get("epi_mem") and "epi_q.weight" in ck["actor"]:      # (11-30) the stored-decision read (its settings in the args)
         kw["epi_mem"] = dict(a["epi_mem"])
     if "gsde_log_sigma" in ck["actor"]:                         # (12-01) gSDE's exploration weights (driving reads the mean)
-        kw["gsde"] = True
+        kw["gsde"] = "unit" if "gsde_unit_flag" in ck["actor"] else True
     if scan_encoder_of(ck["actor"]) == RIMG:                   # (2026-11-29, `scan3d`) a range image: its grid, from the weights
         kw["scan_in"] = S3.scan_input_of(ck["actor"])
         if ck.get("scan_input") and not S3.same_input(ck["scan_input"], kw["scan_in"]):

@@ -70,6 +70,7 @@ def test_recipe_is_p1_m1_plus_its_sections():
     # p3_a: its flags
     assert m3.plan_hit_share == 0.0 and m3.plan_hit_lap is False and m3.hard_contact_ends is False
     assert m3.noise_corr == 0.0 and not m3.noise_corr_steer and m3.noise_corr_box == "" and m3.noise_corr_ramp == ""
+    assert m3.explore["kind"] == "gsde" and m3.explore["features"] == "unit"           # (12-01 night) unit-normalised features
     assert m3.steer_std_floor == 0.3 and m3.speed_std_floor == 0.4
     # (12-01 evening) box laps on, the stop-after-contact lap off (StopLap kept, unused: standing still with no contact costs
     # 0, so a lap per stop made "don't move" the early optimum -- the smoke's -1.8..-4.8 laps/min against +1.4..1.7 shaping)
@@ -306,6 +307,74 @@ def test_gsde_sigma_once_and_the_same_on_every_process(tmp_path):
     r0, r1 = (json.load(open(tmp_path / f"r{k}.json")) for k in (0, 1))
     assert r0 == r1 and r0["n"] == 40.0
     assert r0["m"] == pytest.approx((8 * 4.0 + 32 * 16.0) / 40.0) and r0["w"] == pytest.approx(0.6 / math.sqrt(r0["m"]), rel=1e-6)
+
+
+def test_gsde_unit_features_std_independent_of_the_trunk_scale():
+    """(12-01 night, recipe p3_a explore.features "unit") phi^ = phi / |phi| (detached) in the noise and in the std: the std
+    sqrt(sum_j sigma_ij^2 phi^_j^2) is a weighted mean of sigma_i.^2 -- exactly std0 = 0.6 at the start in every state (sigma
+    starts at 0.6, nothing fitted), unchanged when the trunk's features are 10x larger (p3i1 / p3x1 on Hinton: the raw
+    features' steer std went 0.69 -> 1.54 with sigma flat), the per-state noise the same, within [min, max] of sigma after it
+    learns; the update's log-prob from the stored phi^ is the rollout's; the checkpoint says which"""
+    torch.manual_seed(0)
+    a = Actor2(BEAMS, memory=128, mem_front=True)
+    torch.manual_seed(0)
+    g = Actor2(BEAMS, memory=128, mem_front=True, gsde="unit")
+    sa, sg = a.state_dict(), g.state_dict()
+    assert set(sg) - set(sa) == {"gsde_log_sigma", "gsde_calib", "gsde_unit_flag"}
+    assert all(torch.equal(sa[k], sg[k]) for k in sa)                      # every other weight as without it
+    assert float(g.gsde_calib) == 1.0                                      # nothing to fit
+    g.log_std_floor[0] = math.log(0.3); g.log_std_floor[PS.N_STEP] = math.log(0.4)
+    sc, st = inputs(64)
+    h = torch.zeros(64, 128)
+    m0, _, _ = a(sc, st, h)
+    m1, l1, _ = g(sc, st, h)
+    assert torch.equal(m0, m1)                                             # the mean (driving) unchanged
+    # 1. exactly 0.6 at the start, every state
+    assert torch.allclose(l1[:, [0, PS.N_STEP]].exp(), torch.full((64, 2), 0.6), rtol=1e-6)
+    assert torch.allclose(g.phi_out.norm(dim=1), torch.ones(64), rtol=1e-6)
+    # 2. the trunk's features 10x larger: the same std and the same noise per state (the same episode draw Z)
+    with torch.no_grad():
+        g.gsde_log_sigma.normal_(math.log(0.5), 0.3)                       # a learnt sigma (entries differ)
+    f = torch.randn(64, g.gsde_log_sigma.shape[1]) * 3.0 + 0.5
+    z = torch.randn(64, 2, f.shape[1])
+    out = []
+    for k in (1.0, 10.0):
+        with torch.no_grad():
+            g.heads(f * k)
+            out.append((g.gsde_ls_raw.clone(), g.gsde_noise(z).clone(), g.phi_out.clone()))
+    assert torch.allclose(out[0][0], out[1][0], atol=1e-6) and torch.allclose(out[0][1], out[1][1], atol=1e-5)
+    # 3. within [min sigma, max sigma] of each output, whatever the state
+    sig = g.gsde_log_sigma.detach().exp()
+    raw = out[0][0].exp()
+    assert bool((raw >= sig.min(1).values[None, :] * (1 - 1e-6)).all()) and bool((raw <= sig.max(1).values[None, :] * (1 + 1e-6)).all())
+    zz = torch.randn(4000, 2, f.shape[1])                                  # the noise is N(0, 1) per output
+    with torch.no_grad():
+        g.heads(f[:1].expand(4000, -1).contiguous())
+        e = g.gsde_noise(zz)
+    assert float(e.mean().abs()) < 0.05 and float(e.std()) == pytest.approx(1.0, abs=0.05)
+    # 4. the update's log-prob from the stored phi^ = the rollout's (and its std survives a moved normaliser)
+    def lp(mean, ls, u):
+        return (-0.5 * ((u - mean) / ls.exp()) ** 2 - ls - 0.5 * math.log(2 * math.pi))[:, [0, PS.N_STEP]].sum(1)
+    with torch.no_grad():
+        mr, lr, _ = g(sc, st, h)
+        phi_roll = g.phi_out.clone()
+        u = mr + lr.exp() * torch.randn_like(mr)
+        lp_roll = lp(mr, lr, u)
+        g.gsde_phi_fixed = phi_roll
+        mu_, lu_, _ = g(sc, st, h)
+        assert torch.equal(lp(mu_, lu_, u), lp_roll)
+        g.norm.update(st * 3.0 + 1.0)                                      # the input normaliser moves (the rollout's drift)
+        _, lm_, _ = g(sc, st, h)
+        g.gsde_phi_fixed = None
+        assert torch.equal(lm_[:, [0, PS.N_STEP]], lr[:, [0, PS.N_STEP]])
+    g.zero_grad()
+    g.gsde_phi_fixed = phi_roll
+    _, l5, _ = g(sc, st, h)
+    g.gsde_phi_fixed = None
+    l5[:, 0].sum().backward()
+    assert float(g.gsde_log_sigma.grad.abs().sum()) > 0                    # sigma learns through it
+    assert p1_actor_kwargs({"actor": g.state_dict(), "args": {}})["gsde"] == "unit"
+    assert p1_actor_kwargs({"actor": Actor2(BEAMS, memory=128, mem_front=True, gsde=True).state_dict(), "args": {}})["gsde"] is True
 
 
 # --------------------------------------------------------------------------------------------------- 5. a scene's past
