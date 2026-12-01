@@ -993,7 +993,7 @@ RECIPE_DEFAULTS = dict(exec="ideal", exec_config="", exec_nominal=False, prev_pl
                        venue_prop_keep=None)
 #: (2026-12-01) recipe sections' keys (`apply_recipe` refuses others)
 RECIPE_CONTACT = {"_doc", "box", "box_hard_lap", "stop_lap", "return_cut"}
-RECIPE_EXPLORE = {"_doc", "kind", "steer_floor", "speed_floor", "features"}
+RECIPE_EXPLORE = {"_doc", "kind", "steer_floor", "speed_floor", "features", "stopped"}
 RECIPE_MEMORY = {"_doc", "write_grad", "window", "window_lap_factor", "window_v_ref", "scene_slots"}
 RECIPE_VENUE = {"_doc", "relative"}
 #: recipe "net" keys -> (args field, type)
@@ -1179,6 +1179,9 @@ def apply_recipe(args, ap=None) -> str:
             return f"--recipe {name}: explore.kind 'gsde'"
         if str(ex_.get("features", "raw")) not in ("raw", "unit"):
             return f"--recipe {name}: explore.features 'raw' (the trunk's features) or 'unit' (unit-normalised)"
+        if str(ex_.get("stopped", "episode")) not in ("episode", "independent"):
+            return (f"--recipe {name}: explore.stopped 'episode' (W phi in every state) or 'independent' (a stopped car's noise "
+                    f"drawn afresh every decision)")
         args.explore = ex_
         # the floors on the two outputs' std (today's), and no held noise of any kind: the draw per episode holds it
         sets.update(steer_std_floor=float(ex_.get("steer_floor", 0.3)), speed_std_floor=float(ex_.get("speed_floor", 0.4)),
@@ -2898,18 +2901,27 @@ def main(argv=None):
              else Actor(obs.beams, std0=args.std0)).to(dev)
     gsde_on = bool(getattr(actor, "gsde", False))                  # (2026-12-01, recipe explore) gSDE on the two RL outputs
     gsde_Z = gsde_gen = None
+    # (12-01 night, recipe explore.stopped "independent") a car standing still (|v| under the wedged rule's v_max, 0.3 m/s) sees an
+    # almost constant state, so W phi^(s) with W held all episode repeats the same push every decision: p3i2 / p3x2 stood still
+    # more and more (stopped share 0.65 -> 0.88 by u20) and PPO ran away on the near-duplicate samples (KL 0.05 -> 0.45, clip
+    # 0.29 -> 0.58), where p1m2's white noise kept trying again. There the decision's noise is drawn afresh, N(0, 1) per output
+    # x the same std (the log-prob is the same Gaussian; only the draw differs); a moving car keeps W phi^ (lap-to-lap)
+    gsde_still_v = (float(((args.reenc or {}).get("stuck") or {}).get("v_max", 0.3))
+                    if gsde_on and (args.explore or {}).get("stopped") == "independent" else None)
     if gsde_on:
         gsde_gen = torch.Generator(device=dev); gsde_gen.manual_seed(args.seed + 5023)
         gsde_Z = torch.randn(Bl, len(actor.GSDE_IDX), actor.gsde_log_sigma.shape[1], device=dev, generator=gsde_gen)
         GS = {"n": 0.0, "raw": torch.zeros(2, device=dev), "eff": torch.zeros(2, device=dev), "floor": torch.zeros(2, device=dev),
-              "rows": []}
+              "rows": [], "iid": 0.0}
         print(f"[plan_rl] 탐색(--recipe explore gsde): 첫 0.1 s 조향·속도에 상태 따라 정해지는 잡음 W·phi(s) (phi = 몸통 마지막 특징 "
               f"{actor.gsde_log_sigma.shape[1]}개, 기울기 끊음), W는 판마다(장면 시작 포함) 새로 뽑아 판 내내 고정; 표준편차 "
               f"sqrt(sum sigma^2 phi^2), 바닥 조향 {args.steer_std_floor:g} 속도 {args.speed_std_floor:g}; "
               + (f"phi는 단위 길이로 정규화(phi / |phi|) -- 표준편차는 sigma의 가중 평균이라 몸통 크기와 무관, sigma는 모두 "
                  f"{args.std0:g}에서 시작(맞추기 없음)" if actor.gsde_unit else
                  f"시작 표준편차 {args.std0:g}에 맞춰(제곱평균) sigma를 첫 결정의 상태로 정하고 첫 update 뒤 첫 롤아웃의 모든 상태로 한 번 더 맞춤")
-              + "; update는 롤아웃 때의 phi로 표준편차를 계산; 이어지는 잡음(noise_corr)·상자 근처 잇는 잡음 없음", flush=True)
+              + "; update는 롤아웃 때의 phi로 표준편차를 계산; 이어지는 잡음(noise_corr)·상자 근처 잇는 잡음 없음"
+              + (f"; 서 있는 차(|v| < {gsde_still_v:g} m/s)는 결정마다 새로 뽑은 잡음(같은 표준편차)" if gsde_still_v is not None
+                 else ""), flush=True)
     if intent_on:
         # the intents' start in metres (a checkpoint with intents, --init, keeps its own: `init_actor` loads them over this)
         actor.intent_init(lim, args.intent_lat)
@@ -3391,7 +3403,7 @@ def main(argv=None):
                    "old": 0.0, "old_u": 0.0}
         if gsde_on:                                            # (12-01) gSDE's std this rollout: raw, as sampled, at the floor
             GS = {"n": 0.0, "raw": torch.zeros(2, device=dev), "eff": torch.zeros(2, device=dev), "floor": torch.zeros(2, device=dev),
-                  "rows": []}                                  # (12-01 review) ... and every decision's (B_l, 2) as sampled
+                  "rows": [], "iid": 0.0}                      # (12-01 review) ... and every decision's (B_l, 2) as sampled
         if cp_on:                                              # (12-01) the reward's terms this rollout (Bl,) each [ref laps]
             P3 = {k_: torch.zeros(Bl, device=dev) for k_ in ("lap", "shaping", "wall", "box_imp", "box_lap", "box_hard_lap",
                                                                "stop_lap", "car", "n_box_on", "n_box_lap", "n_hard_lap",
@@ -3687,6 +3699,12 @@ def main(argv=None):
                     # same state, the same push, lap after lap); the tail is the mean (rl_mask below)
                     eps = torch.zeros_like(mean)
                     eps[:, rl_idx] = actor.gsde_noise(gsde_Z).to(mean.dtype)
+                    if gsde_still_v is not None:
+                        # (12-01 night) a car standing still: this decision's own draw (see gsde_still_v)
+                        _still = env.sim.state[lid, dyn.IVX].abs() < gsde_still_v
+                        _wn = torch.randn((Bl, len(actor.GSDE_IDX)), device=dev, generator=gsde_gen).to(mean.dtype)
+                        eps[:, rl_idx] = torch.where(_still[:, None], _wn, eps[:, rl_idx])
+                        GS["iid"] += float(_still.sum())
                     phi_keep = actor.phi_out                       # (12-01 review) the update scores the std with these
                     with torch.no_grad():
                         _raw = actor.gsde_ls_raw.exp()
@@ -5456,6 +5474,7 @@ def main(argv=None):
             _ls = actor.gsde_log_sigma.detach()
             row["gsde"] = {"std_raw": [float(x_) / _gn for x_ in GS["raw"]], "std_eff": [float(x_) / _gn for x_ in GS["eff"]],
                            "floor_share": [float(x_) / _gn for x_ in GS["floor"]],
+                           "iid_share": (GS["iid"] / _gn) if gsde_still_v is not None else None,
                            "sigma_med": [float(x_) for x_ in _ls.exp().median(1).values],
                            "sigma_max": [float(x_) for x_ in _ls.exp().max(1).values]}
             # (12-01 review) the std the two RL outputs were sampled with, over every decision of the rollout: p10 / p90 [steer,
@@ -5671,7 +5690,9 @@ def main(argv=None):
             _g3 = row["gsde"]
             print(f"[plan_rl] gSDE: 표준편차 조향 {_g3['std_raw'][0]:.3f}(뽑은 값 {_g3['std_eff'][0]:.3f}, 바닥 {_g3['floor_share'][0] * 100:.0f} %) "
                   f"속도 {_g3['std_raw'][1]:.3f}({_g3['std_eff'][1]:.3f}, {_g3['floor_share'][1] * 100:.0f} %), sigma 중앙 "
-                  f"{_g3['sigma_med'][0]:.4f}/{_g3['sigma_med'][1]:.4f}" + (f" | 기억 쓰기 경로: 창 {args.mem_prev}결정, 다시 만든 칸 "
+                  f"{_g3['sigma_med'][0]:.4f}/{_g3['sigma_med'][1]:.4f}"
+                  + (f", 서 있어 새로 뽑은 잡음 {_g3['iid_share'] * 100:.0f} %" if _g3.get("iid_share") is not None else "")
+                  + (f" | 기억 쓰기 경로: 창 {args.mem_prev}결정, 다시 만든 칸 "
                                                                           f"{row['epi_write']['remade_share'] * 100:.0f} %"
                                                                           if epi_wg else ""), flush=True)
         print(f"[{time.strftime('%H:%M')}] 업데이트 {upd} | 바퀴 {row['laps_per_min']:.2f}/분 | 속도 {row['speed']:.2f} m/s | 멈춤 "

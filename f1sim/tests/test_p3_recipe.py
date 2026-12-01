@@ -71,6 +71,7 @@ def test_recipe_is_p1_m1_plus_its_sections():
     assert m3.plan_hit_share == 0.0 and m3.plan_hit_lap is False and m3.hard_contact_ends is False
     assert m3.noise_corr == 0.0 and not m3.noise_corr_steer and m3.noise_corr_box == "" and m3.noise_corr_ramp == ""
     assert m3.explore["kind"] == "gsde" and m3.explore["features"] == "unit"           # (12-01 night) unit-normalised features
+    assert m3.explore["stopped"] == "independent"                    # (12-01 night) a stopped car's noise drawn every decision
     assert m3.steer_std_floor == 0.4 and m3.speed_std_floor == 0.4
     # (12-01 evening) box laps on, the stop-after-contact lap off (StopLap kept, unused: standing still with no contact costs
     # 0, so a lap per stop made "don't move" the early optimum -- the smoke's -1.8..-4.8 laps/min against +1.4..1.7 shaping)
