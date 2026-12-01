@@ -64,6 +64,7 @@ from . import scan3d as S3
 from .. import plan_steps3 as P3
 from ..gym_env import PRIV_V2_PROP_KEYS, PRIV_V2_PROP_SLOTS
 from .plan_reward import CONTACT_S, CONTACT_S_PER_MPS, LapKnown, PlanReward, SEEN_S, T_REF, hard_end_shaping, ww_totals
+from .plan_reward import BoxLapPrice, StopLap
 from .plan_policy import EpiBank
 from . import plan_car_cost as PCC
 from . import plan_grad_cost as PG
@@ -823,6 +824,19 @@ def mem_prefix(gru, pF: torch.Tensor, pHM: torch.Tensor, pD: torch.Tensor, cars:
     return torch.where(pD[-1][cars][:, None] > 0, h_now, h)
 
 
+def mem_prefix_seq(gru, pF: torch.Tensor, pHM: torch.Tensor, pD: torch.Tensor, cars: torch.Tensor, h_now: torch.Tensor):
+    """(2026-12-01, recipe memory.write_grad) `mem_prefix` that also returns the state after each prefix decision (K, n,
+    memory) -- what each of those decisions wrote into the stored-decision ring, with its gradient"""
+    h = pHM[0][cars]
+    hs = []
+    for i in range(pF.shape[0]):
+        if i > 0:
+            h = torch.where(pD[i - 1][cars][:, None] > 0, pHM[i][cars], h)
+        h = gru(pF[i][cars].to(h.dtype), h)
+        hs.append(h)
+    return torch.where(pD[-1][cars][:, None] > 0, h_now, h), torch.stack(hs)
+
+
 ENC_OUT = 256                 # the scan encoder's output: the first part of every input that reads the normalised state after it
 
 
@@ -955,7 +969,18 @@ RECIPE_DEFAULTS = dict(exec="ideal", exec_config="", exec_nominal=False, prev_pl
                        scan_input="beams", range_grid=None, range_source="standin",
                        # (11-30) recipe net.epi_mem (None = none) and section "vehicle" ({VehicleParams field: value}, e.g. the
                        # steering lock s_max -- the plan's limits, the car's response and the servo read the same value)
-                       epi_mem=None, vehicle=None)
+                       epi_mem=None, vehicle=None,
+                       # (2026-12-01, recipe p3_a) sections "contact" (box contacts priced as the IFAC 2026 rules void laps),
+                       # "explore" (gSDE on the two RL outputs), "memory" (the stored decisions' write path in the BPTT window,
+                       # its size), "venue" (the constants tied to a lap, scaled by the course's lap); None = as before. The
+                       # venue's lap and scale (`apply_venue`) are kept for the log and the checkpoint
+                       contact_price=None, explore=None, mem_cfg=None, venue=None, venue_lap_m=None, venue_scale=None,
+                       venue_prop_keep=None)
+#: (2026-12-01) recipe sections' keys (`apply_recipe` refuses others)
+RECIPE_CONTACT = {"_doc", "box", "box_hard_lap", "stop_lap", "return_cut"}
+RECIPE_EXPLORE = {"_doc", "kind", "steer_floor", "speed_floor"}
+RECIPE_MEMORY = {"_doc", "write_grad", "window", "window_lap_factor", "window_v_ref", "scene_slots"}
+RECIPE_VENUE = {"_doc", "relative"}
 #: recipe "net" keys -> (args field, type)
 RECIPE_NET = {"actor_scan_encoder": ("actor_enc", str), "critic_scan_encoder": ("critic_enc", str),
               "critic_head": ("critic_head", str), "critic_head_width": ("critic_head_width", int),
@@ -977,6 +1002,9 @@ def range_scan_in(args) -> Optional[dict]:
 
 #: (11-29) --dump-rollout measurements only: "speed0" = no speed exploration noise, "none" = no exploration noise
 _DUMP_NOISE = os.environ.get("F1SIM_DUMP_NOISE", "")
+#: (12-01) --dump-rollout measurements only: F1SIM_DUMP_BOXES=1 also saves every box slot's along-track distance, life and place
+#: per decision (box_ds, box_live, box_xy; tools/gsde_reach.py) -- off: the dump as before
+_DUMP_BOXES = os.environ.get("F1SIM_DUMP_BOXES", "") == "1"
 
 
 def apply_recipe(args, ap=None) -> str:
@@ -1008,7 +1036,7 @@ def apply_recipe(args, ap=None) -> str:
             rec = {**allr[base], **{k: v for k, v in rec.items() if k != "_doc"}, "_doc": rec.get("_doc", "")}
     args.recipe_dict = rec
     known = {"_doc", "exec", "actor", "session", "reencounter", "box_history", "reward", "monitor", "contact_lagrange", "net",
-             "sensors", "vehicle", "plan_hit"}
+             "sensors", "vehicle", "plan_hit", "contact", "explore", "memory", "venue"}
     if set(rec) - known:
         return f"--recipe {name}: unknown sections {sorted(set(rec) - known)}"
     net = rec.get("net") or {}
@@ -1111,12 +1139,122 @@ def apply_recipe(args, ap=None) -> str:
         args.contact_lg = dict(rec["contact_lagrange"])
         if args.box_hist is None or args.lap_reward is None:
             return f"--recipe {name}: contact_lagrange needs box_history (passes) and reward.lap distance (ref laps)"
+    if args.reenc is not None and str(args.reenc.get("memory_start", "zero")) not in ("zero", "kept"):
+        return f"--recipe {name}: reencounter.memory_start 'zero' or 'kept'"
+    # (2026-12-01, recipe p3_a) the contact prices, the exploration, the memory's write path and window, the venue's scale
+    for sec, keys in (("contact", RECIPE_CONTACT), ("explore", RECIPE_EXPLORE), ("memory", RECIPE_MEMORY), ("venue", RECIPE_VENUE)):
+        if rec.get(sec) and set(rec[sec]) - keys:
+            return f"--recipe {name}: {sec} has unknown keys {sorted(set(rec[sec]) - keys)}"
+    if rec.get("contact"):
+        cp = dict(rec["contact"])
+        if str(cp.get("box", "impact")) not in ("impact", "venue_lap"):
+            return f"--recipe {name}: contact.box 'impact' or 'venue_lap'"
+        if cp.get("box") == "venue_lap" and (args.lap_reward is None or args.box_hist is None):
+            return f"--recipe {name}: contact.box venue_lap needs reward.lap distance (its laps) and box_history (its passes)"
+        if (cp.get("box_hard_lap") or cp.get("stop_lap")) and cp.get("box") != "venue_lap":
+            return f"--recipe {name}: contact.box_hard_lap / stop_lap go with contact.box venue_lap"
+        if cp.get("stop_lap") and not (args.reenc or {}).get("stuck"):
+            return f"--recipe {name}: contact.stop_lap reads the stop from reencounter.stuck"
+        args.contact_price = cp
+        if cp.get("return_cut") is False:                       # the return goes on through a hard contact
+            sets["hard_contact_ends"] = False
+    if rec.get("explore"):
+        ex_ = dict(rec["explore"])
+        if str(ex_.get("kind", "")) != "gsde":
+            return f"--recipe {name}: explore.kind 'gsde'"
+        args.explore = ex_
+        # the floors on the two outputs' std (today's), and no held noise of any kind: the draw per episode holds it
+        sets.update(steer_std_floor=float(ex_.get("steer_floor", 0.3)), speed_std_floor=float(ex_.get("speed_floor", 0.4)),
+                    noise_corr=0.0, noise_corr_steer=False, noise_corr_box="", noise_corr_car="", noise_corr_ramp="",
+                    noise_corr_free=0.0, noise_corr_stall="", stuck_noise=0.0, noise_corr_known="")
+    if rec.get("memory"):
+        mc_ = dict(rec["memory"])
+        w_ = mc_.get("window", None)
+        if not (w_ is None or w_ == "lap" or (isinstance(w_, int) and w_ > 0)):
+            return f"--recipe {name}: memory.window 'lap' or a number of decisions > 0"
+        if mc_.get("scene_slots") is not None and not (isinstance(mc_["scene_slots"], int) and mc_["scene_slots"] > 0):
+            return f"--recipe {name}: memory.scene_slots a number of decisions > 0 (null = the whole episode)"
+        args.mem_cfg = mc_
+        if w_ is not None:
+            # the BPTT window is the replayed prefix (--mem-prev): the recipe's (a lap of the venue: set by `apply_venue`)
+            sets["mem_prev"] = int(w_) if w_ != "lap" else 0
+    if rec.get("venue"):
+        args.venue = dict(rec["venue"])
+        if args.venue.get("relative") and (args.lap_reward is None or args.session is None):
+            return f"--recipe {name}: venue.relative scales by reward.ref_m and needs a session"
     for k, v in sets.items():
         default = ap.get_default(k) if ap is not None else getattr(args, k)
         have = getattr(args, k)
         if have != default and have != v:
             return f"--recipe {name} sets --{k.replace('_', '-')} = {v}; the command line gave {have} (leave it to the recipe)"
         setattr(args, k, v)
+    return ""
+
+
+def venue_lap_m(world: str) -> float:
+    """(2026-12-01) [m] a single-venue world's lap as the reward measures it: the walls-only distance field's lap
+    (`plan_reward.GoalField`) of its base map (the first of `tracks`; its hose / warp variants are the same venue)"""
+    w = json.load(open(world))
+    bases = [t_.strip() for t_ in str(w.get("tracks", "") or "").split(",") if t_.strip()]
+    if len(bases) != 1:
+        raise ValueError(f"{os.path.basename(world)} has {len(bases)} venues ({', '.join(bases)}): the venue's constants need "
+                         "a single-venue world (multi-venue balancing is not built)")
+    from .. import maps
+    from ..track import TrackTensors
+    from .plan_reward import GoalField
+    return float(GoalField(TrackTensors([maps.load(bases[0])], "cpu"), "cpu").lap[0])
+
+
+def apply_venue(args) -> str:
+    """(2026-12-01, recipe p3_a sections "venue" / "memory") the constants that stood for one IFAC 2026 lap (41.8 m, ~9 s),
+    scaled by the course's lap: s_v = L_v / reward.ref_m (L_v = `venue_lap_m`, the reward's own lap) -- the session and its
+    boxes' removal, the re-encounter scenes' length and history, the boxes a session holds at most (the world's max<N>), the
+    critic's box-history time scale, the memory's longest keep time at the start; the memory's BPTT window (memory.window
+    "lap": ceil(factor x L_v / v_ref / 0.1 s) decisions, the replayed prefix --mem-prev); the stored-decision ring (net.epi_mem
+    cap) sized for an episode, a rollout and, with scenes that keep the memory, the stored past a scene starts with. Seconds
+    rounded to 0.1 s (IFAC: s_v = 1, every value as before). In place on `args`; '' = fine. Nothing without those sections"""
+    rel = bool((args.venue or {}).get("relative"))
+    lap_w = (args.mem_cfg or {}).get("window") == "lap"
+    kept = (args.reenc or {}).get("memory_start") == "kept"
+    if not (rel or lap_w or kept):
+        return ""
+    if args.lap_reward is None:
+        return "--recipe venue / memory window 'lap': needs reward.lap distance (its ref_m)"
+    try:
+        L = venue_lap_m(args.world)
+    except (ValueError, OSError, KeyError) as e_:
+        return f"--recipe venue: {e_}"
+    s = L / float(args.lap_reward["ref_m"])
+    args.venue_lap_m, args.venue_scale = L, s
+    r1 = lambda x_: round(float(x_) * s, 1)
+    if rel:
+        args.session = dict(args.session, episode_s=r1(args.session["episode_s"]), remove_at_s=r1(args.session["remove_at_s"]))
+        if args.reenc is not None:
+            args.reenc = dict(args.reenc, episode_s=r1(args.reenc["episode_s"]), history_s=r1(args.reenc["history_s"]))
+            args.scene_episode_s = float(args.reenc["episode_s"])
+        if args.box_hist is not None:
+            args.box_hist = dict(args.box_hist, time_scale_s=r1(args.box_hist.get("time_scale_s", 10.0)))
+        if getattr(args, "mem_keep_s", 0.0) > 0:                 # (from scratch only: --init keeps the checkpoint's GRU)
+            args.mem_keep_s = r1(args.mem_keep_s)
+        pc_ = str(json.load(open(args.world)).get("prop_count", "") or "")
+        if pc_.startswith("max") and pc_[3:].isdigit():
+            args.venue_prop_keep = max(1, int(round(int(pc_[3:]) * s)))
+    if lap_w:
+        mc_ = args.mem_cfg
+        args.mem_prev = int(math.ceil(float(mc_.get("window_lap_factor", 1.2)) * L / float(mc_.get("window_v_ref", 3.0))
+                                      / PS.DT - 1e-6))
+    if args.epi_mem is not None and args.session is not None and (rel or kept):
+        # the ring: an episode's decisions (a scene episode's: the past it starts with + its own) + the longest rollout + (kept)
+        # the past the next scene writes at its start -- every slot a rollout decision read is still there at the update
+        ep_dec = int(math.ceil(round(float(args.session["episode_s"]) / PS.DT, 6)))
+        t_max = int(args.horizon) * max(1, int(args.horizon_auto))
+        snap = 0
+        if kept:
+            snap = min(ep_dec, int((args.mem_cfg or {}).get("scene_slots") or ep_dec))
+        sc_dec = int(math.ceil(round(float(args.scene_episode_s) / PS.DT, 6))) if kept else 0
+        need = max(ep_dec, snap + sc_dec) + t_max + snap
+        if int(args.epi_mem["cap"]) < need:
+            args.epi_mem = dict(args.epi_mem, cap=need)
     return ""
 
 
@@ -1171,6 +1309,12 @@ def p1_resolve(args) -> str:
         if ("pp_flag" in ck0["actor"]) != (args.prev_plan_in == "on") or str(a0.get("plan_start", "estimate")) != args.plan_start:
             return ("--init: the checkpoint's previous-plan input / plan start differ from this run's (a different state or "
                     "action meaning); train from scratch")
+    if args.explore is not None:
+        # (2026-12-01) gSDE acts on the first step's steering and speed alone: the plan's tail is the mean (--tail-consistency)
+        if not getattr(args, "tail_consistency", 0.0) > 0 or args.branches != 1 or bool(getattr(args, "intent", "")):
+            return "--recipe explore gsde: with --tail-consistency (the two RL outputs), one plan, no --intent"
+    if (args.mem_cfg or {}).get("write_grad") and not (args.epi_mem and args.memory and args.mem_chunk_rollout):
+        return "--recipe memory.write_grad: with net.epi_mem, --memory and --mem-chunk-rollout (the replayed sequence)"
     return ""
 
 
@@ -2075,7 +2219,8 @@ def main(argv=None):
                     help="(11-24) the console's training queue: parse, run the checks that need no environment, print the "
                          "parsed arguments as JSON and exit -- nothing is built, no GPU touched")
     args = ap.parse_args(argv)
-    _why_p1 = apply_recipe(args, ap) or p1_resolve(args)       # (2026-11-29) the named configuration, and what it does not go with
+    # (2026-11-29) the named configuration, (2026-12-01) its venue-relative constants, and what it does not go with
+    _why_p1 = apply_recipe(args, ap) or apply_venue(args) or p1_resolve(args)
     if _why_p1:
         raise SystemExit(_why_p1)
     if args.check_args:
@@ -2155,6 +2300,19 @@ def main(argv=None):
         ov["removal_s"] = [float(args.session["remove_at_s"])] * 2
         print(f"[plan_rl] 판 = 대회 세션 (--recipe): {ov['episode_s']:g} s, 상자 있는 판 {ov['prop_fraction'] * 100:.0f} %, 같은 배치로 "
               f"여러 바퀴, {ov['removal_s'][0]:g} s에 치움, 기억은 판이 바뀔 때만 0", flush=True)
+    if args.venue_scale is not None:
+        # (2026-12-01, recipe venue / memory) the constants scaled by this venue's lap (`apply_venue`)
+        _wj = json.load(open(args.world))
+        if args.venue_prop_keep is not None and f"max{args.venue_prop_keep}" != str(_wj.get("prop_count", "")):
+            ov["prop_count"] = f"max{args.venue_prop_keep}"
+        print(f"[plan_rl] 대회장 기준(--recipe venue): 벽 기준 한 바퀴 {args.venue_lap_m:.2f} m = 기준 바퀴의 {args.venue_scale:.3f}배"
+              + (f" -> 세션 {args.session['episode_s']:g} s, 상자 치움 {args.session['remove_at_s']:g} s, 다시 만남 장면 "
+                 f"{args.scene_episode_s:g} s(이력 {(args.reenc or {}).get('history_s', '-')} s), 판당 상자 최대 "
+                 f"{args.venue_prop_keep if args.venue_prop_keep is not None else '-'}개, critic 상자 이력 시간 척도 "
+                 f"{(args.box_hist or {}).get('time_scale_s', '-')} s, GRU 유지 시간 시작 상한 {args.mem_keep_s:g} s"
+                 if (args.venue or {}).get("relative") else "")
+              + (f"; 기억 BPTT 창 {args.mem_prev}결정" if (args.mem_cfg or {}).get("window") is not None else "")
+              + (f"; 자리별 기억 고리 {args.epi_mem['cap']}칸" if args.epi_mem else ""), flush=True)
     if args.vehicle:                               # (11-30, recipe "vehicle") the car's settings for the env's Config
         ov["vehicle_cfg"] = dict(args.vehicle)
         print(f"[plan_rl] 차 설정(--recipe vehicle): {ov['vehicle_cfg']}", flush=True)
@@ -2209,6 +2367,25 @@ def main(argv=None):
     pr.plan_hit_n = None if args.plan_hit_s >= PS.N_STEP * PS.DT else int(round(args.plan_hit_s / PS.DT * PS.SUB))
     if args.plan_hit_wall_s is not None and args.plan_hit_wall_s < min(args.plan_hit_s, PS.N_STEP * PS.DT):
         pr.plan_hit_wall_n = int(round(args.plan_hit_wall_s / PS.DT * PS.SUB))
+    # (2026-12-01, recipe p3_a "contact") a box contact costs a lap of this venue (once per box and pass; a hard one a lap more
+    # and its impact term), a stop after a contact a lap (`BoxLapPrice`, `StopLap`); walls and cars as before
+    cp_on = (args.contact_price or {}).get("box") == "venue_lap"
+    blp = stl = None
+    if cp_on:
+        if env.procedural is None or env.procedural.C == 0:
+            raise SystemExit("--recipe contact.box venue_lap: a world with boxes")
+        pr.box_mode = "lap"
+        blp = BoxLapPrice(Bl, env.procedural.C, dev, near_m=float(args.box_hist.get("near_m", 2.0)))
+        if args.contact_price.get("stop_lap"):
+            _stc = args.reenc["stuck"]
+            stl = StopLap(Bl, dev, v_max=float(_stc["v_max"]), still_s=float(_stc["still_s"]),
+                          contact_within_s=float(_stc["contact_within_s"]), dt=PS.DT)
+        print("[plan_rl] 접촉 값(--recipe contact): 상자에 닿으면 이 코스 한 바퀴(L/기준, 상자마다 지나갈 때 한 번"
+              + (", 세게 닿으면 한 바퀴 더 + 지금 충격 항" if args.contact_price.get("box_hard_lap") else "")
+              + "), 벽은 지금 충격 항"
+              + (f", 닿은 뒤 {float(_stc['contact_within_s']):g} s 안에 {float(_stc['v_max']):g} m/s 아래로 "
+                 f"{float(_stc['still_s']):g} s 서면 한 바퀴(멈출 때마다 한 번)" if stl is not None else "")
+              + ("; 세게 닿아도 return 계속" if args.contact_price.get("return_cut") is False else ""), flush=True)
     v3 = args.format == "v3"
     v2 = args.format == "v2" or v3                     # v3 is v2 with the delay-aware plan and the servo angle
     obs = (PlanObs3 if v3 else PlanObs2 if v2 else PlanObs)(env, lim, pr.goal)
@@ -2553,7 +2730,9 @@ def main(argv=None):
         since_con = torch.full((Bl,), 10 ** 6, dtype=torch.long, device=dev)   # decisions since a contact began
         RE = collections.Counter()
         print(f"[plan_rl] 다시 만남 장면(--recipe): 판의 {args.scene_replay * 100:.0f} %가 세게 닿기 약 한 바퀴 전(그 자리를 "
-              f"{float(reenc['lap_back_m']):g} m 앞에 둔 때)에서 기억 0으로 시작해 {args.scene_episode_s:g} s(다음 접근까지)"
+              f"{float(reenc['lap_back_m']):g} m 앞에 둔 때)에서 "
+              + ("그때의 기억(GRU 상태·자리별 기억)으로" if reenc.get("memory_start") == "kept" else "기억 0으로")
+              + f" 시작해 {args.scene_episode_s:g} s(다음 접근까지)"
               + (f"; 끼임 장면: {float(st_cfg['still_s']):g} s 넘게 {float(st_cfg['v_max']):g} m/s 아래로 서 있고 "
                  f"{float(st_cfg['contact_within_s']):g} s 안에 접촉이 있던 때부터" if st_cfg else ""), flush=True)
     eps_n = torch.randn(Bl, PS.ACT_DIM, device=dev)                # the exploration noise that stays (--noise-corr)
@@ -2692,8 +2871,19 @@ def main(argv=None):
                     intent=args.intent, intent_trunk=bool(args.intent) and args.intent_trunk,
                     **({"scan_enc": args.actor_enc} if args.actor_enc != "conv" else {}),
                     **({"scan_in": scan_in} if scan_in is not None else {}),
-                    **({"epi_mem": args.epi_mem} if args.epi_mem else {})) if v2
+                    **({"epi_mem": args.epi_mem} if args.epi_mem else {}),
+                    **({"gsde": True} if args.explore else {})) if v2
              else Actor(obs.beams, std0=args.std0)).to(dev)
+    gsde_on = bool(getattr(actor, "gsde", False))                  # (2026-12-01, recipe explore) gSDE on the two RL outputs
+    gsde_Z = gsde_gen = None
+    if gsde_on:
+        gsde_gen = torch.Generator(device=dev); gsde_gen.manual_seed(args.seed + 5023)
+        gsde_Z = torch.randn(Bl, len(actor.GSDE_IDX), actor.gsde_log_sigma.shape[1], device=dev, generator=gsde_gen)
+        GS = {"n": 0.0, "raw": torch.zeros(2, device=dev), "eff": torch.zeros(2, device=dev), "floor": torch.zeros(2, device=dev)}
+        print(f"[plan_rl] 탐색(--recipe explore gsde): 첫 0.1 s 조향·속도에 상태 따라 정해지는 잡음 W·phi(s) (phi = 몸통 마지막 특징 "
+              f"{actor.gsde_log_sigma.shape[1]}개, 기울기 끊음), W는 판마다(장면 시작 포함) 새로 뽑아 판 내내 고정; 표준편차 "
+              f"sqrt(sum sigma^2 phi^2), 바닥 조향 {args.steer_std_floor:g} 속도 {args.speed_std_floor:g}; 시작 표준편차 {args.std0:g}에 "
+              "맞춰(제곱평균) sigma를 첫 롤아웃의 상태로 정함; 이어지는 잡음(noise_corr)·상자 근처 잇는 잡음 없음", flush=True)
     if intent_on:
         # the intents' start in metres (a checkpoint with intents, --init, keeps its own: `init_actor` loads them over this)
         actor.intent_init(lim, args.intent_lat)
@@ -2805,6 +2995,30 @@ def main(argv=None):
               f"{Bl * actor.epi['cap'] * actor.epi_dim * 2 / 1e9:.2f} GB), 머리 {actor.epi['heads']} x {actor.epi['d']}, 읽기 "
               f"{actor.epi['out']}, 읽는 칸 {actor.epi['read']}, 최근 {actor.epi['exclude']}결정 가림, 나이 "
               f"{'읽음' if actor.epi['age'] else '안 읽음'}; 몸통의 읽기 열 0에서 시작", flush=True)
+    # (2026-12-01, recipe p3_a "memory") the stored decisions' write path learns inside the replayed window (`actor_on`), and a
+    # scene starts with the memory the car had then: its GRU state and its store of the episode's decisions (`EpiBank.snapshot`)
+    epi_wg = epi_on and bool((args.mem_cfg or {}).get("write_grad"))
+    mem_kept = bool(args.memory) and reenc is not None and reenc.get("memory_start") == "kept"
+    epi_kept = epi_on and mem_kept
+    epi_snap_n = 0
+    if epi_kept:
+        _ep_dec1 = int(math.ceil(float(env.ecfg.max_steps) / PS.SUB))
+        epi_snap_n = min(_ep_dec1, int((args.mem_cfg or {}).get("scene_slots") or _ep_dec1))
+        _snap_b = epi_snap_n * actor.epi_dim * 2 + 16
+        print(f"[plan_rl] 장면 시작 기억(--recipe reencounter.memory_start kept): GRU 상태와 그 판의 자리별 기억(장면 순간 전 결정 "
+              f"{epi_snap_n}개까지)을 장면마다 저장 -> 장면 하나 {_snap_b / 1e6:.2f} MB, 보관 {args.scene_size}개면 "
+              f"{args.scene_size * _snap_b / 1e9:.2f} GB; 자리별 기억 고리 {actor.epi['cap']}칸 "
+              f"({Bl * actor.epi['cap'] * (actor.epi_dim * 2 + 16) / 1e9:.2f} GB)", flush=True)
+    if epi_wg:
+        print(f"[plan_rl] 자리별 기억 쓰기 경로 학습(--recipe memory.write_grad): 다시 돌리는 창(앞 롤아웃 끝 {args.mem_prev}결정 + 이번 "
+              f"롤아웃) 안에서 쓴 칸은 지금 가중치로 다시 만든 값(기울기 흐름)으로 읽음", flush=True)
+
+    def epi_snap_into(d_, rows_):
+        """(12-01) a scene's entries `d_` (its rows `rows_`) get the store of their episode as it stood at the scene's moment"""
+        e_, t0_, f_ = obs.epi.snapshot(rows_, d_["pol_epi_ep"], d_["pol_epi_t"], epi_snap_n)
+        d_["pol_epi_e"], d_["pol_epi_t0"] = e_, t0_
+        RE["epi_snap_slots"] += int(f_.sum())
+        RE["epi_snap_missing"] += int(((d_["pol_epi_t"].long() - t0_) - f_).sum())
     pace_on = bool(getattr(actor, "pace_levels", 0))
     if pace_on:
         if v3 or not v2 or two or args.hold_p > 0 or args.init:
@@ -3034,10 +3248,11 @@ def main(argv=None):
     ie_env = None                                                  # --intent-effect-every: the eval's own small env (rank 0)
     # (11-24) the live view's reward parts, named: every term that enters the reward this run, in `tap_parts`' order (a
     # contact kind that cannot happen here is 0 and left out); the plan-car cost is priced after each rollout (`settle`)
-    tap_kinds = [0, 1] + ([2] if env.M > 1 else []) + ([3] if args.stall_s > 0 else [])
+    _stop_part = args.stall_s > 0 or stl is not None                # (12-01) the stop after a contact sits in the stall column
+    tap_kinds = [0, 1] + ([2] if env.M > 1 else []) + ([3] if _stop_part else [])
     tap_ph = args.plan_hit_share > 0
     tap_names = (["바퀴 완주", "전진 shaping", "벽 접촉", "상자 접촉"] + (["차 접촉(내 잘못)" if args.car_fault else "차 접촉"] if env.M > 1 else [])
-                 + (["멈춤"] if args.stall_s > 0 else [])
+                 + (["멈춤"] if _stop_part else [])
                  + ([("박는 plan(아는 상자)" if args.plan_hit_lap else "박는 plan(벽·상자)")] if tap_ph else [])
                  + (["plan 약속 바꿈"] if cm_on else []) + (["역주행"] if ww_on else []))
     for tp_ in taps:
@@ -3068,6 +3283,9 @@ def main(argv=None):
         return {"opp_plan": torch.stack([sp_[0] + x_ * c_ - y_ * s_, sp_[1] + x_ * s_ + y_ * c_], -1),
                 "opp_live": drv.opp.live[oi_]}
     tap_rows = torch.tensor([tp_.row for tp_ in taps], dtype=torch.long, device=dev)
+    gsde_ready = gsde_on and float(actor.gsde_calib) > 0           # (12-01) a gSDE checkpoint (--init) keeps its sigma
+    gsde_cal = [0.0, 0.0]                                          # ... else: sum |phi|^2 and states over the first rollout
+    prev_epi = None                                                # (12-01) memory.write_grad: the prefix decisions' slots
     t0 = time.time()
     trk = None
     ns_ema, b_noise = None, float("nan")       # --accum-actor-auto: smoothed |G|^2 and tr(Sigma) of the policy gradient
@@ -3139,8 +3357,16 @@ def main(argv=None):
             opt.param_groups[0]["lr"] *= min(1.0, (upd - args.actor_freeze) / args.actor_warmup)
         S, X, PV, U, LP, V, R, D, VT, FM, HM = [], [], [], [], [], [], [], [], [], [], []
         EPE, EPT = [], []                                      # (11-30) epi_mem: each decision's episode number / index
+        EPW = []                                               # (12-01) memory.write_grad: each decision's slot in the store
+        epw_n = [0.0, 0.0]                                     # ... the update's reads: slots made again / slots of the window
         EPI_LOG = {"n": 0.0, "any": 0.0, "ent": 0.0, "age": 0.0, "top_w": 0.0, "same": 0.0, "same_n": 0.0, "r": 0.0,
                    "old": 0.0, "old_u": 0.0}
+        if gsde_on:                                            # (12-01) gSDE's std this rollout: raw, as sampled, at the floor
+            GS = {"n": 0.0, "raw": torch.zeros(2, device=dev), "eff": torch.zeros(2, device=dev), "floor": torch.zeros(2, device=dev)}
+        if cp_on:                                              # (12-01) the reward's terms this rollout (Bl,) each [ref laps]
+            P3 = {k_: torch.zeros(Bl, device=dev) for k_ in ("lap", "shaping", "wall", "box_imp", "box_lap", "box_hard_lap",
+                                                               "stop_lap", "car", "n_box_on", "n_box_lap", "n_hard_lap",
+                                                               "n_stop", "n_wall_on")}
         if epi_on:
             obs.epi.cur_u = upd
         V0, D0, ST0, PTS, PVS = [], [], [], [], []
@@ -3211,6 +3437,8 @@ def main(argv=None):
                         con0 = env.sim.contact_counts[lid, 0:3].clone()
                     if args.memory:
                         snap["pol_mem"] = obs.mem_h.clone()
+                    if epi_kept:                               # (2026-12-01) where the store stood: a scene starts from it
+                        snap.update(pol_epi_ep=obs.epi.ep_id.clone(), pol_epi_t=obs.epi.ep_t.clone())
                     if aux_seen is not None:
                         snap.update(aux_seen=aux_seen.clone(), aux_prev_ds=aux_prev_ds.clone(), aux_prev_pos=aux_prev_pos.clone())
                     if two:
@@ -3280,6 +3508,20 @@ def main(argv=None):
                         hb_wall += bw_.float(); hb_box += bb_.float()
                 newp = hold_left == 0                              # rows that draw a plan now (the others drive a held one)
                 actor.norm.update(s); critic.norm.update(torch.cat([s, pv_], 1))
+                if gsde_on and not gsde_ready:
+                    # (2026-12-01) gSDE's sigma so that the start's std is --std0 (root mean square over the states met): through
+                    # the first rollout, before every decision, sigma from the mean |phi|^2 of the states so far (this one's by a
+                    # forward first) -- the first decision's states (standing at the start, memory and last plan empty) read
+                    # ~1/1.7 of the driving ones. Every decision is sampled and scored with the sigma it had (PPO's old
+                    # log-prob is the real one). A gSDE checkpoint (--init) keeps its own
+                    with torch.no_grad():
+                        if actor.phi_out is None:              # the first decision: its own states, by a forward first
+                            if args.memory:
+                                actor(sc, s, obs.mem_h)
+                            else:
+                                actor(sc, s)
+                        gsde_cal[0] += float(actor.phi_out.pow(2).sum(1).sum()); gsde_cal[1] += float(actor.phi_out.shape[0])
+                        actor.gsde_log_sigma.fill_(math.log(args.std0 / math.sqrt(max(gsde_cal[0] / gsde_cal[1], 1e-12))))
                 if args.memory:
                     HM.append(obs.mem_h.clone())                  # the state this decision starts from
                     if epi_on:
@@ -3323,6 +3565,8 @@ def main(argv=None):
                         _lapL = pr.goal.lap[_tid].float()
                         _spos = torch.where(torch.isfinite(_rem), torch.remainder(_lapL - _rem, _lapL), torch.full_like(_rem, float("nan")))
                         mean, log_std, v_hat = actor(sc, s, obs.mem_h, bank=obs.epi, epi_diag=True, s_now=_spos, lap=_lapL)
+                        if epi_wg:                             # (2026-12-01) the slot this decision writes: its write's gradient
+                            EPW.append(obs.epi.w.clone())
                         obs.epi.push(actor.epi_e_out, s=_spos)
                         _dg = actor.epi_diag
                         with torch.no_grad():
@@ -3402,7 +3646,16 @@ def main(argv=None):
                     _mo = (lambda i_, k_: mean_nom[i_] if k_ is None else
                            actor.intent_mean(mean_nom[i_], torch.full_like(i_, k_), a1=None if a1_z is None else a1_z[i_]))
                     iz_st.decision(t, obs.intent_z, due_z, lg_z, ordm, _mo, v_hat.clamp(-PS.V_REV, PS.V_FWD), obs.cmd_d, lim)
-                if args.noise_corr > 0 or stall_on:
+                if gsde_on:
+                    # (2026-12-01) gSDE: the two RL outputs' noise from this episode's draw and this state's features (the
+                    # same state, the same push, lap after lap); the tail is the mean (rl_mask below)
+                    eps = torch.zeros_like(mean)
+                    eps[:, rl_idx] = actor.gsde_noise(gsde_Z).to(mean.dtype)
+                    with torch.no_grad():
+                        _raw = actor.gsde_ls_raw.exp()
+                        GS["n"] += float(Bl); GS["raw"] += _raw.sum(0); GS["eff"] += log_std[:, rl_idx].exp().sum(0)
+                        GS["floor"] += (_raw < actor.log_std_floor[rl_idx].exp()[None, :]).float().sum(0)
+                elif args.noise_corr > 0 or stall_on:
                     # exploration noise that stays for several decisions (AR(1), each decision still N(0, 1) by itself; a
                     # restarted row draws afresh below). PPO's ratio uses that per-decision Gaussian, as gSDE (Raffin et al.
                     # 2021) and coloured noise in PPO (Hollenstein et al. 2024) do
@@ -3497,6 +3750,10 @@ def main(argv=None):
                     DMP["wall_d"].append(env.sim.track.sample_edt(st_[:, :2], env.sim.tid[lid]).float().clone())
                     DMP["plan_v"].append(obs.rel_v.float().clone())          # the LAST decision's plan: its 10 points' speeds
                     touch_d0 = env.sim.contact_counts[lid, 0:3].clone()
+                    if _DUMP_BOXES and env.procedural is not None:
+                        _dsx, _lvx, _psx = box_along(env, pr.goal, lid)
+                        DMP.setdefault("box_ds", []).append(_dsx.half()); DMP.setdefault("box_live", []).append(_lvx)
+                        DMP.setdefault("box_xy", []).append(_psx.half())
                 p = None
                 if v3:
                     # the plan knows the control delay: from the speed estimate, the servo angle the last plan left and the
@@ -3619,6 +3876,8 @@ def main(argv=None):
                     TSR["ds"].append(_ds_t.half()); TSR["live"].append(_lv_t); TSR["pos"].append(_ps_t.half())
                 if bh is not None:                                 # (recipe) the contact counts before the decision
                     bh_c0 = env.sim.contact_counts[lid].clone()
+                if cp_on:                                          # (12-01) ... for the stop after a contact
+                    p3_c0 = env.sim.contact_counts[lid].clone()
                 out, p, (xw_, yw_, pw_) = drv.decision(torch.tanh(u), p, charge=newp if hold else None,
                                                        charge_from=roll_cf if roll_on else None, charge_to=roll_ct if roll_on else None,
                                                        opp_planned=pc_orc)
@@ -3661,6 +3920,29 @@ def main(argv=None):
                             _cn = _do.min(1).values < mon.empty
                         mon.step(_ds, _lv, _pos, _st[:, :2], _st[:, dyn.IVX], out["lap"], _tid, out["restarted"],
                                  _dc[:, 1] > 0, _clr, s_pos=_spos, car_near=_cn)
+                if cp_on:
+                    # (2026-12-01, recipe contact) a box contact: a lap of this course, once per box and pass (a hard one: a
+                    # lap more; its impact term is in the reward already); a stop after a contact: a lap
+                    _lapv = drv.lap_scale                          # (B_l,) L / ref_m: this course's lap in reference laps
+                    _dsp, _lvp, _psp = box_along(env, pr.goal, lid)
+                    _hard = out["box_hard"] if args.contact_price.get("box_hard_lap") else torch.zeros_like(out["box_hard"])
+                    _lon, _lhd = blp.step(env.sim.state[lid, :2].float(), _psp, _lvp, out["box_on"], _hard, out["restarted"])
+                    _dcp = (env.sim.contact_counts[lid] - p3_c0).clamp_min(0)
+                    _lst = (stl.step(env.sim.state[lid, dyn.IVX].abs().float(), _dcp[:, 0:3].sum(1) > 0, out["restarted"])
+                            if stl is not None else torch.zeros_like(_lon))
+                    _cb, _ch, _cs = _lapv * _lon, _lapv * _lhd, _lapv * _lst
+                    with torch.no_grad():
+                        for k_, v_ in (("lap", out["lap_value"]), ("shaping", out["shaping"]), ("wall", -out["contact_kind"][:, 0]),
+                                       ("box_imp", -out["contact_kind"][:, 1]), ("car", -out["contact_kind"][:, 2]),
+                                       ("box_lap", _cb), ("box_hard_lap", _ch), ("stop_lap", _cs), ("n_box_on", out["box_on"]),
+                                       ("n_box_lap", _lon), ("n_hard_lap", _lhd), ("n_stop", _lst), ("n_wall_on", _dcp[:, 0].float())):
+                            P3[k_] += v_.float()
+                    _tot = _cb + _ch + _cs
+                    out["reward"] = out["reward"] - _tot
+                    out["contact"] = out["contact"] - _tot
+                    out["contact_kind"] = out["contact_kind"].clone()
+                    out["contact_kind"][:, 1] -= _cb + _ch
+                    out["contact_kind"][:, 3] -= _cs
                 if clg is not None:                                # (recipe) reference laps driven, for the wall rate
                     # (11-30) on the rows whose hard contacts it counts (the ordinary races, `ordm`): before, the distance
                     # (and the passes) took every row, the re-encounter / stuck scenes too, against contacts of `ordm` only
@@ -3821,6 +4103,9 @@ def main(argv=None):
                             obs.mem_h[g_l] = 0.0
                         elif args.memory:
                             obs.mem_h[g_l] = Dd["pol_mem"][i_l]      # what the car knew then is part of the moment
+                        if epi_kept:
+                            # (12-01, recipe reencounter.memory_start "kept") ... and its store of the episode's decisions
+                            obs.epi.restore(g_l, Dd["pol_epi_e"][i_l], Dd["pol_epi_t0"][i_l], Dd["pol_epi_t"][i_l])
                         if aux_seen is not None:                 # and which boxes it had passed by then
                             aux_seen[g_l] = Dd["aux_seen"][i_l]; aux_prev_ds[g_l] = Dd["aux_prev_ds"][i_l]
                             aux_prev_pos[g_l] = Dd["aux_prev_pos"][i_l]
@@ -3883,6 +4168,8 @@ def main(argv=None):
                             new_["hit_kind"] = kind_[m_]
                             # [m] from the scene's start to the next approach: to the contact, a lap on, 4 m before the place
                             new_["d_next"] = (cum_prog[r_] - E_[e_i]["p1_cum"][r_]) + L_[m_] - 4.0
+                            if epi_kept:                       # (12-01) the store as it stood then: the scene starts with it
+                                epi_snap_into(new_, r_)
                             scene.add(new_)
                         cool[rows_] = 0
                         sc_new += torch.bincount(kind_[pick_ >= 0], minlength=NK).float()
@@ -3923,6 +4210,8 @@ def main(argv=None):
                                 new_ = {key: val[r_] for key, val in hist[-1].items()}
                                 new_["hit_kind"] = torch.full((r_.numel(),), stuck_kind, dtype=torch.long, device=dev)
                                 new_["d_next"] = torch.full((r_.numel(),), float("nan"), device=dev)
+                                if epi_kept:
+                                    epi_snap_into(new_, r_)
                                 scene.add(new_)
                                 cool[r_] = 0
                                 sc_new[stuck_kind] += float(r_.numel())
@@ -3980,6 +4269,9 @@ def main(argv=None):
                     onl_xy.index_add_(0, onl_i, env.sim.state[lid, :2].float() * onl_f[:, None])
                 if args.noise_corr > 0 or stall_on:
                     eps_n = torch.where(out["restarted"][:, None], torch.randn_like(eps_n), eps_n)
+                if gsde_on:                                       # (12-01) a new episode (a scene's start too): a new draw of W
+                    gsde_Z = torch.where(out["restarted"][:, None, None],
+                                         torch.randn(gsde_Z.shape, device=dev, generator=gsde_gen), gsde_Z)
                 cool += 1
                 if tailc:
                     ii_ = PT_IDX.to(dev)
@@ -4007,6 +4299,12 @@ def main(argv=None):
             speed_sum += sp; stop_sum += (sp < 0.3).float()
         with torch.no_grad():
             v_last = critic(obs.scans, obs.state(), priv_h())
+        if gsde_on and not gsde_ready:                             # (12-01) sigma set over this first rollout: learnt from now
+            actor.gsde_calib.fill_(1.0); gsde_ready = True
+            print(f"[plan_rl] gSDE sigma = {float(actor.gsde_log_sigma[0, 0].exp()):.4g} (모든 칸 같게): 첫 롤아웃 상태 "
+                  f"{gsde_cal[1]:.0f}개의 |phi|^2 평균 {gsde_cal[0] / max(gsde_cal[1], 1.0):.3g}에서 표준편차 {args.std0:g}(제곱평균) -- "
+                  f"이번 롤아웃 평균 조향 {float(GS['raw'][0]) / max(GS['n'], 1.0):.3f} 속도 {float(GS['raw'][1]) / max(GS['n'], 1.0):.3f}",
+                  flush=True)
         t_roll = time.time() - tr0
         if dist is not None:
             norm_merge(nsnap)
@@ -4228,6 +4526,7 @@ def main(argv=None):
             bAX = torch.cat(AX) if aux_on else None
             bEPE = torch.cat(EPE) if epi_on else None              # (11-30) each decision's episode number / index
             bEPT = torch.cat(EPT) if epi_on else None
+            bEPW = torch.cat(EPW) if epi_wg else None              # (12-01) ... and the slot it wrote
             tt = torch.arange(nC * Lc, device=dev).view(nC, Lc)
             seq_idx = (tt[:, :, None] * Bl + torch.arange(Bl, device=dev)[None, None, :]).permute(1, 0, 2).reshape(Lc, nC * Bl)
 
@@ -4268,7 +4567,14 @@ def main(argv=None):
                 return heads_on(f_, sel)
             mb_ = sel.reshape(-1)
             f = actor.features(bX[mb_], bS[mb_]).view(sel.shape[0], sel.shape[1], -1)
-            h = h0 = bHM[sel[0]] if prev_mem is None else mem_prefix(actor.mem_cell, *prev_mem, sel[0] % Bl, bHM[sel[0]])
+            hs_pre = None
+            if prev_mem is None:
+                h = h0 = bHM[sel[0]]
+            elif epi_wg and prev_epi is not None:              # (12-01) the prefix's states too: what its decisions wrote
+                h0, hs_pre = mem_prefix_seq(actor.mem_cell, *prev_mem, sel[0] % Bl, bHM[sel[0]])
+                h = h0
+            else:
+                h = h0 = mem_prefix(actor.mem_cell, *prev_mem, sel[0] % Bl, bHM[sel[0]])
             hs_ = []
             for i in range(sel.shape[0]):
                 if i > 0:
@@ -4287,7 +4593,25 @@ def main(argv=None):
                 # values' maps and the age tables; the stored numbers carry none
                 cars_ = sel[0] % Bl
                 q_in_ = torch.cat([f[..., :ENC_OUT], hcat_.view(sel.shape[0], sel.shape[1], -1)], -1)
-                r_epi, _ = actor.epi_read(q_in_, obs.epi.e[cars_], obs.epi.ep[cars_], obs.epi.t[cars_], bEPE[sel], bEPT[sel],
+                e_rd = obs.epi.e[cars_]
+                if epi_wg:
+                    # (2026-12-01, recipe memory.write_grad) the slots this sequence wrote -- the rollout's decisions and the
+                    # replayed prefix's -- read as the values made again now ([scan encoding, the GRU state after it], with
+                    # their gradient), so a later read's loss reaches what was stored; a slot overwritten since keeps its own
+                    ep_c, t_c = obs.epi.ep[cars_], obs.epi.t[cars_]
+                    w_ = [(q_in_, bEPW[sel], bEPE[sel], bEPT[sel])]
+                    if hs_pre is not None:
+                        pW_, pE_, pT_ = prev_epi
+                        q_pre_ = torch.cat([prev_mem[0][:, cars_, :ENC_OUT].to(hs_pre.dtype), hs_pre], -1)
+                        w_.insert(0, (q_pre_, pW_[:, cars_], pE_[:, cars_], pT_[:, cars_]))
+                    vals_, ii_, jj_ = [], [], []
+                    for q_w, sl_, ee_, tt_ in w_:
+                        cc_ = torch.arange(len(cars_), device=dev)[None, :].expand_as(sl_)
+                        ok_ = (ep_c[cc_, sl_] == ee_) & (t_c[cc_, sl_] == tt_)
+                        vals_.append(q_w[ok_]); ii_.append(cc_[ok_]); jj_.append(sl_[ok_])
+                    e_rd = e_rd.index_put((torch.cat(ii_), torch.cat(jj_)), torch.cat(vals_).to(e_rd.dtype))
+                    epw_n[0] += float(sum(int(v_.shape[0]) for v_ in vals_)); epw_n[1] += float(sum(int(s_.numel()) for _, s_, _, _ in w_))
+                r_epi, _ = actor.epi_read(q_in_, e_rd, obs.epi.ep[cars_], obs.epi.t[cars_], bEPE[sel], bEPT[sel],
                                           chunk=args.epi_chunk)
                 r_epi = r_epi.reshape(-1, r_epi.shape[-1])
             pin_ = None
@@ -4951,7 +5275,21 @@ def main(argv=None):
             idx_ = torch.arange((T - K_) * Bl, T * Bl, device=dev)
             with torch.no_grad():
                 pF_ = torch.cat([actor.features(bX[c_], bS[c_]).half() for c_ in idx_.split(8192)]).view(K_, Bl, -1)
-            prev_mem = (pF_, bHM[idx_].view(K_, Bl, -1).clone(), D_[T - K_:].clone())
+            new_mem = (pF_, bHM[idx_].view(K_, Bl, -1).clone(), D_[T - K_:].clone())
+            new_epi = None
+            if epi_wg:                                     # (12-01) ... and the slots they wrote (episode, index to check)
+                new_epi = (bEPW[idx_].view(K_, Bl).clone(), bEPE[idx_].view(K_, Bl).clone(), bEPT[idx_].view(K_, Bl).clone())
+            if (args.mem_cfg or {}).get("window") is not None and args.mem_prev > T and prev_mem is not None:
+                # (12-01, recipe memory.window) a window longer than this rollout (a lap of a long venue, a short rollout): the
+                # decisions before it come from the last prefix (their features as stored then), so the replay still covers
+                # mem_prev decisions -- the window a lap of this venue
+                k_old = min(args.mem_prev - T, int(prev_mem[0].shape[0]))
+                new_mem = tuple(torch.cat([o_[-k_old:], n_], 0) for o_, n_ in zip(prev_mem, new_mem))
+                if new_epi is not None and prev_epi is not None:
+                    new_epi = tuple(torch.cat([o_[-k_old:], n_], 0) for o_, n_ in zip(prev_epi, new_epi))
+            prev_mem = new_mem
+            if epi_wg:
+                prev_epi = new_epi
         if args.tail_trunk and args.tail_trunk_ratio > 0 and (tr_ratio or dist is not None):
             # measured with the present share: move the share toward the target ratio (damped; the next update uses it)
             r_ = sum(tr_ratio) / len(tr_ratio) if tr_ratio else 0.0
@@ -5046,6 +5384,28 @@ def main(argv=None):
                "aux_opp_loss": (sum(alo) / len(alo)) if alo else None,
                "smooth_loss": (sum(sms) / len(sms)) if sms else None,
                "mem_value_loss": (sum(mvs) / len(mvs)) if mvs else None}
+        if cp_on:
+            # (2026-12-01, recipe contact) the reward's terms per minute of the ordinary races' driving [reference laps / min] and
+            # the events behind them [/ min]: the lap reward, the shaping, the walls' and cars' impact terms, the boxes' impact
+            # term (hard ones only), the box laps (once per box and pass), the hard boxes' extra laps, the stops after a contact
+            _pm = lambda k_: float(P3[k_][ordm].sum()) / max(mins, 1e-9)
+            row["p3_terms"] = {k_: _pm(k_) for k_ in P3}
+            row["p3_terms"]["box_on_charged_share"] = (float(P3["n_box_lap"][ordm].sum()) / float(P3["n_box_on"][ordm].sum())
+                                                       if float(P3["n_box_on"][ordm].sum()) > 0 else None)
+            row["p3_terms"]["box_free_contacts"] = float(blp.n_free); blp.n_free.zero_()
+        if gsde_on:
+            # (12-01) gSDE's std this rollout (every row): raw sqrt(sum sigma^2 phi^2), as sampled (the floor applied), the share
+            # of decisions at the floor; sigma's spread
+            _gn = max(GS["n"], 1.0)
+            _ls = actor.gsde_log_sigma.detach()
+            row["gsde"] = {"std_raw": [float(x_) / _gn for x_ in GS["raw"]], "std_eff": [float(x_) / _gn for x_ in GS["eff"]],
+                           "floor_share": [float(x_) / _gn for x_ in GS["floor"]],
+                           "sigma_med": [float(x_) for x_ in _ls.exp().median(1).values],
+                           "sigma_max": [float(x_) for x_ in _ls.exp().max(1).values]}
+        if epi_wg:
+            row["epi_write"] = {"window": args.mem_prev, "remade_share": epw_n[0] / max(epw_n[1], 1.0)}
+        if args.venue_scale is not None:
+            row["venue"] = {"lap_m": args.venue_lap_m, "scale": args.venue_scale}
         if pred_on:
             row.update(pred_err_05=(sum(pe5) / len(pe5)) if pe5 else None, pred_err_10=(sum(pe10) / len(pe10)) if pe10 else None,
                        pred_vis_auc=(sum(pauc) / len(pauc)) if pauc else None, pred_loss=(sum(ploss) / len(ploss)) if ploss else None,
@@ -5230,6 +5590,20 @@ def main(argv=None):
         if reenc is not None:
             print(f"[plan_rl] 다시 만남·끼임 장면(--recipe): {json.dumps(row['reenc'])}", flush=True)
             _k = RE["k"]; RE.clear(); RE["k"] = _k
+        if cp_on:
+            _t3 = row["p3_terms"]
+            print(f"[plan_rl] 보상 항(기준 바퀴/분, --recipe contact): 바퀴 {_t3['lap']:+.3f} shaping {_t3['shaping']:+.3f} | 벽 충격 "
+                  f"-{_t3['wall']:.3f} 차 -{_t3['car']:.3f} | 상자 바퀴 -{_t3['box_lap']:.3f} 세게 한 바퀴 더 -{_t3['box_hard_lap']:.3f} "
+                  f"충격 -{_t3['box_imp']:.3f} | 닿은 뒤 멈춤 -{_t3['stop_lap']:.3f} || 사건/분: 상자 닿음 {_t3['n_box_on']:.3f} (매긴 것 "
+                  f"{_t3['n_box_lap']:.3f}, 세게 {_t3['n_hard_lap']:.3f}), 멈춤 {_t3['n_stop']:.3f}, 벽 닿음 {_t3['n_wall_on']:.3f}",
+                  flush=True)
+        if gsde_on:
+            _g3 = row["gsde"]
+            print(f"[plan_rl] gSDE: 표준편차 조향 {_g3['std_raw'][0]:.3f}(뽑은 값 {_g3['std_eff'][0]:.3f}, 바닥 {_g3['floor_share'][0] * 100:.0f} %) "
+                  f"속도 {_g3['std_raw'][1]:.3f}({_g3['std_eff'][1]:.3f}, {_g3['floor_share'][1] * 100:.0f} %), sigma 중앙 "
+                  f"{_g3['sigma_med'][0]:.4f}/{_g3['sigma_med'][1]:.4f}" + (f" | 기억 쓰기 경로: 창 {args.mem_prev}결정, 다시 만든 칸 "
+                                                                          f"{row['epi_write']['remade_share'] * 100:.0f} %"
+                                                                          if epi_wg else ""), flush=True)
         print(f"[{time.strftime('%H:%M')}] 업데이트 {upd} | 바퀴 {row['laps_per_min']:.2f}/분 | 속도 {row['speed']:.2f} m/s | 멈춤 "
               f"{row['stopped'] * 100:.0f} % " + (f"(서 있는 벌점 {row['stall_s_per_min']:.1f} s/분) " if args.stall_s > 0 else "")
               + f"| 접촉 벽 {row['contacts_wall_per_min']:.2f} 상자 {row['contacts_prop_per_min']:.2f} 차 "

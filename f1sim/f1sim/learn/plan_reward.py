@@ -501,6 +501,13 @@ class PlanReward:
         #: completed laps since `lap_stats_reset`: [laps, clean laps, worth summed], and the clean whole laps' times
         self.lap_n = torch.zeros(3, device=device)
         self.clean_hist = torch.zeros(int(LAP_HIST_S / LAP_BIN_S), device=device)
+        #: (2026-12-01, recipe p3_a "contact") how a box contact is priced here: "impact" = every onset (CONTACT_S +
+        #: CONTACT_S_PER_MPS x impact) as every other contact (every run before); "lap" = only a hard one's impact term
+        #: (impact >= contact_severity.HARD_MPS) -- the lap a box contact voids is charged by the trainer per box and pass
+        #: (`BoxLapPrice`). `box_on` / `box_hard`: box contact onsets / hard ones since the last decision (B_l,)
+        self.box_mode = "impact"
+        self.box_on = torch.zeros(Bl, device=device)
+        self.box_hard = torch.zeros(Bl, device=device)
         self.begin(torch.arange(Bl, device=device))
 
     def set_lap_reward(self, mode: str, own_line: bool = False, t_ref_s: float = 7.5, ref_m: Optional[float] = None,
@@ -617,6 +624,13 @@ class PlanReward:
                 charge[:, 2] = charge[:, 2] * fault.float()
             if self.ww_on:                                     # pushed by a car: no wrong-way cost for WW_WAIVE_S
                 self.ww_since = torch.where((on[:, 2] > 0) & ~fault, torch.zeros_like(self.ww_since), self.ww_since)
+        if self.box_mode == "lap":
+            # (2026-12-01) a box contact's lap is the trainer's (`BoxLapPrice`); here only a hard one's impact term
+            from ..contact_severity import HARD_MPS
+            hard_b = on[:, 1] * (imp[:, 1] >= HARD_MPS).float()
+            self.box_on = self.box_on + on[:, 1]
+            self.box_hard = self.box_hard + hard_b
+            charge[:, 1] = hard_b
         ck = self.contact_scale * ((CONTACT_S + CONTACT_S_PER_MPS * imp) * charge) / T_REF
         if self.cond is not None:                              # (11-26) --contact-cond: the episode's c
             ck = ck * self.cond[:, None]
@@ -805,6 +819,9 @@ class PlanReward:
         self.cost_kind = torch.zeros_like(self.cost_kind)
         out["car_charged"] = self.car_charged
         self.car_charged = torch.zeros_like(self.car_charged)
+        if self.box_mode == "lap":                             # (2026-12-01) the box contacts the trainer prices per pass
+            out["box_on"], out["box_hard"] = self.box_on, self.box_hard
+            self.box_on, self.box_hard = torch.zeros_like(self.box_on), torch.zeros_like(self.box_hard)
         if restarted is not None and bool(restarted.any()):
             self.begin(torch.nonzero(restarted)[:, 0])
         return out
@@ -854,3 +871,79 @@ class LapKnown:
         self.p0 = torch.where(r, torch.zeros_like(self.p0), self.p0)
         self.hi = torch.where(r, torch.zeros_like(self.hi), self.hi)
         self.known = self.known & ~r
+
+
+class BoxLapPrice:
+    """(2026-12-01, recipe p3_a "contact"; IFAC 2026 rules: any box contact, however light, voids the lap) each box contact
+    costs a lap of the car's own course in the reward's units (`lap` (B_l,) = L / ref_m, the trainer's `Driver.lap_scale`):
+    at most once per box and pass -- a pass = the encounter `BoxHistory` uses (the car's centre within `near_m` of the box's
+    centre); repeated onsets with the same box inside one pass are not charged again, the next lap's pass is. A hard contact
+    (an onset at >= contact_severity.HARD_MPS, `PlanReward.box_hard`) adds one more lap, again once per box and pass (its
+    impact term is `PlanReward`'s, per onset). A contact goes to the nearest live box within `near_m` at the decision's end
+    (as `BoxHistory`); one with no box there (rare: a box taken away in that decision) is charged as a pass of its own.
+    Use: `step(...)` once per decision, after it is driven."""
+
+    def __init__(self, Bl: int, C: int, device, near_m: float = 2.0):
+        self.near = float(near_m)
+        self.in_pass = torch.zeros(Bl, C, dtype=torch.bool, device=device)
+        self.on_done = torch.zeros(Bl, C, dtype=torch.bool, device=device)      # this pass's contact lap charged
+        self.hard_done = torch.zeros(Bl, C, dtype=torch.bool, device=device)    # ... its hard lap
+        self.n_free = torch.zeros((), device=device)                            # contacts with no box within reach (log)
+
+    @torch.no_grad()
+    def step(self, car_xy: torch.Tensor, pos: torch.Tensor, live: torch.Tensor, n_on: torch.Tensor, n_hard: torch.Tensor,
+             restarted: torch.Tensor):
+        """`car_xy` (B_l, 2), `pos` (B_l, C, 2) the box centres, `live` (B_l, C), `n_on` / `n_hard` (B_l,) box contact onsets /
+        hard ones in this decision, `restarted` (B_l,) a new episode began in it -> (contact laps (B_l,) 0/1, hard laps
+        (B_l,) 0/1) to charge, each x the row's lap"""
+        d = (pos - car_xy[:, None, :]).norm(dim=-1)
+        near = live & (d < self.near)
+        ended = self.in_pass & ~near
+        self.on_done &= ~ended
+        self.hard_done &= ~ended
+        dn = torch.where(near, d, torch.full_like(d, float("inf")))
+        nb = dn.argmin(1)
+        has = torch.isfinite(dn.min(1).values)
+        on, hard = n_on > 0, n_hard > 0
+        done_on = self.on_done.gather(1, nb[:, None])[:, 0]
+        done_hard = self.hard_done.gather(1, nb[:, None])[:, 0]
+        lap_on = on & (~has | ~done_on)
+        lap_hard = hard & (~has | ~done_hard)
+        hit = torch.zeros_like(self.on_done).scatter_(1, nb[:, None], has[:, None])
+        self.on_done |= hit & on[:, None]
+        self.hard_done |= hit & hard[:, None]
+        self.n_free += (on & ~has).float().sum()
+        self.in_pass = near
+        gone = ~live                                                            # a box taken away: its slot forgets
+        r = restarted[:, None] | gone                                           # a new episode: the row forgets
+        self.in_pass &= ~r
+        self.on_done &= ~r
+        self.hard_done &= ~r
+        return lap_on.float(), lap_hard.float()
+
+
+class StopLap:
+    """(2026-12-01, recipe p3_a "contact"; IFAC 2026 rules: a contact that stops the car voids the lap) a stop after a contact
+    costs a lap of the car's own course (the trainer multiplies by L / ref_m), once per stop. A stop = the re-encounter
+    recipe's wedged state: |v| < `v_max` for `still_s` with a contact (wall, box or car) begun within `contact_within_s`
+    before the stop began -- charged at the decision the standing reaches `still_s`. Use: `step(...)` once per decision,
+    after it is driven."""
+
+    def __init__(self, Bl: int, device, v_max: float = 0.3, still_s: float = 1.0, contact_within_s: float = 3.0,
+                 dt: float = 0.1):
+        self.v_max = float(v_max)
+        self.st_n = int(round(float(still_s) / dt))
+        self.cn_n = int(round(float(contact_within_s) / dt))
+        self.still = torch.zeros(Bl, dtype=torch.long, device=device)
+        self.since_con = torch.full((Bl,), 10 ** 6, dtype=torch.long, device=device)
+
+    @torch.no_grad()
+    def step(self, speed: torch.Tensor, contact: torch.Tensor, restarted: torch.Tensor) -> torch.Tensor:
+        """`speed` (B_l,) |v| at the decision's end, `contact` (B_l,) bool a contact began in it, `restarted` (B_l,) -> (B_l,)
+        0/1 the stop laps to charge now (the same rule and order as the trainer's wedged-scene test)"""
+        self.since_con = torch.where(contact, torch.zeros_like(self.since_con), self.since_con + 1)
+        self.still = torch.where(speed < self.v_max, self.still + 1, torch.zeros_like(self.still))
+        out = (self.still == self.st_n) & (self.since_con <= self.cn_n + self.st_n) & ~restarted
+        self.still = torch.where(restarted, torch.zeros_like(self.still), self.still)
+        self.since_con = torch.where(restarted, torch.full_like(self.since_con, 10 ** 6), self.since_con)
+        return out.float()

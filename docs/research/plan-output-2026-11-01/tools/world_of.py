@@ -28,6 +28,22 @@ def world_path(ck) -> str:
     raise FileNotFoundError(f"checkpoint world {w} not found (nor {here}); refusing to substitute another map")
 
 
+def venues(world: str) -> list:
+    """(2026-12-01) the world's base maps (its `tracks`; hose / warp / size variants of one are the same venue)"""
+    return [t.strip() for t in str(json.load(open(world)).get("tracks", "") or "").split(",") if t.strip()]
+
+
+def rules_world(world: str, candidates) -> str:
+    """(2026-12-01) the world the rules exam (rules_ifac2026: Q1 / Q2 with 2 boxes / Q3) of a checkpoint trained in `world` runs
+    on: that world itself when it is a single venue whose exam bank is on this machine -- the run's own venue (an IFAC 2026
+    run: IFAC, as before; recipe p3_a's second venue: its own) -- else the first of `candidates` (the IFAC 2026 qualifier
+    worlds) whose exam bank is here: a world of several venues (p1b / p2) is examined on IFAC as before (f042bd9d). '' = none"""
+    if len(venues(world)) == 1 and os.path.isdir(exam_bank(world)):
+        return world
+    ok = [c for c in candidates if os.path.isfile(c) and os.path.isdir(exam_bank(c))]
+    return ok[0] if ok else ""
+
+
 def map_name(world: str) -> str:
     """'real:korea_2025_iccas' -> 'korea_2025_iccas' (the world's first track)"""
     t = str(json.load(open(world)).get("tracks", ""))

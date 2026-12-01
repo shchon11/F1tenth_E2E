@@ -1495,5 +1495,52 @@
       "lap": true,
       "share": 0.025
     }
+  },
+  "p3_a": {
+    "_doc": "(2026-12-01, 책임자가 구조 분석 뒤 승인) p1_m1(p1_m2 아님: 한 바퀴 뒤 아는 상자 계획 벌점 없음)에서 학습 목표와 대회 잣대가 갈라지는 네 원인을 고침 -- 입력(바퀴 속도 없음)·몸통·계획 출력·실행 응답·센서는 그대로. (A) 접촉 값을 IFAC 2026 규칙처럼(contact): 상자에 닿으면 아무리 살짝이라도 이 코스 한 바퀴(L/ref_m 기준 바퀴)를 상자마다 지나갈 때(상자 이력의 만남, 2 m) 한 번, 세게(1 m/s 이상) 닿으면 한 바퀴 더 + 지금의 충격 항 0.82 x (0.5 + v) / 7.5, 벽은 지금 충격 항, 닿은 뒤 3 s 안에 0.3 m/s 아래로 1 s 서면(다시 만남 끼임 판정) 멈출 때마다 한 바퀴; 세게 닿아도 return을 끊지 않음(--hard-contact-ends 끔), 판·장면 경계는 그대로; 차-차는 그대로. (B) 탐색(explore): 첫 0.1 s 조향·속도에만 상태 따라 정해지는 잡음 gSDE(Raffin et al. 2021) eps = W phi(s), phi = actor 몸통 마지막 특징(기울기 끊음), W는 칸마다 학습되는 log 표준편차, 판마다·장면 시작마다 새로 뽑아 판 내내 고정(같은 상태 = 같은 밀기, 바퀴마다), log-prob은 표준편차 sqrt(sum sigma^2 phi^2)인 정규분포, 바닥은 지금 값(조향 0.3, 속도 0.4, tanh 전), 시작 표준편차 0.6(첫 결정 상태로 sigma를 맞춤); 상자 근처 잇는 잡음과 noise_corr 없음. (C) 기억(memory): 자리별 기억에 쓰는 값([스캔 인코딩, GRU 상태])도 BPTT 창 안에서는 기울기를 받음(다시 돌리는 창 = 앞 롤아웃 끝 W결정 + 이번 롤아웃, W = ceil(1.2 x L / 3 m/s / 0.1 s) = 이 코스 한 바퀴); 다시 만남 장면은 그 순간의 기억(GRU 상태 + 그 판의 자리별 기억)으로 시작(reencounter.memory_start kept); 계획 벌점 0. (D) 대회장 기준(venue): s_v = L / 41.817818로 세션 120 s, 상자 치움 60 s, 다시 만남 장면 30 s와 이력 30 s, 판당 상자 최대 3개, critic 상자 이력 시간 척도 10 s, GRU 유지 시간 시작 상한 30 s를 곱함(0.1 s로 반올림; IFAC은 s_v = 1이라 p1_m1과 같은 값). 자리별 기억 고리는 판 + 롤아웃 + 장면이 가져오는 과거가 들어가게 늘림. 여러 대회장 세계(장면 보관 균형)는 아직 없음: 단일 대회장 세계만.",
+    "extends": "p1_m1",
+    "plan_hit": {
+      "lap": false,
+      "share": 0.0
+    },
+    "reencounter": {
+      "share": 0.25,
+      "episode_s": 30.0,
+      "lap_back_m": 3.0,
+      "history_s": 30.0,
+      "stride": 10,
+      "memory_start": "kept",
+      "stuck": {
+        "v_max": 0.3,
+        "still_s": 1.0,
+        "contact_within_s": 3.0,
+        "moved_m": 5.0
+      }
+    },
+    "contact": {
+      "_doc": "box venue_lap: 상자 접촉 = 이 코스 한 바퀴(상자·지나감마다 한 번), box_hard_lap: 세게면 한 바퀴 더(+ 충격 항), stop_lap: 접촉 뒤 멈춤 한 바퀴(reencounter.stuck 판정), return_cut false: --hard-contact-ends 끔",
+      "box": "venue_lap",
+      "box_hard_lap": true,
+      "stop_lap": true,
+      "return_cut": false
+    },
+    "explore": {
+      "_doc": "gsde: 첫 단계 조향·속도에 W phi(s), 판마다 W 새로; 바닥 = --steer-std-floor / --speed-std-floor(구성이 정함), 시작 표준편차 = --std0",
+      "kind": "gsde",
+      "steer_floor": 0.3,
+      "speed_floor": 0.4
+    },
+    "memory": {
+      "_doc": "write_grad: 창 안에서 쓴 자리별 기억 칸이 기울기를 받음; window lap: --mem-prev = ceil(window_lap_factor x L / window_v_ref / 0.1 s)(구성이 정함); scene_slots null: 장면이 그 판의 지난 결정 전부를 가져감(숫자면 마지막 그만큼)",
+      "write_grad": true,
+      "window": "lap",
+      "window_lap_factor": 1.2,
+      "window_v_ref": 3.0,
+      "scene_slots": null
+    },
+    "venue": {
+      "_doc": "relative: 한 바퀴에 묶인 상수를 s_v = L / reward.ref_m로 곱함(plan_rl.apply_venue)",
+      "relative": true
+    }
   }
 }

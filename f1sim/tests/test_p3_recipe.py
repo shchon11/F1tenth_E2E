@@ -1,0 +1,375 @@
+"""(2026-12-01) recipe p3_a (plan_rl `apply_recipe` / `apply_venue`, plan_reward `BoxLapPrice` / `StopLap` / PlanReward.box_mode,
+plan_policy Actor2 `gsde` / EpiBank `snapshot` / `restore`, plan_rl `mem_prefix_seq`):
+1. the recipe is p1_m1 plus exactly its four sections (and the re-encounter scenes' kept memory), its flags (no held noise, no
+   return cut, the floors, the window) are its own, and on IFAC 2026 every venue-relative constant is p1_m1's;
+2. on another venue they scale with its lap; a world of several venues is refused;
+3. a box contact costs a lap once per box and pass, a hard one a lap more, the next pass again; a stop after a contact a lap;
+   without the recipe a box contact is priced as before;
+4. gSDE: the std of the two RL outputs is sqrt(sum sigma^2 phi^2) under the floors, the same draw gives the same noise in the
+   same state, a new draw another, the noise is N(0, 1) over draws; every other weight as without it;
+5. a scene's stored past: the read after `restore` is the read the car had at the scene's moment;
+6. the write path: a slot written inside the replayed window and read later carries the gradient to what wrote it;
+7. (GPU, this machine) a p1_m1 rollout is bit for bit the one before the recipe (golden digests from commit 5164eea1).
+CPU except 7."""
+import argparse
+import hashlib
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from f1sim.learn import plan_reward as R
+from f1sim.learn.plan_policy import Actor2, EpiBank, N_SCANS, STATE_DIM2, p1_actor_kwargs
+from f1sim import plan_steps as PS
+
+HERE = os.path.dirname(__file__)
+CONFIGS = os.path.join(HERE, "..", "f1sim", "learn", "configs")
+RECIPES = os.path.join(CONFIGS, "recipes.json")
+IFAC = os.path.join(CONFIGS, "plan_world_korea26scan_qual.json")
+BEAMS = 1081
+
+
+def recipe_args(name, world=IFAC, **cli):
+    from f1sim.learn.plan_rl import apply_recipe, apply_venue
+    ap = argparse.ArgumentParser()
+    for k, d in (("recipe", ""), ("world", world), ("mem_keep_s", 0.0), ("removal_p", -1.0), ("scene_replay", 0.0),
+                 ("scene_episode_s", 5.0), ("init", ""), ("plan_hit_share", 0.1), ("plan_hit_ramp", ""), ("noise_corr", 0.0),
+                 ("noise_corr_box", ""), ("noise_corr_car", ""), ("noise_corr_ramp", ""), ("noise_corr_free", 0.0),
+                 ("noise_corr_stall", ""), ("stuck_noise", 0.0), ("noise_corr_known", ""), ("steer_std_floor", 0.0),
+                 ("speed_std_floor", 0.0), ("mem_prev", 0), ("horizon", 64), ("horizon_auto", 1)):
+        ap.add_argument("--" + k.replace("_", "-"), type=type(d), default=d)
+    for k in ("mem_keep_log", "plan_hit_lap", "hard_contact_ends", "noise_corr_steer"):
+        ap.add_argument("--" + k.replace("_", "-"), action="store_true")
+    argv = ["--recipe", name]
+    for k, v in cli.items():
+        argv += ["--" + k.replace("_", "-")] + ([] if v is True else [str(v)])
+    a = ap.parse_args(argv)
+    return a, (apply_recipe(a, ap) or apply_venue(a))
+
+
+# ------------------------------------------------------------------------------------------------------------ 1. the recipe
+def test_recipe_is_p1_m1_plus_its_sections():
+    allr = json.load(open(RECIPES))
+    assert allr["p3_a"]["extends"] == "p1_m1"
+    assert set(allr["p3_a"]) == {"_doc", "extends", "plan_hit", "reencounter", "contact", "explore", "memory", "venue"}
+    r1 = dict(allr["p1_a10"]["reencounter"]); r3 = dict(allr["p3_a"]["reencounter"])
+    assert {k: v for k, v in r3.items() if k != "memory_start"} == {k: v for k, v in r1.items() if k != "memory_start"}
+    assert r1["memory_start"] == "zero" and r3["memory_start"] == "kept"
+    m1, why1 = recipe_args("p1_m1", horizon=64, horizon_auto=4)
+    m3, why3 = recipe_args("p3_a", horizon=64, horizon_auto=4, steer_std_floor=0.3, speed_std_floor=0.4)
+    assert why1 == "" and why3 == ""
+    # p1_m1 untouched by the new sections
+    assert m1.contact_price is None and m1.explore is None and m1.mem_cfg is None and m1.venue_scale is None
+    assert m1.epi_mem["cap"] == 1456 and m1.mem_prev == 0
+    # p3_a: its flags
+    assert m3.plan_hit_share == 0.0 and m3.plan_hit_lap is False and m3.hard_contact_ends is False
+    assert m3.noise_corr == 0.0 and not m3.noise_corr_steer and m3.noise_corr_box == "" and m3.noise_corr_ramp == ""
+    assert m3.steer_std_floor == 0.3 and m3.speed_std_floor == 0.4
+    # IFAC 2026: s_v = 1, so every scaled constant is p1_m1's; the window is a lap (ceil(1.2 x 41.82 / 3 / 0.1) = 168)
+    assert abs(m3.venue_scale - 1.0) < 1e-6 and abs(m3.venue_lap_m - 41.817818) < 1e-3
+    for k in ("session", "box_hist"):
+        assert getattr(m3, k) == getattr(m1, k), k
+    assert {k: v for k, v in m3.reenc.items() if k != "memory_start"} == {k: v for k, v in m1.reenc.items() if k != "memory_start"}
+    assert m3.scene_episode_s == m1.scene_episode_s == 30.0 and m3.mem_keep_s == m1.mem_keep_s == 30.0
+    assert m3.venue_prop_keep == 3 and m3.mem_prev == 168
+    # the ring: (the episode's 1200, or a scene's 1200 past + 300 own) + the rollout's 256 + a scene's past 1200
+    assert m3.epi_mem["cap"] == 1500 + 256 + 1200
+    assert {k: v for k, v in m3.epi_mem.items() if k != "cap"} == {k: v for k, v in m1.epi_mem.items() if k != "cap"}
+
+
+def test_recipe_refuses_the_flags_it_sets():
+    for k, v in (("noise_corr", 0.9), ("noise_corr_steer", True), ("noise_corr_box", "1.5,4.0"), ("mem_prev", 80),
+                 ("hard_contact_ends", True), ("steer_std_floor", 0.2)):
+        _, why = recipe_args("p3_a", **{k: v})
+        assert "leave it to the recipe" in why and "--" + k.replace("_", "-") in why, (k, why)
+
+
+# --------------------------------------------------------------------------------------------------------- 2. another venue
+def test_venue_constants_scale_with_the_lap(monkeypatch, tmp_path):
+    from f1sim.learn import plan_rl as PR
+    monkeypatch.setattr(PR, "venue_lap_m", lambda world: 1.5 * 41.817818)
+    w = json.load(open(IFAC)); w["prop_count"] = "max3"
+    wp = tmp_path / "w.json"; json.dump(w, open(wp, "w"))
+    a, why = recipe_args("p3_a", world=str(wp), horizon=64, horizon_auto=4, steer_std_floor=0.3, speed_std_floor=0.4)
+    assert why == ""
+    assert abs(a.venue_scale - 1.5) < 1e-9
+    assert a.session["episode_s"] == 180.0 and a.session["remove_at_s"] == 90.0
+    assert a.reenc["episode_s"] == 45.0 and a.reenc["history_s"] == 45.0 and a.scene_episode_s == 45.0
+    assert a.box_hist["time_scale_s"] == 15.0 and a.mem_keep_s == 45.0 and a.venue_prop_keep == round(3 * 1.5)
+    assert a.mem_prev == math.ceil(1.2 * 1.5 * 41.817818 / 3.0 / 0.1)
+    assert a.epi_mem["cap"] == (1800 + 450) + 256 + 1800
+
+
+def test_venue_refuses_several_venues(tmp_path):
+    w = json.load(open(IFAC)); w["tracks"] = "real:icra2022+duct+smooth,real:pnu2025+smooth"
+    wp = tmp_path / "w2.json"; json.dump(w, open(wp, "w"))
+    _, why = recipe_args("p3_a", world=str(wp), steer_std_floor=0.3, speed_std_floor=0.4)
+    assert "single-venue" in why
+
+
+# ---------------------------------------------------------------------------------------------------- 3. contact prices
+def boxes_at(x):
+    """one box slot at (x, 0), live; the car's place, and the box's"""
+    pos = torch.tensor([[[x, 0.0]]])
+    return pos, torch.ones(1, 1, dtype=torch.bool)
+
+
+def test_box_lap_once_per_box_and_pass():
+    bl = R.BoxLapPrice(1, 1, "cpu", near_m=2.0)
+    pos, live = boxes_at(10.0)
+    one, zero, no = torch.ones(1), torch.zeros(1), torch.zeros(1, dtype=torch.bool)
+    step = lambda x, on, hard=zero, rs=no: bl.step(torch.tensor([[x, 0.0]]), pos, live, on, hard, rs)
+    assert [float(x) for x in step(5.0, zero)] == [0.0, 0.0]               # far: nothing
+    on1, hd1 = step(9.5, one)                                              # a light touch: a lap
+    assert float(on1) == 1.0 and float(hd1) == 0.0
+    on2, hd2 = step(9.8, torch.tensor([2.0]), one)                         # more onsets in the same pass, one hard: no
+    assert float(on2) == 0.0 and float(hd2) == 1.0                         # second contact lap; the hard lap once
+    on3, hd3 = step(10.2, one, one)
+    assert float(on3) == 0.0 and float(hd3) == 0.0                         # the same pass: nothing more
+    step(13.0, zero)                                                       # the pass ends (> 2 m)
+    on4, hd4 = step(9.6, one, one)                                         # the next lap's pass: charged again
+    assert float(on4) == 1.0 and float(hd4) == 1.0
+    on5, _ = step(9.6, one, zero, torch.ones(1, dtype=torch.bool))         # restarted in it: charged, then forgotten
+    assert float(on5) == 0.0
+    on6, _ = step(9.6, one)
+    assert float(on6) == 1.0                                               # a new episode: a new pass
+    bl2 = R.BoxLapPrice(1, 1, "cpu")
+    on7, _ = bl2.step(torch.tensor([[0.0, 0.0]]), pos, live, one, zero, no)   # no box within reach: still a lap
+    assert float(on7) == 1.0 and float(bl2.n_free) == 1.0
+
+
+def test_stop_lap_is_the_wedged_rule():
+    st = R.StopLap(1, "cpu", v_max=0.3, still_s=1.0, contact_within_s=3.0, dt=0.1)
+    no = torch.zeros(1, dtype=torch.bool)
+    out = []
+    for k in range(60):
+        con = torch.tensor([k == 5])
+        v = torch.tensor([1.0 if k < 20 else 0.0])                         # drives on for 1.5 s after the contact, then stands
+        out.append(float(st.step(v, con, no)))
+    assert sum(out) == 1.0 and out.index(1.0) == 29                         # charged once, when the standing reaches 1 s
+    st2 = R.StopLap(1, "cpu")
+    out2 = [float(st2.step(torch.tensor([0.0]), torch.tensor([k == 0]), no)) for k in range(80)]
+    assert sum(out2) == 1.0                                                 # standing for 8 s: one stop, one lap
+    st3 = R.StopLap(1, "cpu")                                               # a stop without a contact within 3 s: free
+    out3 = [float(st3.step(torch.tensor([0.0 if k > 45 else 1.0]), torch.tensor([k == 0]), no)) for k in range(70)]
+    assert sum(out3) == 0.0
+
+
+def test_box_mode_lap_prices_only_hard_impacts():
+    """PlanReward.control_step: 'impact' (default) charges every box onset by impact; 'lap' only a hard one's impact, and
+    counts the onsets for the trainer"""
+    from test_plan_hit_lap import ring
+    out = {}
+    for mode in ("impact", "lap"):
+        mp = pytest.MonkeyPatch()
+        try:
+            pr, state, env, boxes = ring(mp)
+            pr.box_mode = mode
+            for imp in (0.3, 1.4):
+                env.last_result = SimpleNamespace(contact_onsets=torch.tensor([[0, 1, 0]]),
+                                                  contact_impacts=torch.tensor([[0.0, imp, 0.0]]))
+                pr.control_step()
+            out[mode] = (float(pr.cost[0]), float(pr.box_on[0]), float(pr.box_hard[0]))
+        finally:
+            mp.undo()
+    cs = 1.0 / R.T_REF
+    assert out["impact"][0] == pytest.approx(cs * ((R.CONTACT_S + 0.3) + (R.CONTACT_S + 1.4)))
+    assert out["impact"][1:] == (0.0, 0.0)
+    assert out["lap"][0] == pytest.approx(cs * (R.CONTACT_S + 1.4))
+    assert out["lap"][1:] == (2.0, 1.0)
+
+
+# --------------------------------------------------------------------------------------------------------------- 4. gSDE
+def inputs(B, seed=1):
+    g = torch.Generator().manual_seed(seed)
+    return torch.rand(B, N_SCANS, BEAMS, generator=g), torch.randn(B, STATE_DIM2, generator=g)
+
+
+def test_gsde_std_noise_and_start():
+    torch.manual_seed(0)
+    a = Actor2(BEAMS, memory=128, mem_front=True)
+    torch.manual_seed(0)
+    g = Actor2(BEAMS, memory=128, mem_front=True, gsde=True)
+    sa, sg = a.state_dict(), g.state_dict()
+    assert set(sg) - set(sa) == {"gsde_log_sigma", "gsde_calib"}
+    assert all(torch.equal(sa[k], sg[k]) for k in sa)                      # every other weight as without it
+    g.log_std_floor[0] = math.log(0.3); g.log_std_floor[PS.N_STEP] = math.log(0.4)
+    sc, st = inputs(64)
+    h = torch.zeros(64, 128)
+    m0, l0, _ = a(sc, st, h)
+    m1, l1, _ = g(sc, st, h)
+    assert torch.equal(m0, m1)                                             # the mean (driving) unchanged
+    s = g.gsde_calibrate(g.phi_out, 0.6)
+    _, l1, _ = g(sc, st, h)
+    phi = g.phi_out
+    raw = (phi.pow(2).sum(1) * s * s).sqrt()
+    assert torch.allclose(l1[:, 0].exp(), torch.maximum(raw, torch.tensor(0.3)), rtol=1e-5)
+    assert torch.allclose(l1[:, PS.N_STEP].exp(), torch.maximum(raw, torch.tensor(0.4)), rtol=1e-5)
+    assert float(raw.pow(2).mean().sqrt()) == pytest.approx(0.6, rel=1e-4)  # the start's std: 0.6 (root mean square)
+    others = [i for i in range(PS.ACT_DIM) if i not in (0, PS.N_STEP)]
+    assert torch.equal(l1[:, others], l0[:, others])
+    # the same draw, the same state -> the same noise; another draw -> another; over draws N(0, 1)
+    z = torch.randn(64, 2, phi.shape[1])
+    e1 = g.gsde_noise(z)
+    g(sc, st, h)
+    assert torch.equal(g.gsde_noise(z), e1)
+    assert not torch.allclose(g.gsde_noise(torch.randn_like(z)), e1)
+    zz = torch.randn(4000, 2, phi.shape[1])
+    g.phi_out = phi[:1].expand(4000, -1); g.gsde_ls_raw = g.gsde_log_std(g.phi_out)[0]
+    e = g.gsde_noise(zz)
+    assert float(e.mean().abs()) < 0.05 and float(e.std()) == pytest.approx(1.0, abs=0.05)
+    # the std's gradient reaches sigma only (phi detached)
+    g.zero_grad()
+    _, l2, _ = g(sc, st, h)
+    l2[:, 0].sum().backward()
+    assert float(g.gsde_log_sigma.grad.abs().sum()) > 0 and g.trunk[0].weight.grad is None
+    # a checkpoint with it loads with it
+    assert p1_actor_kwargs({"actor": g.state_dict(), "args": {}})["gsde"] is True
+    assert "gsde" not in p1_actor_kwargs({"actor": a.state_dict(), "args": {}})
+
+
+# --------------------------------------------------------------------------------------------------- 5. a scene's past
+def test_scene_starts_with_the_store_it_had():
+    torch.manual_seed(0)
+    b = Actor2(BEAMS, memory=128, mem_front=True, epi_mem={"cap": 200})
+    with torch.no_grad():
+        b.epi_age_bias.weight.normal_(0, 0.5); b.epi_age_val.weight.normal_(0, 0.5)
+    bank = EpiBank(2, 200, b.epi_dim, "cpu")
+    h = torch.zeros(2, 128)
+    for k in range(70):
+        sc, st = inputs(2, seed=k)
+        with torch.no_grad():
+            b(sc, st, h, bank=bank)
+        bank.push(b.epi_e_out); h = b.h_out
+    ep0, t0 = bank.now()                                                   # the scene's moment
+    h_then = h.clone()
+    sc, st = inputs(2, seed=500)
+    with torch.no_grad():
+        m_then, _, _ = b(sc, st, h, bank=bank)
+    r_then = b.epi_r_out.clone()
+    rows = torch.tensor([1])
+    e_s, t0s, found = bank.snapshot(rows, ep0[rows], t0[rows], 120)
+    assert int(found[0]) == int(t0[1]) == 70 and int(t0s[0]) == 0
+    for k in range(40):                                                    # the car drives on, its episode ends, another
+        with torch.no_grad():
+            b(*inputs(2, seed=1000 + k), h, bank=bank)
+        bank.push(b.epi_e_out); h = b.h_out
+    bank.reset_rows(torch.tensor([0, 1])); h = h.clone(); h[1] = 0.0
+    bank.restore(rows, e_s, t0s, t0[rows])                                 # the scene starts: its past back
+    with torch.no_grad():
+        b(sc, st, h_then, bank=bank)
+    assert torch.allclose(b.epi_r_out[1], r_then[1], atol=1e-5)            # the same read as the car had then
+    assert int(bank.ep_t[1]) == 70
+    e_c, t0c, f_c = bank.snapshot(rows, bank.ep_id[rows], bank.ep_t[rows], 30)   # a capped past: the last 30, ages kept
+    assert int(t0c[0]) == 40 and int(f_c[0]) == 30
+
+
+# --------------------------------------------------------------------------------------------------- 6. the write path
+def test_prefix_states_and_write_gradient():
+    from f1sim.learn.plan_rl import mem_prefix, mem_prefix_seq
+    torch.manual_seed(0)
+    gru = torch.nn.GRUCell(8, 4)
+    pF, pHM = torch.randn(6, 3, 8).half(), torch.zeros(6, 3, 4)
+    pD = torch.zeros(6, 3); pD[2, 1] = 1.0
+    cars = torch.tensor([0, 1, 2])
+    h_now = torch.randn(3, 4)
+    a = mem_prefix(gru, pF, pHM, pD, cars, h_now)
+    b, hs = mem_prefix_seq(gru, pF, pHM, pD, cars, h_now)
+    assert torch.equal(a, b) and hs.shape == (6, 3, 4) and torch.equal(hs[-1], b)
+    # a slot of the store replaced by a value made with the gradient: a later read's loss reaches what made it
+    torch.manual_seed(0)
+    act = Actor2(BEAMS, memory=128, mem_front=True, epi_mem={"cap": 64})
+    with torch.no_grad():
+        act.epi_age_val.weight.normal_(0, 0.5)
+    N = 64
+    e = torch.randn(1, N, act.epi_dim).half()
+    ep = torch.zeros(1, N, dtype=torch.int32); t = torch.arange(N, dtype=torch.int32)[None]
+    w = torch.randn(1, act.epi_dim, requires_grad=True)
+    e_rd = e.index_put((torch.tensor([0]), torch.tensor([5])), w.half())
+    q = torch.randn(1, 1, act.epi_dim)
+    r, _ = act.epi_read(q, e_rd, ep, t, torch.zeros(1, 1, dtype=torch.int32), torch.tensor([[50]], dtype=torch.int32))
+    r.sum().backward()
+    assert w.grad is not None and float(w.grad.abs().sum()) > 0
+    w.grad = None
+    e_rd = e.index_put((torch.tensor([0]), torch.tensor([5])), w.half())
+    r2, _ = act.epi_read(q, e_rd, ep, t, torch.zeros(1, 1, dtype=torch.int32), torch.tensor([[20]], dtype=torch.int32))
+    r2.sum().backward()                                                     # slot 5 is 15 old: masked (exclude 30)
+    assert w.grad is None or float(w.grad.abs().sum()) == 0.0
+
+
+# -------------------------------------------------------------------------------------- 7. p1_m1 bit for bit (GPU, local)
+GOLDEN = os.path.join(HERE, "data", "p1_m1_rollout_golden.json")
+STD = ("--memory 128 --mem-front --mem-value 0.15 --mem-prev 80 --mem-chunk-rollout --tail-consistency 1.0 --hard-contact-ends "
+       "--plan-hit-share 0.0 --tail-target next --tail-trunk --tail-trunk-ratio 0.5 --mem-chunk 128 --opp-restart-s 2.0 "
+       "--scene-keep-unsolved --scene-from 100 --noise-corr 0.9 --noise-corr-steer --noise-corr-box 1.5,4.0 --noise-corr-car 2.0,4.0 "
+       "--noise-corr-ramp 200,250 --speed-std-floor 0.4 --steer-std-floor 0.3 --shaping-fade 100,150 --plan-lat-margin 0.95 "
+       "--lidar-mount-x 0.12555 --online-boxes 0.5 --online-late 4.0 --box-range 12.0 --horizon-auto 4 --horizon-auto-min 2 "
+       "--horizon-auto-mult 2.0 --horizon-auto-down --accum-actor-auto --accum-ratchet --accum-auto-frac 0.5 --noise-probe-every 4 "
+       "--opp-every 4 --compile-leaves --align-episodes").split()
+
+
+def _golden_ready():
+    if not torch.cuda.is_available():
+        return "no CUDA"
+    g = json.load(open(GOLDEN))
+    if torch.cuda.get_device_name(0) != g["device"] or torch.__version__ != g["torch"]:
+        return f"golden made on {g['device']} / torch {g['torch']}"
+    bank = json.load(open(IFAC)).get("prop_bank", "")
+    if not os.path.isdir(os.path.expanduser(bank)):
+        return f"no box bank {bank}"
+    return ""
+
+
+@pytest.mark.skipif(bool(_golden_ready()), reason=_golden_ready() or "ready")
+def test_p1_m1_rollout_unchanged(tmp_path):
+    """16 cars, 3 rollouts of 16 decisions (--dump-rollout: no update), the IFAC 2026 world, the standard arguments: every
+    array the dump saves -- actions, log-probabilities' inputs, advantages, values, rewards and their parts, contacts, poses --
+    is the same bit for bit as the code before recipe p3_a made it"""
+    root = os.path.normpath(os.path.join(HERE, ".."))
+    env = dict(os.environ, PYTHONPATH=root, PYTHONHASHSEED="0")
+    cmd = [sys.executable, "-W", "ignore", "-m", "f1sim.learn.plan_rl", "--name", "golden", "--runs", str(tmp_path),
+           "--recipe", "p1_m1", "--world", IFAC, "--envs", "16", "--updates", "3", "--save-every", "1", "--seed", "1"] + STD + \
+          ["--horizon", "8", "--minibatches", "2", "--dump-rollout", str(tmp_path / "dump")]
+    subprocess.run(cmd, env=env, check=True, cwd=os.path.dirname(root), stdout=subprocess.DEVNULL, timeout=1800)
+    import numpy as np
+    g = json.load(open(GOLDEN))["updates"]
+    for u, keys in g.items():
+        z = np.load(tmp_path / "dump" / f"{u}.npz")
+        assert sorted(z.files) == sorted(keys), u
+        for k, h in keys.items():
+            assert hashlib.sha256(np.ascontiguousarray(z[k]).tobytes()).hexdigest()[:16] == h, (u, k)
+
+
+# ------------------------------------------------------------------------------------------ the rules exam's venue (world_of)
+def test_rules_exam_on_the_run_s_own_venue(tmp_path):
+    """exam_record rules_ifac2026 without F1SIM_EXAM_WORLD: a single-venue world with its exam bank here is examined as it is (an
+    IFAC 2026 run as before, another venue on its own); several venues, or no exam bank here, fall back to IFAC 2026's"""
+    tools = os.path.join(HERE, "..", "..", "docs", "research", "plan-output-2026-11-01", "tools")
+    sys.path.insert(0, os.path.abspath(tools))
+    try:
+        from world_of import rules_world, venues
+    finally:
+        sys.path.pop(0)
+    bank = tmp_path / "bank"; bank.mkdir()
+    ifac_bank = tmp_path / "ifac_bank"; ifac_bank.mkdir()
+
+    def mk(n, tracks, eb):
+        (tmp_path / n).write_text(json.dumps({"tracks": tracks, "exam_bank": str(eb)}))
+        return str(tmp_path / n)
+    ifac = mk("plan_world_korea26scan_qual.json", "real:korea26_scan+duct+smooth", ifac_bank)
+    iv = mk("iv.json", "real:iv2026+smooth", bank)
+    p2 = mk("p2.json", "real:icra2022+duct+smooth,real:iv2026+smooth", bank)
+    nob = mk("nob.json", "real:icra2022+duct+smooth", tmp_path / "missing")
+    assert venues(p2) == ["real:icra2022+duct+smooth", "real:iv2026+smooth"]
+    assert rules_world(ifac, [ifac]) == ifac and rules_world(iv, [ifac]) == iv
+    assert rules_world(p2, [ifac]) == ifac and rules_world(nob, [ifac]) == ifac
+    assert rules_world(nob, [str(tmp_path / "none.json")]) == ""
+    for n in ("plan_world_iv2026_qual.json", "plan_world_iv2026_qual_d1.json"):     # the second venue's worlds: one venue each
+        w = json.load(open(os.path.join(CONFIGS, n)))
+        assert w["tracks"] == "real:iv2026+smooth" and w["warps"] == 0 and w["exam_name"] == "exam3"

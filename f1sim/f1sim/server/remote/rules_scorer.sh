@@ -6,13 +6,19 @@
 #   필수: NAME RUNS CODE(실행의 코드 사본; 시험 도구가 없으면 이 파일 옆 exam_code/F1tenth_E2E -- 아래 capable)
 #   선택: EXAM_CODE(시험 코드를 정함) PY(python) ENV_SH(먼저 source) EVERY(50) EXAM_ENVS(256) SECS(600) CAR(comp_car_map08x23; 비우면
 #         기본 차) LOWV(0.5; 비우면 끔) TAG(결과 표의 차 표시; 기본 <CAR>_lowv<LOWV의 숫자만>, CAR가 비면 없음)
-#         EXAM_WORLD(시험 세계; 기본 = 시험 코드의 IFAC 2026 예선 세계, 학습 세계와 상관없이 -- ifac_world)
+#         EXAM_WORLD(시험 세계를 정함; 기본 = 비움: 체크포인트마다 exam_record가 정함 -- 학습 세계가 대회장 하나이고 그 시험
+#         은행이 이 기계에 있으면 그 대회장(IFAC 2026 실행은 IFAC 그대로, p3x 같은 다른 대회장 실행은 그 대회장), 대회장 여러 곳
+#         (p1b·p2)이면 IFAC 2026 예선 세계 -- world_of.rules_world)
 #         CKPTS(체크포인트 폴더; 기본 $RUNS/$NAME) OUT(표; 기본 $CKPTS/rules_<TAG>.tsv -- 허브·앱이 읽는 자리, 차 없으면 rules.tsv)
 #         REC(기록 폴더; 기본 $RUNS/$NAME.rules_<TAG>) EXAM_GPU(고정) TRAIN_GPUS(빈 GPU 고를 때 뺄 학습 GPU) FALLBACK_GPU(빈 GPU가 없을 때;
 #         기본 TRAIN_GPUS의 첫 번호, nice 19) CONC(한 번에 도는 시험 수, 기본 1) PIDFILE(학습 pid 파일; 기본 $RUNS/$NAME.pid, 비우면
 #         안 봄) DONE(이 파일이 생기면 학습 끝으로 봄; 기본 $RUNS/$NAME.done) ONLY("이름:체크포인트" 하나만 채점하고 끝)
 # (12-01) 시험 설정은 EXAM_ 이름만 읽는다: launch_run.sh의 WORLD(학습 세계)·GPU(학습 GPU)·ENVS(학습 차 수)가 환경으로 새어 들어와
 # p2m2(10개 대회장 세계)의 시험이 그 세계·GPU 2·1536대로 잡혀 "rules_ifac2026: one map"에서 매번 멈췄다.
+# (12-01 저녁, 레시피 p3_a) 같은 예선 형식(Q1 -> Q2 상자 2개 -> Q3, 세션 128개, 대회 차, 고친 저속 조향)을 학습한 대회장에서: EXAM_WORLD를
+# 주지 않으면 exam_record가 체크포인트의 학습 세계로 정한다(위). 표 끝에 세 칸을 더 씀(box_rehit.py --tsv): Q2 상자 중 한 번이라도
+# 닿은 것 / 만난 것(boxes_hit_met), 첫 지나감에 닿은 비율 %(first_pass_hit_pct), 닿은 다음 바퀴에 또 닿은 비율 %(next_lap_rehit_pct).
+# 허브·앱은 머리 이름으로 칸을 읽으므로 앞 12칸은 그대로; 세 이름이 없는 옛 머리의 표는 머리 줄 끝에 붙여 고침
 # 끝: 학습이 끝나고(pid 없음 또는 DONE) 체크포인트가 모두 채점되면. 멈추기: <RUNS>/<NAME>.rules_scorer.pid의 PID에 kill(그 PID 하나;
 # 돌던 시험은 그 프로세스 묶음이라 setsid로 띄운 경우 kill -- -<PID>로 함께). 쓰는 곳은 OUT·REC뿐.
 set -u
@@ -44,30 +50,27 @@ fi
 [ -n "${EXAM_CODE:-}" ] && capable "$EXAM_CODE" || {
   echo "FAIL 시험 도구(rules_ifac2026 · F1SIM_EXAM_CAR · F1SIM_EXAM_MAP_LOWV · rules_score.py · comp_metrics.py)가 있는 코드 사본 없음: $CODE, $XC"
   exit 4; }
-ifac_world() {   # 시험 코드의 IFAC 2026 예선 세계: 이 기계에 시험 은행이 있는 것(_d1 = 서버, 없으면 이 PC 경로판), 없으면 _d1
-  local c=$EXAM_CODE/f1sim/f1sim/learn/configs n b
-  for n in plan_world_korea26scan_qual_d1.json plan_world_korea26scan_qual.json; do
-    [ -s "$c/$n" ] || continue
-    b=$(sed -n 's/.*"exam_bank": *"\([^"]*\)".*/\1/p' "$c/$n" | head -n 1)
-    [ -n "$b" ] && [ -d "${b/#\~/$HOME}" ] && { echo "$c/$n"; return; }
-  done
-  echo "$c/plan_world_korea26scan_qual_d1.json"
-}
-EXAM_WORLD=${EXAM_WORLD:-$(ifac_world)}
+# (12-01 저녁) 비면 체크포인트마다 exam_record가 정함: 학습 세계가 대회장 하나이고 그 시험 은행이 있으면 그 대회장, 아니면 시험 코드의
+# IFAC 2026 예선 세계 가운데 이 기계에 시험 은행이 있는 것(_d1 = 서버, 없으면 이 PC 경로판) -- 전에 이 파일의 ifac_world가 늘 주던 것
+EXAM_WORLD=${EXAM_WORLD:-}
 CKPTS=${CKPTS:-$RUNS/$NAME}
 OUT=${OUT:-$CKPTS/rules${TAG:+_$TAG}.tsv}
 REC=${REC:-$RUNS/$NAME.rules${TAG:+_$TAG}}
 PIDFILE=${PIDFILE-$RUNS/$NAME.pid}; DONE=${DONE:-$RUNS/$NAME.done}
 T=$EXAM_CODE/docs/research/plan-output-2026-11-01/tools
 SCORE=${RULES_SCORE:-$EXAM_CODE/docs/pm/rules-exam-2026-11-30/rules_score.py}
-for f in "$T/exam_record.py" "$SCORE" "$EXAM_WORLD"; do
+for f in "$T/exam_record.py" "$SCORE" ${EXAM_WORLD:+"$EXAM_WORLD"}; do
   [ -s "$f" ] || { echo "FAIL 없음: $f"; exit 4; }
 done
-echo "$(date +%T) 시험 코드: $EXAM_CODE ($(head -c 80 "$EXAM_CODE/SYNCED" 2>/dev/null | head -1)), 세계: $EXAM_WORLD, 차 $EXAM_ENVS대"
+REHIT=$T/box_rehit.py                                   # (12-01) 표 끝 세 칸; 없는 옛 시험 코드면 "-"
+echo "$(date +%T) 시험 코드: $EXAM_CODE ($(head -c 80 "$EXAM_CODE/SYNCED" 2>/dev/null | head -1)), 세계: ${EXAM_WORLD:-체크포인트의 학습 대회장(대회장 하나 + 시험 은행), 아니면 IFAC 2026}, 차 $EXAM_ENVS대"
 mkdir -p "$REC" "$(dirname "$OUT")"
 rm -f "$REC"/*.running                                  # 앞서 멈춘 채점기가 남긴 표지(이 실행의 채점기는 하나)
 export PYTHONPATH=$EXAM_CODE/f1sim CUDA_DEVICE_ORDER=PCI_BUS_ID F1SIM_RACELINE_CACHE_ONLY=1
-[ -s "$OUT" ] || printf "update\tsessions\tfull_autonomy_pct\tq1_pass_pct\tq1_time_med_s\tq2_pass_pct\tq2_time_med_s\tq2_box_contacts_per_session\tq3_best_lap_med_s\tq3_best_lap_min_s\tstages_3/2/1/0_pct\tunfinished\n" > "$OUT"
+EXTRA_HEAD="boxes_hit_met\tfirst_pass_hit_pct\tnext_lap_rehit_pct"
+[ -s "$OUT" ] || printf "update\tsessions\tfull_autonomy_pct\tq1_pass_pct\tq1_time_med_s\tq2_pass_pct\tq2_time_med_s\tq2_box_contacts_per_session\tq3_best_lap_med_s\tq3_best_lap_min_s\tstages_3/2/1/0_pct\tunfinished\t$EXTRA_HEAD\n" > "$OUT"
+# (12-01) 세 칸 이름이 없는 옛 머리: 머리 줄 끝에 붙임(옛 줄은 그 칸이 비어 읽힘)
+( flock 9; head -n 1 "$OUT" | grep -q next_lap_rehit_pct || sed -i "1s|\$|\t$EXTRA_HEAD|" "$OUT" ) 9>> "$OUT.lock"
 
 pick_gpu() {   # -> "<GPU> <nice>": GPU가 정해졌으면 그것, 아니면 학습 GPU 밖의 빈 GPU(< 2000 MiB), 없으면 FALLBACK_GPU(nice 19)
   if [ -n "${EXAM_GPU:-}" ]; then echo "$EXAM_GPU 10"; return; fi
@@ -83,11 +86,14 @@ exam() {   # 이름 체크포인트: 시험 한 판 -> 기록 $REC/<이름>.npz,
   read -r g pr <<< "$(pick_gpu)"
   echo "$(date +%T) $u rules_ifac2026 ${TAG:-기본 차} on GPU $g (nice $pr)"
   f=$REC/$u.npz
-  CUDA_VISIBLE_DEVICES=$g nice -n "$pr" env F1SIM_SRC="$EXAM_CODE/f1sim" F1SIM_EXAM_WORLD="$EXAM_WORLD" ${CAR:+F1SIM_EXAM_CAR=$CAR} \
+  CUDA_VISIBLE_DEVICES=$g nice -n "$pr" env F1SIM_SRC="$EXAM_CODE/f1sim" ${EXAM_WORLD:+F1SIM_EXAM_WORLD="$EXAM_WORLD"} ${CAR:+F1SIM_EXAM_CAR=$CAR} \
     ${LOWV:+F1SIM_EXAM_MAP_LOWV=$LOWV} timeout 10800 "$PY" -u -W ignore "$T/exam_record.py" "$ck" "$f" map "$EXAM_ENVS" rules_ifac2026 \
     "$SECS" 60 > "$REC/$u.log" 2>&1
   if [ -s "$f" ]; then
     line="$u	$("$PY" "$SCORE" --tsv "$f" "$u" 2>>"$REC/score_err.log" | cut -f2-)"
+    # (12-01) Q2 상자: 닿은 것/만난 것, 첫 지나감에 닿음 %, 닿은 다음 바퀴에 또 닿음 %
+    rh=$([ -s "$REHIT" ] && "$PY" "$REHIT" --tsv "$f" 2>>"$REC/score_err.log" | tail -n 1)
+    line="$line	${rh:-$(printf -- '-\t-\t-')}"
   else
     line=$(printf '%s\tFAILED (see %s)' "$u" "$REC/$u.log")
   fi

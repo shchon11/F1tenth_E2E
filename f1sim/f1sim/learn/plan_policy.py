@@ -1154,6 +1154,46 @@ class EpiBank:
         if rows.numel():
             self.ep_id[rows] += 1
 
+    @torch.no_grad()
+    def snapshot(self, rows: torch.Tensor, ep: torch.Tensor, t_now: torch.Tensor, n_max: int):
+        """(2026-12-01, recipe p3_a: a scene starts with the memory the car had) rows' stored decisions of episode `ep` (k,)
+        made before decision `t_now` (k,) of it -- the last `n_max` of them -- in decision order: (e (k, n_max, dim), decision
+        i at index i - t0, zero past the last; t0 (k,) = max(0, t_now - n_max); found (k,) how many of those decisions are
+        still in the ring -- all of them with a ring sized for it)"""
+        k = int(rows.numel())
+        dev = self.e.device
+        out = torch.zeros(k, int(n_max), self.e.shape[2], dtype=self.e.dtype, device=dev)
+        t0 = (t_now.long() - int(n_max)).clamp_min(0)
+        if k == 0:
+            return out, t0, torch.zeros(0, dtype=torch.long, device=dev)
+        ep_r, t_r = self.ep[rows], self.t[rows].long()
+        ok = (ep_r == ep[:, None].to(ep_r.dtype)) & (t_r >= t0[:, None]) & (t_r < t_now[:, None].long())
+        ri = torch.arange(k, device=dev)[:, None].expand_as(ok)[ok]
+        out[ri, (t_r - t0[:, None])[ok]] = self.e[rows][ok]
+        return out, t0, ok.sum(1)
+
+    @torch.no_grad()
+    def restore(self, rows: torch.Tensor, e: torch.Tensor, t0: torch.Tensor, t_now: torch.Tensor) -> None:
+        """(2026-12-01) rows that have just begun a new episode (`reset_rows`) start it with a stored past (`snapshot`'s
+        output): decisions t0 .. t_now - 1 of `e` (k, S, dim) written as this episode's own at the rows' next slots, the
+        episode's count at t_now -- the read finds them as the episode's earlier decisions, at their ages then"""
+        k = int(rows.numel())
+        if k == 0:
+            return
+        S = e.shape[1]
+        kk = torch.arange(S, device=self.e.device)[None, :].expand(k, S)
+        n = (t_now.long() - t0.long()).clamp(0, S)
+        ok = kk < n[:, None]
+        pos = (self.w[rows][:, None] + kk) % self.cap
+        r = rows[:, None].expand(k, S)
+        self.e[r[ok], pos[ok]] = e.to(self.e.dtype)[ok]
+        self.ep[r[ok], pos[ok]] = self.ep_id[rows][:, None].expand(k, S)[ok]
+        self.t[r[ok], pos[ok]] = (t0.long()[:, None] + kk)[ok].to(self.t.dtype)
+        self.s[r[ok], pos[ok]] = float("nan")
+        self.u[r[ok], pos[ok]] = int(self.cur_u)
+        self.w[rows] = (self.w[rows] + n) % self.cap
+        self.ep_t[rows] = t_now.to(self.ep_t.dtype)
+
 
 class Actor2(nn.Module):
     """v2: a trunk, the plan's Gaussian mean (20) and a speed estimate [m/s].
@@ -1221,7 +1261,10 @@ class Actor2(nn.Module):
     pair now, keys from the stored ones, a learned bias per age bucket (`epi_mem.age`), the most recent `exclude` decisions
     and other episodes masked -- the found decisions and those `read` decisions after them, transformed and weighted, are the
     vector `r` (`out`) the trunk reads after every other input (its columns zero at the start: the plan is the one without it
-    until PPO moves them). The GRU is unchanged. No hand-made detection, label or side loss."""
+    until PPO moves them). The GRU is unchanged. No hand-made detection, label or side loss.
+    `gsde` (2026-12-01, plan_rl recipe p3_a "explore"): the first step's steering and speed explore with state-dependent noise
+    (gSDE): their std comes from the trunk's last features (`gsde_log_std`), the trainer's per-episode draw makes the noise
+    (`gsde_noise`). Driving (the mean) is unchanged by it."""
 
     GAP0 = 0.5                # the gap between the two plans' first-step turn at the start (the action before its tanh)
     AUX_IN_SLOTS, AUX_IN_KEYS = 3, 4     # `aux_in`: the read-out's boxes (present, dx/5, dy/5, distance/5 along the track)
@@ -1233,7 +1276,7 @@ class Actor2(nn.Module):
                  pred_opp: bool = False, pred_smooth: bool = False, pred_kin=None, pred_clear: bool = False, pc_geom=None,
                  intent: str = "", intent_trunk: bool = False, prev_plan_in: bool = False, std_param: str = "max",
                  mean_bound: float = 0.0, plan_start: str = "estimate", scan_enc: str = "conv",
-                 scan_in: Optional[dict] = None, epi_mem: Optional[dict] = None):
+                 scan_in: Optional[dict] = None, epi_mem: Optional[dict] = None, gsde: bool = False):
         super().__init__()
         self.epi = epi_config(epi_mem)
         if self.epi is not None and not (bool(mem_front) and int(memory) > 0):
@@ -1433,6 +1476,52 @@ class Actor2(nn.Module):
                     self.epi_age_bias = nn.Embedding(c["age_buckets"], c["heads"])
                     self.epi_age_val = nn.Embedding(c["age_buckets"], c["out"])
                     nn.init.zeros_(self.epi_age_bias.weight); nn.init.zeros_(self.epi_age_val.weight)
+        # (2026-12-01, recipe p3_a "explore": gsde) state-dependent exploration (gSDE, Raffin et al. 2021) on the two outputs
+        # the RL acts through -- the first step's steering and speed (GSDE_IDX): noise W phi(s), phi the trunk's last features
+        # (detached), W (per output and feature) drawn per episode by the trainer with a learned log-std per entry. The output's
+        # std is sqrt(sum_j sigma_ij^2 phi_j^2), floored like `eff_log_std` (`gsde_log_std`); `heads` returns it in those two
+        # columns of the per-row log-std. Made last, from zeros (no random draw: every other weight as without it); the
+        # trainer sets sigma over its first rollout so the start's std is std0 in root mean square (`gsde_calib` then 1, saved)
+        self.gsde = bool(gsde)
+        self.phi_out = self.gsde_ls_raw = None
+        if self.gsde:
+            if self.branches != 1 or self.pace_levels or self.intent_k:
+                raise ValueError("gsde: one plan, no pace / line levels, no intent")
+            self.gsde_log_sigma = nn.Parameter(torch.zeros(len(self.GSDE_IDX), hidden))
+            self.register_buffer("gsde_calib", torch.zeros(()))
+
+    #: (2026-12-01) gSDE's outputs: the first step's steering and speed (plan_rl's `rl_mask`)
+    GSDE_IDX = (0, PS.N_STEP)
+
+    def gsde_log_std(self, phi: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """(gsde) phi (n, hidden) detached features -> (the raw log std (n, 2) = 0.5 log sum_j sigma_ij^2 phi_j^2, the log std
+        sampled and scored with (n, 2): the raw one under the outputs' floors as `eff_log_std` applies them)"""
+        var = phi.pow(2) @ (2.0 * self.gsde_log_sigma).exp().t()
+        raw = 0.5 * var.clamp_min(1e-12).log()
+        fl = self.log_std_floor[list(self.GSDE_IDX)]
+        if self.std_param == "max":
+            return raw, torch.maximum(raw, fl[None, :])
+        fin = torch.isfinite(fl)
+        f0 = torch.where(fin, fl, torch.zeros_like(fl))[None, :]
+        k = self.SOFT_FLOOR_K
+        return raw, torch.where(fin[None, :], f0 + nn.functional.softplus(k * (raw - f0)) / k, raw)
+
+    @torch.no_grad()
+    def gsde_noise(self, z: torch.Tensor) -> torch.Tensor:
+        """(gsde) the standard-normal noise (n, 2) of the two outputs for the last `heads` call's features: (sigma * Z) phi
+        over its raw std, Z (n, 2, hidden) the episode's draw -- the same Z gives the same noise in the same state"""
+        sig = self.gsde_log_sigma.exp()
+        eps = torch.einsum("nkh,kh,nh->nk", z, sig, self.phi_out)
+        return eps / self.gsde_ls_raw.exp()
+
+    @torch.no_grad()
+    def gsde_calibrate(self, phi: torch.Tensor, std0: float) -> float:
+        """(gsde) every sigma_ij the same, so the raw std over these features is `std0` in root mean square: returns that sigma"""
+        m = float(phi.pow(2).sum(1).mean())
+        s = float(std0) / math.sqrt(max(m, 1e-12))
+        self.gsde_log_sigma.fill_(math.log(s))
+        self.gsde_calib.fill_(1.0)
+        return s
 
     #: sharpness of the "softplus" floor: log std = floor + softplus(K (p - floor)) / K. K = 4 keeps the std within ~5 % of the
     #: parameter's own once it is 0.4 above the floor in log (the 0.6 start over a 0.3 / 0.4 floor drives 0.61 / 0.63), and the
@@ -1498,6 +1587,13 @@ class Actor2(nn.Module):
             self.pace_logits_out = self.pace_head(f)
         if self.intent_k:                                    # pi_high's logits; the mean returned is without the intent
             self.intent_logits_out = self.intent_head(f)     # (the caller picks z and adds `intent_mean`)
+        if self.gsde:                                        # (2026-12-01) the two RL outputs' std from the features
+            phi = f.detach()
+            raw, ls = self.gsde_log_std(phi)
+            self.phi_out, self.gsde_ls_raw = phi, raw.detach()
+            log_std = log_std.expand(f.shape[0], -1).clone()
+            log_std[:, list(self.GSDE_IDX)] = ls
+            return self.pi(f), log_std, self.v_est(f)[:, 0] * 5.0
         return self.pi(f), log_std.expand(f.shape[0], -1), self.v_est(f)[:, 0] * 5.0
 
     def pace_p(self, logits: torch.Tensor) -> torch.Tensor:
@@ -1987,6 +2083,8 @@ def p1_actor_kwargs(ck: dict) -> dict:
         kw["scan_enc"] = scan_encoder_of(ck["actor"])
     if a.get("epi_mem") and "epi_q.weight" in ck["actor"]:      # (11-30) the stored-decision read (its settings in the args)
         kw["epi_mem"] = dict(a["epi_mem"])
+    if "gsde_log_sigma" in ck["actor"]:                         # (12-01) gSDE's exploration weights (driving reads the mean)
+        kw["gsde"] = True
     if scan_encoder_of(ck["actor"]) == RIMG:                   # (2026-11-29, `scan3d`) a range image: its grid, from the weights
         kw["scan_in"] = S3.scan_input_of(ck["actor"])
         if ck.get("scan_input") and not S3.same_input(ck["scan_input"], kw["scan_in"]):

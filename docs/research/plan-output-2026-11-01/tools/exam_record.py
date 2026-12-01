@@ -229,7 +229,7 @@ from f1sim.sim import CONTACT_FRAME_COLUMNS as CC
 from f1sim.lidar import HIT_CAR
 from f1sim import props as _props
 
-from world_of import world_path, exam_bank, map_name
+from world_of import world_path, exam_bank, map_name, rules_world
 WORLD = world_path(ck)                                     # the world the checkpoint was trained in (11-14)
 if os.environ.get("F1SIM_EXAM_WORLD"):
     # (11-23) another map's exam for this checkpoint: the references (qual26r, ...) trained on the old map, examined on the new
@@ -237,15 +237,20 @@ if os.environ.get("F1SIM_EXAM_WORLD"):
     WORLD = os.path.abspath(os.environ["F1SIM_EXAM_WORLD"])
 #: (12-01) the IFAC 2026 qualifier's worlds (this machine's bank paths: _d1 = the lab servers', plain = this PC's, _ace = ACE's NAS)
 IFAC_QUAL = ("plan_world_korea26scan_qual_d1.json", "plan_world_korea26scan_qual.json", "plan_world_korea26scan_qual_ace.json")
-if count == "rules_ifac2026" and not os.environ.get("F1SIM_EXAM_WORLD") and os.path.basename(WORLD) not in IFAC_QUAL:
-    # (12-01) the qualifier is IFAC 2026's whatever the checkpoint trained on: p2m2 trained on 10 other venues (no IFAC) and its
-    # rules exam stopped at "one map" in its training world. Its IFAC world beside the training world (or in this code's configs),
-    # the first whose exam bank is on this machine. A run trained on IFAC keeps its own world (every p1 run: as before)
+if count == "rules_ifac2026" and not os.environ.get("F1SIM_EXAM_WORLD"):
+    # (12-01) the qualifier's format on the run's own venue: a single-venue world with its exam bank here is examined as it is
+    # (an IFAC 2026 run: IFAC, as before; recipe p3_a's second venue: its own -- `world_of.rules_world`); a world of several
+    # venues (p2m2: 10 venues, no IFAC -- its rules exam had stopped at "one map") on IFAC 2026's qualifier world beside the
+    # training world (or in this code's configs), the first whose exam bank is on this machine
     _cand = [os.path.join(d_, n_) for d_ in (os.path.dirname(WORLD), os.path.dirname(WORLD_DEFAULT)) for n_ in IFAC_QUAL]
-    _ok = [c_ for c_ in _cand if os.path.isfile(c_) and os.path.isdir(exam_bank(c_))]
-    assert _ok, f"rules_ifac2026: no IFAC 2026 qualifier world with its exam bank here ({_cand}); give F1SIM_EXAM_WORLD"
-    print(f"[rules] 학습 세계 {os.path.basename(WORLD)} 대신 IFAC 2026 예선 세계 {_ok[0]}", flush=True)
-    WORLD = _ok[0]
+    _rw = rules_world(WORLD, _cand)
+    assert _rw, (f"rules_ifac2026: {os.path.basename(WORLD)} is not one venue with its exam bank here, and no IFAC 2026 qualifier "
+                 f"world with its exam bank here ({_cand}); give F1SIM_EXAM_WORLD")
+    if _rw != WORLD:
+        print(f"[rules] 학습 세계 {os.path.basename(WORLD)}(대회장 여러 곳이거나 시험 은행 없음) 대신 IFAC 2026 예선 세계 {_rw}", flush=True)
+    else:
+        print(f"[rules] 규칙 시험을 학습한 대회장에서: {os.path.basename(WORLD)} (시험 은행 {exam_bank(WORLD)})", flush=True)
+    WORLD = _rw
 BANK = exam_bank(WORLD)
 # (11-18, the user: "시험에서는 막 쭈르륵 장애물 깔지 말고, 빈 트랙에서 가는 길에 장애물을 그 근처에서 뽑히게", "맵당 한 대략 3개 씩?",
 # "좀 더 균일하고 라인쪽에 밀집되게", then "ㄱㅊ네" to the preview) count "line3" = exam2: the exam2 bank (exam_line_bank.py: 3 boxes a

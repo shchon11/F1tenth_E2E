@@ -747,3 +747,17 @@ def test_count_uniform_spreads_the_pattern_count(catalogue_tracks):
 def test_count_rejects_unknown_modes(catalogue_tracks):
     with pytest.raises(ValueError):
         make_env(catalogue_tracks[:1], B=4, procedural_obstacles=1.0, procedural_count="dense")
+
+
+def test_uniform_place_keeps_the_max_count(catalogue_tracks):
+    """(2026-12-01) `procedural_place="uniform"` under count "max<N>": at most N pieces a layout (before, every slot was set --
+    12-17 boxes a layout on IV 2026, recipe p3_a's second venue without a judged bank); count "fixed" is untouched (the
+    bank builders' uniform draw)"""
+    n = {}
+    for count in ("fixed", "max3"):
+        env = make_env(catalogue_tracks[:1], B=32, seed=5, procedural_obstacles=1.0, procedural_place="uniform",
+                       procedural_count=count, procedural_shapes="boxes")
+        env.reset(seed=5)
+        n[count] = (env.procedural.p_sid >= 0).sum(1)
+    assert int(n["max3"].max()) <= 3 and int(n["max3"].min()) >= 1
+    assert float(n["fixed"].float().mean()) > 3.0

@@ -1106,6 +1106,11 @@ class ProceduralObstacles:
         use = self._use(D, dst, src)
         k = (torch.full((D, 1), C, device=dev) if self.count == "fixed"
              else 1 + torch.floor(self._rand((D, 1)) * C).long())
+        if self.keep > 0:
+            # (2026-12-01) "max<N>" here too: at most N pieces (it read only a bank's layouts, and a uniform draw under it set
+            # every one of the C slots -- 12-17 boxes on IV 2026, the p3_a second venue without a judged bank). The draws are
+            # the same; only the count is capped. Every world before used a bank, or "uniform" at count "fixed" (no cap)
+            k = k.clamp_max(self.keep)
         live = use & (torch.arange(C, device=dev)[None, :] < k)                  # (D,C)
         n_pool = self.line_pool.numel()
         sid = self.line_pool[(self._rand((D, C)) * n_pool).long().clamp_max(n_pool - 1)]

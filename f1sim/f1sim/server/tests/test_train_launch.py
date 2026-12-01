@@ -277,6 +277,7 @@ case "$1" in
   *exam_record.py) echo "car=$F1SIM_EXAM_CAR lowv=$F1SIM_EXAM_MAP_LOWV gpu=$CUDA_VISIBLE_DEVICES world=$F1SIM_EXAM_WORLD ck=$2 args=$4 $5 $6 $7" \
                      >> "$(dirname "$3")/calls.txt"; echo rec > "$3";;
   *rules_score.py) printf '%s\\t128\\t97 [94-99]\\t100\\t26\\t95\\t27\\t1.25\\t8.10\\t7.80\\t95/0/5/0\\t0\\n' "$4";;
+  *box_rehit.py) printf '7/256\\t2.7\\t40.0\\n';;
 esac
 """
 
@@ -288,6 +289,7 @@ def _rules_code(tmp_path, where=None):
     t.mkdir(parents=True)
     (t / "exam_record.py").write_text("# fake: rules_ifac2026 F1SIM_EXAM_CAR F1SIM_EXAM_MAP_LOWV\n")
     (t / "rules_ifac2026.py").write_text("# fake\n")
+    (t / "box_rehit.py").write_text("# fake\n")
     h = code / "docs" / "pm" / "rules-exam-2026-11-30"
     h.mkdir(parents=True)
     (h / "rules_score.py").write_text("# fake\n")
@@ -412,8 +414,8 @@ def test_rules_scorer_falls_back_to_the_exam_copy(tmp_path):
     r = _run_rules(tmp_path, env)
     assert r.returncode == 0 and f"시험 코드: {xc}" in r.stdout, r.stdout
     assert (runs / "r4" / "rules_comp_car_map08x23_lowv05.tsv").read_text().splitlines()[1].startswith("50\t")
-    assert f"world={xc}/f1sim/f1sim/learn/configs/plan_world_korea26scan_qual_d1.json" in \
-        (runs / "r4.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
+    # (12-01 저녁) 시험 세계는 주지 않음: exam_record가 체크포인트의 학습 세계로 정함(대회장 하나 + 시험 은행 -> 그 대회장, 아니면 IFAC)
+    assert "world= " in (runs / "r4.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
 
 
 def test_launch_starts_the_rules_scorer_too(tmp_path):
@@ -440,7 +442,8 @@ def test_launch_starts_the_rules_scorer_too(tmp_path):
 
 def test_rules_scorer_ignores_the_training_world_gpu_and_envs(tmp_path):
     """(12-01, p2m2) launch_run.sh가 받은 학습 설정(WORLD = 학습 세계, GPU = 학습 GPU, ENVS = 학습 차 수)이 환경으로 있어도 규칙 시험은
-    시험 코드의 IFAC 2026 예선 세계, 빈 GPU, 256대로 돈다(시험 설정은 EXAM_ 이름만). launch_run.sh도 그 셋을 지우고 넘긴다"""
+    학습 세계가 새지 않고(시험 세계는 exam_record가 체크포인트로 정함: 대회장 여럿인 p2는 IFAC 2026), 빈 GPU, 256대로 돈다(시험
+    설정은 EXAM_ 이름만). launch_run.sh도 그 셋을 지우고 넘긴다"""
     TL.ensure_script(None, str(tmp_path / "scripts"))
     code, py = _rules_code(tmp_path)
     bin_ = tmp_path / "bin"
@@ -458,6 +461,44 @@ def test_rules_scorer_ignores_the_training_world_gpu_and_envs(tmp_path):
                               "GPU": "2", "ENVS": "1536", "PATH": f"{bin_}:{os.environ['PATH']}", "ONLY": f"50:{ck}"})
     assert r.returncode == 0, r.stdout + r.stderr
     call = (runs / "p2.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
-    assert "gpu=1" in call and "plan_world_korea26scan_qual_d1.json" in call and "plan_world_p2_all" not in call
+    assert "gpu=1" in call and "world= " in call and "plan_world_p2_all" not in call     # (12-01 저녁) exam_record가 정함
     assert "args=map 256 rules_ifac2026 600" in call
     assert "env -u WORLD -u GPU -u ENVS" in open(TL.LAUNCH_SH).read()
+
+
+def test_rules_scorer_box_rehit_columns(tmp_path):
+    """(12-01 저녁, 레시피 p3_a) 표 끝 세 칸: box_rehit.py --tsv의 Q2 상자 닿은 것/만난 것, 첫 지나감에 닿음 %, 닿은 다음 바퀴에 또 닿음 %.
+    머리에 세 이름; 세 이름이 없는 옛 머리의 표는 머리 줄 끝에 붙임; 시험 코드에 box_rehit.py가 없으면 "-". 허브는 앞 칸을 그대로 읽음.
+    EXAM_WORLD를 주면 그 세계로(정한 시험 세계는 그대로 넘어감)"""
+    TL.ensure_script(None, str(tmp_path / "scripts"))
+    code, py = _rules_code(tmp_path)
+    runs = tmp_path / "runs"
+    run = runs / "r5"
+    run.mkdir(parents=True)
+    old = time.time() - 600
+    for u in (50, 100):
+        (run / f"plan_u{u}.pt").write_text("ck")
+        os.utime(run / f"plan_u{u}.pt", (old, old))
+    tsv = run / "rules_comp_car_map08x23_lowv05.tsv"
+    head12 = ("update\tsessions\tfull_autonomy_pct\tq1_pass_pct\tq1_time_med_s\tq2_pass_pct\tq2_time_med_s\t"
+              "q2_box_contacts_per_session\tq3_best_lap_med_s\tq3_best_lap_min_s\tstages_3/2/1/0_pct\tunfinished")
+    tsv.write_text(head12 + "\n" + "25\t128\t90\t100\t30\t90\t31\t2.0\t8.5\t8.1\t90/0/10/0\t0\n")     # an old table
+    w = tmp_path / "venue.json"
+    w.write_text("{}")
+    r = _run_rules(tmp_path, {"NAME": "r5", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "0",
+                              "EXAM_WORLD": str(w), "PIDFILE": "", "DONE": str(runs / "r5.done"), "ONLY": f"100:{run / 'plan_u100.pt'}"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    rows = [ln.split("\t") for ln in tsv.read_text().splitlines()]
+    assert rows[0][12:] == ["boxes_hit_met", "first_pass_hit_pct", "next_lap_rehit_pct"] and rows[0][:12] == head12.split("\t")
+    assert rows[1][0] == "25" and len(rows[1]) == 12                          # the old row as it was
+    assert rows[2][0] == "100" and rows[2][12:] == ["7/256", "2.7", "40.0"]
+    assert f"world={w} " in (runs / "r5.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
+    from f1sim.server import train_scan as TS
+    got = {x["update"]: x for x in TS.rules_rows(str(runs), "r5", leads=[])}
+    assert got[100.0]["q2_box_contacts"] == 1.25 and got[25.0]["q2_box_contacts"] == 2.0
+    (code / "docs" / "research" / "plan-output-2026-11-01" / "tools" / "box_rehit.py").unlink()     # an exam copy without it
+    r = _run_rules(tmp_path, {"NAME": "r5", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "0",
+                              "PIDFILE": "", "DONE": str(runs / "r5.done"), "ONLY": f"50:{run / 'plan_u50.pt'}"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    last = tsv.read_text().splitlines()[-1].split("\t")
+    assert last[0] == "50" and last[12:] == ["-", "-", "-"] and tsv.read_text().splitlines()[0].count("next_lap_rehit_pct") == 1
