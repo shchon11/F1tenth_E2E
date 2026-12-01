@@ -1,25 +1,23 @@
-"""(12-01) 계획 추종기 튜닝 방: plan_follow.PlanFollower의 이득(k_lat, k_head, k_v, k_yaw, slow_tau)을 policy 없이, 정해 둔 plan
-은행에서 맞춘다. 기준 = 같은 plan을 같은 출발 상태에서 학습의 실행기(exec_response_la6_curr, nominal: 지연·PWM·서보·요 지연 +
-속도 0.24 s 앞 읽기, 운동학 자전거)가 그리는 길. 차 = 대회 차 물리 그대로(comp_car_map08x23 프로필, 시험처럼 잰 값 고정, 무작위화
-없음; 명령 지연·서보·속도 고리·모터 지연·타이어·바퀴), GPU에서 묶어 돌림. 벽·LiDAR·policy 없음.
+"""(12-01) 계획 추종기 튜닝 방: plan_follow.PlanFollower(모형 기준 추종, 12-01 밤)의 이득(k_lat, k_head, k_v, k_yaw, slow_tau)을 policy
+없이 맞춘다. 차 = 대회 차 물리 그대로(comp_car_map08x23 프로필, 시험처럼 잰 값 고정, 무작위화 없음; 명령 지연·서보·속도 고리·모터
+지연·타이어·바퀴), GPU에서 묶어 돌림. 벽·LiDAR·policy 없음.
 
-은행(결정론적; 사례 번호 짝수 = 맞춤 반, 홀수 = 확인 반):
-  straight   일정 속도 1-7 m/s                       accel / brake  1-7 m/s에서 1.5 / 3 / 4.5 m/s^2 가속·감속
-  curve      일정 곡률: 속도 1-7 m/s x 계획 한계(plan_steps.Limits, 옆 여유 0.95) 곡률의 20-95 %, 좌우 -- 그 곡선 위에서 출발
-  dodge      3-6 m/s에서 옆으로 0.2-0.4 m를 0.3-0.6 s 안에(사이클로이드 계단), 좌우 -- 한계 밖은 계획 한계가 자름
-  sbend      3-6 m/s에서 조향 사인 한 주기(0.6-1.0 s), 그 속도 타이어 한계 옆가속의 40 / 70 %, 좌우
-  seq        이어지는 계획: 0.1 s마다 새 plan(차의 측정 속도·직전 계획의 조향에서 굴림)이 각본(지그재그, 곡선 들어갔다 나오기,
-             차선 바꿨다 돌아오기, 가속 뒤 감속)을 4 s 따라감; 관측 지연(학습 nominal 17.8 ms -> 제어 주기 0 / 1개, 같은 난수)
-plan = plan_steps.roll(행동, 출발 속도, 출발 조향, 학습한 차의 한계): 모양(끝 조향·속도 목표)을 행동으로 되돌려(_spread의 역,
-[-1, 1]로 자름) 만든다 -> policy가 낼 수 있는 plan만.
-한 plan 사례: 그 제어기가 출발 plan(같은 속도·곡률 유지)을 1.5 s 따라가 정상 상태가 된 뒤, 시험 plan을 받아 1.0 s(다시 계획 없음).
-기준은 그 plan의 출발(속도 = 차의 측정 속도, 조향 = plan의 출발 조향)에서 학습 실행기가 그린 길. 점수 = 0.1, 0.2, ... 1.0 s에서
-기준 길과의 옆 차이(같은 시각, 기준의 진행 방향에 수직) -> 종류마다 RMS와 |옆|의 95 %. 이어지는 계획은 요 각속도 떨림(요 각속도에서
-1 s 이동 평균을 뺀 나머지의 표준편차, 1-4 s)도.
-MAP = 규칙 시험의 설정 그대로(state_rl TW MAP + 저속 조향 0.5 m/s, 속도 앞섬 0.141 s; 1 s 한 plan에서는 0.1 s마다 다시 받은 것처럼
-앞섬을 0.1 s씩 늘림 -- map_room.py와 같음). 진단 줄 '계획 그대로' = 계획 자체의 점(지연 없이 그대로 실행)과 기준의 차.
-이득 찾기 = 맞춤 반에서 Nelder-Mead(목표: 종류마다 (RMS + 95 %)의 평균 + 이어지는 계획의 떨림이 기준을 넘는 만큼 x 0.2 cm/(deg/s)).
-인자: [cuda | cpu]  ->  ROOM_OUT(기본 ~/f1sim_runs/follow_room)/room.json + 표(표준 출력)"""
+맞춤 = 닫힌 고리의 이어지는 계획(4 s, 0.1 s마다 새 plan을 차의 측정 속도와 지금 계획의 조향에서 각본의 목표 쪽으로 굴림, 관측 지연
+학습 nominal 17.8 ms -> 제어 주기 0 / 1개, 같은 난수):
+  curve  0.5 s 곧게, 그다음 plan 한계 곡률의 60 / 75 / 90 %로 계속 돌기, 3-6 m/s, 좌우
+  dodge  1.0 s에 0.2 / 0.3 / 0.4 m를 0.4 / 0.6 s 안에 옆으로, 2.5 s에 되돌아옴, 3-6 m/s, 좌우 (한계 밖은 계획 한계가 자름)
+  sbend  0.5 s부터 조향 사인(주기 0.8 / 1.2 / 1.6 s, 한계 곡률의 50 / 80 %), 3-6 m/s, 좌우
+  speed  곧게, 속도를 2 / 3.5 m/s^2로 올렸다 내림
+  모양 묶음(좌우 거울은 같은 묶음)을 번갈아 맞춤 반 / 확인 반 -> 확인 반은 다른 속도·곡률·모양.
+지표 = 제어 주기마다 차의 참 무게중심과 '지금 따르는 계획의 기준'(그 계획을 학습 실행기 -- exec_response_la6_curr nominal -- 가
+관측 시각부터 달렸을 길, plan_follow.PlanFollower.ref_now; MAP은 같은 기준을 그림자 추종기로 셈)의 옆(+ = 그 기준이 도는 쪽의 바깥)·
+앞뒤 차이, 0.5 s부터 -> 종류마다 RMS·95 %·평균. 요 각속도 떨림(1 s 이동 평균을 뺀 나머지의 표준편차, 1-4 s).
+목표 = 종류마다 (옆 RMS + 95 %) + 0.5 (앞뒤 RMS + 95 %)의 평균 + 학습 실행기보다 큰 떨림 x 0.2 cm/(deg/s). Nelder-Mead.
+정책 기록(ROOM_REC = exam_record F1SIM_EXAM_SAVE_PLAN의 _plan.npz들, 40결정 창): 같은 지표로 따로 적기만(범위 확인, 이득 고르기에 안 씀).
+덧붙여 한 plan 1 s(열린 고리) 은행: 그 제어기가 출발 plan을 1.5 s 따라 정상 상태가 된 뒤 시험 plan 하나를 1.0 s, 기준 = 같은 출발에서
+학습 실행기(exec_response, 1 ms)가 그린 길, 0.1-1.0 s의 옆(속도 종류는 앞뒤) 차이.
+MAP = 규칙 시험의 설정 그대로(state_rl TW MAP + 저속 조향 0.5 m/s, 속도 앞섬 0.141 s; 참 자세).
+인자: [cuda | cpu]  ->  ROOM_OUT(기본 ~/f1sim_runs/follow_room)/room_mref.json + 표(표준 출력)"""
 import json, math, os, sys, time
 import numpy as np
 import torch
@@ -250,35 +248,68 @@ def bank(dev, lim):
     return c
 
 
+SEQ_CLASSES = ("curve", "dodge", "sbend", "speed")
+
+
 def seq_scripts(dev, lim):
-    """replanned sequences: each a function of time -> (steering target, speed target), 4 s"""
+    """closed-loop replanned sequences, 4 s each: (class, start speed, steering target f(t), speed target f(t), group). The
+    group is every parameter but the side: a sequence and its mirror image share it, and the halves alternate groups --
+    so the held-out half has other speeds / curvatures / shapes
+      curve  0.5 s straight, then a sustained curve at 60 / 75 / 90 % of the plan limit's curvature, 3-6 m/s
+      dodge  a lane change of 0.2 / 0.3 / 0.4 m in 0.4 / 0.6 s at 1.0 s and back at 2.5 s, 3-6 m/s (beyond the limits: cut)
+      sbend  steering sine from 0.5 s, period 0.8 / 1.2 / 1.6 s, 50 / 80 % of the limit's curvature, 3-6 m/s
+      speed  straight, speed ramps up and down at 2 / 3.5 m/s^2"""
     L = lim.wheelbase
     ks = lambda v: float(lim.kappa_at(torch.tensor([v], device=dev))[0])
-    out = []
-    for v in (3.0, 5.0, 7.0):
-        for P_ in (1.0, 1.5, 2.0):
-            for f in (0.3, 0.6):
-                dm = math.atan(f * ks(v) * L)
-                out.append(("zigzag", v, lambda tt, dm=dm, P_=P_: dm * np.sin(2 * math.pi * tt / P_) * (tt >= 0.5), lambda tt, v=v: v + 0 * tt))
-        for f in (0.6, 0.9):
+    out, g = [], 0
+    for v in (3.0, 4.0, 5.0, 6.0):
+        for f in (0.6, 0.75, 0.9):
             for sg in (1.0, -1.0):
                 dm = sg * math.atan(f * ks(v) * L)
-                out.append(("curve_in_out", v, lambda tt, dm=dm: dm * np.clip(np.minimum(tt - 1.0, 3.0 - tt) / 0.3, 0, 1),
-                            lambda tt, v=v: v + 0 * tt))
-    for v in (3.0, 4.5, 6.0):
-        for A in (0.2, 0.3):
-            for sg in (1.0, -1.0):
-                T = 0.5
-                def dfun(tt, v=v, A=A, sg=sg, T=T):
-                    out_ = np.zeros_like(tt)
-                    for t0, s in ((1.0, sg), (2.5, -sg)):
-                        u = (tt - t0) / T
-                        m = (u >= 0) & (u <= 1)
-                        out_ = out_ + np.where(m, s * np.arctan(2 * math.pi * A / T ** 2 * np.sin(2 * math.pi * u) / v ** 2 * L), 0.0)
-                    return out_
-                out.append(("lane_back", v, dfun, lambda tt, v=v: v + 0 * tt))
+                out.append(("curve", v, lambda tt, dm=dm: dm * np.clip((tt - 0.5) / 0.3, 0, 1), lambda tt, v=v: v + 0 * tt, g))
+            g += 1
+    for v in (3.0, 4.0, 5.0, 6.0):
+        for A in (0.2, 0.3, 0.4):
+            for T in (0.4, 0.6):
+                for sg in (1.0, -1.0):
+                    def dfun(tt, v=v, A=A, sg=sg, T=T):
+                        o = np.zeros_like(tt)
+                        for t0, s_ in ((1.0, sg), (2.5, -sg)):
+                            u = (tt - t0) / T
+                            m = (u >= 0) & (u <= 1)
+                            o = o + np.where(m, s_ * np.arctan(2 * math.pi * A / T ** 2 * np.sin(2 * math.pi * u) / v ** 2 * L), 0.0)
+                        return o
+                    out.append(("dodge", v, dfun, lambda tt, v=v: v + 0 * tt, g))
+                g += 1
+    for v in (3.0, 4.0, 5.0, 6.0):
+        for P_ in (0.8, 1.2, 1.6):
+            for f in (0.5, 0.8):
+                for sg in (1.0, -1.0):
+                    dm = sg * math.atan(f * ks(v) * L)
+                    out.append(("sbend", v, lambda tt, dm=dm, P_=P_: dm * np.sin(2 * math.pi * (tt - 0.5) / P_) * (tt >= 0.5),
+                                lambda tt, v=v: v + 0 * tt, g))
+                g += 1
     for v in (2.0, 3.0):
-        out.append(("speed_up_down", v, lambda tt: 0 * tt, lambda tt, v=v: np.clip(v + 3.0 * (tt - 0.5), v, 7.0) - np.clip(4.0 * (tt - 2.3), 0, 7.0 - v)))
+        for a in (2.0, 3.5):
+            out.append(("speed", v, lambda tt: 0 * tt, lambda tt, v=v, a=a: np.clip(v + a * (tt - 0.5), v, 6.5)
+                        - np.clip(a * (tt - 2.2), 0, 6.5 - v), g))
+            g += 1
+    return out
+
+
+def recorded_sequences(paths, n_seq=12, n_dec=40, seed=1201):
+    """(coverage only, never for gains) consecutive decisions of a real policy rollout (exam_record F1SIM_EXAM_SAVE_PLAN:
+    each decision's action, start speed and steering), windows of n_dec decisions where the car moves"""
+    out = []
+    rng = np.random.default_rng(seed)
+    for p_ in paths:
+        z = np.load(p_)
+        act, v0, d0 = z["act"], z["v0"], z["d0"]                     # (T, B, 20), (T, B), (T, B)
+        T, B = v0.shape
+        cand = [(t, b) for b in range(B) for t in range(5, T - n_dec, n_dec // 2) if np.median(v0[t:t + n_dec, b]) > 1.5]
+        for k in rng.choice(len(cand), min(n_seq, len(cand)), replace=False):
+            t, b = cand[k]
+            out.append((os.path.basename(p_).split("_plan")[0], act[t:t + n_dec, b], v0[t:t + n_dec, b], d0[t:t + n_dec, b]))
     return out
 
 
@@ -434,92 +465,124 @@ def lat_dev(S, R):
 
 
 # ------------------------------------------------------------------ sequences
-def run_seq(kind, scripts, dev, lim, g=None, seed=1201):
-    """closed loop, a new plan every 0.1 s from the car's own state, the observation delay n in {0, 1} control steps
-    (same draws for every kind): -> yaw rate (B, steps) [rad/s], lateral of the path to the script's own executor, n"""
-    B = len(scripts)
-    n_dec = int(round(SEQ_S / PS.DT))
+def _obs_draws(n_dec, B, dev, seed):
+    """each decision's observation delay [control steps] for every row: la6's nominal 17.8 ms rounded stochastically (0 / 1),
+    the same draws for every kind; the first decision none"""
     rng = np.random.default_rng(seed)
     x = OBS_MEAN / CDT
-    n_obs = torch.tensor((rng.random((n_dec, B)) < (x - math.floor(x))).astype(np.int64) + int(math.floor(x)), device=dev)
-    n_obs[0] = 0
-    v_set = torch.tensor([s[1] for s in scripts], device=dev, dtype=torch.float32)
-    tt = lambda t0: np.arange(1, PS.N_STEP + 1) * PS.DT + t0
-    tgt = lambda i: (torch.tensor(np.stack([s[2](tt(i * PS.DT)) for s in scripts]), device=dev, dtype=torch.float32),
-                     torch.tensor(np.stack([s[3](tt(i * PS.DT)) for s in scripts]), device=dev, dtype=torch.float32))
+    n = torch.tensor((rng.random((n_dec, B)) < (x - math.floor(x))).astype(np.int64) + int(math.floor(x)), device=dev)
+    n[0] = 0
+    return n
+
+
+def run_seq(kind, scripts, dev, lim, g=None, seed=1201, recorded=None):
+    """closed loop, a new plan every 0.1 s (scripts: rolled toward the script's targets from the car's measured speed and the
+    steering of the plan in effect; recorded: the policy's own actions, start speeds and steerings), the observation delay
+    0 / 1 control steps. kind "ref" = training's executor itself (yaw rate only). For "follow" / "map": every control step,
+    the car's true CoG pose against the reference of the plan in effect (the path training's executor drives for it from
+    its observation, `PlanFollower.ref_now`; for MAP a shadow follower keeps the same references) -> (lat [+ = outside of the
+    reference's turn], lon, clock, time) per step, and the yaw rate"""
+    B = len(scripts) if recorded is None else len(recorded)
+    n_dec = int(round(SEQ_S / PS.DT)) if recorded is None else recorded[0][1].shape[0]
+    n_obs = _obs_draws(n_dec, B, dev, seed)
     allr = torch.ones(B, dtype=torch.bool, device=dev)
-    d_last = torch.zeros(B, device=dev)
-    R = []
+    if recorded is None:
+        tt = lambda t0: np.arange(1, PS.N_STEP + 1) * PS.DT + t0
+        tgt = lambda i: (torch.tensor(np.stack([s_[2](tt(i * PS.DT)) for s_ in scripts]), device=dev, dtype=torch.float32),
+                         torch.tensor(np.stack([s_[3](tt(i * PS.DT)) for s_ in scripts]), device=dev, dtype=torch.float32))
+        v_set = torch.tensor([s_[1] for s_ in scripts], device=dev, dtype=torch.float32)
+        d_set = torch.zeros(B, device=dev)
+    else:
+        R_act = torch.tensor(np.stack([r_[1] for r_ in recorded], 1), device=dev, dtype=torch.float32)   # (T, B, 20)
+        R_v0 = torch.tensor(np.stack([r_[2] for r_ in recorded], 1), device=dev, dtype=torch.float32)
+        R_d0 = torch.tensor(np.stack([r_[3] for r_ in recorded], 1), device=dev, dtype=torch.float32)
+        v_set, d_set = R_v0[0].clone(), R_d0[0].clone()
+    Y = []
     if kind == "ref":
         car = RefCar(B, dev)
-        st = car.init(v_set, d_last)
-        cur = None
+        st = car.init(v_set, d_set)
+        d_last = d_set.clone()
         for i in range(n_dec):
-            d_t, v_t = tgt(i)
             v0 = st[:, dyn.IVX]
-            p = PS.roll(act_for(d_t, v_t, v0, d_last, lim), v0, d_last, lim)
+            if recorded is None:
+                d_t, v_t = tgt(i)
+                p = PS.roll(act_for(d_t, v_t, v0, d_last, lim), v0, d_last, lim)
+            else:
+                p = PS.roll(R_act[i], R_v0[i], R_d0[i], lim)
             car.new_plan(torch.arange(B, device=dev), p, n_obs[i])
             for j in range(PS.SUB):
-                # the env's command = this decision's plan at j (on_step swaps in the last plan's inside the delay)
                 st = car.step(st, torch.stack([p["cmd_d"][:, j], p["cmd_v"][:, j]], 1))
-                R.append(st[:, dyn.IR].clone())
+                Y.append(st[:, dyn.IR].clone())
             d_last = p["delta"][:, PS.SUB]
-        return torch.stack(R, 1).cpu().numpy(), n_obs
+        return {"r": torch.stack(Y, 1).cpu().numpy()}
     car = PhysCar(B, dev)
-    st, ax, hist, odo = car.init(v_set, d_last)
+    st, ax, hist, odo = car.init(v_set, d_set)
     if kind == "follow":
         fol = make_follower(B, dev, car, g)
-        pend = None
+        keep = fol
     else:
         trk, lead = make_map(B, dev, car)
         cap = torch.full((B,), 10.0, device=dev); a0 = torch.zeros(B, 2, device=dev)
-        kk = vv = None
-        pend = None
-    k_now = torch.zeros(B, dtype=torch.long, device=dev)
-    D_act = None
+        keep = PF.PlanFollower(B, dev, s_max=car.nominal["s_max"], lut=None, wheelbase=car.L, lr=car.nominal["lr"],
+                               k_lat=0.0, k_head=0.0, k_v=0.0, k_yaw=0.0)     # MAP's shadow: the same references
+    obs_pose = st[:, :3].clone()
+    LAT, LON, KK = [], [], []
     for i in range(n_dec):
-        d_t, v_t = tgt(i)
         v0 = car.v_meas(st)
-        if D_act is not None:                                     # the kinematic steering of the plan in effect, now
-            d_last = D_act.gather(1, k_now.clamp(max=D_act.shape[1] - 1)[:, None])[:, 0]
-        p = PS.roll(act_for(d_t, v_t, v0, d_last, lim), v0, d_last, lim)
+        if recorded is None:
+            d_t, v_t = tgt(i)
+            d_last = keep.D.gather(1, keep.k.clamp(0, keep.D.shape[1] - 1)[:, None])[:, 0] if i > 0 else d_set
+            p = PS.roll(act_for(d_t, v_t, v0, d_last, lim), v0, d_last, lim)
+        else:
+            p = PS.roll(R_act[i], R_v0[i], R_d0[i], lim)
         n = n_obs[i]
         pose_dec = st[:, :3].clone()
-        if kind == "follow":
-            fol.observe(odo[:, 0], odo[:, 1])
-            odo_dec = fol.pose()                                  # the plan's origin: the dead reckoning at its observation
+        keep.observe(odo[:, 0], odo[:, 1])
+        origin = keep.pose()
+        kv = tw_kv(p, lim) if kind == "map" else None
         for j in range(PS.SUB):
-            rel = (n == j) if i > 0 else allr & (j == 0)          # rows whose new plan arrives this step
+            if j > 0:
+                keep.observe(odo[:, 0], odo[:, 1])
+            rel = (n == j) if i > 0 else allr & (j == 0)
+            if bool(rel.any()):
+                keep.set_plan(rel, p["x"][rel], p["y"][rel], p["psi"][rel], p["v"][rel], p["delta"][rel],
+                              k0=n[rel] if i > 0 else 0, origin=origin[rel])
+                obs_pose = torch.where(rel[:, None], pose_dec, obs_pose)
+                if kind == "map":
+                    if i == 0:
+                        trk.tw_kv = (kv[0].clone(), kv[1].clone())
+                    else:
+                        trk.tw_kv = (torch.where(rel[:, None], kv[0], trk.tw_kv[0]), torch.where(rel[:, None], kv[1], trk.tw_kv[1]))
+                        map_release(trk, rel, kv, pose_dec)
+            # the deviation now: the true CoG in the plan's frame against its reference at this clock
+            ref = keep.ref_now()
+            T_ = to_frame(st[:, None, :3], obs_pose)[:, 0]
+            dx, dy = T_[:, 0] - ref[:, 0], T_[:, 1] - ref[:, 1]
+            lat = -torch.sin(ref[:, 2]) * dx + torch.cos(ref[:, 2]) * dy
+            lon = torch.cos(ref[:, 2]) * dx + torch.sin(ref[:, 2]) * dy
+            turn = torch.sign(ref[:, 4]) * (ref[:, 4].abs() > 0.1)
+            LAT.append(torch.where(turn != 0, -turn * lat, lat.abs())); LON.append(lon); KK.append(keep.k.clone())
             if kind == "follow":
-                if j > 0:
-                    fol.observe(odo[:, 0], odo[:, 1])
-                if bool(rel.any()):
-                    fol.set_plan(rel, p["x"][rel], p["y"][rel], p["psi"][rel], p["v"][rel], p["delta"][rel],
-                                 k0=n[rel] if i > 0 else 0, origin=odo_dec[rel])
-                    D_act = p["delta"].clone() if D_act is None else torch.where(rel[:, None], p["delta"], D_act)
-                    k_now = torch.where(rel, n if i > 0 else torch.zeros_like(n), k_now)
                 cmd = fol.command_dr()
             else:
-                kv = tw_kv(p, lim)
-                if i == 0 and j == 0:
-                    trk.tw_kv = (kv[0].clone(), kv[1].clone())
-                    trk.hold_rows = torch.zeros(B, dtype=torch.bool, device=dev)
-                else:
-                    if bool(rel.any()):
-                        trk.tw_kv[0].copy_(torch.where(rel[:, None], kv[0], trk.tw_kv[0]))
-                        trk.tw_kv[1].copy_(torch.where(rel[:, None], kv[1], trk.tw_kv[1]))
-                        trk.tw_kv = (trk.tw_kv[0].clone(), trk.tw_kv[1].clone())
-                        map_release(trk, rel, kv, pose_dec)
-                    trk.hold_rows = torch.ones(B, dtype=torch.bool, device=dev)
-                if bool(rel.any()):
-                    D_act = p["delta"].clone() if D_act is None else torch.where(rel[:, None], p["delta"], D_act)
-                    k_now = torch.where(rel, n if i > 0 else torch.zeros_like(n), k_now)
+                trk.hold_rows = torch.full((B,), not (i == 0 and j == 0), dtype=torch.bool, device=dev)
                 trk.pose_now = st[:, :3]
                 cmd = trk(a0, car.v_meas(st), cap, st[:, dyn.IR], delay=car.P["cmd_delay"] + 0.5 * car.P["servo_tau"])
+                keep.command_dr()                                      # the shadow's clock
             st, ax, hist, odo = car.step(st, ax, hist, odo, car.to_car(cmd))
-            k_now = k_now + 1
-            R.append(st[:, dyn.IR].clone())
-    return torch.stack(R, 1).cpu().numpy(), n_obs
+            Y.append(st[:, dyn.IR].clone())
+    f_ = lambda A: torch.stack(A, 1).cpu().numpy()
+    return {"r": f_(Y), "lat": f_(LAT), "lon": f_(LON), "k": f_(KK)}
+
+
+def seq_dev(res, sel, t0=0.5):
+    """per class rows `sel`: lateral (|.|) RMS / p95, mean signed (+ = outside), longitudinal RMS / p95 [cm] over the steps
+    after t0 s"""
+    j0 = int(round(t0 / CDT))
+    la, lo = res["lat"][sel, j0:], res["lon"][sel, j0:]
+    a = np.abs(la).reshape(-1); b = np.abs(lo).reshape(-1)
+    return (100 * float(np.sqrt(np.mean(a ** 2))), 100 * float(np.percentile(a, 95)), 100 * float(np.mean(la)),
+            100 * float(np.sqrt(np.mean(b ** 2))), 100 * float(np.percentile(b, 95)), int(sel.sum()))
 
 
 def wobble(r):
@@ -552,10 +615,16 @@ def per_class(dev, c, sel):
     return out
 
 
-def objective(pc, wob_excess):
-    """mean over classes of RMS + p95 [cm] -- lateral, or longitudinal for the speed-only classes (their lateral is 0) --
-    + 0.2 cm per deg/s of yaw wobble above training's executor on the sequences"""
-    return float(np.mean([(v[2] + v[3]) if k in SPEED_CLASSES else (v[0] + v[1]) for k, v in pc.items()])) + 0.2 * max(0.0, wob_excess)
+def seq_objective(res, cls, sel, wob, wob_ref):
+    """mean over the sequence classes of (lateral RMS + p95) + 0.5 (longitudinal RMS + p95) [cm], + 0.2 cm per deg/s of yaw
+    wobble above training's executor"""
+    parts = []
+    for k in SEQ_CLASSES:
+        m = sel & (cls == k)
+        if m.any():
+            d = seq_dev(res, m)
+            parts.append(d[0] + d[1] + 0.5 * (d[3] + d[4]))
+    return float(np.mean(parts)) + 0.2 * max(0.0, float(np.mean(wob[sel] - wob_ref[sel])))
 
 
 def main():
@@ -566,108 +635,96 @@ def main():
     O = os.path.expanduser(os.environ.get("ROOM_OUT", "~/f1sim_runs/follow_room"))
     os.makedirs(O, exist_ok=True)
     lim = trained_limits(dev)
-    c = bank(dev, lim)
     scripts = seq_scripts(dev, lim)
-    B = len(c["cls"])
-    print(f"[room] 한 plan 사례 {B}개 (맞춤 반 {int(c['tune'].sum())}, 확인 반 {int((~c['tune']).sum())}), 이어지는 계획 {len(scripts)}개, "
-          f"차 {PROFILE}", flush=True)
-    car = PhysCar(B, dev)
-    print(f"[room] 차: cmd_delay {car.nominal['cmd_delay']:.3f} servo_tau {car.nominal['servo_tau']:.4f} motor_delay "
-          f"{car.nominal['motor_delay']:.3f} motor_tau {car.nominal['motor_tau']:.4f} steer_gain {car.nominal['steer_gain']:.4f} "
+    cls = np.array([s_[0] for s_ in scripts]); grp = np.array([s_[4] for s_ in scripts])
+    tune = grp % 2 == 0                                           # groups alternate: the held-out half has other shapes
+    held = ~tune
+    recs = recorded_sequences([p_ for p_ in os.environ.get("ROOM_REC", "").split(",") if p_])
+    print(f"[room] 이어지는 계획 {len(scripts)}개 (맞춤 반 {int(tune.sum())}, 확인 반 {int(held.sum())}; "
+          + ", ".join(f"{k} {int((cls == k).sum())}" for k in SEQ_CLASSES) + f"), 정책 기록 {len(recs)}개(범위 확인만), 차 {PROFILE}", flush=True)
+    car = PhysCar(1, dev)
+    print(f"[room] 차: cmd_delay {car.nominal['cmd_delay']:.3f} servo_tau {car.nominal['servo_tau']:.4f} sv_max {car.nominal['sv_max']:.2f} "
+          f"motor_delay {car.nominal['motor_delay']:.3f} motor_tau {car.nominal['motor_tau']:.4f} steer_gain {car.nominal['steer_gain']:.4f} "
           f"steer_bias {car.nominal['steer_bias']:.4f} mu {car.nominal['mu']:.2f}", flush=True)
-    r_ref, n_obs = run_seq("ref", scripts, dev, lim)
-    wob_ref = wobble(r_ref)
-    # sequence halves: mirrored pairs (curve_in_out, lane_back: the side innermost) together, groups alternating
-    sg, prev = [], None
-    for k_, s_ in enumerate(scripts):
-        key = (s_[0], s_[1], round(abs(float(np.abs(s_[2](np.linspace(0, SEQ_S, 41))).max())), 6))
-        sg.append(sg[-1] if (sg and key == prev) else (sg[-1] + 1 if sg else 0))
-        prev = key
-    seq_tune = np.array(sg) % 2 == 0
+    wob_ref = wobble(run_seq("ref", scripts, dev, lim)["r"])
     cache = {}
 
     def evaluate(g):
         key = json.dumps(g, sort_keys=True)
         if key not in cache:
-            p, S, v0, slip0 = run_single("follow", c, dev, lim, g, car=PhysCar(B, dev))
-            Rf = run_ref(p, v0, c["d0"], dev)
-            r, _ = run_seq("follow", scripts, dev, lim, g)
-            cache[key] = (lat_dev(S, Rf), wobble(r), slip0.cpu().numpy(), p, S, Rf)
+            res = run_seq("follow", scripts, dev, lim, g)
+            cache[key] = (res, wobble(res["r"]))
         return cache[key]
-
+    names = ("k_lat", "k_head", "k_v", "k_yaw", "slow_tau")
     g0 = dict(k_lat=PF.K_LAT, k_head=PF.K_HEAD, k_v=PF.K_V, k_yaw=PF.K_YAW, slow_tau=PF.SLOW_TAU)
     t0 = time.time()
-    d0_, w0_, slip_f, _, _, _ = evaluate(g0)
+    evaluate(g0)
     print(f"[room] 한 번 평가 {time.time() - t0:.1f} s", flush=True)
-    ok = slip_f <= 6.0
-    print(f"[room] 정착 뒤 자전거보다 6도 넘게 미끄러지는 출발 {int((~ok).sum())}개는 뺌", flush=True)
-    tune = c["tune"] & ok
-    names = ("k_lat", "k_head", "k_v", "k_yaw", "slow_tau")
-    lo = np.array([0.0, 0.0, 0.0, 0.0, 0.02]); hi = np.array([3.0, 3.0, 4.0, 2.0, 0.5])
+    lo = np.array([0.0, 0.0, 0.0, 0.0, 0.02]); hi = np.array([4.0, 3.0, 3.0, 2.0, 0.5])
     log = []
 
     def J(x):
         x = np.clip(x, lo, hi)
         g = dict(zip(names, (float(v) for v in x)))
-        dl, wb, _, _, _, _ = evaluate(g)
-        pc = per_class(dl, c, tune)
-        exc = float(np.mean(wb[seq_tune] - wob_ref[seq_tune]))
-        j = objective(pc, exc)
+        res, wb = evaluate(g)
+        j = seq_objective(res, cls, tune, wb, wob_ref)
         log.append((g, j))
         return j
     from scipy.optimize import minimize
     x0 = np.array([g0[k] for k in names])
     init = np.stack([x0] + [np.clip(x0 + np.eye(5)[i] * 0.2 * (hi - lo)[i], lo, hi) for i in range(5)])
-    res = minimize(J, x0, method="Nelder-Mead", options=dict(maxfev=int(os.environ.get("ROOM_MAXFEV", 150)), initial_simplex=init,
-                                                             xatol=1e-3, fatol=0.02))
-    best = dict(zip(names, (round(float(v), 3) for v in np.clip(res.x, lo, hi))))
-    print(f"[room] Nelder-Mead {len(log)}번 ({time.time() - t0:.0f} s): {json.dumps(best)}  목표 {res.fun:.2f}", flush=True)
-    # the held-out half: the follower (tuned), MAP, the plan itself
-    held = (~c["tune"]) & ok
-    dl_b, wb_b, _, p_b, S_b, Rf_b = evaluate(best)
-    pM, SM, v0M, slipM = run_single("map", c, dev, lim, car=PhysCar(B, dev))
-    RM = run_ref(pM, v0M, c["d0"], dev)
-    dl_m = lat_dev(SM, RM)
-    rM, _ = run_seq("map", scripts, dev, lim)
-    wb_m = wobble(rM)
-    # the plan's own poses (driven with no lag) against the same reference (the follower's plans)
-    Pp = torch.stack([p_b["x"], p_b["y"], p_b["psi"]], -1)
-    dl_p = lat_dev(Pp, Rf_b)
-    # diagnostics (tuned gains): no steering lead / servo inversion (the plan's command schedule sent as training's executor
-    # gets it: read at now + h/2); the odometry
-    # left to run the whole second (no re-anchoring every 0.1 s)
-    pN, SN, v0N, _ = run_single("follow", c, dev, lim, best, car=PhysCar(B, dev), fol_kw=dict(delay=0.0, servo_tau=0.0))
-    dl_n = lat_dev(SN, run_ref(pN, v0N, c["d0"], dev))
-    pA, SA, v0A, _ = run_single("follow", c, dev, lim, best, car=PhysCar(B, dev), anchor=False)
-    dl_a = lat_dev(SA, run_ref(pA, v0A, c["d0"], dev))
-    rows = {"follow": per_class(dl_b, c, held), "map": per_class(dl_m, c, held), "plan": per_class(dl_p, c, held),
-            "follow_tune_half": per_class(dl_b, c, tune), "follow_g0": per_class(d0_, c, held),
-            "follow_no_lead": per_class(dl_n, c, held), "follow_odom_1s": per_class(dl_a, c, held)}
-    hs = ~seq_tune
-    wob = {"ref": float(np.mean(wob_ref[hs])), "follow": float(np.mean(wb_b[hs])), "map": float(np.mean(wb_m[hs])),
-           "follow_g0": float(np.mean(w0_[hs])), "ref_all": float(np.mean(wob_ref)), "follow_all": float(np.mean(wb_b)),
-           "map_all": float(np.mean(wb_m))}
-    by_seq = {}
-    for k in sorted({s[0] for s in scripts}):
-        m = np.array([s[0] == k for s in scripts]) & hs
-        by_seq[k] = {"ref": float(np.mean(wob_ref[m])), "follow": float(np.mean(wb_b[m])), "map": float(np.mean(wb_m[m])), "n": int(m.sum())}
-    print("\n== 확인 반: 학습 실행기 길과의 차이 [cm] (0.1-1.0 s) — 옆 RMS / 95 %, (속도만 바뀌는 종류) 앞뒤 RMS / 95 % ==")
-    cols = (("follow", "계획 추종"), ("map", "MAP"), ("plan", "계획 그대로"), ("follow_no_lead", "앞섬 없음"),
-            ("follow_odom_1s", "오도 1 s"), ("follow_g0", "시작 이득"))
-    print(f"{'종류':<10}{'n':>4}" + "".join(f"{nm:>16}" for _, nm in cols))
+    res_ = minimize(J, x0, method="Nelder-Mead", options=dict(maxfev=int(os.environ.get("ROOM_MAXFEV", 120)), initial_simplex=init,
+                                                              xatol=1e-3, fatol=0.02))
+    best = dict(zip(names, (round(float(v), 3) for v in np.clip(res_.x, lo, hi))))
+    print(f"[room] Nelder-Mead {len(log)}번 ({time.time() - t0:.0f} s): {json.dumps(best)}  목표 {res_.fun:.2f}", flush=True)
+    rb, wb = evaluate(best)
+    rm = run_seq("map", scripts, dev, lim)
+    wm = wobble(rm["r"])
+    r0, w0 = evaluate(g0)
+    rows = {}
+    print("\n== 확인 반: 이어지는 계획(닫힌 고리), 지금 계획의 기준(학습 실행기 길)과의 차이 [cm] ==")
+    print("   옆 RMS / 95 % / 평균(+ 바깥), 앞뒤 RMS / 95 %")
+    for k in SEQ_CLASSES:
+        m = held & (cls == k)
+        rows[k] = {"follow": seq_dev(rb, m), "map": seq_dev(rm, m), "start": seq_dev(r0, m),
+                   "wob": (float(np.mean(wob_ref[m])), float(np.mean(wb[m])), float(np.mean(wm[m])))}
+        f_, m_ = rows[k]["follow"], rows[k]["map"]
+        print(f"{k:<7} n {f_[5]:>3} | 계획 추종 {f_[0]:5.2f} / {f_[1]:5.2f} / {f_[2]:+5.2f}, {f_[3]:5.2f} / {f_[4]:5.2f} | MAP {m_[0]:5.2f} / "
+              f"{m_[1]:5.2f} / {m_[2]:+5.2f}, {m_[3]:5.2f} / {m_[4]:5.2f} | 떨림 학습 {rows[k]['wob'][0]:5.1f} 추종 {rows[k]['wob'][1]:5.1f} "
+              f"MAP {rows[k]['wob'][2]:5.1f} deg/s")
+    allh = {"follow": seq_dev(rb, held), "map": seq_dev(rm, held), "wob": (float(np.mean(wob_ref[held])), float(np.mean(wb[held])),
+                                                                          float(np.mean(wm[held])))}
+    print(f"전체    | 계획 추종 {allh['follow'][0]:5.2f} / {allh['follow'][1]:5.2f} / {allh['follow'][2]:+5.2f} | MAP {allh['map'][0]:5.2f} / "
+          f"{allh['map'][1]:5.2f} / {allh['map'][2]:+5.2f} | 떨림 {allh['wob'][0]:.1f} / {allh['wob'][1]:.1f} / {allh['wob'][2]:.1f}")
+    rec_rows = None
+    if recs:
+        rf = run_seq("follow", None, dev, lim, best, recorded=recs)
+        rmp = run_seq("map", None, dev, lim, recorded=recs)
+        rr = run_seq("ref", None, dev, lim, recorded=recs)
+        allr = np.ones(len(recs), bool)
+        rec_rows = {"follow": seq_dev(rf, allr), "map": seq_dev(rmp, allr),
+                    "wob": (float(np.mean(wobble(rr["r"]))), float(np.mean(wobble(rf["r"]))), float(np.mean(wobble(rmp["r"]))))}
+        print(f"정책 기록 {len(recs)}개(범위 확인만) | 계획 추종 {rec_rows['follow'][0]:5.2f} / {rec_rows['follow'][1]:5.2f} / "
+              f"{rec_rows['follow'][2]:+5.2f} | MAP {rec_rows['map'][0]:5.2f} / {rec_rows['map'][1]:5.2f} / {rec_rows['map'][2]:+5.2f} | "
+              f"떨림 {rec_rows['wob'][0]:.1f} / {rec_rows['wob'][1]:.1f} / {rec_rows['wob'][2]:.1f}")
+    # the single-plan bank (open loop, 1 s): the tuned follower and MAP against training's executor's path, held-out groups
+    c = bank(dev, lim)
+    Bc = len(c["cls"])
+    p, S, v0, slip0 = run_single("follow", c, dev, lim, best, car=PhysCar(Bc, dev))
+    dl = lat_dev(S, run_ref(p, v0, c["d0"], dev))
+    pM, SM, v0M, _ = run_single("map", c, dev, lim, car=PhysCar(Bc, dev))
+    dlm = lat_dev(SM, run_ref(pM, v0M, c["d0"], dev))
+    ok = slip0.cpu().numpy() <= 6.0
+    single = {"follow": per_class(dl, c, (~c["tune"]) & ok), "map": per_class(dlm, c, (~c["tune"]) & ok)}
+    print("\n== 한 plan 1 s(열린 고리) 확인 반: 학습 실행기 길과의 차이 [cm] 옆 RMS / 95 %, (속도 종류) 앞뒤 ==")
     for k in CLASSES:
-        print(f"{k:<10}{rows['follow'][k][4]:>4}" + "".join(f"{rows[r][k][0]:>9.1f} /{rows[r][k][1]:>5.1f}" for r, _ in cols))
-        if k in SPEED_CLASSES:
-            print(f"{'  앞뒤':<10}{'':>4}" + "".join(f"{rows[r][k][2]:>9.1f} /{rows[r][k][3]:>5.1f}" for r, _ in cols))
-    print(f"\n== 이어지는 계획(확인 반 {int(hs.sum())}개): 요 각속도 떨림 [deg/s] 평균 ==")
-    print(f"학습 실행기 {wob['ref']:.2f} | 계획 추종 {wob['follow']:.2f} | MAP {wob['map']:.2f}   (전체 {len(scripts)}개: "
-          f"{wob['ref_all']:.2f} / {wob['follow_all']:.2f} / {wob['map_all']:.2f})")
-    for k, v in by_seq.items():
-        print(f"  {k:<14} n {v['n']}: 학습 실행기 {v['ref']:.2f} | 계획 추종 {v['follow']:.2f} | MAP {v['map']:.2f}")
-    json.dump({"best": best, "g0": g0, "rows": rows, "wobble": wob, "by_seq": by_seq, "n_cases": B,
-               "excluded_slip": int((~ok).sum()), "profile": PROFILE, "log": [(g, j) for g, j in log]},
-              open(os.path.join(O, "room.json"), "w"), ensure_ascii=False, indent=1)
-    print(f"[room] 저장 {os.path.join(O, 'room.json')}", flush=True)
+        f_, m_ = single["follow"][k], single["map"][k]
+        lat_or_lon = (2, 3) if k in SPEED_CLASSES else (0, 1)
+        print(f"{k:<9} n {f_[4]:>3} | 계획 추종 {f_[lat_or_lon[0]]:5.1f} / {f_[lat_or_lon[1]]:5.1f} | MAP {m_[lat_or_lon[0]]:5.1f} / {m_[lat_or_lon[1]]:5.1f}")
+    json.dump({"best": best, "g0": g0, "seq": rows, "seq_all": allh, "recorded": rec_rows, "single": single, "profile": PROFILE,
+               "n_seq": len(scripts), "log": [(g, j) for g, j in log]},
+              open(os.path.join(O, "room_mref.json"), "w"), ensure_ascii=False, indent=1)
+    print(f"[room] 저장 {os.path.join(O, 'room_mref.json')}", flush=True)
 
 
 if __name__ == "__main__":

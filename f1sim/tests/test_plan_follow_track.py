@@ -41,38 +41,44 @@ def test_constants_are_the_training_response_configs():
     assert (f.k_lat, f.k_head, f.k_v, f.k_yaw, f.slow_tau) == (PF.K_LAT, PF.K_HEAD, PF.K_V, PF.K_YAW, PF.SLOW_TAU)
 
 
-def test_steering_lead_and_servo_inversion():
-    """the plan's steering read at now + cmd_delay + PWM/2 + h/2 (0.0495 s), plus servo_tau x its rate"""
+def test_feedforward_is_the_training_command_schedule():
+    """(12-01 night, model reference) the steering sent at a control step is the plan's own command of that step (the mean
+    of its steering over the step, `plan_steps.roll`'s cmd_d) -- no lead, no servo inversion: the car's delays play the
+    modelled ones"""
     c = 0.8                                                           # [rad/s] a steering ramp
     X, Y, P, V, D = _plan(d=lambda t: c * t)
-    f = _bare(servo_tau=0.0)
+    f = _bare()
     f.set_plan(slice(None), X, Y, P, V, D, k0=0, origin=torch.zeros(1, 3))
-    f.observe(torch.tensor([3.0]), torch.tensor([0.0]))
-    lead = 0.027 + 0.010 + 0.5 * H
-    assert float(f.command_dr()[0, 0]) == pytest.approx(c * lead, abs=1e-6)
-    g = _bare()                                                       # with the servo's lag inverted
-    g.set_plan(slice(None), X, Y, P, V, D, k0=0, origin=torch.zeros(1, 3))
-    g.observe(torch.tensor([3.0]), torch.tensor([0.0]))
-    assert float(g.command_dr()[0, 0]) == pytest.approx(c * lead + 0.03 * c, abs=1e-6)
+    for k in range(6):
+        f.observe(torch.tensor([3.0]), torch.tensor([0.0]))
+        assert float(f.command_dr()[0, 0]) == pytest.approx(c * (k + 0.5) * H, abs=1e-6), k
 
 
 def test_time_origin_is_the_observation():
-    """a plan that reaches the follower n control steps after its scan starts its clock at n"""
+    """a plan that reaches the follower n control steps after its scan starts its clock at n: it sends the plan's command
+    of step n, and its reference (training's executor) ran the previous plan's commands for those n steps"""
     c = 0.8
     X, Y, P, V, D = _plan(d=lambda t: c * t)
-    lead = 0.027 + 0.010 + 0.5 * H
     for n in (0, 1, 2, 3):
-        f = _bare(servo_tau=0.0)
+        f = _bare()
         f.set_plan(slice(None), X, Y, P, V, D, k0=n, origin=torch.zeros(1, 3))
         f.observe(torch.tensor([3.0]), torch.tensor([0.0]))
-        assert float(f.command_dr()[0, 0]) == pytest.approx(c * (n * H + lead), abs=1e-6), n
+        assert float(f.command_dr()[0, 0]) == pytest.approx(c * (n + 0.5) * H, abs=1e-6), n
         assert int(f.k[0]) == n + 1                                   # the clock steps on from there
-    f = _bare(servo_tau=0.0, n=2)                                      # per row
     X2, Y2, P2, V2, D2 = _plan(n=2, d=lambda t: c * t)
+    f = _bare(n=2)                                                     # per row
     f.set_plan(slice(None), X2, Y2, P2, V2, D2, k0=torch.tensor([0, 2]), origin=torch.zeros(2, 3))
     f.observe(torch.full((2,), 3.0), torch.zeros(2))
     s = f.command_dr()[:, 0]
     assert float(s[1] - s[0]) == pytest.approx(c * 2 * H, abs=1e-6)
+    # the reference through a delay: a straight plan, then a turning one 2 steps late -- for those 2 steps it goes straight on
+    g = _bare(n=2)
+    Xs, Ys, Ps, Vs, Ds = _plan(n=2)
+    g.set_plan(slice(None), Xs, Ys, Ps, Vs, Ds, k0=0, origin=torch.zeros(2, 3))
+    g.k[:] = PS.SUB + torch.tensor([0, 2])
+    Xt, Yt, Pt, Vt, Dt = _plan(n=2, d=lambda t: 0.3 + 0 * t)
+    g.set_plan(slice(None), Xt, Yt, Pt, Vt, Dt, k0=torch.tensor([0, 2]), origin=torch.zeros(2, 3))
+    assert float(g.RPSI[1, 8]) < float(g.RPSI[0, 8]) - 1e-3        # the late one turned less by the same time
 
 
 def _training_speed_reads(v_fn, steps):

@@ -1,58 +1,43 @@
-"""Following a `plan_steps` plan in time (11-08, the user: "제어기를 예측가능하게끔"): the car should be where the plan
-says, when it says. A choice of the simulator app's real-car mode and of the rules exam (12-01); MAP is their default.
+"""Following a `plan_steps` plan in time (11-08, the user: "제어기를 예측가능하게끔"). A choice of the simulator app's
+real-car mode and of the rules exam (12-01); MAP is their default.
 
-What a plan is (12-01): every 0.1 s the policy outputs a 1 s plan of 10 time-stamped points and their speeds; RL optimises
-only its first 0.1 s, the rest is the policy's forecast of the path. Training runs the plan's command schedule through the
-car's measured response with no tracking controller (`exec_response`, config `learn/configs/exec_response_la6_curr.json`):
-the steering through a pure delay, the servo's 50 Hz PWM sample-hold, the servo's lag and rate and a yaw lag; the speed
-read `speed.lookahead` ahead on the plan, then a delay, the VESC's ramps and two first-order loop lags; and the plan's
-clock starts at its observation (the scan the policy saw), not when it reaches the car (`obs`).
+What a plan is: every 0.1 s the policy outputs a 1 s plan of 10 time-stamped points and their speeds; RL optimises only its
+first 0.1 s, the rest is the policy's forecast. Training runs the plan's command schedule through the car's measured
+response with no tracking controller (`exec_response`, config `learn/configs/exec_response_la6_curr.json`), and the plan's
+clock starts at its observation (the scan the policy saw). So what a plan MEANS to the policy is the path that executor
+drives for it -- which lags the plan's own points.
 
-MAP chases a point 1-2 m ahead -- the forecast part -- and smooths fast lateral moves. This follower reads the plan on the
-control grid at the control instant:
-  feedforward  the plan's steering read at now + `delay` + h/2 (the moment a command sent now takes effect on average),
-               plus `servo_tau` x its rate (the servo's first-order lag inverted). `delay` = the measured pure delay
-               `steer.cmd_delay` 0.027 s + half the PWM period (0.020 / 2: the mean wait for the servo's next pulse)
-  understeer   the plan's steering is the kinematic bicycle's; the car understeers. MAP's steering table for the car (the
-               steady-state steering for the plan's lateral acceleration) minus the kinematic steering is the understeer
-               allowance; the fast kinematic part goes out at once and only the allowance builds through a first-order
-               lag `slow_tau` (the tyre force builds; the table's steep top read at each plan's instant shook the car, 11-10)
-  speed        the plan's speed read `speed_lead` ahead on its command schedule -- the same read as training's executor
-               (0.24 s = its delay 0.05 + two 0.097 s loop lags: the follower and training mean the same by "the plan's
-               speed"), a planned stop led too and a lead past a change of direction read as 0 -- plus `k_v` x the error
-               to the plan's speed now
-  feedback     small and time-matched: lateral and heading error to the plan's pose now (`k_lat`, `k_head`) and the
-               gyro's yaw rate against the plan's (`k_yaw`)
-  time origin  `set_plan(k0=...)`: the plan's t = 0 is its observation; a plan that reaches the follower n control steps
-               after its scan starts its clock at n (the server's observation delay, `server/obs_delay.py`)
-  car state    what a real car has (`observe` every control step, then `command_dr`): the pose since the plan's
-               observation, dead-reckoned by the follower itself from the measured wheel speed (the VESC's) and the gyro's
-               yaw rate over each step (<= ~0.13 s of it: a plan's delay + one decision), compared at the rear axle (the
-               wheel speed moves the rear axle along the heading; the plan's CoG positions carry the kinematic sideslip).
-               Its own integration, not the VESC odometry's pose: that one turns by the yaw rate at the END of each 25 ms
-               step, 0.01 rad ahead after 0.1 s of a dodge. `command` keeps the old form: a pose in the plan's own frame
+Model-reference tracking (12-01 night, `command_dr`; the coordinator's redesign after the lead law below hit walls):
+  reference    at each plan's arrival, the path training's executor would drive for it (`exec_reference.ExecReference`:
+               la6 at its nominal car, the plan's command schedule from its observation with the previous plan's commands
+               before it and inside its observation delay, as training's env sends them): pose, speed, yaw rate on the
+               control grid
+  feedforward  that same command schedule, at the same times training sends it: the plan's steering command of the
+               control step (`plan_steps.roll`'s cmd_d) and the speed read `speed_lead` (0.24 s) ahead on its speed schedule
+               (a lead past a stop commands the stop) -- no extra lead, no lag inversion: the car's own delays play the
+               modelled ones. Plus the understeer allowance: MAP's steering table for this car minus the kinematic steering
+               (what the kinematic training car lacks), through a first-order lag `slow_tau`
+  feedback     lateral and heading error to the REFERENCE at this control step (not to the plan's points), the speed error
+               to the reference speed, the gyro's yaw rate against the reference's -- `k_lat`, `k_head`, `k_v`, `k_yaw`
+  time origin  `set_plan(k0=n)`: a plan that reaches the follower n control steps after its scan starts its clock at n
+               (`server/obs_delay.FollowerDelay`); its reference includes those n steps of the previous plan
+  car state    what a real car has (`observe` every control step): the pose since the plan's observation, dead-reckoned
+               by the follower from the measured wheel speed and the gyro's mean yaw rate over each step, compared at the
+               rear axle (the wheel speed moves the rear axle along the heading, as the kinematic reference's does)
   calibration  `to_car`: the servo's trim and gain and the VESC's speed gain, as MAP's commands go
+Gains `K_*` / `SLOW_TAU`: tuned on closed-loop replanned sequences on the competition car's physics
+(`docs/research/plan-output-2026-11-01/tools/follow_room.py`), see `TUNING`. Held-out sequences, the true CoG against the
+reference of the plan in effect, lateral RMS / p95 [cm], this law vs MAP: sustained curves 2.43 / 4.83 vs 2.67 / 5.80, dodges
+0.67 / 1.66 vs 0.96 / 2.47, S-bends 1.50 / 3.09 vs 1.88 / 3.99; yaw wobble 26.5 deg/s vs 34.5 (training's executor 27.4).
+Its rules-exam check (comp_car_map08x23, 32 sessions x 90 s) did NOT pass -- wall contacts scan31b u475 292 (160 hard, the
+outside of turns) against MAP's 54, p1a3cr u400 16 (slow inside scrapes) against 2. Not the default. Note scan31b was trained
+with the plan executed exactly, not through la6's response: for it this reference is not what its plans meant.
 
-Constants (`STEER_DELAY`, `SERVO_TAU`, `SPEED_LEAD`) are exec_response_la6_curr's nominals (`response_constants`). The gains
-(`K_LAT`, `K_HEAD`, `K_V`, `K_YAW`, `SLOW_TAU`) were tuned on a deterministic bank of plans (straights, accelerating /
-braking, steady curves, dodges, S-bends, replanned sequences) driven by the full competition-car physics
-(comp_car_map08x23), scored by the lateral deviation from the path training's executor (exec_response nominal) draws for
-the same plan from the same start -- `docs/research/plan-output-2026-11-01/tools/follow_room.py` (12-01: Nelder-Mead, 160
-evaluations, on half the bank; a case and its mirror image in the same half). The held-out half, RMS / p95 [cm] at 0.1-1.0 s,
-this follower vs MAP as the rules exam drives it: dodges (lateral) 3.8 / 7.4 vs 4.6 / 10.0, S-bends 2.4 / 4.9 vs 5.5 / 11.4,
-steady curves 7.9 / 17.6 vs 5.1 / 9.3 (the car holds the plan's curvature but its velocity points outward of the kinematic
-plan's by the sideslip difference, and no gain here sees that), accelerating / braking (along the path) 2.7 / 6.1 and
-3.4 / 6.5 vs 10.4 / 23.3 and 8.4 / 20.2; the yaw-rate wobble on replanned sequences 20.3 deg/s against training's executor
-22.1 and MAP 27.8. The lateral and the yaw-rate gain came out 0: pulling the car onto the plan's own (lag-free) points takes
-it away from training's path, which lags them.
-Rules exam check (12-01, comp_car_map08x23, 32 sessions x 90 s, scan31b u475): wall contacts 161-278 with this follower
-(these gains, the 11-09 gains, or the true pose in place of the dead reckoning) against MAP's 54 -- all on the outside of
-turns at ~5 m/s; p1a3cr u400 (trained through the car's response): 20 against 2, slow scrapes on the inside.
-
-History: 11-09 gains (k_v, k_lat, k_head) 2, 1, 1 chosen by the error to a whole plan followed 1 s; constants servo_tau 0.04 /
-delay 0.03 / motor_tau 0.20 (the speed loop inverted as one lag) from the 11-09 recordings. 11-10 slow_tau / ff_window /
-k_yaw added as diagnosis switches (the console wobble). The old law is still what `plan_mpc.PlanMPC` falls back on
-(it passes its own constants, `speed_lead=0`)."""
+The lead law (5b7fd37d, `command` / legacy): the plan's steering read at now + `delay` + h/2 plus `servo_tau` x its rate,
+error to the plan's own points. Its rules-exam check (comp_car_map08x23, 32 sessions x 90 s): scan31b u475 wall contacts
+161-278 against MAP's 54 (outside of turns), p1a3cr u400 20 against 2 -- pulling onto the plan's lag-free points moves the
+car away from the path the policy learned, and with that pull tuned to 0 it drifted out in every sustained corner.
+`plan_mpc.PlanMPC` falls back on the 11-10 form of that law with its own constants."""
 import json
 import math
 import os
@@ -68,12 +53,21 @@ STEER_DELAY = 0.027 + 0.5 * 0.020
 SERVO_TAU = 0.03
 #: [s] the speed command's read-ahead on the plan (exec_response_la6_curr speed.lookahead: delay 0.05 + 2 x 0.097 loop lag)
 SPEED_LEAD = 0.24
-#: the feedback gains and the understeer allowance's lag, tuned on follow_room.py's bank (see the module docstring)
-K_LAT = 0.0
-K_HEAD = 0.144
-K_V = 0.5
-K_YAW = 0.0
-SLOW_TAU = 0.212
+#: the model-reference law's feedback gains and the understeer allowance's lag (`TUNING`)
+K_LAT = 0.855
+K_HEAD = 0.283
+K_V = 0.709
+K_YAW = 1.06
+SLOW_TAU = 0.319
+#: where the gains come from
+TUNING = ("12-01 night, follow_room.py: Nelder-Mead (120 evaluations, from 1 / 0.5 / 0.5 / 0 / 0.2) on half of 124 closed-loop "
+          "4 s replanned sequences (sustained curves 60-90 % of the limit, dodges, S-bends, speed ramps at 3-6 m/s; groups "
+          "alternate, mirrors together) on comp_car_map08x23, objective = per-class (RMS + p95) lateral + 0.5 x longitudinal "
+          "deviation of the true CoG from the plan in effect's reference, + 0.2 cm per deg/s of yaw wobble over training's "
+          "executor")
+#: the reference's horizon after a plan's observation [control steps] and its warm-up before it
+REF_T = 44
+REF_WARM = 4
 #: the response config the constants come from (the one training uses)
 RESPONSE_CONFIG = os.path.join(os.path.dirname(__file__), "learn", "configs", "exec_response_la6_curr.json")
 
@@ -150,16 +144,29 @@ class PlanFollower:
         self.v_meas = torch.zeros(n, device=device)
         self.r_meas = torch.zeros(n, device=device)
         self._v_prev = None
+        # (12-01 night) the model-reference law: each row's plan steering schedule (cmd_d), whether it has had a plan, and the
+        # reference -- the path training's executor drives for its plan in effect (x, y, psi, speed, yaw rate; index = control
+        # steps since the plan's observation)
+        self.CS = torch.zeros(n, m - 1, device=device)
+        self.has_plan = torch.zeros(n, dtype=torch.bool, device=device)
+        zr = lambda: torch.zeros(n, REF_T + 1, device=device)
+        self.RX, self.RY, self.RPSI, self.RV, self.RR = zr(), zr(), zr(), zr(), zr()
+        self._xref = None
 
     def set_plan(self, rows, x, y, psi, v, delta, cmd_d=None, cmd_v=None, k0=0, origin=None) -> None:
         """`k0` (scalar or (n_r,)): control steps between the plan's observation (its t = 0) and now -- the observation
         delay it spent before reaching the follower. `origin` (n_r, 3): the follower's dead-reckoned pose (`pose()`) at the
         observation, for `command_dr`; x / y / psi are then in the plan's own frame (`plan_steps.roll`). Without it they are
         in the frame of the state `command` is given (the world)."""
+        v = v.float().to(self.V.device)
+        delta = delta.float().to(self.V.device)
+        if origin is not None:
+            self._reference(rows, v, delta, k0)                  # before the previous plan's schedule is overwritten
         self.X[rows], self.Y[rows], self.PSI[rows] = x.float(), y.float(), psi.float()
-        v = v.float()
-        self.V[rows], self.D[rows] = v, delta.float()
+        self.V[rows], self.D[rows] = v, delta
         self.SV[rows] = 0.5 * (v[:, :-1] + v[:, 1:])
+        self.CS[rows] = 0.5 * (delta[:, :-1] + delta[:, 1:])
+        self.has_plan[rows] = True
         if cmd_d is not None:
             self.CD[rows], self.CV[rows] = cmd_d.float(), cmd_v.float()
             self.has_cmd = True
@@ -167,9 +174,54 @@ class PlanFollower:
             self.O[rows] = origin.float().to(self.O.device)
         self.k[rows] = k0 if not torch.is_tensor(k0) else k0.to(self.k.device).long()
 
+    def _stream(self, CS, SV, idx):
+        """the commands training's env sends at schedule indices idx (n, S): the steering command and the speed read
+        `speed_lead` ahead (`exec_response.CarResponse.on_step`, the stop rule)"""
+        from .exec_response import _read_ahead
+        C = CS.shape[1]
+        ic = idx.clamp(0, C - 1)
+        d = CS.gather(1, ic)
+        n, S = idx.shape
+        kr = (idx.float() + self.speed_lead / self.h).reshape(-1)
+        rep_ = lambda A: A[:, None, :].expand(n, S, C).reshape(n * S, C)
+        v_la = _read_ahead(rep_(SV), kr).reshape(n, S)
+        v_now = SV.gather(1, ic)
+        v_la = torch.where(torch.sign(v_la) * torch.sign(v_now) < 0, torch.zeros_like(v_la), v_la)
+        return d, v_la
+
+    def _reference(self, rows, v, delta, k0) -> None:
+        """the path training's executor drives for the new plans of `rows` (`exec_reference`), from their observation: the
+        previous plan's commands before it (warm-up) and for its k0 delayed steps, then the plan's own from index k0"""
+        from .exec_reference import ExecReference
+        if self._xref is None:
+            self._xref = ExecReference(warm=REF_WARM, T=REF_T)
+        dev = self.V.device
+        ri = torch.arange(self.n, device=dev)[rows]
+        n = int(ri.numel())
+        if n == 0:
+            return
+        k0t = (k0.to(dev).long() if torch.is_tensor(k0) else torch.full((n,), int(k0), dtype=torch.long, device=dev)).reshape(n)
+        CSn = 0.5 * (delta[:, :-1] + delta[:, 1:]); SVn = 0.5 * (v[:, :-1] + v[:, 1:])
+        first = ~self.has_plan[ri]
+        CSp = torch.where(first[:, None], CSn, self.CS[ri]); SVp = torch.where(first[:, None], SVn, self.SV[ri])
+        k_obs = torch.where(first, torch.zeros_like(k0t), self.k[ri] - k0t)          # the previous plan's clock at the observation
+        s = torch.arange(-REF_WARM, REF_T, device=dev)[None, :]
+        prev = s < k0t[:, None]
+        dp, vp = self._stream(CSp, SVp, k_obs[:, None] + s)
+        dn, vn = self._stream(CSn, SVn, s.clamp(min=0).expand(n, -1))
+        d_st = torch.where(prev, dp, dn); v_st = torch.where(prev, vp, vn)
+        # a row's first plan: before it the car stands steady at the plan's start (its start steering and speed)
+        pre = first[:, None] & (s < 0)
+        d_st = torch.where(pre, delta[:, :1].expand_as(d_st), d_st); v_st = torch.where(pre, v[:, :1].expand_as(v_st), v_st)
+        out = self._xref(d_st.double().cpu().numpy(), v_st.double().cpu().numpy(), v[:, 0].double().cpu().numpy())
+        t_ = lambda a: torch.as_tensor(a, dtype=torch.float32, device=dev)
+        self.RX[ri], self.RY[ri], self.RPSI[ri] = t_(out["x"]), t_(out["y"]), t_(out["psi"])
+        self.RV[ri], self.RR[ri] = t_(out["v"]), t_(out["r"])
+
     def reset_rows(self, rows) -> None:
         """a restarted episode: the understeer allowance's lag starts from nothing, the speed's trapezoid from now"""
         self.extra_lp[rows] = 0.0
+        self.has_plan[rows] = False                               # the next plan starts its reference from a standing start
         if self._v_prev is not None:
             self._v_prev[rows] = self.v_meas[rows]
 
@@ -240,12 +292,37 @@ class PlanFollower:
         dx, dy = self.dr[:, 0] - self.O[:, 0], self.dr[:, 1] - self.O[:, 1]
         return torch.stack([c * dx + s * dy - self.lr, -s * dx + c * dy, self.dr[:, 2] - self.O[:, 2]], 1)
 
+    def ref_now(self) -> torch.Tensor:
+        """(n, 5) the reference at each row's clock now: x, y, psi (CoG, the plan's frame), speed, yaw rate"""
+        kr = self.k.clamp(0, REF_T)[:, None]
+        g = lambda A: A.gather(1, kr)[:, 0]
+        return torch.stack([g(self.RX), g(self.RY), g(self.RPSI), g(self.RV), g(self.RR)], 1)
+
     def command_dr(self) -> torch.Tensor:
-        """(n, 2) steering [rad], speed [m/s] from the car's own measurements (`observe`): the pose since each row's plan's
-        observation, dead-reckoned, compared with the plan at the rear axle; the speed and yaw-rate feedback on the
-        measured wheel speed and gyro"""
+        """(n, 2) steering [rad], speed [m/s], the model-reference law: the plan's command schedule as training sends it +
+        the understeer allowance + feedback to the reference (the path training's executor drives for the plan) from the
+        car's own measurements (`observe`), at the rear axle"""
         p = self.rel_pose()
-        return self._command(p[:, 0], p[:, 1], p[:, 2], self.v_meas, self.r_meas, rear=True)
+        ref = self.ref_now()
+        kc = self.k.clamp(0, self.CS.shape[1] - 1)[:, None]
+        c_d = self.CS.gather(1, kc)[:, 0]
+        v_r = ref[:, 3]
+        if self.lut is not None:
+            extra = self._table_steer(c_d, v_r) - c_d
+            a = 1.0 if self.slow_tau <= 0 else min(1.0, self.h / self.slow_tau)
+            self.extra_lp += a * (extra - self.extra_lp)
+        x_r = ref[:, 0] - self.lr * torch.cos(ref[:, 2])            # the reference's rear axle
+        y_r = ref[:, 1] - self.lr * torch.sin(ref[:, 2])
+        ex, ey = p[:, 0] - x_r, p[:, 1] - y_r
+        e_lat = -torch.sin(ref[:, 2]) * ex + torch.cos(ref[:, 2]) * ey       # + = the car is left of the reference
+        e_head = torch.remainder(p[:, 2] - ref[:, 2] + math.pi, 2 * math.pi) - math.pi
+        sgn = torch.where(v_r < 0, -torch.ones_like(v_r), torch.ones_like(v_r))
+        steer = c_d + self.extra_lp - sgn * (self.k_lat * e_lat + self.k_head * e_head)
+        if self.k_yaw > 0:
+            steer = steer + sgn * self.k_yaw * self.L / self.v_meas.abs().clamp_min(1.0) * (ref[:, 4] - self.r_meas)
+        speed = self.lead_speed(self.k.float()) + self.k_v * (v_r - self.v_meas)
+        self.k += 1
+        return torch.stack([steer.clamp(-self.s_max, self.s_max), speed], 1)
 
     def _command(self, x, y, yaw, v, r, rear: bool) -> torch.Tensor:
         kf = self.k.float()

@@ -448,8 +448,8 @@ if mode == "track":
     follower = PlanFollower(Bl, dev, s_max=float(env.s_max), lut=env.tracker.map.lut, grip=M.GRIP_LEVELS.index(1.0),
                             wheelbase=lim.wheelbase, lr=lim.lr)
     FOLLOW_DR = True
-    print(f"[follower] 계획 추종 (plan_follow.PlanFollower): 조향 앞섬 {follower.delay + 0.5 * follower.h:.4f} s, 서보 {follower.servo_tau:g} s, "
-          f"속도 앞섬 {follower.speed_lead:g} s, 이득 k_lat {follower.k_lat:g} k_head {follower.k_head:g} k_v {follower.k_v:g} "
+    print(f"[follower] 계획 추종 (plan_follow.PlanFollower): 모형 기준(학습 실행기 la6가 그 계획으로 달렸을 길을 기준으로), 명령 = 계획의 "
+          f"명령 그대로 + 속도 앞섬 {follower.speed_lead:g} s, 이득 k_lat {follower.k_lat:g} k_head {follower.k_head:g} k_v {follower.k_v:g} "
           f"k_yaw {follower.k_yaw:g}, 조향표 늦춤 {follower.slow_tau:g} s; 바퀴 속도·자이로로 추측 항법", flush=True)
     if TRACK_MPC:
         # (11-24, the controller room's reference row) the model-predictive follower with its defaults (`plan_policy.PlanRunner`'s
@@ -1319,7 +1319,7 @@ if CAR:
 if MU > 0:
     D["mu_override"] = np.array(MU)
 if FOLLOW_DR:                                               # (12-01) the time follower's constants and gains
-    D["follower"] = np.array(json.dumps({"kind": "plan_follow", "delay": follower.delay, "servo_tau": follower.servo_tau,
+    D["follower"] = np.array(json.dumps({"kind": "plan_follow", "law": "model reference (exec_reference, la6 nominal)",
                                          "speed_lead": follower.speed_lead, "k_lat": follower.k_lat, "k_head": follower.k_head,
                                          "k_v": follower.k_v, "k_yaw": follower.k_yaw, "slow_tau": follower.slow_tau,
                                          "state": "dead reckoning: odometry wheel speed + gyro mean"}))
