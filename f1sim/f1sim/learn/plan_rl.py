@@ -120,6 +120,24 @@ def gsde_fit_sigma(actor, phi: torch.Tensor, std0: float, dist=None):
     return sig, float(c[1]), m
 
 
+def corr_beta_at(u: float, ramp) -> float:
+    """(12-01 night, recipe explore corr) beta at update u: 0 up to ramp[0], 1 from ramp[1], linear between"""
+    a_, b_ = float(ramp[0]), float(ramp[1])
+    if u <= a_:
+        return 0.0
+    return 1.0 if u >= b_ else (u - a_) / max(b_ - a_, 1e-9)
+
+
+@torch.no_grad()
+def corr_draw(z_white: torch.Tensor, w: torch.Tensor, f: torch.Tensor, beta: float, still: Optional[torch.Tensor] = None):
+    """(12-01 night, recipe explore corr) the RL outputs' standard-normal draw (n, k): sqrt(1 - beta) z_white + sqrt(beta) w . phi^,
+    phi^ = f / |f| (f (n, h) the mean head's input), w (n, k, h) the episode's N(0, I) draw -- w_i . phi^ is N(0, 1) whatever
+    |f|, so each output stays N(0, 1); `still` (n,) rows (a stopped car) keep z_white"""
+    zh = torch.einsum("nkh,nh->nk", w, f.float() / f.float().norm(dim=1, keepdim=True).clamp_min(1e-6)).to(z_white.dtype)
+    z = math.sqrt(1.0 - beta) * z_white + math.sqrt(beta) * zh
+    return z if still is None else torch.where(still[:, None], z_white, z)
+
+
 def box_along(env, goal, lid: torch.Tensor):
     """each box slot of the learner rows: (along-track distance ahead (B_l, C) in (-L/2, L/2], live (B_l, C), xy (B_l, C, 2)),
     measured on the reward's walls-only distance field (`plan_reward.GoalField`) like `track_boxes`"""
@@ -993,7 +1011,7 @@ RECIPE_DEFAULTS = dict(exec="ideal", exec_config="", exec_nominal=False, prev_pl
                        venue_prop_keep=None)
 #: (2026-12-01) recipe sections' keys (`apply_recipe` refuses others)
 RECIPE_CONTACT = {"_doc", "box", "box_hard_lap", "stop_lap", "return_cut"}
-RECIPE_EXPLORE = {"_doc", "kind", "steer_floor", "speed_floor", "features", "stopped"}
+RECIPE_EXPLORE = {"_doc", "kind", "steer_floor", "speed_floor", "features", "stopped", "beta_ramp"}
 RECIPE_MEMORY = {"_doc", "write_grad", "window", "window_lap_factor", "window_v_ref", "scene_slots"}
 RECIPE_VENUE = {"_doc", "relative"}
 #: recipe "net" keys -> (args field, type)
@@ -1175,8 +1193,22 @@ def apply_recipe(args, ap=None) -> str:
             sets["hard_contact_ends"] = False
     if rec.get("explore"):
         ex_ = dict(rec["explore"])
-        if str(ex_.get("kind", "")) != "gsde":
-            return f"--recipe {name}: explore.kind 'gsde'"
+        if str(ex_.get("kind", "")) not in ("gsde", "corr"):
+            return f"--recipe {name}: explore.kind 'gsde' or 'corr'"
+        if ex_["kind"] == "corr":
+            # (12-01 night, recipe p3_b) p1's exploration -- its state-independent std, floors and noise flags as given --
+            # with the standard-normal draw of the two RL outputs made consistent within an episode from u A..B on
+            # (beta_ramp; `corr_beta`): z = sqrt(1 - beta) z_white + sqrt(beta) w . phi^ (see corr_on in main)
+            br_ = ex_.get("beta_ramp")
+            if not (isinstance(br_, (list, tuple)) and len(br_) == 2 and 0 <= float(br_[0]) <= float(br_[1])):
+                return f"--recipe {name}: explore.beta_ramp [A, B] updates, 0 <= A <= B"
+            if str(ex_.get("stopped", "episode")) not in ("episode", "independent"):
+                return f"--recipe {name}: explore.stopped 'episode' or 'independent'"
+            if set(ex_) - {"_doc", "kind", "beta_ramp", "stopped"}:
+                return f"--recipe {name}: explore 'corr' takes beta_ramp and stopped only (its std is p1's)"
+            args.explore = ex_
+            ex_ = None
+    if rec.get("explore") and ex_ is not None:
         if str(ex_.get("features", "raw")) not in ("raw", "unit"):
             return f"--recipe {name}: explore.features 'raw' (the trunk's features) or 'unit' (unit-normalised)"
         if str(ex_.get("stopped", "episode")) not in ("episode", "independent"):
@@ -2897,7 +2929,8 @@ def main(argv=None):
                     **({"scan_enc": args.actor_enc} if args.actor_enc != "conv" else {}),
                     **({"scan_in": scan_in} if scan_in is not None else {}),
                     **({"epi_mem": args.epi_mem} if args.epi_mem else {}),
-                    **({"gsde": "unit" if args.explore.get("features") == "unit" else True} if args.explore else {})) if v2
+                    **({"gsde": "unit" if args.explore.get("features") == "unit" else True}
+                       if args.explore and args.explore.get("kind") == "gsde" else {})) if v2
              else Actor(obs.beams, std0=args.std0)).to(dev)
     gsde_on = bool(getattr(actor, "gsde", False))                  # (2026-12-01, recipe explore) gSDE on the two RL outputs
     gsde_Z = gsde_gen = None
@@ -2965,6 +2998,34 @@ def main(argv=None):
     rl_mask = torch.zeros(PS.ACT_DIM, dtype=torch.bool, device=dev)
     rl_mask[0] = True; rl_mask[PS.N_STEP] = True                   # the first step's steering and speed
     rl_idx = torch.nonzero(rl_mask)[:, 0]
+    # (12-01 night, recipe p3_b explore "corr") p1's exploration -- the state-independent learned std, its floors, its noise
+    # flags, its Gaussian log-prob, all unchanged -- with the two RL outputs' standard-normal draw made consistent within an
+    # episode: z = sqrt(1 - beta) z_white + sqrt(beta) z^, z^_i = w_i . phi^ (phi^ the trunk's last features / |.|, the input
+    # of the mean head, detached; w_i ~ N(0, I) drawn per episode and scene start) -- N(0, 1) per output, so each decision's
+    # marginal is p1's Gaussian. beta 0 until explore.beta_ramp[0], linear to 1 at [1] (p3_b: u100-150, the shaping fade's
+    # window): before it the exploration is p1's own (its box-window AR noise included); where beta > 0 that AR noise is off
+    # (z^ replaces it), a stopped car (|v| < the wedged rule's v_max) keeps z_white, and the automatic horizon / accumulation
+    # rules keep the values they had (their noise-scale probe assumes independent samples; consistent ones read low:
+    # p3i2 / p3x2). Why not the sigma-matrix gSDE (p3_a): its consistent push at std 0.6 / 0.4 moved cars 0.68 / 0.29 m
+    # sideways before they could drive (wall hits x2.6 at u3, stopped +5..26 points, KL x5-20 at a fixed update size)
+    corr_on = bool(args.explore) and args.explore.get("kind") == "corr"
+    corr_W = corr_gen = corr_still_v = None
+    corr_phi = {}
+    if corr_on:
+        corr_gen = torch.Generator(device=dev); corr_gen.manual_seed(args.seed + 5029)   # not the policy noise's stream
+        corr_W = torch.randn(Bl, len(rl_idx), actor.pi.in_features, device=dev, generator=corr_gen)
+        actor.pi.register_forward_hook(lambda m_, in_, out_: corr_phi.__setitem__("f", in_[0].detach()))
+        corr_ramp = tuple(float(x_) for x_ in args.explore["beta_ramp"])
+        if args.explore.get("stopped") == "independent":
+            corr_still_v = float(((args.reenc or {}).get("stuck") or {}).get("v_max", 0.3))
+        print(f"[plan_rl] 탐색(--recipe explore corr): p1의 표준편차·바닥·잡음 그대로, 첫 0.1 s 조향·속도의 표준정규 뽑기만 "
+              f"z = sqrt(1-beta) 흰 잡음 + sqrt(beta) w·phi^(판·장면마다 w 새로) -- beta는 u{corr_ramp[0]:g}까지 0, "
+              f"u{corr_ramp[1]:g}에 1; beta > 0이면 p1의 상자 근처 이어지는 잡음 끔, 자동 배치·horizon 규칙은 그때 값으로 고정"
+              + (f", 서 있는 차(|v| < {corr_still_v:g} m/s)는 흰 잡음" if corr_still_v is not None else ""), flush=True)
+
+    def corr_beta(u_):
+        """(12-01 night) the share of the consistent part in the RL outputs' draw at update u_"""
+        return corr_beta_at(u_, corr_ramp) if corr_on else 0.0
     grow_on = bool(args.roll_grow)
     grow_c = int(args.roll_grow_start) if grow_on else PS.N_STEP - 1   # the steps a rolling decision keeps of the committed plan
 
@@ -3339,6 +3400,9 @@ def main(argv=None):
         trk_flat = lambda: torch.cat([p_.detach().reshape(-1) for p_ in trk_p])
         os.makedirs(os.path.join(run, "track"), exist_ok=True)
     for upd in range(1 + args.update_offset, args.updates + 1):
+        beta_u = corr_beta(upd)                                     # (12-01 night) recipe explore corr: this update's beta
+        corr_frozen = corr_on and beta_u > 0                        # ... the automatic batch rules keep their values from here
+        CR = {"n": 0.0, "still": 0.0}
         if args.plan_hit_ramp:                                      # --plan-hit-ramp: the plan cost's share this update
             _h0, _h1 = (float(x_) for x_ in args.plan_hit_ramp.split(","))
             pr.plan_hit_share = float(args.plan_hit_share) * min(1.0, max(0.0, (upd - _h0) / max(1.0, _h1 - _h0)))
@@ -3363,7 +3427,7 @@ def main(argv=None):
             onl_line = (onl_xy / onl_w.clamp_min(1e-6)[:, None]).view(T_tr, ONL_NB, 2)
             online_share = env.procedural.set_driven_line(onl_line, onl_ok, bin_m=ONL_BIN)
             onl_w *= ONL_FADE; onl_xy *= ONL_FADE
-        if args.horizon_auto > 1 and math.isfinite(b_noise) and upd >= args.auto_hold:      # --auto-hold: not before U
+        if args.horizon_auto > 1 and math.isfinite(b_noise) and upd >= args.auto_hold and not corr_frozen:      # --auto-hold: not before U
             # the smallest K whose rollout (all processes) covers the noise scale; never down (the noise scale reads lower as
             # a policy gets worse -- the accumulation rule's feedback loop, --accum-ratchet). The same on every process: the
             # noise scale is computed from all-reduced sums
@@ -3711,6 +3775,15 @@ def main(argv=None):
                         GS["n"] += float(Bl); GS["raw"] += _raw.sum(0); GS["eff"] += log_std[:, rl_idx].exp().sum(0)
                         GS["rows"].append(log_std[:, rl_idx].exp().float())
                         GS["floor"] += (_raw < actor.log_std_floor[rl_idx].exp()[None, :]).float().sum(0)
+                elif corr_on and beta_u > 0:
+                    # (12-01 night, recipe explore corr) the RL outputs' N(0, 1) draw: sqrt(1 - beta) white + sqrt(beta) w . phi^
+                    # (this decision's mean head input, the forward just made); a stopped car: white; the tail: no noise
+                    eps = torch.randn_like(mean)
+                    _still = (env.sim.state[lid, dyn.IVX].abs() < corr_still_v) if corr_still_v is not None else None
+                    eps[:, rl_idx] = corr_draw(eps[:, rl_idx], corr_W, corr_phi["f"], beta_u, _still)
+                    CR["n"] += float(Bl)
+                    if _still is not None:
+                        CR["still"] += float(_still.sum())
                 elif args.noise_corr > 0 or stall_on:
                     # exploration noise that stays for several decisions (AR(1), each decision still N(0, 1) by itself; a
                     # restarted row draws afresh below). PPO's ratio uses that per-decision Gaussian, as gSDE (Raffin et al.
@@ -4329,6 +4402,9 @@ def main(argv=None):
                 if gsde_on:                                       # (12-01) a new episode (a scene's start too): a new draw of W
                     gsde_Z = torch.where(out["restarted"][:, None, None],
                                          torch.randn(gsde_Z.shape, device=dev, generator=gsde_gen), gsde_Z)
+                if corr_on:                                       # (12-01 night) explore corr: a new w per episode / scene
+                    corr_W = torch.where(out["restarted"][:, None, None],
+                                         torch.randn(corr_W.shape, device=dev, generator=corr_gen), corr_W)
                 cool += 1
                 if tailc:
                     ii_ = PT_IDX.to(dev)
@@ -4957,7 +5033,7 @@ def main(argv=None):
         # (11-16) also whenever there is no measurement yet: a fork (--update-offset) used to start with b_noise = nan, i.e. ONE
         # minibatch per actor step (64 steps in the first update instead of 4) until the next multiple of the probe period --
         # every fork's first update moved the policy KL 0.14-0.16 with 42-45 % clipped (kr26c/d u1001, kr26e3 u1476)
-        if args.accum_actor_auto and ((upd - 1) % max(1, args.noise_probe_every) == 0 or math.isnan(b_noise)):
+        if args.accum_actor_auto and not corr_frozen and ((upd - 1) % max(1, args.noise_probe_every) == 0 or math.isnan(b_noise)):
             # the policy gradient's noise scale on this rollout, at the policy that drove it (no step): per minibatch the
             # gradient of the policy loss at ratio 1 (advantage normalised per minibatch, as the epochs do), then
             # |G|^2 and tr(Sigma) from the minibatch gradients and their mean (two batch sizes), smoothed over updates
@@ -5493,6 +5569,12 @@ def main(argv=None):
             GS["rows"] = []
         if epi_wg:
             row["epi_write"] = {"window": args.mem_prev, "remade_share": epw_n[0] / max(epw_n[1], 1.0)}
+        if corr_on:
+            # (12-01 night) explore corr: beta, the share of decisions drawn with the consistent part, the stopped (white) share
+            # of those beta > 0 decisions, whether the automatic batch rules are held
+            _nd = float(T * Bl)
+            row["corr"] = {"beta": beta_u, "consistent_share": (CR["n"] - CR["still"]) / max(_nd, 1.0),
+                           "stopped_white_share": (CR["still"] / CR["n"]) if CR["n"] > 0 else None, "auto_frozen": corr_frozen}
         if args.venue_scale is not None:
             row["venue"] = {"lap_m": args.venue_lap_m, "scale": args.venue_scale}
         if pred_on:
@@ -5686,6 +5768,11 @@ def main(argv=None):
                   f"충격 -{_t3['box_imp']:.3f} | 닿은 뒤 멈춤 -{_t3['stop_lap']:.3f} || 사건/분: 상자 닿음 {_t3['n_box_on']:.3f} (매긴 것 "
                   f"{_t3['n_box_lap']:.3f}, 세게 {_t3['n_hard_lap']:.3f}), 멈춤 {_t3['n_stop']:.3f}, 벽 닿음 {_t3['n_wall_on']:.3f}",
                   flush=True)
+        if corr_on:
+            _c3 = row["corr"]
+            print(f"[plan_rl] 탐색(corr): beta {_c3['beta']:.2f}, 이어진 잡음을 쓴 결정 {_c3['consistent_share'] * 100:.0f} %"
+                  + (f", 그중 서 있어 흰 잡음 {_c3['stopped_white_share'] * 100:.0f} %" if _c3["stopped_white_share"] is not None else "")
+                  + (", 자동 배치·horizon 규칙 고정" if _c3["auto_frozen"] else ""), flush=True)
         if gsde_on:
             _g3 = row["gsde"]
             print(f"[plan_rl] gSDE: 표준편차 조향 {_g3['std_raw'][0]:.3f}(뽑은 값 {_g3['std_eff'][0]:.3f}, 바닥 {_g3['floor_share'][0] * 100:.0f} %) "

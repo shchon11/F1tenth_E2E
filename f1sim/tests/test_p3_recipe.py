@@ -89,6 +89,47 @@ def test_recipe_is_p1_m1_plus_its_sections():
     assert {k: v for k, v in m3.epi_mem.items() if k != "cap"} == {k: v for k, v in m1.epi_mem.items() if k != "cap"}
 
 
+def test_p3_b_is_p3_a_with_p1_exploration():
+    """(12-01 night) recipe p3_b = p3_a with explore "corr": p1's std, floors and noise flags as the command line gives them
+    (nothing set by the recipe), the draw made consistent from u100 to u150; every other p3_a section as it was"""
+    allr = json.load(open(os.path.join(CONFIGS, "recipes.json")))
+    assert allr["p3_b"]["extends"] == "p3_a" and set(allr["p3_b"]) == {"_doc", "extends", "explore"}
+    p1 = dict(noise_corr=0.9, noise_corr_steer=True, noise_corr_box="1.5,4.0", noise_corr_ramp="200,250", steer_std_floor=0.3,
+              speed_std_floor=0.4, horizon_auto=4)
+    m, why = recipe_args("p3_b", **p1)
+    assert why == "", why
+    assert m.explore["kind"] == "corr" and list(m.explore["beta_ramp"]) == [100, 150] and m.explore["stopped"] == "independent"
+    assert (m.noise_corr, m.noise_corr_steer, m.noise_corr_box, m.noise_corr_ramp) == (0.9, True, "1.5,4.0", "200,250")
+    assert (m.steer_std_floor, m.speed_std_floor, m.horizon_auto) == (0.3, 0.4, 4)                    # p1's, untouched
+    a3, _ = recipe_args("p3_a", steer_std_floor=0.4, speed_std_floor=0.4, horizon_auto=4)
+    assert m.contact_price == a3.contact_price and m.mem_cfg == a3.mem_cfg and m.mem_prev == a3.mem_prev
+    assert m.hard_contact_ends is False and m.plan_hit_share == 0.0 and m.epi_mem == a3.epi_mem
+
+
+def test_corr_draw_and_beta():
+    """(12-01 night, explore corr) beta 0 to u100, linear to 1 at u150; the consistent part w . phi^ is N(0, 1) per output
+    whatever the features' scale; beta 0 is the white draw itself; beta 1 the same draw for the same state and w; a stopped
+    row keeps its white draw"""
+    from f1sim.learn.plan_rl import corr_beta_at, corr_draw
+    r = (100, 150)
+    assert [corr_beta_at(u, r) for u in (1, 100, 101, 125, 150, 300)] == [0.0, 0.0, 0.02, 0.5, 1.0, 1.0]
+    assert corr_beta_at(1, (0, 0)) == 1.0
+    torch.manual_seed(0)
+    n, h = 4000, 256
+    zw = torch.randn(n, 2)
+    f = torch.randn(1, h).expand(n, -1).contiguous() * 7.0                 # one state, many episodes' w
+    w = torch.randn(n, 2, h)
+    z1 = corr_draw(zw, w, f, 1.0)
+    assert float(z1.mean().abs()) < 0.06 and float(z1.std()) == pytest.approx(1.0, abs=0.05)
+    assert torch.allclose(corr_draw(zw, w, f * 10.0, 1.0), z1, atol=1e-5)  # the features' scale does not matter
+    assert torch.equal(corr_draw(zw, w, f, 0.0), zw)
+    zm = corr_draw(zw, w, f, 0.5)
+    assert float(zm.std()) == pytest.approx(1.0, abs=0.05)                 # the mix stays N(0, 1)
+    still = torch.zeros(n, dtype=torch.bool); still[:10] = True
+    zs = corr_draw(zw, w, f, 1.0, still)
+    assert torch.equal(zs[:10], zw[:10]) and torch.equal(zs[10:], z1[10:])
+
+
 def test_recipe_refuses_the_flags_it_sets():
     for k, v in (("noise_corr", 0.9), ("noise_corr_steer", True), ("noise_corr_box", "1.5,4.0"), ("mem_prev", 80),
                  ("hard_contact_ends", True), ("steer_std_floor", 0.2)):
