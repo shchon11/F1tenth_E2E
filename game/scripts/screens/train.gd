@@ -1300,6 +1300,11 @@ func _emit_scene(cid: String) -> void:
 	scene_course.emit(cid)
 
 
+## 이 화면이 마지막으로 그려 달라고 한 코스(관전: 지금 지도). 없으면 ""
+func scene_course_id() -> String:
+	return _scene_cid
+
+
 ## 오른쪽 위 둘째 칸: 원격이 닿지 않을 때만 '읽음 시:분'(마지막으로 읽은 시각)
 func _set_top_last(src: String, _r: Dictionary) -> void:
 	var s := _source(src)
@@ -2434,6 +2439,7 @@ func _watch_stop() -> void:
 		world.plan_view.visible = false
 		world.car_view.set("ext_clock", null)    # 주행 화면은 차 그림의 자기 시계로
 		world.car_view.set("ext_scale", 1.0)
+		world.car_view.visible = true           # 지도를 바꾸는 사이 숨겼을 수 있음
 		world.boxes_view.setup([])
 	_wclock.reset()
 	_fx_q.clear()
@@ -2539,15 +2545,21 @@ func _watch_trend_now(u: int) -> void:
 func _on_fleet(m: Dictionary) -> void:
 	if String(m.get("name", "")) != String(watch.get("name", "")):
 		return
+	# 묶음은 한 지도의 차만 싣는다(m.course). 지도를 바꾼 뒤에도 오는 앞 지도의 묶음(바꾸기 전에 보낸 것 · 빠르게 여러 번 바꾼 사이의
+	# 것)은 버린다: 12-01 앞 지도의 차가 새 코스 위에 겹쳐 그려졌다
+	var cur := String(watch.get("course", ""))
+	if cur != "" and String(m.get("course", "")) != cur:
+		return
 	fleet_last = m
 	var x = m.get("x")
 	if not (x is PackedFloat32Array):
 		fleet.clear()
 		return
-	if watch_wait.is_waiting() and String(watch_wait.word) == Copy.CONNECTING:
-		watch_wait.done()                     # 첫 묶음이 옴
-	if String(watch.get("course", "")) == "":
+	if watch_wait.is_waiting() and String(watch_wait.word) in [Copy.CONNECTING, Copy.LOADING]:
+		watch_wait.done()                     # 첫 묶음 · 바꾼 지도의 첫 묶음이 옴
+	if cur == "":
 		watch.course = String(m.get("course", ""))
+		_emit_scene(String(watch.course))     # 그린 코스 = 차의 지도(서버가 고른 첫 지도)
 	var idx: PackedInt32Array = m.get("idx", PackedInt32Array())
 	var y: PackedFloat32Array = m.get("y")
 	var yaw: PackedFloat32Array = m.get("yaw")
@@ -2585,6 +2597,7 @@ func _on_fleet(m: Dictionary) -> void:
 	if _follow.is_empty() or int(_follow.i) != rep or absf(float(_follow.x) - car.x) + absf(float(_follow.y) - car.y) > SNAP_M:
 		world.car_view.set_state(car)
 	world.car_view.push(car, t, "running")
+	world.car_view.visible = true             # 지도를 바꾸면 숨겼다(_step_course): 그 지도의 차가 자리를 정함
 	_follow = {"i": rep, "x": car.x, "y": car.y}
 	if world.car_view.get("ext_clock") == null:
 		_w_speed.text = "%.1f" % absf(float(car.v))   # 같은 시계가 없으면 받은 값(있으면 화면 주기마다 보간 값, _process)
@@ -2711,6 +2724,9 @@ static func watch_course_text(m: Dictionary) -> String:
 	return "—"
 
 
+## 다른 지도로(↑↓ · 끝 차를 넘음). 그 순간 앞 지도의 것을 모두 지운다: 차 전부, 따라가는 차(진짜 모형), 계획 · 상자, 기다리던 접촉
+## 표시, 차 n / m. 지도 목록만 남겨 ↑↓는 계속 지도를 바꾼다. 그 지도의 첫 묶음이 올 때까지 '불러오는 중'(학습이 갱신 중이라 이미
+## '업데이트 중'이면 그대로). 그 뒤에도 오는 앞 지도의 묶음은 _on_fleet이 버린다
 func _step_course(d: int) -> void:
 	var cs: Array = fleet_last.get("courses", [])
 	if cs.size() < 2:
@@ -2720,6 +2736,23 @@ func _step_course(d: int) -> void:
 	watch.course = String(ids[posmod(j + d, ids.size())])
 	watch.rep = -1
 	_follow = {}
+	_was_contact = false
+	_fx_q.clear()
+	fleet_last = {"source": fleet_last.get("source", ""), "name": fleet_last.get("name", ""), "course": watch.course,
+		"courses": cs}
+	if fleet != null:
+		fleet.clear()
+	if world != null:
+		world.car_view.visible = false
+		world.plan_view.set_plan(null)
+		_plan_on = false
+		world.boxes_view.setup([])
+		_rep_boxes_key = ""
+	_w_vals.course.text = watch_course_text(fleet_last)
+	_w_vals.car.text = "—"
+	_w_speed.text = "—"
+	if not _upd_wait:
+		watch_wait.begin(Copy.LOADING, ["train_watch"], -1.0, 60.0)
 	_emit_scene(String(watch.course))
 	_send_watch()
 

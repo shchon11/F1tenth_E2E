@@ -579,6 +579,11 @@ func _on_preview(pv: Dictionary) -> void:
 			world.build_preview(pv)
 			world.set_camera("overview")
 		"train":
+			# (12-01) 관전에서 지도를 빠르게 바꾸면 사이 지도의 코스가 늦게 온다: 지금 지도의 것만 그림(그 사이 지도의 코스를 그리면
+			# 다음 요청의 have(그린 기하)와 어긋나 앞 코스가 남을 수도 있다)
+			var want: String = train.scene_course_id()
+			if want != "" and String(pv.get("course", "")) != want:
+				return
 			world.build_preview(pv)
 			world.set_camera(train.scene_camera())
 		"courses":
@@ -1342,6 +1347,17 @@ func _probe(tag: String) -> void:
 			out["courses"] = (train.fleet_last.get("courses", []) as Array).map(
 				func(c): return "%s:%d" % [String(c.get("id", "")), int(c.get("n", 0))])
 			out["ck"] = train.ck_u
+			if train.page == "watch":
+				# (12-01 지도 바꾸기) 그린 코스 · 마지막으로 쓴 묶음의 지도 · 오른쪽 위 글 · 기다림, 그린 차 가운데 그린 코스의 차로 위에 선 몫
+				out["scene"] = world.preview_course
+				out["batch"] = String(train.fleet_last.get("course", ""))
+				out["top"] = {"course": train._w_vals.course.text, "car": train._w_vals.car.text}
+				out["wait"] = String(train.watch_wait.word) if train.watch_wait.is_waiting() else ""
+				out["follow_shown"] = world.car_view.visible
+				if train.fleet != null:
+					var d: Dictionary = train.fleet.drawn()
+					out["drawn"] = (d.get("x", PackedFloat32Array()) as PackedFloat32Array).size()
+					out["on_lane"] = _on_lane(d, world.track.get("lane", {}))
 	var armed: Array = []
 	for c in _screen_root().find_children("*", "Button", true, false):
 		if c is ValueRow and (c as ValueRow).get("armed") == true:
@@ -1350,3 +1366,22 @@ func _probe(tag: String) -> void:
 	out["gfx"] = {"quality": Gfx.get_value("quality"), "level": Gfx.level(), "override": Gfx.override,
 		"recent": App.recent_stats(4.0), "adapter": RenderingServer.get_video_adapter_name()}
 	print("TENTH_PROBE ", JSON.stringify(out))
+
+
+## 차 자리 {x, y} 가운데 코스 바닥의 차로 마스크(미리 보기 lane: 줄 = y, 칸 = x) 위에 있는 몫. 차가 없거나 마스크가 없으면 −1
+static func _on_lane(d: Dictionary, lane: Dictionary) -> float:
+	var xs: PackedFloat32Array = d.get("x", PackedFloat32Array())
+	var ys: PackedFloat32Array = d.get("y", PackedFloat32Array())
+	var shape: Array = lane.get("shape", [])
+	var data: PackedByteArray = lane.get("data", PackedByteArray())
+	if xs.is_empty() or shape.size() != 2 or data.size() != int(shape[0]) * int(shape[1]):
+		return -1.0
+	var o: Array = lane.get("origin", [0, 0])
+	var cell := float(lane.get("cell", 0.05))
+	var on := 0
+	for i in mini(xs.size(), ys.size()):
+		var c := int(floor((xs[i] - float(o[0])) / cell))
+		var r := int(floor((ys[i] - float(o[1])) / cell))
+		if r >= 0 and c >= 0 and r < int(shape[0]) and c < int(shape[1]) and data[r * int(shape[1]) + c] > 0:
+			on += 1
+	return snappedf(float(on) / float(xs.size()), 0.01)

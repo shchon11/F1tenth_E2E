@@ -412,6 +412,18 @@ func _clock() -> PlayClock:
 	return clock if clock != null else _own_clock
 
 
+## 지금 그린 묶음(구간의 출발 묶음)의 차 자리 {x, y, idx}. 그린 차가 없으면 빈 사전(자동 흐름 확인: 그린 차가 그린 코스 위에 있나)
+func drawn() -> Dictionary:
+	_ensure()
+	var mi := _bmi if mode == "box" else _active()
+	if mi.multimesh.instance_count == 0:
+		return {}
+	for f in _frames:
+		if absf(float(f.t) - float(_seg[0])) < 1e-9:
+			return {"x": f.x, "y": f.y, "idx": f.idx}
+	return {}
+
+
 ## 실루엣을 그리지 않을 차(진짜 모형으로 그리는 따라가는 차)만 바꿈
 func set_hide(h: int) -> void:
 	_hide = h
