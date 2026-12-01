@@ -62,7 +62,7 @@ def test_recipe_is_p1_m1_plus_its_sections():
     assert {k: v for k, v in r3.items() if k != "memory_start"} == {k: v for k, v in r1.items() if k != "memory_start"}
     assert r1["memory_start"] == "zero" and r3["memory_start"] == "kept"
     m1, why1 = recipe_args("p1_m1", horizon=64, horizon_auto=4)
-    m3, why3 = recipe_args("p3_a", horizon=64, horizon_auto=4, steer_std_floor=0.3, speed_std_floor=0.4)
+    m3, why3 = recipe_args("p3_a", horizon=64, horizon_auto=4, steer_std_floor=0.4, speed_std_floor=0.4)
     assert why1 == "" and why3 == ""
     # p1_m1 untouched by the new sections
     assert m1.contact_price is None and m1.explore is None and m1.mem_cfg is None and m1.venue_scale is None
@@ -71,7 +71,7 @@ def test_recipe_is_p1_m1_plus_its_sections():
     assert m3.plan_hit_share == 0.0 and m3.plan_hit_lap is False and m3.hard_contact_ends is False
     assert m3.noise_corr == 0.0 and not m3.noise_corr_steer and m3.noise_corr_box == "" and m3.noise_corr_ramp == ""
     assert m3.explore["kind"] == "gsde" and m3.explore["features"] == "unit"           # (12-01 night) unit-normalised features
-    assert m3.steer_std_floor == 0.3 and m3.speed_std_floor == 0.4
+    assert m3.steer_std_floor == 0.4 and m3.speed_std_floor == 0.4
     # (12-01 evening) box laps on, the stop-after-contact lap off (StopLap kept, unused: standing still with no contact costs
     # 0, so a lap per stop made "don't move" the early optimum -- the smoke's -1.8..-4.8 laps/min against +1.4..1.7 shaping)
     assert m3.contact_price["box"] == "venue_lap" and m3.contact_price["box_hard_lap"] is True
@@ -110,7 +110,7 @@ def test_venue_constants_scale_with_the_lap(monkeypatch, tmp_path):
     monkeypatch.setattr(PR, "venue_lap_m", lambda world: 1.5 * 41.817818)
     w = json.load(open(IFAC)); w["prop_count"] = "max3"
     wp = tmp_path / "w.json"; json.dump(w, open(wp, "w"))
-    a, why = recipe_args("p3_a", world=str(wp), horizon=64, horizon_auto=4, steer_std_floor=0.3, speed_std_floor=0.4)
+    a, why = recipe_args("p3_a", world=str(wp), horizon=64, horizon_auto=4, steer_std_floor=0.4, speed_std_floor=0.4)
     assert why == ""
     assert abs(a.venue_scale - 1.5) < 1e-9
     assert a.session["episode_s"] == 180.0 and a.session["remove_at_s"] == 90.0
@@ -123,7 +123,7 @@ def test_venue_constants_scale_with_the_lap(monkeypatch, tmp_path):
 def test_venue_refuses_several_venues(tmp_path):
     w = json.load(open(IFAC)); w["tracks"] = "real:icra2022+duct+smooth,real:pnu2025+smooth"
     wp = tmp_path / "w2.json"; json.dump(w, open(wp, "w"))
-    _, why = recipe_args("p3_a", world=str(wp), steer_std_floor=0.3, speed_std_floor=0.4)
+    _, why = recipe_args("p3_a", world=str(wp), steer_std_floor=0.4, speed_std_floor=0.4)
     assert "single-venue" in why
 
 

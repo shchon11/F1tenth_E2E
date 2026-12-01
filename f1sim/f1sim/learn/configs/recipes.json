@@ -1525,9 +1525,9 @@
       "return_cut": false
     },
     "explore": {
-      "_doc": "gsde: 첫 단계 조향·속도에 W phi^(s), phi^ = 몸통 마지막 특징 / 그 길이(features unit; raw = 정규화 없이, p3i1·p3x1), 판마다 W 새로; 바닥 = --steer-std-floor / --speed-std-floor(구성이 정함), sigma는 모두 --std0에서 시작; update는 저장한 롤아웃 phi^로 표준편차",
+      "_doc": "gsde: 첫 단계 조향·속도에 W phi^(s), phi^ = 몸통 마지막 특징 / 그 길이(features unit; raw = 정규화 없이, p3i1·p3x1), 판마다 W 새로; 바닥 = --steer-std-floor / --speed-std-floor(구성이 정함; 조향 0.4: 12-01 측정 p1m2 u300 빈 IFAC에서 0.3이면 옆 도달 p95 0.193 m로 판정선 0.24 m 아래, 도달은 표준편차에 비례하므로 0.3 x 0.24/0.193 = 0.37에 여유를 두어 0.4), sigma는 모두 --std0에서 시작; update는 저장한 롤아웃 phi^로 표준편차",
       "kind": "gsde",
-      "steer_floor": 0.3,
+      "steer_floor": 0.4,
       "speed_floor": 0.4,
       "features": "unit"
     },
