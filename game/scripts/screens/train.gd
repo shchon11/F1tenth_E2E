@@ -12,6 +12,8 @@
 ##   내보내는 차일 때) + 상자, 다른 차 = 차 모형의 흐린 실루엣(FleetView). 차 바꾸기 = ←/→ · 화면의 ‹ › · 차를 누름, 시점 = ↑/↓ ·
 ##   시점 키 · 오른쪽 누름(따라가기 → 위 → 전체). HUD: 속도, 이번 랩 · 최고 랩(학습 묶음에 없으면 —), 접촉 표시, 오른쪽 위
 ##   실행 · update · 차 n / 전체(바탕 지도를 달리는 차). Esc · 뒤로 = 목록.
+##   (12-02) 그래프 판(오른쪽, G · '그래프'로 켜고 끔): 오른쪽 그림(TrendGraphs) 그대로 + 비교 목록(보는 지도를 달리는 학습,
+##   누르면 그 학습의 선을 겹침·뺌). 겹친 학습·색은 목록 그래프와 같은 것(코스마다 하나, Prefs "trend_overlays").
 ## - 받는 중(09): '달려 보기' 낱말이 그 자리에서 '받는 중  3.2 / 5.1 MB' + 받은 만큼 찬 선(WaitMark). 이 PC 실행은 드라이버로
 ##   등록하는 동안 '만드는 중'. Esc = 받기를 그만둠, 실패 = 그 자리에 까닭 + 다시.
 ## - 기다림(WaitMark, 0.3 s 문턱 · 0.6 s 최소 · 실패 = 까닭 + 다시): 목록을 처음 읽을 때·다시 읽기 = 제목 옆 '읽는 중', 원격 묶음을
@@ -61,6 +63,21 @@ const VIEWS := ["follow", "bev", "full"]       # 주행 화면의 시점: 따라
 const STEP_S := 0.1                  # 학습 결정 하나 = 시뮬 0.1 s (live_fleet 묶음 하나)
 const SNAP_M := 1.5
 const PICK_M := 0.9                  # 차를 누름: 이 거리 안의 가장 가까운 차(전체 시점은 2배)
+## (12-02) 관전 그래프 판(오른쪽): 오른쪽 위 띠(코스 · 학습 · 업데이트 · 차) 아래부터 속도 줄 위까지. 그림(u1 ~ 끝) x 1180~1680,
+## 눈금 값은 그 왼쪽, 선 끝 글은 오른쪽 띠 끝(1824)까지. 비교 목록은 그림 아래(줄 넷이 보이고 휠로 굴림). 따라가기 · 위 시점의
+## 차(화면 가운데)는 판 왼쪽에 남고, 전체 시점은 판이 켜진 동안 코스를 판 왼쪽(W_FULL_REGION)에 맞춘다
+const W_VEIL_X := 1030.0             # 막이 시작하는 곳(여기서 0 -> 판 왼쪽에서 진함). 따라가는 차(화면 가운데 960 ± 60)는 막 밖
+const W_PANEL_X := 1110.0
+const W_PANEL_R := 1824.0
+const W_GRAPH_X := 1180.0
+const W_GRAPH_W := 500.0
+const W_GRAPH_Y := 176.0
+const W_GH := 88.0
+const W_GSTEP := 146.0               # 마지막 그림 아래 14 px(목록 그림과 같은 틈: 선 끝 이름과 가로 눈금 글이 겹치지 않게)
+const W_CMP_ROW_H := 46.0
+const W_CMP_ROWS := 4
+const W_FULL_REGION := Rect2(90, 230, 990, 810)
+const SHORT_UPDATES := 50            # 짧은 실행(서버 training.SHORT_UPDATES와 같은 수): 비교 목록에서 뺌
 
 var page := "list"                   # list | compare | watch | new | new_courses
 var sources: Array = []
@@ -72,8 +89,14 @@ var folds_open := {}                 # {PAST: 펼침?}
 const PAST := "past"
 var _fold_has_focus := false          # 키 초점이 이전 학습 줄에 있음(다시 그린 뒤 그 줄로 되돌림)
 var trends := {}                     # "원천:이름" -> {trend, t}
-## (12-01) 추이에 겹쳐 보는 다른 학습("원천:이름", 많아야 3): 목록 줄에 올려 두고 C 또는 그 줄 오른쪽 누름으로 넣고 뺌
-var overlay_keys: Array = []
+## (12-01) 추이에 겹쳐 보는 다른 학습("원천:이름", 많아야 3): 목록 줄에 올려 두고 C 또는 그 줄 오른쪽 누름으로 넣고 뺌.
+## (12-02) 코스마다 한 벌: 코스 id -> [[열쇠, 색 번호], ...](넣은 차례). 훈련 목록은 고른 학습의 첫 코스, 관전은 보는 지도의 것을
+## 보이고 바꾼다(관전 비교 목록 = 같은 벌). 색 번호 = 넣을 때 비어 있는 가장 작은 번호: 하나를 빼도 다른 학습의 색은 그대로이고
+## 두 화면에서 같은 학습은 같은 색. 앱 설정(Prefs "trend_overlays")에 남는다
+var overlay_sets := {}
+var overlay_keys: Array:                 # 훈련 목록이 보는 벌(고른 학습의 첫 코스)의 열쇠들, 넣은 차례
+	get:
+		return ov_keys(_list_course())
 const OVERLAY_MAX := 3
 var _hover_row: Array = []           # 마우스가 올라간 실행 줄 [원천, 이름](C가 그 줄을 겹침; 올리기만으로는 아무것도 안 바뀜)
 var details := {}                    # "원천:이름" -> {run, t}  (train_run: 자세히·체크포인트 파일·부모)
@@ -167,7 +190,19 @@ var _watch_alive := 0.0
 var _watch_input: Control
 var _w_vals := {}                    # 오른쪽 위: run · upd · car
 var _w_speed: Label
-var _w_trend: TrendStrip                 # (12-01) 관전 화면 아래의 학습 추이 넷(G · '추이'로 보이기/숨기기, 설정에 기억)
+## (12-02) 관전의 그래프 판(오른쪽): 목록의 그림(TrendGraphs) 그대로 + 비교 목록. G · '그래프'로 켜고 끔(설정 watch_trends에 기억).
+## 12-01의 작은 선 넷(TrendStrip)은 뺐다(책임자: "그래프 이런 식으로 말고 이거 자체를 볼 수 있게. 비교할 수 있는 것도")
+var _w_panel: Control
+var _w_veil: TextureRect
+var _w_graphs: TrendGraphs
+var _w_cmp_head: Label
+var _w_cmp_scroll: ListScroll
+var _w_cmp_list: VBoxContainer
+var _w_cmp_sig := ""                 # 비교 목록을 지은 것(코스 + 후보 + 켬): 같으면 다시 짓지 않음
+var _w_now_u := 0                    # 학습 차 묶음의 update(그림의 세로선)
+var _w_picking := false              # 키보드로 비교 목록에 들어감(Tab): ↑↓ 줄, Enter · Space · ←→ 켬/끔, Tab · Esc 나옴
+var _w_ov_ask_t := -INF
+var w_trend_wait: WaitMark           # 그래프 판: 보는 학습·겹친 학습의 추이를 받는 동안
 var _w_trend_words: MarginContainer
 var _trend_ask_t := -INF
 var _w_lap: Label
@@ -243,6 +278,7 @@ func _build() -> void:
 	watch_cam = String(Prefs.get_value("train_view", "follow"))
 	if not watch_cam in VIEWS:
 		watch_cam = "follow"
+	overlay_sets = load_overlays(Prefs.get_value("trend_overlays", {}))
 	# 목록·비교: 장면 없이 바탕색(ink). 관전으로 가면 0.3 s에 사라짐
 	_ink = ColorRect.new()
 	_ink.color = Color(0.055, 0.059, 0.067)
@@ -288,6 +324,13 @@ func _build_waits() -> void:
 	watch_wait = WaitMark.make("train_watch", Vector2(1920 - Kit.TEXT_X, 1096), "right")
 	watch_wait.retry_pressed.connect(func(): _send_watch())
 	_pages["watch"].add_child(watch_wait)
+	# 그래프 판: 첫 그림 이름 줄 오른쪽 끝(그림 자리)
+	w_trend_wait = WaitMark.make("train_watch_trend", Vector2(W_PANEL_R, W_GRAPH_Y + 2), "right")
+	w_trend_wait.retry_pressed.connect(func():
+		for k in _w_missing():
+			trends.erase(k)
+		_watch_trend_refresh())
+	_w_panel.add_child(w_trend_wait)
 
 
 func _build_list() -> void:
@@ -507,15 +550,64 @@ func _build_watch() -> void:
 	_w_next.name = "NextCar"
 	_w_next.pressed.connect(func(): _step_rep(1))
 	pw.add_child(_w_next)
-	_w_trend = TrendStrip.new()
-	_w_trend.name = "Trends"
-	pw.add_child(_w_trend)
-	_w_trend.position = Vector2((1920.0 - _w_trend.size.x) / 2.0, 868.0)
-	_w_trend.visible = bool(Gfx.get_value("watch_trends"))
+	_build_watch_panel(pw)
 	_w_trend_words = Kit.words([Copy.WATCH_TRENDS])
 	_w_trend_words.position = Vector2(Kit.COL_X, 1092)
 	pw.add_child(_w_trend_words)
-	Kit.word_button(_w_trend_words, Copy.WATCH_TRENDS).pressed.connect(func(): _toggle_trends())
+	var gw := Kit.word_button(_w_trend_words, Copy.WATCH_TRENDS)
+	gw.focus_mode = Control.FOCUS_NONE         # 누른 뒤에도 ←→ ↑↓는 차 · 지도(초점을 가져가지 않음)
+	gw.pressed.connect(func(): _toggle_trends())
+
+
+## (12-02) 그래프 판: 오른쪽 막 + 목록과 같은 그림(TrendGraphs, 좁게) + 비교 목록(같은 코스의 학습, 누름 = 켬/끔)
+func _build_watch_panel(pw: Control) -> void:
+	_w_panel = Control.new()
+	_w_panel.name = "GraphPanel"
+	_w_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_w_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pw.add_child(_w_panel)
+	# 막: W_VEIL_X에서 0, 판 왼쪽(W_PANEL_X)에서 진하게, 오른쪽 끝까지(장면 위에서도 그림·글이 읽히게)
+	var g := Gradient.new()
+	var c := Look.VEIL
+	var k := (W_PANEL_X - W_VEIL_X) / (1920.0 - W_VEIL_X)
+	g.offsets = PackedFloat32Array([0.0, k, 1.0])
+	g.colors = PackedColorArray([Color(c, 0.0), Color(c, 0.90), Color(c, 0.93)])
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.width = 256
+	gt.height = 8
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(1, 0)
+	_w_veil = TextureRect.new()
+	_w_veil.name = "Veil"
+	_w_veil.texture = gt
+	_w_veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_w_veil.stretch_mode = TextureRect.STRETCH_SCALE
+	_w_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_w_veil.position = Vector2(W_VEIL_X, 0)
+	_w_veil.size = Vector2(1920.0 - W_VEIL_X, 1200)
+	pw.add_child(_w_veil)
+	pw.move_child(_w_veil, _watch_input.get_index() + 1)      # 장면 바로 위, 오른쪽 위 띠 · ‹ › · 기다림 글 밑(글이 흐려지지 않게)
+	_w_graphs = TrendGraphs.new()
+	_w_graphs.name = "Trends"
+	_w_graphs.pickable = false
+	_w_graphs.compact(W_GRAPH_W, W_GH, W_GSTEP)
+	_w_graphs.position = Vector2(W_GRAPH_X - TrendGraphs.PX0, W_GRAPH_Y)
+	_w_graphs.size = Vector2(W_PANEL_R - (W_GRAPH_X - TrendGraphs.PX0), _w_graphs.height())
+	_w_panel.add_child(_w_graphs)
+	var cy := W_GRAPH_Y + _w_graphs.height() + 30.0
+	_w_cmp_head = Kit.label(Copy.WATCH_COMPARE, &"Label22")
+	_w_cmp_head.name = "CompareHead"
+	_w_cmp_head.position = Vector2(W_GRAPH_X, cy)
+	_w_panel.add_child(_w_cmp_head)
+	var rx := W_GRAPH_X - (Kit.TEXT_X - Kit.COL_X)        # 줄 글이 그림의 u1 선에서 시작
+	_w_cmp_scroll = Kit.list_scroll(_w_panel, Vector2(rx, cy + 36.0), Vector2(W_PANEL_R + 22.0 - rx, W_CMP_ROWS * W_CMP_ROW_H))
+	_w_cmp_scroll.name = "Compare"
+	_w_cmp_list = VBoxContainer.new()
+	_w_cmp_list.add_theme_constant_override("separation", 0)
+	_w_cmp_list.custom_minimum_size = Vector2(_w_cmp_scroll.size.x, 0)
+	_w_cmp_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_w_cmp_scroll.add_child(_w_cmp_list)
 
 
 func _big_arrow(text: String, pos: Vector2) -> Button:
@@ -685,6 +777,8 @@ func _on_data(kind: String, m: Dictionary) -> void:
 			_prefetch()
 			if page == "compare":
 				_fill_compare()
+			if page == "watch":
+				_watch_trend_refresh()                # 비교 목록의 후보(새 학습 · 끝난 학습)
 		"train_run":
 			var r: Dictionary = m.get("run", {})
 			var key := String(m.get("source", "")) + ":" + String(r.get("name", ""))
@@ -697,6 +791,8 @@ func _on_data(kind: String, m: Dictionary) -> void:
 				# 추이를 못 읽음: 읽어 둔 그림은 그대로, 그림이 없으면 그 자리에 까닭 + 다시
 				if key2 == _key() and _trend_empty(key2):
 					trend_wait.fail(String(m.get("error", "")))
+				if page == "watch" and _w_missing().has(key2):
+					w_trend_wait.fail(String(m.get("error", "")))      # 그래프 판: 그 자리에 까닭 + 다시
 				return
 			var tr = m.get("trend")
 			trends[key2] = {"trend": tr if tr is Dictionary else {}, "t": App.elapsed_s(), "got": true}
@@ -1237,33 +1333,114 @@ func _row(src: String, r: Dictionary) -> Button:
 	return b
 
 
-## (12-01) 다른 학습의 추이를 겹침·뺌(고른 학습 자신은 아님, 많아야 3: 넘으면 가장 먼저 넣은 것이 빠짐)
+## (12-01) 다른 학습의 추이를 겹침·뺌(고른 학습 자신은 아님, 많아야 3: 넘으면 가장 먼저 넣은 것이 빠짐).
+## (12-02) 고른 학습의 첫 코스의 벌에서(관전 비교 목록과 같은 벌)
 func toggle_overlay(src: String, name: String) -> void:
-	var k := src + ":" + name
 	if src == "" or name == "":
 		return
-	if overlay_keys.has(k):
-		overlay_keys.erase(k)
-	elif k != _key():
-		overlay_keys.append(k)
-		while overlay_keys.size() > OVERLAY_MAX:
-			overlay_keys.pop_front()
-		if not trends.has(k):
-			trends[k] = {"trend": {}, "t": App.elapsed_s()}
-			SimLink.request("train_trend", {"source": src, "name": name})
+	var k := src + ":" + name
+	if k == _key() and not ov_keys(_list_course()).has(k):
+		return
+	toggle_overlay_in(_list_course(), k)
 	_refresh_side()
 
 
-## 그래프에 넘길 겹친 학습: 고른 학습은 빼고, 추이를 받은 것만. 색은 넣은 차례(선 끝 이름이 범례)
-func _overlays() -> Array:
-	var out: Array = []
-	for i in overlay_keys.size():
-		var k := String(overlay_keys[i])
-		var tr: Dictionary = trends.get(k, {}).get("trend", {})
-		if k == _key() or tr.is_empty():
+## 겹친 학습 벌(Prefs 값) 읽기: {코스: [[열쇠, 색 번호], ...]}. 모양이 다른 값은 버림, 색 번호는 0 ~ OVERLAY_MAX - 1
+static func load_overlays(v: Variant) -> Dictionary:
+	var out := {}
+	if not (v is Dictionary):
+		return out
+	for cid in v:
+		var lst: Array = []
+		if not (v[cid] is Array):
 			continue
-		out.append({"name": k.substr(k.find(":") + 1), "trend": tr, "color": TrendGraphs.OVERLAY_COLORS[i % TrendGraphs.OVERLAY_COLORS.size()]})
+		for e in v[cid]:
+			if e is Array and (e as Array).size() >= 2 and String(e[0]).contains(":") and lst.size() < OVERLAY_MAX:
+				var sl := clampi(int(e[1]), 0, OVERLAY_MAX - 1)
+				if not lst.any(func(x): return String(x[0]) == String(e[0]) or int(x[1]) == sl):
+					lst.append([String(e[0]), sl])
+		if not lst.is_empty():
+			out[String(cid)] = lst
 	return out
+
+
+## 그 코스의 벌: 겹친 학습 열쇠(넣은 차례)
+func ov_keys(cid: String) -> Array:
+	return (overlay_sets.get(cid, []) as Array).map(func(e): return String(e[0]))
+
+
+## 그 코스 벌에서 그 학습의 색 번호(없으면 -1)
+func ov_slot(cid: String, k: String) -> int:
+	for e in overlay_sets.get(cid, []):
+		if String(e[0]) == k:
+			return int(e[1])
+	return -1
+
+
+static func ov_color(slot: int) -> Color:
+	return TrendGraphs.OVERLAY_COLORS[posmod(slot, TrendGraphs.OVERLAY_COLORS.size())]
+
+
+## 그 코스의 벌에서 넣음·뺌. 넣을 때 색 = 비어 있는 가장 작은 번호(가득하면 가장 먼저 넣은 것이 빠지고 그 번호를 씀).
+## 추이가 없으면 물음(끝난 학습은 허브가 모아 둔 것). 앱 설정에 남김
+func toggle_overlay_in(cid: String, k: String) -> void:
+	var lst: Array = (overlay_sets.get(cid, []) as Array).duplicate()
+	var i := -1
+	for j in lst.size():
+		if String(lst[j][0]) == k:
+			i = j
+	if i >= 0:
+		lst.remove_at(i)
+	else:
+		while lst.size() >= OVERLAY_MAX:
+			lst.pop_front()
+		var used: Array = lst.map(func(e): return int(e[1]))
+		var sl := 0
+		while used.has(sl):
+			sl += 1
+		lst.append([k, sl])
+		if not trends.has(k):
+			var p := k.split(":", true, 1)
+			trends[k] = {"trend": {}, "t": App.elapsed_s()}
+			SimLink.request("train_trend", {"source": p[0], "name": p[1]})
+	if lst.is_empty():
+		overlay_sets.erase(cid)
+	else:
+		overlay_sets[cid] = lst
+	Prefs.set_value("trend_overlays", overlay_sets)
+
+
+## 훈련 목록이 쓰는 벌의 코스: 고른 학습의 첫 코스(코스를 모르면 "")
+func _list_course() -> String:
+	var cs: Array = _find(String(focused.get("source", "")), String(focused.get("name", ""))).get("courses", [])
+	return String(cs[0]) if not cs.is_empty() else ""
+
+
+## 그 학습이 그 코스를 달리나(코스를 모르면 참)
+func _runs_on(k: String, cid: String) -> bool:
+	if cid == "":
+		return true
+	var p := k.split(":", true, 1)
+	if p.size() < 2:
+		return false
+	return (_find(p[0], p[1]).get("courses", []) as Array).has(cid)
+
+
+## 그래프에 넘길 겹친 학습(그 코스의 벌): own(그림의 주인 학습)은 빼고, 추이를 받은 것만. same = 그 코스를 달리는 학습만(관전).
+## 색 = 벌의 색 번호(선 끝 이름이 범례)
+func overlays_for(cid: String, own: String, same: bool) -> Array:
+	var out: Array = []
+	for e in overlay_sets.get(cid, []):
+		var k := String(e[0])
+		var tr: Dictionary = trends.get(k, {}).get("trend", {})
+		if k == own or tr.is_empty() or (same and not _runs_on(k, cid)):
+			continue
+		out.append({"name": k.substr(k.find(":") + 1), "trend": tr, "color": ov_color(int(e[1]))})
+	return out
+
+
+func _overlays() -> Array:
+	return overlays_for(_list_course(), _key(), false)
 
 
 ## 고른 줄만 흰 띠(초점이 낱말로 가도 남음). 오른쪽 숫자 글 색도 띠에 맞춤
@@ -1597,6 +1774,9 @@ func _refresh_side() -> void:
 	for x in scores_of(r, cond):
 		dots.append({"u": int(x.u), "best": x.get("best")})
 	graphs.x_end = _x_end()                        # 실행을 바꿔도 같은 update는 같은 자리
+	for ok in overlay_keys:
+		if ok != k:
+			_ask_trend(ok)                         # 설정에서 온 겹친 학습(앱을 다시 켬)의 추이
 	graphs.overlays = _overlays()
 	graphs.set_run(own, par, pu, dots, cks, ck_u, int(r.get("update", 0)), int(r.get("updates", 0)), changed)
 	graphs.visible = not more_on
@@ -2354,6 +2534,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_toggle_trends()
 			_handled()
 			return
+		# (12-02) Tab = 그래프 판의 비교 목록으로(↑↓ 줄 · Enter · Space · ←→ 켬/끔 · Tab · Esc 나옴)
+		if ev.is_action_pressed("ui_focus_next") and _w_panel.visible and not _w_picking:
+			_w_picking_on()
+			_handled()
+			return
 	if page == "list" and ev is InputEventKey and (ev as InputEventKey).pressed and not (ev as InputEventKey).echo \
 			and (ev as InputEventKey).keycode == KEY_C:
 		# C = 마우스가 올라간 실행 줄(없으면 초점 줄)의 추이를 겹침·뺌
@@ -2391,10 +2576,13 @@ func _open_spectate() -> void:
 	_w_lap.text = "—"
 	_w_best.text = "—"
 	_rep_seen = false
-	_w_trend.now_u = 0
-	_w_trend.visible = bool(Gfx.get_value("watch_trends"))
+	_w_now_u = 0
+	_w_cmp_sig = ""
+	_w_picking_off()
+	_w_graphs.hover_u = -1
+	_w_panel_show(bool(Gfx.get_value("watch_trends")))
 	_need(src, name)
-	_watch_trend_refresh()
+	_watch_trend_refresh(true)
 	watch_wait.begin(Copy.CONNECTING, ["train_watch"], -1.0, 20.0)     # 학습 차의 첫 묶음이 올 때까지
 
 
@@ -2454,6 +2642,9 @@ func _watch_stop() -> void:
 	_upd_wait = false
 	watch = {}
 	_scene_cid = ""
+	_w_picking_off()
+	w_trend_wait.clear()
+	_set_full_region(false)                    # 다른 화면의 전체 시점은 원래 자리
 
 
 func set_watch_camera(m: String) -> void:
@@ -2509,21 +2700,82 @@ func _cands(m: Dictionary = {}) -> Array:
 	return out
 
 
-## (12-01) 관전 화면 아래의 학습 추이: 보이기/숨기기(G · '추이'), 설정 파일에 기억
+## (12-02) 관전의 그래프 판: 켜고 끔(G · '그래프'), 설정 파일에 기억(watch_trends). 끄면 장면과 위·아래 글만(가장 작은 화면)
 func _toggle_trends() -> void:
 	var on := not bool(Gfx.get_value("watch_trends"))
 	Gfx.set_value("watch_trends", on)
-	_w_trend.visible = on
+	_w_panel_show(on)
 	if on:
 		_watch_trend_refresh()
 
 
-## 보는 실행의 추이(목록과 같은 값; 부모 구간 포함)를 관전 화면 아래에
-func _watch_trend_refresh() -> void:
-	if _w_trend == null or watch.is_empty():
+func _w_panel_show(on: bool) -> void:
+	_w_panel.visible = on
+	_w_veil.visible = on
+	if not on:
+		_w_picking_off()
+	_set_full_region(on and page == "watch")
+
+
+## 판이 켜진 동안 전체 시점은 코스를 판 왼쪽에 맞춘다(차가 판 밑에 깔리지 않게). 끄거나 관전을 나가면 원래 자리
+func _set_full_region(on: bool) -> void:
+	var cam: Variant = world.get("cam") if world != null else null
+	if cam is Object and "full_region" in cam:
+		cam.set("full_region", W_FULL_REGION if on else Rect2())
+
+
+## 관전 판이 따르는 코스: 보는 지도(아직 묶음이 없으면 그 학습의 첫 코스)
+func watch_course() -> String:
+	var cur := String(watch.get("course", ""))
+	if cur != "":
+		return cur
+	var cs: Array = _find(String(watch.get("source", "")), String(watch.get("name", ""))).get("courses", [])
+	return String(cs[0]) if not cs.is_empty() else ""
+
+
+func _watch_key() -> String:
+	return String(watch.get("source", "")) + ":" + String(watch.get("name", "")) if not watch.is_empty() else ""
+
+
+## 추이를 아직 안 물었으면 물음(겹친 학습은 앱을 다시 켜면 설정에서 오므로 여기서 묻는다)
+func _ask_trend(k: String) -> void:
+	if k == "" or trends.has(k):
+		return
+	var p := k.split(":", true, 1)
+	if p.size() < 2:
+		return
+	trends[k] = {"trend": {}, "t": App.elapsed_s()}
+	SimLink.request("train_trend", {"source": p[0], "name": p[1]})
+
+
+## 그래프 판이 기다리는 추이: 보는 학습 · 부모(목록에 있으면) · 그 코스의 겹친 학습 가운데 아직 받지 못한 것
+func _w_missing() -> Array:
+	var out: Array = []
+	if watch.is_empty():
+		return out
+	var src := String(watch.get("source", ""))
+	var ks: Array = [_watch_key()]
+	var p = _find(src, String(watch.get("name", ""))).get("parent")
+	if p is Dictionary and not _find(src, String(p.get("name", ""))).is_empty():
+		ks.append(src + ":" + String(p.get("name", "")))
+	var cid := watch_course()
+	for k in ov_keys(cid):
+		if k != _watch_key() and _runs_on(k, cid):
+			ks.append(k)
+	for k in ks:
+		if _trend_empty(k):
+			out.append(k)
+	return out
+
+
+## 보는 학습의 추이를 목록과 같은 그림으로(부모 구간 · 채점의 최고 랩 점 · 같은 가로축 u1 ~ 목록 끝) + 보는 지도의 겹친 학습 +
+## 지금 update 세로선. 비교 목록도 그 지도의 것으로. 지도를 바꾸면 바로 그 지도의 것으로 바뀐다(앞 지도의 겹친 선은 남지 않음)
+func _watch_trend_refresh(animate: bool = false) -> void:
+	if _w_graphs == null or watch.is_empty():
 		return
 	var src := String(watch.get("source", ""))
 	var name := String(watch.get("name", ""))
+	var key := _watch_key()
 	var r := _find(src, name)
 	var par: Dictionary = {}
 	var pu := 0
@@ -2532,22 +2784,207 @@ func _watch_trend_refresh() -> void:
 		par = trends.get(src + ":" + String(p2.get("name", "")), {}).get("trend", {})
 		pu = int(p2.get("update", 0))
 		_need(src, String(p2.get("name", "")))
-	_w_trend.set_run(trends.get(src + ":" + name, {}).get("trend", {}), par, pu, int(r.get("update", 0)), int(r.get("updates", 0)))
+	var cid := watch_course()
+	for k in ov_keys(cid):
+		if k != key and _runs_on(k, cid):
+			_ask_trend(k)
+	var dots: Array = []
+	for x in scores_of(r, cond):
+		dots.append({"u": int(x.u), "best": x.get("best")})
+	var now_u := maxi(int(r.get("update", 0)), _w_now_u)
+	_w_graphs.x_end = _x_end()
+	_w_graphs.overlays = overlays_for(cid, key, true)
+	_w_graphs.set_run(trends.get(key, {}).get("trend", {}), par, pu, dots, [], now_u if now_u > 0 else -1, now_u,
+		int(r.get("updates", 0)), animate)
+	_w_fill_compare()
+	_w_wait_sync()
 
 
-## 학습 차 묶음의 update가 바뀌면 세로선을 바로 옮기고, 값은 다시 물음(허브가 모으는 대로; 10 s에 한 번까지)
-func _watch_trend_now(u: int) -> void:
-	if _w_trend == null:
+## 그래프 판의 기다림: 기다리는 추이가 있으면 '불러오는 중'(0.3 s 넘을 때만), 다 오면 끝. 실패한 채면 그대로(까닭 + 다시)
+func _w_wait_sync() -> void:
+	if _w_missing().is_empty():
+		if w_trend_wait.is_waiting():
+			w_trend_wait.done()
+		elif w_trend_wait.failed():
+			w_trend_wait.clear()
+	elif not w_trend_wait.is_waiting() and not w_trend_wait.failed():
+		w_trend_wait.begin(Copy.LOADING, ["train_trend"])
+
+
+## 관전 비교에 고를 수 있는 학습: 보는 지도(코스)를 달리는 학습. 보는 학습 자신과 시험 실행(이름 표시 · 50 update 아래)은 뺀다.
+## 차례 = 켠 것(색 번호 차례) · 도는 것 · 나머지는 최근에 바뀐 것부터(목록에서 접힌 학습도: 12-02 IFAC 2026에서 p1m2 · p1m1 · p1n1이
+## 맨 위 셋. 목록에 보이는 것을 먼저 두면 점수가 있는 옛 실행 10개가 그 앞에 섰다)
+func watch_cands() -> Array:
+	var cid := watch_course()
+	var own := _watch_key()
+	var out: Array = []
+	for s in sources:
+		var sid := String(s.get("id", ""))
+		for r in s.get("runs", []):
+			var k := sid + ":" + String(r.get("name", ""))
+			if k == own:
+				continue
+			var on := ov_slot(cid, k) >= 0
+			if not on:
+				if cid != "" and not (r.get("courses", []) as Array).has(cid):
+					continue
+				if bool(r.get("trial", false)) or int(r.get("update", 0)) < SHORT_UPDATES:
+					continue
+			elif not _runs_on(k, cid):
+				continue
+			var tier := 2
+			if on:
+				tier = 0
+			elif String(r.get("status", "")) == "running":
+				tier = 1
+			out.append({"key": k, "name": String(r.get("name", "")), "tier": tier, "slot": ov_slot(cid, k),
+				"at": float(r.get("updated_at", 0.0)) if r.get("updated_at") != null else 0.0})
+	out.sort_custom(func(a, b):
+		if int(a.tier) != int(b.tier):
+			return int(a.tier) < int(b.tier)
+		if int(a.tier) == 0:
+			return int(a.slot) < int(b.slot)
+		return float(a.at) > float(b.at))
+	return out
+
+
+## 비교 목록(그래프 아래): 줄 = 색 선(켰을 때) · 학습 이름 · 켬 / 끔. 누름(Enter · Space · ←→) = 켬/끔 -- 목록 그래프의 겹치기와
+## 같은 벌이라 훈련 목록으로 돌아가도 그대로. 코스 · 후보 · 켬이 같으면 줄을 다시 짓지 않는다(초점 · 굴림 유지)
+func _w_fill_compare() -> void:
+	var cid := watch_course()
+	var cands := watch_cands()
+	var sig := cid + "|" + ",".join(cands.map(func(e): return "%s/%d" % [String(e.key), int(e.slot)]))
+	if sig == _w_cmp_sig:
 		return
-	var grew := u > _w_trend.now_u
-	_w_trend.set_now(u)
+	var fo := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	var keep := String(fo.get_meta("key", "")) if fo != null and _w_cmp_list.is_ancestor_of(fo) else ""
+	var course_changed := _w_cmp_sig.get_slice("|", 0) != cid
+	_w_cmp_sig = sig
+	for ch in _w_cmp_list.get_children():
+		_w_cmp_list.remove_child(ch)
+		ch.queue_free()
+	for e in cands:
+		_w_cmp_list.add_child(_w_cmp_row(e))
+	_w_cmp_head.visible = not cands.is_empty()
+	var rows := _w_cmp_list.get_children()
+	for i in rows.size():
+		var b := rows[i] as Button
+		b.focus_neighbor_top = b.get_path_to(rows[maxi(i - 1, 0)])          # 끝에서 목록 밖으로 나가지 않음
+		b.focus_neighbor_bottom = b.get_path_to(rows[mini(i + 1, rows.size() - 1)])
+		b.focus_neighbor_left = b.get_path_to(b)
+		b.focus_neighbor_right = b.get_path_to(b)
+		b.focus_mode = Control.FOCUS_ALL if _w_picking else Control.FOCUS_NONE
+		if _w_picking and String(b.get_meta("key")) == keep and b.is_inside_tree():
+			b.grab_focus()                         # 다시 지은 목록에서도 그 줄
+	if course_changed:
+		_w_cmp_scroll.scroll_vertical = 0
+	if _w_picking and rows.is_empty():
+		_w_picking_off()
+
+
+func _w_cmp_row(e: Dictionary) -> Button:
+	var on := int(e.slot) >= 0
+	var b := Button.new()
+	b.name = "Cmp_" + String(e.name)
+	b.theme_type_variation = &"Row"
+	b.custom_minimum_size = Vector2(_w_cmp_scroll.size.x, W_CMP_ROW_H)
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.focus_mode = Control.FOCUS_NONE
+	b.set_meta("key", String(e.key))
+	b.set_meta("label", String(e.name))              # 흐름 단계의 "click": 이름
+	b.set_meta("on", on)
+	var sw := ColorRect.new()                        # 그 학습의 선 색(그래프의 선 끝 이름과 같은 색). 끄면 없음
+	sw.name = "Swatch"
+	sw.color = ov_color(int(e.slot)) if on else Color(0, 0, 0, 0)
+	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sw.position = Vector2(Kit.TEXT_X - Kit.COL_X - 34.0, W_CMP_ROW_H * 0.5 - 2.0)
+	sw.size = Vector2(24, 4)
+	b.add_child(sw)
+	var nm := Kit.label(String(e.name), &"Value28", Look.WHITE if on else Look.DIM)
+	nm.name = "Name"
+	nm.add_theme_font_size_override("font_size", 26)
+	nm.position = Vector2(Kit.TEXT_X - Kit.COL_X, 0)
+	nm.size = Vector2(b.custom_minimum_size.x - 200.0, W_CMP_ROW_H)
+	nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	nm.clip_text = true
+	b.add_child(nm)
+	var v := Kit.label(Copy.ON if on else Copy.OFF, &"Value28", Look.WHITE if on else Look.FAINT)
+	v.name = "Value"
+	v.add_theme_font_size_override("font_size", 26)
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	v.position = Vector2(b.custom_minimum_size.x - 22.0 - 120.0, 0)
+	v.size = Vector2(120, W_CMP_ROW_H)
+	b.add_child(v)
+	var k := String(e.key)
+	b.pressed.connect(func(): w_toggle_compare(k))
+	b.gui_input.connect(func(ev: InputEvent):          # 키는 초점이 있는 줄에만 온다(Tab으로 들어왔을 때)
+		if ev.is_action_pressed("ui_left") or ev.is_action_pressed("ui_right") or ev.is_action_pressed("ui_primary"):
+			w_toggle_compare(k)
+			b.accept_event()
+		elif ev.is_action_pressed("ui_cancel") or ev.is_action_pressed("ui_focus_next") or ev.is_action_pressed("ui_focus_prev"):
+			_w_picking_off()                          # Esc · Tab = 목록에서 나옴(←→ ↑↓는 다시 차 · 지도)
+			b.accept_event())
+	return b
+
+
+## 비교 목록의 한 학습을 켬/끔(보는 지도의 벌)
+func w_toggle_compare(k: String) -> void:
+	if watch.is_empty() or k == _watch_key():
+		return
+	toggle_overlay_in(watch_course(), k)
+	_watch_trend_refresh()
+
+
+## 키보드로 비교 목록에 들어감(Tab): 줄이 초점을 받을 수 있게 하고 첫 줄(또는 켠 첫 줄)로
+func _w_picking_on() -> void:
+	var rows := _w_cmp_list.get_children()
+	if rows.is_empty() or not _w_panel.visible:
+		return
+	_w_picking = true
+	for b in rows:
+		(b as Control).focus_mode = Control.FOCUS_ALL
+	if (rows[0] as Control).is_inside_tree():
+		(rows[0] as Control).grab_focus()
+
+
+## 비교 목록에서 나옴: 줄은 다시 초점을 받지 않는다(마우스로 누른 뒤에도 ←→ ↑↓는 차 · 지도)
+func _w_picking_off() -> void:
+	_w_picking = false
+	if _w_cmp_list == null:
+		return
+	for b in _w_cmp_list.get_children():
+		if (b as Control).has_focus():
+			(b as Control).release_focus()
+		(b as Control).focus_mode = Control.FOCUS_NONE
+
+
+## 학습 차 묶음의 update가 바뀌면 세로선을 바로 옮기고, 값은 다시 물음(허브가 모으는 대로; 10 s에 한 번까지).
+## 겹친 학습 가운데 도는 것도 30 s에 한 번 다시 물음(그 선도 자람)
+func _watch_trend_now(u: int) -> void:
+	if _w_graphs == null:
+		return
+	var grew := u > _w_now_u
+	_w_now_u = maxi(_w_now_u, u)
+	if grew:
+		var nu := maxi(int(_find(String(watch.get("source", "")), String(watch.get("name", ""))).get("update", 0)), _w_now_u)
+		_w_graphs.sel_u = nu
+		_w_graphs.now_u = maxi(_w_graphs.now_u, nu)
+		_w_graphs.queue_redraw()
 	var now := App.elapsed_s()
 	if grew and now - _trend_ask_t > 10.0 and not watch.is_empty():
 		_trend_ask_t = now
-		var k := String(watch.get("source", "")) + ":" + String(watch.get("name", ""))
+		var k := _watch_key()
 		if trends.has(k):
 			trends[k].t = -INF
 		_need(String(watch.get("source", "")), String(watch.get("name", "")))
+	if now - _w_ov_ask_t > TREND_EVERY_S and not watch.is_empty():
+		_w_ov_ask_t = now
+		var cid := watch_course()
+		for k2 in ov_keys(cid):
+			var p := String(k2).split(":", true, 1)
+			if p.size() == 2 and String(_find(p[0], p[1]).get("status", "")) == "running" and bool(trends.get(k2, {}).get("got", false)):
+				SimLink.request("train_trend", {"source": p[0], "name": p[1]})
 
 
 func _on_fleet(m: Dictionary) -> void:
@@ -2568,6 +3005,7 @@ func _on_fleet(m: Dictionary) -> void:
 	if cur == "":
 		watch.course = String(m.get("course", ""))
 		_emit_scene(String(watch.course))     # 그린 코스 = 차의 지도(서버가 고른 첫 지도)
+		_watch_trend_refresh()                # 그래프 판의 비교도 그 지도의 것
 	var idx: PackedInt32Array = m.get("idx", PackedInt32Array())
 	var y: PackedFloat32Array = m.get("y")
 	var yaw: PackedFloat32Array = m.get("yaw")
@@ -2763,6 +3201,9 @@ func _step_course(d: int) -> void:
 		watch_wait.begin(Copy.LOADING, ["train_watch"], -1.0, 60.0)
 	_emit_scene(String(watch.course))
 	_send_watch()
+	# (12-02) 그래프 판: 그 순간 그 지도의 비교(겹친 선 · 비교 목록)로. 앞 지도의 겹친 선은 남지 않고, 그 지도의 겹친 학습 추이를
+	# 받는 동안 '불러오는 중'
+	_watch_trend_refresh()
 
 
 ## 관전 화면의 마우스: 왼쪽 누름 = 그 자리의 차를 따라감(없으면 그대로), 오른쪽 누름 = 다음 시점
@@ -2770,6 +3211,8 @@ func _watch_mouse(ev: InputEvent) -> void:
 	if page != "watch" or not (ev is InputEventMouseButton) or not (ev as InputEventMouseButton).pressed:
 		return
 	var mb := ev as InputEventMouseButton
+	if _w_picking and mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		_w_picking_off()                          # 장면을 누름 = 비교 목록에서 나옴
 	match mb.button_index:
 		MOUSE_BUTTON_LEFT:
 			var i := car_at(mb.position)

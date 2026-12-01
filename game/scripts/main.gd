@@ -1354,6 +1354,13 @@ func _probe(tag: String) -> void:
 				out["top"] = {"course": train._w_vals.course.text, "car": train._w_vals.car.text}
 				out["wait"] = String(train.watch_wait.word) if train.watch_wait.is_waiting() else ""
 				out["follow_shown"] = world.car_view.visible
+				# (12-02) 그래프 판: 켜짐 · 보는 학습의 추이 길이 · 겹친 선(이름) · 세로선 · 비교 목록(이름: 켬) · 판의 기다림 · 그 코스
+				var g: TrendGraphs = train._w_graphs
+				out["panel"] = {"on": train._w_panel.visible, "own": (g.own.get("update", []) as Array).size(),
+					"lines": g.overlays.map(func(o): return String(o.name)), "sel_u": g.sel_u, "course": train.watch_course(),
+					"rows": train._w_cmp_list.get_children().map(func(b): return "%s:%s" % [String(b.get_meta("label")), str(b.get_meta("on"))]),
+					"picking": train._w_picking, "wait": String(train.w_trend_wait.shown_word()) if train.w_trend_wait.phase != "idle" else "",
+					"full_region": str(world.cam.full_region)}
 				if train.fleet != null:
 					var d: Dictionary = train.fleet.drawn()
 					out["drawn"] = (d.get("x", PackedFloat32Array()) as PackedFloat32Array).size()

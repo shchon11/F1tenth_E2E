@@ -388,10 +388,7 @@ const WATCH_UPDATE := "업데이트"
 const WATCH_CAR := CAR
 const WATCH_TRENDS := "그래프"
 const WATCH_UPDATING := "업데이트 중"
-const WATCH_G_LAPS_PER_MIN := G_LAPS_PER_MIN
-const WATCH_G_CONTACTS_PER_MIN := G_CONTACTS_PER_MIN
-const WATCH_G_SPEED := G_SPEED
-const WATCH_G_STOPPED := G_STOPPED
+const WATCH_COMPARE := TRAIN_COMPARE           # (12-02) 그래프 판의 비교 목록(같은 코스의 학습 겹치기)
 
 # ---- 설정 ----
 const SET_TITLE := SETTINGS

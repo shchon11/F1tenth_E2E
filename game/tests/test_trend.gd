@@ -94,30 +94,6 @@ func test_train_axis_end_is_common() -> void:
 	t.free()
 
 
-## (12-01) 관전 화면 아래의 학습 추이 넷: 보는 실행의 추이(목록과 같은 값), 학습 차 묶음의 update에 세로선, G · '추이'로 보이기/숨기기
-func test_watch_trend_strip() -> void:
-	Gfx._loaded = false
-	Gfx.ensure_loaded()
-	var t := Control.new()
-	t.set_script(load("res://scripts/screens/train.gd"))
-	(Engine.get_main_loop() as SceneTree).root.add_child(t)
-	t._build()
-	t.sources = [{"id": "ACE", "runs": [{"name": "p1m1", "update": 40, "updates": 1000}]}]
-	t.watch = {"source": "ACE", "name": "p1m1"}
-	t.trends["ACE:p1m1"] = {"trend": _tr(1, 40, 3.0, 2.0), "t": 0.0}
-	t._watch_trend_refresh()
-	var st: TrendStrip = t._w_trend
-	check(st != null and st.position.y + st.size.y < 1030.0, "속도 표시 위(아래 막 안)")
-	eq((st.own.get("update", []) as Array).size(), 40, "보는 실행의 추이")
-	t._watch_trend_now(42)
-	eq(st.now_u, 42, "학습 차 묶음의 update에 세로선")
-	var was := st.visible
-	t._toggle_trends()
-	check(st.visible != was and bool(Gfx.get_value("watch_trends")) == st.visible, "보이기/숨기기 + 설정에 기억")
-	t._toggle_trends()
-	t.free()
-
-
 ## (12-01) 올려 둔 자리: 학습의 값이 있는 데까지만(오른쪽 빈 자리에서는 세로선·u 글 없음)
 func test_hover_hidden_past_data() -> void:
 	var g := _graph()
@@ -136,6 +112,7 @@ func test_hover_hidden_past_data() -> void:
 
 ## (12-01) 다른 학습의 추이 겹치기: C·오른쪽 누름으로 넣고 뺌, 고른 학습은 아님, 많아야 3, 추이를 받은 것만 그림
 func test_overlay_other_runs() -> void:
+	Prefs._data.erase("trend_overlays")
 	var sent: Array = []
 	var on_req := func(op: String, f: Dictionary): sent.append([op, f.duplicate()])
 	SimLink.requested.connect(on_req)
@@ -157,7 +134,12 @@ func test_overlay_other_runs() -> void:
 	t.trends["ACE:p1r5"] = {"trend": _tr(1, 300, 4.0, 0.0), "t": 0.0, "got": true}
 	var ov: Array = t._overlays()
 	eq(ov.size(), 1, "추이를 받은 학습만")
-	eq([ov[0].name, ov[0].color], ["p1r5", TrendGraphs.OVERLAY_COLORS[0]], "이름(선 끝) + 넣은 차례의 색")
+	# (12-02) 색 = 넣을 때 비어 있던 가장 작은 번호: p1n1 0 · p1r5 1 · p1r4 2, p1r3은 빠진 p1n1의 0. p1r4를 빼도 p1r5는 그대로 1
+	eq([ov[0].name, ov[0].color], ["p1r5", TrendGraphs.OVERLAY_COLORS[1]], "이름(선 끝) + 넣을 때 정한 색(다른 학습을 빼도 그대로)")
+	eq(t.ov_slot("", "ACE:p1r3"), 0, "가득해서 빠진 학습의 색 번호를 새 학습이 씀")
+	t.toggle_overlay("ACE", "p1m2")
+	eq(t.ov_slot("", "ACE:p1m2"), 2, "빈 번호(뺀 p1r4의 2)")
+	Prefs._data.erase("trend_overlays")
 	# 그 열이 없는 학습은 그 그림에서만 빠짐: 주 열 점이 없으면 선 없음
 	eq(TrendGraphs.points({"update": [1, 2], "speed": [3.0, 3.1]}, "laps_per_min", 1.0).size(), 0, "열이 없으면 점 없음")
 	SimLink.requested.disconnect(on_req)

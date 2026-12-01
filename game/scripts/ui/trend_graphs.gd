@@ -12,12 +12,14 @@
 ##   이어 받은 실행은 부모 구간(u1 ~ 갈라진 지점)을 흐리게 앞에 그린다. 이어 받은 직후의 낮은 값도 그대로 그린다(축은 고정).
 ## 고른 지점(체크포인트) = 세로선, 지점들 = 아래 짧은 눈금.
 ## 마우스: 올리기 = 그 업데이트의 값을 보임(아무것도 바뀌지 않음), 한 번 누름 = 가장 가까운 지점을 고름(picked).
+## (12-02) 관전 화면의 그래프 판도 이 그림 그대로 쓴다(compact: 폭·높이만 줄임, 글자 크기·눈금·색·선 끝 글은 같음). 관전에서는
+## 고를 지점이 없어 누름이 아무것도 하지 않고(pickable = false), 세로선(sel_u) = 학습 차 묶음의 지금 update.
 class_name TrendGraphs
 extends Control
 
 signal picked(u: int)
 
-const PX0 := 20.0                    # 그림 x 범위(이 컨트롤 안)
+const PX0 := 20.0                    # 그림 x 범위(이 컨트롤 안). 훈련 목록의 자리(관전 판은 compact로 바꿈)
 const PX1 := 880.0
 const GH := 124.0                    # 그림 하나의 선 높이(눈금 값과 다음 그림 이름이 닿지 않게 150 -> 124)
 const GTOP := 48.0                   # 그림 이름 아래 선이 시작하는 높이(이름과 맨 위 눈금 값 사이를 띄움)
@@ -63,6 +65,14 @@ var hover_u := -1
 var overlays: Array = []
 const OVERLAY_COLORS := [Color(0.42, 0.75, 1.0), Color(1.0, 0.64, 0.28), Color(0.62, 0.90, 0.46)]
 var x_end := 0                       # 가로축 끝(목록의 실행들 가운데 가장 큰 목표 update). 0이면 이 실행의 목표·지금
+## 그림 자리(이 인스턴스): 기본 = 훈련 목록(위 상수), 관전 판 = compact()
+var px0 := PX0
+var px1 := PX1
+var gh := GH
+var gtop := GTOP
+var gstep := GSTEP
+## 누름 = 가장 가까운 지점을 고름(훈련 목록). false면 누름은 아무것도 하지 않고 손 모양 커서도 없음(관전)
+var pickable := true
 var _anim_t0 := -10.0
 var _font: Font
 var _fb: Font
@@ -70,10 +80,24 @@ var _fb: Font
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if pickable else Control.CURSOR_ARROW
 	mouse_exited.connect(func():
 		hover_u = -1
 		queue_redraw())
+
+
+## 좁고 낮은 자리(관전 판): 그림 폭 w, 그림 하나의 선 높이 p_gh, 그림 사이 p_gstep. 글자 크기·눈금 값·선 끝 글은 그대로
+func compact(w: float, p_gh: float, p_gstep: float, p_gtop: float = 44.0) -> void:
+	px1 = px0 + w
+	gh = p_gh
+	gstep = p_gstep
+	gtop = p_gtop
+	queue_redraw()
+
+
+## 그림 넷 + 가로 눈금 글까지의 높이
+func height() -> float:
+	return 4.0 * gstep + 24.0
 
 
 func _fonts() -> void:
@@ -147,12 +171,12 @@ func _xmax() -> float:
 
 func x_of(u: float) -> float:
 	var a := _xmin()
-	return PX0 + (PX1 - PX0) * clampf((u - a) / maxf(_xmax() - a, 1.0), 0.0, 1.0)
+	return px0 + (px1 - px0) * clampf((u - a) / maxf(_xmax() - a, 1.0), 0.0, 1.0)
 
 
 func u_of(x: float) -> int:
 	var a := _xmin()
-	return int(round(a + clampf((x - PX0) / (PX1 - PX0), 0.0, 1.0) * maxf(_xmax() - a, 1.0)))
+	return int(round(a + clampf((x - px0) / (px1 - px0), 0.0, 1.0) * maxf(_xmax() - a, 1.0)))
 
 
 ## (업데이트, 값) 쌍: 부모(갈라진 지점까지) / 자기. 값 = 최근 SMOOTH 업데이트 평균(없는 값은 건너뜀, 빈 구간은 끊음)
@@ -209,14 +233,14 @@ static func _range(vals: Array) -> Vector2:
 func _draw() -> void:
 	_fonts()
 	var frac := clampf((App.elapsed_s() - _anim_t0) / DRAW_IN_S, 0.0, 1.0)
-	var xclip := lerpf(PX0, PX1, frac) if frac < 1.0 else INF
+	var xclip := lerpf(px0, px1, frac) if frac < 1.0 else INF
 	var xlo := _xmin()
 	var any := not (own.get("update", []) as Array).is_empty()
 	var sp := specs()
 	for gi in sp.size():
 		var g: Array = sp[gi]
-		var top := gi * GSTEP
-		draw_string(_font, Vector2(PX0, top + NAME_Y), String(g[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
+		var top := gi * gstep
+		draw_string(_font, Vector2(px0, top + NAME_Y), String(g[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.DIM)
 		if not any:
 			continue
 		var ends: Array = []              # [y, 글, 색]
@@ -252,10 +276,10 @@ func _draw() -> void:
 			if vals.is_empty():
 				continue
 			var r := _scale_of(key, vals)
-			var y0 := top + GTOP
+			var y0 := top + gtop
 			var yf := func(v: float) -> float:
 				var k := TrendGraphs.norm(key, v) if SCALES.has(key) else clampf((v - r.x) / maxf(r.y - r.x, 1e-9), 0.0, 1.0)
-				return (y0 + GH * k) if inv else (y0 + GH - GH * k)
+				return (y0 + gh * k) if inv else (y0 + gh - gh * k)
 			if main:
 				_ticks(key, yf, inv)
 			var col := Look.WHITE if main else Color(Look.WHITE, SECOND_A)
@@ -268,7 +292,7 @@ func _draw() -> void:
 						olast = q
 				if olast != null and frac >= 1.0:
 					ends.append([yf.call((olast as Vector2).y), String(ov[2]), ov[1], false,
-						minf(x_of((olast as Vector2).x) + 12.0, PX1 + 18.0), 20])
+						minf(x_of((olast as Vector2).x) + 12.0, px1 + 18.0), 20])
 			_line(pp, yf, Color(col, col.a * PARENT_A), w, xclip)
 			_line(op, yf, col, w, xclip)
 			for d in dots:
@@ -291,7 +315,7 @@ func _draw() -> void:
 				draw_colored_polygon(PackedVector2Array([Vector2(ax - 7, y0 - 4), Vector2(ax + 7, y0 - 4), Vector2(ax, y0 - 16)]), col)
 			if last != null and frac >= 1.0:
 				ends.append([yf.call((last as Vector2).y), String(ln[1]) % (last as Vector2).y, col, main,
-					minf(x_of((last as Vector2).x) + 16.0, PX1 + 18.0)])      # 선이 끝난 바로 오른쪽(가로축이 고정이라 선이 중간에서 끝남)
+					minf(x_of((last as Vector2).x) + 16.0, px1 + 18.0)])      # 선이 끝난 바로 오른쪽(가로축이 고정이라 선이 중간에서 끝남)
 			# 올려 둔 자리의 값(그 업데이트 그대로)
 			if hover_u >= 1:
 				var src: Dictionary = parent if (parent_u > 0 and hover_u <= parent_u) else own
@@ -300,7 +324,7 @@ func _draw() -> void:
 					var hy: float = yf.call(float(hv) * scale)
 					var hx := x_of(hover_u)
 					draw_circle(Vector2(hx, hy), 5.0, col)
-					var right := hx < PX1 - 200
+					var right := hx < px1 - 200
 					draw_string(_fb, Vector2(hx + 12 if right else hx - 212, hy - 8), String(ln[1]) % (float(hv) * scale),
 						HORIZONTAL_ALIGNMENT_LEFT if right else HORIZONTAL_ALIGNMENT_RIGHT, 200, 22, col)
 		ends.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
@@ -312,16 +336,20 @@ func _draw() -> void:
 			var y := maxf(float(e[0]), yprev + float(fs) + 2.0)
 			yprev = y
 			ys.append(y)
-		var over: float = (float(ys[ys.size() - 1]) - (top + GTOP + GH)) if not ys.is_empty() else 0.0
+		var over: float = (float(ys[ys.size() - 1]) - (top + gtop + gh)) if not ys.is_empty() else 0.0
+		var hx0 := x_of(float(hover_u)) if hover_u >= 1 else INF
 		for ei in ends.size():
 			var e: Array = ends[ei]
+			# (12-02) 올려 둔 자리 가까이의 이 학습 선 끝 값은 그리지 않음(올린 자리의 값과 겹쳐 읽히지 않았다). 겹친 학습 이름은 그대로
+			if e.size() <= 5 and absf(float(e[4]) - hx0) < 240.0:
+				continue
 			var fs2: int = int(e[5]) if e.size() > 5 else (28 if bool(e[3]) else 24)
 			var y2: float = float(ys[ei]) - maxf(over, 0.0)
 			draw_string(_fb if bool(e[3]) else _font, Vector2(float(e[4]), y2 + 10), String(e[1]), HORIZONTAL_ALIGNMENT_LEFT, -1,
 				fs2, e[2])
 	if not any:
 		return
-	var yb := sp.size() * GSTEP - 6.0
+	var yb := sp.size() * gstep - 6.0
 	# 지점들(짧은 눈금) + 고른 지점(세로선)
 	for c in cks:
 		if float(c) < xlo:
@@ -330,17 +358,17 @@ func _draw() -> void:
 		draw_line(Vector2(cx, yb - 14), Vector2(cx, yb - 4), Color(Look.WHITE, 0.35), 2.0)
 	if sel_u >= xlo:
 		var sx := x_of(float(sel_u))
-		draw_line(Vector2(sx, GTOP - 6), Vector2(sx, yb - 4), Color(Look.WHITE, 0.45), 2.0)
+		draw_line(Vector2(sx, gtop - 6), Vector2(sx, yb - 4), Color(Look.WHITE, 0.45), 2.0)
 	if hover_u >= 1:
 		var hx := x_of(float(hover_u))
-		draw_line(Vector2(hx, GTOP - 6), Vector2(hx, yb - 4), Color(Look.WHITE, 0.25), 1.5)
+		draw_line(Vector2(hx, gtop - 6), Vector2(hx, yb - 4), Color(Look.WHITE, 0.25), 1.5)
 		draw_string(_fb, Vector2(hx - 80, yb + 24), "u%d" % hover_u, HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Look.WHITE)
 	# 가로 눈금 값 셋: u1 · 가운데 · 끝(어느 실행에서나 같은 자리). 올려 둔 자리 글과 겹치면 뺌
 	var xe := int(_xmax())
 	var mid := int(round(float(xe) / 2.0 / 50.0) * 50.0) if xe >= 100 else xe / 2
 	var hx2 := x_of(float(hover_u)) if hover_u >= 1 else -INF
-	for t in [[int(xlo), HORIZONTAL_ALIGNMENT_LEFT, PX0], [mid, HORIZONTAL_ALIGNMENT_CENTER, x_of(float(mid)) - 100.0],
-			[xe, HORIZONTAL_ALIGNMENT_RIGHT, PX1 - 200.0]]:
+	for t in [[int(xlo), HORIZONTAL_ALIGNMENT_LEFT, px0], [mid, HORIZONTAL_ALIGNMENT_CENTER, x_of(float(mid)) - 100.0],
+			[xe, HORIZONTAL_ALIGNMENT_RIGHT, px1 - 200.0]]:
 		var tx := x_of(float(t[0]))
 		if absf(tx - hx2) < 140.0:
 			continue
@@ -359,11 +387,11 @@ func _ticks(key: String, yf: Callable, inv: bool) -> void:
 	var bottom_v: float = float(ts[ts.size() - 1]) if inv else float(ts[0])
 	for v in ts:
 		var y: float = yf.call(float(v))
-		draw_line(Vector2(PX0, y), Vector2(PX1, y), Color(Look.WHITE, 0.10), 1.0)
+		draw_line(Vector2(px0, y), Vector2(px1, y), Color(Look.WHITE, 0.10), 1.0)
 		if is_equal_approx(float(v), bottom_v):
 			continue
 		var txt := ("%d" % int(v)) if is_equal_approx(float(v), roundf(float(v))) else "%.1f" % float(v)
-		draw_string(_font, Vector2(PX0 - 132.0, y + 8.0), txt, HORIZONTAL_ALIGNMENT_RIGHT, 120, 22, Color(Look.WHITE, 0.60))
+		draw_string(_font, Vector2(px0 - 132.0, y + 8.0), txt, HORIZONTAL_ALIGNMENT_RIGHT, 120, 22, Color(Look.WHITE, 0.60))
 
 
 ## 가로축 시작 앞의 점은 뺌(끊음 표시는 남김)
@@ -399,7 +427,7 @@ func _gui_input(ev: InputEvent) -> void:
 	elif ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed \
 			and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		var u2 := u_of((ev as InputEventMouseButton).position.x)
-		if not cks.is_empty():
+		if pickable and not cks.is_empty():
 			var best: int = int(cks[0])
 			for c in cks:
 				if absi(int(c) - u2) < absi(best - u2):

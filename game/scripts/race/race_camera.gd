@@ -53,6 +53,8 @@ var plan_pan := Vector2.ZERO
 const PLAN_ZOOM_MIN := 0.06
 const PLAN_ZOOM_MAX := 1.5
 var bev_heading := "map"
+## (12-02) 전체 시점이 코스를 맞출 화면 자리(비면 기본 x 90~1830). 관전의 그래프 판이 켜진 동안 판 왼쪽으로(차가 판 밑에 깔리지 않게)
+var full_region := Rect2()
 var _ch_pos := Vector3.ZERO
 var _ch_head := 0.0
 var _ch_prev_head := 0.0
@@ -238,7 +240,7 @@ func _static_target(m: String) -> Array:
 	# 코스의 긴 축이 화면 가로에 눕게(따라가기와 같은 방위), 비스듬히 위에서. overview(준비·결과·코스 목록·기록)는 왼쪽 기둥을
 	# 비켜 화면 오른쪽 영역(x 760~1860, y 190~1100)에, full(주행 중 전체)은 HUD를 비켜 가운데(x 90~1830, y 230~1040)에
 	# 코스 외곽 상자가 꼭 들어가게 거리와 바라보는 점을 맞춘다(11-29: 13 m 코스가 목록 글자 밑으로, 44 m 코스가 화면 밖으로).
-	var key := [m, track_rect, get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1920, 1200)]
+	var key := [m, track_rect, get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1920, 1200), full_region]
 	if _fit_cache.get("key") == key:
 		return _fit_cache.val
 	# low(M5 훈련 실행, SPEC §5): 코스가 화면 아래 1/3로(위에 진행 곡선)
@@ -248,6 +250,9 @@ func _static_target(m: String) -> Array:
 		"overview": region = Rect2(760, 190, 1100, 910)
 		"low": region = Rect2(830, 770, 960, 320)
 		"upper": region = Rect2(740, 300, 1140, 380)
+		"full":
+			if full_region.has_area():
+				region = full_region
 	var c := track_rect.get_center()
 	var f := Vector2(_azimuth.x, -_azimuth.z)                  # 시뮬 좌표의 보는 방향(화면 위쪽)
 	var r := Vector2(f.y, -f.x)                                 # 화면 오른쪽
