@@ -229,7 +229,7 @@ from f1sim.sim import CONTACT_FRAME_COLUMNS as CC
 from f1sim.lidar import HIT_CAR
 from f1sim import props as _props
 
-from world_of import world_path, exam_bank, map_name, rules_world
+from world_of import world_path, exam_bank, map_name, rules_world, ExamBankMissing
 WORLD = world_path(ck)                                     # the world the checkpoint was trained in (11-14)
 if os.environ.get("F1SIM_EXAM_WORLD"):
     # (11-23) another map's exam for this checkpoint: the references (qual26r, ...) trained on the old map, examined on the new
@@ -243,11 +243,18 @@ if count == "rules_ifac2026" and not os.environ.get("F1SIM_EXAM_WORLD"):
     # venues (p2m2: 10 venues, no IFAC -- its rules exam had stopped at "one map") on IFAC 2026's qualifier world beside the
     # training world (or in this code's configs), the first whose exam bank is on this machine
     _cand = [os.path.join(d_, n_) for d_ in (os.path.dirname(WORLD), os.path.dirname(WORLD_DEFAULT)) for n_ in IFAC_QUAL]
-    _rw = rules_world(WORLD, _cand)
-    assert _rw, (f"rules_ifac2026: {os.path.basename(WORLD)} is not one venue with its exam bank here, and no IFAC 2026 qualifier "
-                 f"world with its exam bank here ({_cand}); give F1SIM_EXAM_WORLD")
+    try:
+        _rw = rules_world(WORLD, _cand)
+    except ExamBankMissing as e_:
+        # (12-01 review) loud: the scorer writes this line's reason into the table's FAILED row (no IFAC in its place)
+        print(f"[rules] FAIL {e_}", flush=True)
+        sys.exit(3)
+    if not _rw:
+        print(f"[rules] FAIL {os.path.basename(WORLD)} has several venues and no IFAC 2026 qualifier world with its exam bank is "
+              f"here ({_cand}); give F1SIM_EXAM_WORLD", flush=True)
+        sys.exit(3)
     if _rw != WORLD:
-        print(f"[rules] 학습 세계 {os.path.basename(WORLD)}(대회장 여러 곳이거나 시험 은행 없음) 대신 IFAC 2026 예선 세계 {_rw}", flush=True)
+        print(f"[rules] 학습 세계 {os.path.basename(WORLD)}(대회장 여러 곳) 대신 IFAC 2026 예선 세계 {_rw}", flush=True)
     else:
         print(f"[rules] 규칙 시험을 학습한 대회장에서: {os.path.basename(WORLD)} (시험 은행 {exam_bank(WORLD)})", flush=True)
     WORLD = _rw

@@ -105,6 +105,21 @@ def build(world: str, envs: int, seed: int, device, overrides=None, fmt: str = "
     return env, lim, a
 
 
+@torch.no_grad()
+def gsde_fit_sigma(actor, phi: torch.Tensor, std0: float, dist=None):
+    """(12-01 review, recipe explore gsde) sigma, every entry the same, so the std over the states `phi` (n, hidden) is `std0` in
+    root mean square -- once, from the first decision's states, then frozen (the optimizer moves it). --dist-world: the sums
+    over every process (one all_reduce), so every process holds the same sigma -> (sigma, states, mean |phi|^2)"""
+    c = torch.stack([phi.float().pow(2).sum(1).sum(), torch.tensor(float(phi.shape[0]), device=phi.device)])
+    if dist is not None:
+        dist.all_reduce(c)
+    m = float(c[0] / c[1].clamp_min(1.0))
+    sig = float(std0) / math.sqrt(max(m, 1e-12))
+    actor.gsde_log_sigma.fill_(math.log(sig))
+    actor.gsde_calib.fill_(1.0)
+    return sig, float(c[1]), m
+
+
 def box_along(env, goal, lid: torch.Tensor):
     """each box slot of the learner rows: (along-track distance ahead (B_l, C) in (-L/2, L/2], live (B_l, C), xy (B_l, C, 2)),
     measured on the reward's walls-only distance field (`plan_reward.GoalField`) like `track_boxes`"""
@@ -1315,6 +1330,11 @@ def p1_resolve(args) -> str:
             return "--recipe explore gsde: with --tail-consistency (the two RL outputs), one plan, no --intent"
     if (args.mem_cfg or {}).get("write_grad") and not (args.epi_mem and args.memory and args.mem_chunk_rollout):
         return "--recipe memory.write_grad: with net.epi_mem, --memory and --mem-chunk-rollout (the replayed sequence)"
+    if (args.mem_cfg or {}).get("write_grad") and getattr(args, "term_split", ""):
+        # (12-01 review) --term-split's warm-up rollouts carry the GRU prefix (prev_mem) to the measured one but not the
+        # store's write slots (prev_epi): the measured rollout's replay would read the prefix's slots as stored numbers
+        return ("--recipe memory.write_grad: not with --term-split (its warm-up rollouts keep the memory prefix but not the "
+                "prefix's store slots; measure a recipe without memory.write_grad)")
     return ""
 
 
@@ -2879,11 +2899,12 @@ def main(argv=None):
     if gsde_on:
         gsde_gen = torch.Generator(device=dev); gsde_gen.manual_seed(args.seed + 5023)
         gsde_Z = torch.randn(Bl, len(actor.GSDE_IDX), actor.gsde_log_sigma.shape[1], device=dev, generator=gsde_gen)
-        GS = {"n": 0.0, "raw": torch.zeros(2, device=dev), "eff": torch.zeros(2, device=dev), "floor": torch.zeros(2, device=dev)}
+        GS = {"n": 0.0, "raw": torch.zeros(2, device=dev), "eff": torch.zeros(2, device=dev), "floor": torch.zeros(2, device=dev),
+              "rows": []}
         print(f"[plan_rl] 탐색(--recipe explore gsde): 첫 0.1 s 조향·속도에 상태 따라 정해지는 잡음 W·phi(s) (phi = 몸통 마지막 특징 "
               f"{actor.gsde_log_sigma.shape[1]}개, 기울기 끊음), W는 판마다(장면 시작 포함) 새로 뽑아 판 내내 고정; 표준편차 "
               f"sqrt(sum sigma^2 phi^2), 바닥 조향 {args.steer_std_floor:g} 속도 {args.speed_std_floor:g}; 시작 표준편차 {args.std0:g}에 "
-              "맞춰(제곱평균) sigma를 첫 롤아웃의 상태로 정함; 이어지는 잡음(noise_corr)·상자 근처 잇는 잡음 없음", flush=True)
+              "맞춰(제곱평균) sigma를 첫 결정의 상태로 한 번 정함; update는 롤아웃 때의 phi로 표준편차를 계산; 이어지는 잡음(noise_corr)·상자 근처 잇는 잡음 없음", flush=True)
     if intent_on:
         # the intents' start in metres (a checkpoint with intents, --init, keeps its own: `init_actor` loads them over this)
         actor.intent_init(lim, args.intent_lat)
@@ -3284,7 +3305,6 @@ def main(argv=None):
                 "opp_live": drv.opp.live[oi_]}
     tap_rows = torch.tensor([tp_.row for tp_ in taps], dtype=torch.long, device=dev)
     gsde_ready = gsde_on and float(actor.gsde_calib) > 0           # (12-01) a gSDE checkpoint (--init) keeps its sigma
-    gsde_cal = [0.0, 0.0]                                          # ... else: sum |phi|^2 and states over the first rollout
     prev_epi = None                                                # (12-01) memory.write_grad: the prefix decisions' slots
     t0 = time.time()
     trk = None
@@ -3358,11 +3378,13 @@ def main(argv=None):
         S, X, PV, U, LP, V, R, D, VT, FM, HM = [], [], [], [], [], [], [], [], [], [], []
         EPE, EPT = [], []                                      # (11-30) epi_mem: each decision's episode number / index
         EPW = []                                               # (12-01) memory.write_grad: each decision's slot in the store
+        PHI = []                                               # (12-01 review) gSDE: each decision's features (its std's)
         epw_n = [0.0, 0.0]                                     # ... the update's reads: slots made again / slots of the window
         EPI_LOG = {"n": 0.0, "any": 0.0, "ent": 0.0, "age": 0.0, "top_w": 0.0, "same": 0.0, "same_n": 0.0, "r": 0.0,
                    "old": 0.0, "old_u": 0.0}
         if gsde_on:                                            # (12-01) gSDE's std this rollout: raw, as sampled, at the floor
-            GS = {"n": 0.0, "raw": torch.zeros(2, device=dev), "eff": torch.zeros(2, device=dev), "floor": torch.zeros(2, device=dev)}
+            GS = {"n": 0.0, "raw": torch.zeros(2, device=dev), "eff": torch.zeros(2, device=dev), "floor": torch.zeros(2, device=dev),
+                  "rows": []}                                  # (12-01 review) ... and every decision's (B_l, 2) as sampled
         if cp_on:                                              # (12-01) the reward's terms this rollout (Bl,) each [ref laps]
             P3 = {k_: torch.zeros(Bl, device=dev) for k_ in ("lap", "shaping", "wall", "box_imp", "box_lap", "box_hard_lap",
                                                                "stop_lap", "car", "n_box_on", "n_box_lap", "n_hard_lap",
@@ -3509,19 +3531,24 @@ def main(argv=None):
                 newp = hold_left == 0                              # rows that draw a plan now (the others drive a held one)
                 actor.norm.update(s); critic.norm.update(torch.cat([s, pv_], 1))
                 if gsde_on and not gsde_ready:
-                    # (2026-12-01) gSDE's sigma so that the start's std is --std0 (root mean square over the states met): through
-                    # the first rollout, before every decision, sigma from the mean |phi|^2 of the states so far (this one's by a
-                    # forward first) -- the first decision's states (standing at the start, memory and last plan empty) read
-                    # ~1/1.7 of the driving ones. Every decision is sampled and scored with the sigma it had (PPO's old
-                    # log-prob is the real one). A gSDE checkpoint (--init) keeps its own
+                    # (2026-12-01; 12-01 review) gSDE's sigma, every entry the same, so the std is --std0 in root mean square
+                    # over the FIRST decision's states (a forward first) -- fitted once and frozen there (the optimizer moves
+                    # it from the first update on). Until the review it was fitted again before every decision of the first
+                    # rollout (the mean |phi|^2 so far): the first decisions' std was up to 3.8x the rollout's last, and the
+                    # update scored them with the last sigma. The first decision's states (standing at the start, memory and
+                    # last plan empty) have |phi|^2 ~1/3 of the driving ones, so the driving std starts above --std0 (IFAC,
+                    # 128 cars, --std0 0.6: 1.0-1.5 at u1-u6, p90 up to 2.8). --dist-world: the sums over every process (one
+                    # sigma for all). A gSDE checkpoint (--init) keeps its own
                     with torch.no_grad():
-                        if actor.phi_out is None:              # the first decision: its own states, by a forward first
-                            if args.memory:
-                                actor(sc, s, obs.mem_h)
-                            else:
-                                actor(sc, s)
-                        gsde_cal[0] += float(actor.phi_out.pow(2).sum(1).sum()); gsde_cal[1] += float(actor.phi_out.shape[0])
-                        actor.gsde_log_sigma.fill_(math.log(args.std0 / math.sqrt(max(gsde_cal[0] / gsde_cal[1], 1e-12))))
+                        if args.memory:
+                            actor(sc, s, obs.mem_h)
+                        else:
+                            actor(sc, s)
+                    _gs, _gn, _gm = gsde_fit_sigma(actor, actor.phi_out, args.std0, dist)
+                    gsde_ready = True
+                    print(f"[plan_rl] gSDE sigma = {_gs:.4g} (모든 칸 같게, 첫 결정에서 한 번 맞추고 고정): 첫 결정 상태 {_gn:.0f}개"
+                          f"{'(모든 프로세스)' if dist is not None else ''}의 |phi|^2 평균 {_gm:.3g}에서 표준편차 {args.std0:g}(제곱평균)",
+                          flush=True)
                 if args.memory:
                     HM.append(obs.mem_h.clone())                  # the state this decision starts from
                     if epi_on:
@@ -3651,9 +3678,11 @@ def main(argv=None):
                     # same state, the same push, lap after lap); the tail is the mean (rl_mask below)
                     eps = torch.zeros_like(mean)
                     eps[:, rl_idx] = actor.gsde_noise(gsde_Z).to(mean.dtype)
+                    phi_keep = actor.phi_out                       # (12-01 review) the update scores the std with these
                     with torch.no_grad():
                         _raw = actor.gsde_ls_raw.exp()
                         GS["n"] += float(Bl); GS["raw"] += _raw.sum(0); GS["eff"] += log_std[:, rl_idx].exp().sum(0)
+                        GS["rows"].append(log_std[:, rl_idx].exp().float())
                         GS["floor"] += (_raw < actor.log_std_floor[rl_idx].exp()[None, :]).float().sum(0)
                 elif args.noise_corr > 0 or stall_on:
                     # exploration noise that stays for several decisions (AR(1), each decision still N(0, 1) by itself; a
@@ -3926,7 +3955,8 @@ def main(argv=None):
                     _lapv = drv.lap_scale                          # (B_l,) L / ref_m: this course's lap in reference laps
                     _dsp, _lvp, _psp = box_along(env, pr.goal, lid)
                     _hard = out["box_hard"] if args.contact_price.get("box_hard_lap") else torch.zeros_like(out["box_hard"])
-                    _lon, _lhd = blp.step(env.sim.state[lid, :2].float(), _psp, _lvp, out["box_on"], _hard, out["restarted"])
+                    _lon, _lhd = blp.step(env.sim.state[lid, :2].float(), _psp, _lvp, out["box_on"], _hard, out["restarted"],
+                                          present=env.procedural.p_sid[lid] >= 0)
                     _dcp = (env.sim.contact_counts[lid] - p3_c0).clamp_min(0)
                     _lst = (stl.step(env.sim.state[lid, dyn.IVX].abs().float(), _dcp[:, 0:3].sum(1) > 0, out["restarted"])
                             if stl is not None else torch.zeros_like(_lon))
@@ -4286,6 +4316,8 @@ def main(argv=None):
                     hold_left = torch.where(out["restarted"], torch.zeros_like(hold_left), hold_left)
             S.append(s); X.append(sc); PV.append(pv_); U.append(u_keep); LP.append(lp); V.append(v); VT.append(v_true)
             FM.append(newp.float())
+            if gsde_on:
+                PHI.append(phi_keep)
             R.append(out["reward"]); D.append(out["restarted"].float())
             if args.car_fault:
                 n_fault += float(out["car_charged"][ordm].sum())
@@ -4299,12 +4331,6 @@ def main(argv=None):
             speed_sum += sp; stop_sum += (sp < 0.3).float()
         with torch.no_grad():
             v_last = critic(obs.scans, obs.state(), priv_h())
-        if gsde_on and not gsde_ready:                             # (12-01) sigma set over this first rollout: learnt from now
-            actor.gsde_calib.fill_(1.0); gsde_ready = True
-            print(f"[plan_rl] gSDE sigma = {float(actor.gsde_log_sigma[0, 0].exp()):.4g} (모든 칸 같게): 첫 롤아웃 상태 "
-                  f"{gsde_cal[1]:.0f}개의 |phi|^2 평균 {gsde_cal[0] / max(gsde_cal[1], 1.0):.3g}에서 표준편차 {args.std0:g}(제곱평균) -- "
-                  f"이번 롤아웃 평균 조향 {float(GS['raw'][0]) / max(GS['n'], 1.0):.3f} 속도 {float(GS['raw'][1]) / max(GS['n'], 1.0):.3f}",
-                  flush=True)
         t_roll = time.time() - tr0
         if dist is not None:
             norm_merge(nsnap)
@@ -4509,6 +4535,8 @@ def main(argv=None):
                 del d0_, r0_
             del P_, O_, OK_, PT_, PM_, jmp_, brk_, cb_
         bS, bX, bPV, bU, bVT = torch.cat(S), torch.cat(X), torch.cat(PV), torch.cat(U), torch.cat(VT)
+        bPHI = torch.cat(PHI) if gsde_on else None              # (12-01 review) (T Bl, hidden) gSDE: the features as driven
+        PHI.clear()
         bPCL = torch.cat(PCL) if pc_on else None               # (T Bl, PC_N): the trunk's clearance inputs as driven
         # (11-25) (T Bl, PRED_IN): the prediction as the trunk read it at the rollout. Until 11-25 the update fed the trunk the
         # head's prediction made again -- by a head its own optimizer moves every minibatch (`pred_step`), so the policy's
@@ -4545,6 +4573,14 @@ def main(argv=None):
                     yield mb_
 
         def heads_on(fc, mb_):
+            if gsde_on:
+                # (12-01 review) the gSDE std from the features the rollout drew the decision with (`Actor2.gsde_phi_fixed`);
+                # the mean is made again as for every other output
+                actor.gsde_phi_fixed = bPHI[mb_]
+                try:
+                    return (*actor.heads(fc), mb_, fc)
+                finally:
+                    actor.gsde_phi_fixed = None
             if not two:
                 return (*actor.heads(fc), mb_, fc)
             # the plan each decision drove, and the choice's logits for its probability
@@ -4843,7 +4879,7 @@ def main(argv=None):
                     prev_mem = (pF_, bHM[idx_].view(K_, Bl, -1).clone(), D_[T - K_:].clone())
                 print(f"[plan_rl] --term-split: warm-up rollout {upd - args.update_offset} ({t_roll:.0f} s)", flush=True)
                 S.clear(); X.clear()
-                bS = bX = bPV = bU = bVT = bLP = bA = bR = bV = bFM = None
+                bS = bX = bPV = bU = bVT = bLP = bA = bR = bV = bFM = bPHI = None
                 torch.cuda.empty_cache()
                 continue
             from . import term_split as TS
@@ -4887,7 +4923,7 @@ def main(argv=None):
                      **{k_: torch.cat([a_.reshape(-1) for a_ in v_]).cpu().numpy() for k_, v_ in gsum.items()})
             print(f"[plan_rl] update {upd}: rollout + its policy gradient saved ({t_roll:.0f} s), no update made", flush=True)
             del gsum, bAn, w_
-            bS = bX = bPV = bU = bVT = bLP = bA = bR = bV = bFM = None   # the next rollout needs the room (7.5 GB card)
+            bS = bX = bPV = bU = bVT = bLP = bA = bR = bV = bFM = bPHI = None   # the next rollout needs the room (7.5 GB card)
             torch.cuda.empty_cache()
             continue
         tu0 = time.time()
@@ -5402,6 +5438,20 @@ def main(argv=None):
                            "floor_share": [float(x_) / _gn for x_ in GS["floor"]],
                            "sigma_med": [float(x_) for x_ in _ls.exp().median(1).values],
                            "sigma_max": [float(x_) for x_ in _ls.exp().max(1).values]}
+            # (12-01 review) the std the two RL outputs were sampled with, over every decision of the rollout: p10 / p90 [steer,
+            # speed]; and in "std" / "std_eff" (the site's steer column, the console's 표준편차) those two outputs' entries are
+            # this mean, not actor.log_std (which gSDE does not sample with)
+            if GS["rows"]:
+                _gr = torch.cat(GS["rows"])
+                _gq = torch.quantile(_gr[::max(1, _gr.shape[0] // 200000)], torch.tensor([0.1, 0.9], device=_gr.device), dim=0)
+                row["gsde"]["std_eff_p10"] = [float(x_) for x_ in _gq[0]]
+                row["gsde"]["std_eff_p90"] = [float(x_) for x_ in _gq[1]]
+                del _gr
+            for k_ in ("std", "std_eff"):
+                if isinstance(row.get(k_), list):
+                    for j_, i_ in enumerate(actor.GSDE_IDX):
+                        row[k_][i_] = round(row["gsde"]["std_eff"][j_], 3)
+            GS["rows"] = []
         if epi_wg:
             row["epi_write"] = {"window": args.mem_prev, "remade_share": epw_n[0] / max(epw_n[1], 1.0)}
         if args.venue_scale is not None:
@@ -5608,7 +5658,11 @@ def main(argv=None):
               f"{row['stopped'] * 100:.0f} % " + (f"(서 있는 벌점 {row['stall_s_per_min']:.1f} s/분) " if args.stall_s > 0 else "")
               + f"| 접촉 벽 {row['contacts_wall_per_min']:.2f} 상자 {row['contacts_prop_per_min']:.2f} 차 "
               f"{row['contacts_car_per_min']:.2f} /분 | 박는 plan {row['plan_hit_share'] * 100:.0f} % | 보상 {row['reward']:.4f} | "
-              f"KL {row['kl']:.4f} 잘림 {row['clipfrac'] * 100:.0f} % | 속도 짐작 오차 {row['vest_mae']:.2f} m/s | 표준편차 {sum(row['std']) / len(row['std']):.3f} | "
+              f"KL {row['kl']:.4f} 잘림 {row['clipfrac'] * 100:.0f} % | 속도 짐작 오차 {row['vest_mae']:.2f} m/s | "
+              + (f"표준편차(gSDE, 뽑은 값 평균 p10-p90) 조향 {row['gsde']['std_eff'][0]:.3f} ({row['gsde'].get('std_eff_p10', [0, 0])[0]:.2f}-"
+                 f"{row['gsde'].get('std_eff_p90', [0, 0])[0]:.2f}) 속도 {row['gsde']['std_eff'][1]:.3f} "
+                 f"({row['gsde'].get('std_eff_p10', [0, 0])[1]:.2f}-{row['gsde'].get('std_eff_p90', [0, 0])[1]:.2f}) | " if gsde_on
+                 else f"표준편차 {sum(row['std']) / len(row['std']):.3f} | ")
               + (f"붙잡은 결정 {row['held_share'] * 100:.0f} % | " if hold else "")
               + (f"가까이 차·상자 {row['near_share'] * 100:.0f} % | " if hold and args.hold_clear > 0 else "")
               + (f"새로 보여 다시 그린 plan: 벽 {row['hold_end_wall']:.0f} 상자 {row['hold_end_box']:.0f} | " if args.hold_new_block or roll_on else "")

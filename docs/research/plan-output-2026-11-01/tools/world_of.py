@@ -33,13 +33,21 @@ def venues(world: str) -> list:
     return [t.strip() for t in str(json.load(open(world)).get("tracks", "") or "").split(",") if t.strip()]
 
 
+class ExamBankMissing(FileNotFoundError):
+    """(12-01 review) a single-venue run whose exam bank is not on this machine: the rules exam fails (no other venue)"""
+
+
 def rules_world(world: str, candidates) -> str:
     """(2026-12-01) the world the rules exam (rules_ifac2026: Q1 / Q2 with 2 boxes / Q3) of a checkpoint trained in `world` runs
-    on: that world itself when it is a single venue whose exam bank is on this machine -- the run's own venue (an IFAC 2026
-    run: IFAC, as before; recipe p3_a's second venue: its own) -- else the first of `candidates` (the IFAC 2026 qualifier
-    worlds) whose exam bank is here: a world of several venues (p1b / p2) is examined on IFAC as before (f042bd9d). '' = none"""
-    if len(venues(world)) == 1 and os.path.isdir(exam_bank(world)):
-        return world
+    on: a single venue is examined on itself -- the run's own venue (an IFAC 2026 run: IFAC, as before; recipe p3_a's second
+    venue: its own) -- and its exam bank missing here raises `ExamBankMissing` (12-01 review: it fell back to IFAC with one
+    log line); a world of several venues (p1b / p2) on the first of `candidates` (the IFAC 2026 qualifier worlds) whose exam
+    bank is here, as before (f042bd9d). '' = none of those"""
+    if len(venues(world)) == 1:
+        if os.path.isdir(exam_bank(world)):
+            return world
+        raise ExamBankMissing(f"{os.path.basename(world)} is one venue ({venues(world)[0]}) and its exam bank "
+                              f"{exam_bank(world)} is not on this machine: copy it here, or give F1SIM_EXAM_WORLD")
     ok = [c for c in candidates if os.path.isfile(c) and os.path.isdir(exam_bank(c))]
     return ok[0] if ok else ""
 

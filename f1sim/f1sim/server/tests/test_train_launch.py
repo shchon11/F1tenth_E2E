@@ -275,9 +275,12 @@ FAKE_EXAM_PY = """#!/bin/bash
 while [ "${1#-}" != "$1" ]; do [ "$1" = -W ] && shift; shift; done
 case "$1" in
   *exam_record.py) echo "car=$F1SIM_EXAM_CAR lowv=$F1SIM_EXAM_MAP_LOWV gpu=$CUDA_VISIBLE_DEVICES world=$F1SIM_EXAM_WORLD ck=$2 args=$4 $5 $6 $7" \
-                     >> "$(dirname "$3")/calls.txt"; echo rec > "$3";;
+                     >> "$(dirname "$3")/calls.txt"
+                   if [ -n "${FAKE_EXAM_FAIL:-}" ]; then echo "loading"; echo "[rules] FAIL $FAKE_EXAM_FAIL"; exit 3; fi
+                   echo rec > "$3";;
   *rules_score.py) printf '%s\\t128\\t97 [94-99]\\t100\\t26\\t95\\t27\\t1.25\\t8.10\\t7.80\\t95/0/5/0\\t0\\n' "$4";;
   *box_rehit.py) printf '7/256\\t2.7\\t40.0\\n';;
+  *np.load*) echo "icra2022+duct+smooth";;
 esac
 """
 
@@ -287,7 +290,8 @@ def _rules_code(tmp_path, where=None):
     code = where or tmp_path / "code"
     t = code / "docs" / "research" / "plan-output-2026-11-01" / "tools"
     t.mkdir(parents=True)
-    (t / "exam_record.py").write_text("# fake: rules_ifac2026 F1SIM_EXAM_CAR F1SIM_EXAM_MAP_LOWV\n")
+    (t / "exam_record.py").write_text("# fake: rules_ifac2026 F1SIM_EXAM_CAR F1SIM_EXAM_MAP_LOWV rules_world\n")
+    (t / "world_of.py").write_text("def rules_world(world, candidates):  # fake\n    pass\n")
     (t / "rules_ifac2026.py").write_text("# fake\n")
     (t / "box_rehit.py").write_text("# fake\n")
     h = code / "docs" / "pm" / "rules-exam-2026-11-30"
@@ -467,8 +471,9 @@ def test_rules_scorer_ignores_the_training_world_gpu_and_envs(tmp_path):
 
 
 def test_rules_scorer_box_rehit_columns(tmp_path):
-    """(12-01 저녁, 레시피 p3_a) 표 끝 세 칸: box_rehit.py --tsv의 Q2 상자 닿은 것/만난 것, 첫 지나감에 닿음 %, 닿은 다음 바퀴에 또 닿음 %.
-    머리에 세 이름; 세 이름이 없는 옛 머리의 표는 머리 줄 끝에 붙임; 시험 코드에 box_rehit.py가 없으면 "-". 허브는 앞 칸을 그대로 읽음.
+    """(12-01 저녁, 레시피 p3_a) 표 끝 네 칸: box_rehit.py --tsv의 Q2 상자 닿은 것/만난 것, 첫 지나감에 닿음 %, 닿은 다음 바퀴에 또 닿음 %,
+    (12-01 검토) 시험한 대회장(exam_world, 기록의 map). 머리에 네 이름; 이름이 없는 옛 머리의 표는 머리 줄 끝에 붙임(12칸 -> 네 칸,
+    세 칸까지 있는 머리 -> exam_world); 시험 코드에 box_rehit.py가 없으면 "-". 허브는 앞 칸을 그대로 읽음.
     EXAM_WORLD를 주면 그 세계로(정한 시험 세계는 그대로 넘어감)"""
     TL.ensure_script(None, str(tmp_path / "scripts"))
     code, py = _rules_code(tmp_path)
@@ -489,9 +494,10 @@ def test_rules_scorer_box_rehit_columns(tmp_path):
                               "EXAM_WORLD": str(w), "PIDFILE": "", "DONE": str(runs / "r5.done"), "ONLY": f"100:{run / 'plan_u100.pt'}"})
     assert r.returncode == 0, r.stdout + r.stderr
     rows = [ln.split("\t") for ln in tsv.read_text().splitlines()]
-    assert rows[0][12:] == ["boxes_hit_met", "first_pass_hit_pct", "next_lap_rehit_pct"] and rows[0][:12] == head12.split("\t")
+    assert rows[0][12:] == ["boxes_hit_met", "first_pass_hit_pct", "next_lap_rehit_pct", "exam_world"]
+    assert rows[0][:12] == head12.split("\t")
     assert rows[1][0] == "25" and len(rows[1]) == 12                          # the old row as it was
-    assert rows[2][0] == "100" and rows[2][12:] == ["7/256", "2.7", "40.0"]
+    assert rows[2][0] == "100" and rows[2][12:] == ["7/256", "2.7", "40.0", "icra2022+duct+smooth"]
     assert f"world={w} " in (runs / "r5.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
     from f1sim.server import train_scan as TS
     got = {x["update"]: x for x in TS.rules_rows(str(runs), "r5", leads=[])}
@@ -501,4 +507,63 @@ def test_rules_scorer_box_rehit_columns(tmp_path):
                               "PIDFILE": "", "DONE": str(runs / "r5.done"), "ONLY": f"50:{run / 'plan_u50.pt'}"})
     assert r.returncode == 0, r.stdout + r.stderr
     last = tsv.read_text().splitlines()[-1].split("\t")
-    assert last[0] == "50" and last[12:] == ["-", "-", "-"] and tsv.read_text().splitlines()[0].count("next_lap_rehit_pct") == 1
+    assert last[0] == "50" and last[12:] == ["-", "-", "-", "icra2022+duct+smooth"]
+    assert tsv.read_text().splitlines()[0].count("next_lap_rehit_pct") == 1 and tsv.read_text().splitlines()[0].count("exam_world") == 1
+    # a table of the three columns only (ba9f2120's scorer): exam_world is appended once
+    tsv.write_text(head12 + "\tboxes_hit_met\tfirst_pass_hit_pct\tnext_lap_rehit_pct\n")
+    r = _run_rules(tmp_path, {"NAME": "r5", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "0",
+                              "PIDFILE": "", "DONE": str(runs / "r5.done"), "ONLY": f"50:{run / 'plan_u50.pt'}"})
+    assert r.returncode == 0 and tsv.read_text().splitlines()[0].split("\t")[12:] == ["boxes_hit_met", "first_pass_hit_pct",
+                                                                                     "next_lap_rehit_pct", "exam_world"]
+
+
+def test_rules_scorer_needs_rules_world(tmp_path):
+    """(12-01 검토) EXAM_WORLD를 주지 않으면 시험 세계는 exam_record가 world_of.rules_world로 정하므로, 그것이 없는 사본(c9ed9298~
+    f042bd9d 사이: 대회 차·저속 조향·rules_ifac2026은 앎)은 쓰지 않는다 -- 학습 세계로 시험해 대회장 여러 곳 실행이 "one map"에서 멈춤.
+    시험 전용 사본(exam_code)이 있으면 그것, 없으면 그 까닭으로 거절. EXAM_WORLD를 주면 그 사본도 씀(세계를 넘겨 줌)"""
+    TL.ensure_script(None, str(tmp_path / "scripts"))
+    code, py = _rules_code(tmp_path)
+    t = code / "docs" / "research" / "plan-output-2026-11-01" / "tools"
+    (t / "exam_record.py").write_text("# fake, between c9ed9298 and f042bd9d: rules_ifac2026 F1SIM_EXAM_CAR F1SIM_EXAM_MAP_LOWV\n")
+    (t / "world_of.py").write_text("def world_path(ck):  # fake, no rules_world\n    pass\n")
+    runs = tmp_path / "runs"
+    (runs / "r6").mkdir(parents=True)
+    ck = runs / "r6" / "plan_u50.pt"
+    ck.write_text("ck")
+    t0 = time.time() - 600
+    os.utime(ck, (t0, t0))
+    env = {"NAME": "r6", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "0", "PIDFILE": "",
+           "DONE": str(runs / "r6.done"), "ONLY": f"50:{ck}"}
+    r = _run_rules(tmp_path, env)
+    assert r.returncode == 4 and "world_of.rules_world" in r.stdout and str(code) in r.stdout, r.stdout
+    w = tmp_path / "ifac.json"
+    w.write_text("{}")
+    r = _run_rules(tmp_path, dict(env, EXAM_WORLD=str(w)))                  # the world given: that copy can run it
+    assert r.returncode == 0 and f"시험 코드: {code}" in r.stdout, r.stdout
+    assert f"world={w} " in (runs / "r6.rules_comp_car_map08x23_lowv05" / "calls.txt").read_text()
+    xc = tmp_path / "scripts" / "exam_code" / "F1tenth_E2E"
+    _rules_code(tmp_path, where=xc)
+    (runs / "r6" / "rules_comp_car_map08x23_lowv05.tsv").unlink()
+    r = _run_rules(tmp_path, env)
+    assert r.returncode == 0 and f"시험 코드: {xc}" in r.stdout, r.stdout
+
+
+def test_rules_scorer_failed_row_says_why(tmp_path):
+    """(12-01 검토) 대회장 하나인 실행의 시험 은행이 이 기계에 없으면 exam_record가 "[rules] FAIL <까닭>"을 남기고 기록 없이 끝나고(IFAC로
+    바꾸지 않음), 채점기는 그 줄을 FAILED: <까닭>으로 표에 씀. 허브는 실패 줄을 뺀다"""
+    TL.ensure_script(None, str(tmp_path / "scripts"))
+    code, py = _rules_code(tmp_path)
+    runs = tmp_path / "runs"
+    (runs / "r7").mkdir(parents=True)
+    ck = runs / "r7" / "plan_u50.pt"
+    ck.write_text("ck")
+    t0 = time.time() - 600
+    os.utime(ck, (t0, t0))
+    why = "plan_world_icra2022_qual_d1.json is one venue (real:icra2022+duct+smooth) and its exam bank /x is not on this machine"
+    r = _run_rules(tmp_path, {"NAME": "r7", "RUNS": str(runs), "CODE": str(code), "PY": str(py), "EXAM_GPU": "0", "PIDFILE": "",
+                              "DONE": str(runs / "r7.done"), "ONLY": f"50:{ck}", "FAKE_EXAM_FAIL": why})
+    assert r.returncode == 0, r.stdout + r.stderr
+    row = (runs / "r7" / "rules_comp_car_map08x23_lowv05.tsv").read_text().splitlines()[1].split("\t")
+    assert row[0] == "50" and row[1].startswith(f"FAILED: [rules] FAIL {why} (see ") and len(row) == 2
+    from f1sim.server import train_scan as TS
+    assert TS.rules_rows(str(runs), "r7", leads=[]) == []

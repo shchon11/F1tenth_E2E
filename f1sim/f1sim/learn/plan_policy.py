@@ -1484,6 +1484,11 @@ class Actor2(nn.Module):
         # trainer sets sigma over its first rollout so the start's std is std0 in root mean square (`gsde_calib` then 1, saved)
         self.gsde = bool(gsde)
         self.phi_out = self.gsde_ls_raw = None
+        #: (12-01 review) the update scores a decision's std with the features the rollout drew it with (the trainer sets
+        #: this to the stored rows for one `heads` call): recomputed features differ (the input normaliser's statistics moved
+        #: during the rollout, the memory's start is rebuilt), and the old std drifted before any step (4-11 % of the
+        #: decisions past PPO's clip at u1-u2, 0 % for p1_m1). None = the features of this call
+        self.gsde_phi_fixed = None
         if self.gsde:
             if self.branches != 1 or self.pace_levels or self.intent_k:
                 raise ValueError("gsde: one plan, no pace / line levels, no intent")
@@ -1588,7 +1593,7 @@ class Actor2(nn.Module):
         if self.intent_k:                                    # pi_high's logits; the mean returned is without the intent
             self.intent_logits_out = self.intent_head(f)     # (the caller picks z and adds `intent_mean`)
         if self.gsde:                                        # (2026-12-01) the two RL outputs' std from the features
-            phi = f.detach()
+            phi = f.detach() if self.gsde_phi_fixed is None else self.gsde_phi_fixed.to(f.dtype)
             raw, ls = self.gsde_log_std(phi)
             self.phi_out, self.gsde_ls_raw = phi, raw.detach()
             log_std = log_std.expand(f.shape[0], -1).clone()

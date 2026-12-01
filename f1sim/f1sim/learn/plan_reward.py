@@ -407,6 +407,8 @@ class PlanReward:
     #: (11-30) class defaults of the lap reward's switches (`set_lap_reward`): +1 a crossing of the map's finish line
     lap_mode = "count"
     own_line = False
+    #: (12-01) ... and of the box contacts' price (a PlanReward made without __init__, as tests do, prices as every run before)
+    box_mode = "impact"
 
     def __init__(self, env, gamma: float, device):
         self.env, self.gamma = env, float(gamma)
@@ -881,6 +883,11 @@ class BoxLapPrice:
     (an onset at >= contact_severity.HARD_MPS, `PlanReward.box_hard`) adds one more lap, again once per box and pass (its
     impact term is `PlanReward`'s, per onset). A contact goes to the nearest live box within `near_m` at the decision's end
     (as `BoxHistory`); one with no box there (rare: a box taken away in that decision) is charged as a pass of its own.
+    A box slot whose along-track reading is not finite for a moment (the car or the box inside the field's wall margin:
+    `live` False while the box is `present`) keeps the slot's last finite reading (12-01 review: one such decision ended
+    every pass and the next contact was charged again). Left as they are (12-01 review, noted in recipe p3_a): a second box
+    touched in the same pass while the car's centre is still nearest the first is not charged; two different boxes in one
+    lap are two laps (the rules void that lap once).
     Use: `step(...)` once per decision, after it is driven."""
 
     def __init__(self, Bl: int, C: int, device, near_m: float = 2.0):
@@ -889,13 +896,19 @@ class BoxLapPrice:
         self.on_done = torch.zeros(Bl, C, dtype=torch.bool, device=device)      # this pass's contact lap charged
         self.hard_done = torch.zeros(Bl, C, dtype=torch.bool, device=device)    # ... its hard lap
         self.n_free = torch.zeros((), device=device)                            # contacts with no box within reach (log)
+        self.live_prev = torch.zeros(Bl, C, dtype=torch.bool, device=device)    # each slot's last finite reading (12-01 review)
 
     @torch.no_grad()
     def step(self, car_xy: torch.Tensor, pos: torch.Tensor, live: torch.Tensor, n_on: torch.Tensor, n_hard: torch.Tensor,
-             restarted: torch.Tensor):
+             restarted: torch.Tensor, present: Optional[torch.Tensor] = None):
         """`car_xy` (B_l, 2), `pos` (B_l, C, 2) the box centres, `live` (B_l, C), `n_on` / `n_hard` (B_l,) box contact onsets /
-        hard ones in this decision, `restarted` (B_l,) a new episode began in it -> (contact laps (B_l,) 0/1, hard laps
-        (B_l,) 0/1) to charge, each x the row's lap"""
+        hard ones in this decision, `restarted` (B_l,) a new episode began in it, `present` (B_l, C) the slots holding a box
+        (`live` = present and the along-track reading finite; None = `live`) -> (contact laps (B_l,) 0/1, hard laps (B_l,) 0/1)
+        to charge, each x the row's lap"""
+        if present is None:
+            present = live
+        live = live | (present & ~live & self.live_prev)                        # not finite now: the last finite reading
+        self.live_prev = live & ~restarted[:, None]
         d = (pos - car_xy[:, None, :]).norm(dim=-1)
         near = live & (d < self.near)
         ended = self.in_pass & ~near
@@ -914,7 +927,7 @@ class BoxLapPrice:
         self.hard_done |= hit & hard[:, None]
         self.n_free += (on & ~has).float().sum()
         self.in_pass = near
-        gone = ~live                                                            # a box taken away: its slot forgets
+        gone = ~present                                                         # a box taken away: its slot forgets
         r = restarted[:, None] | gone                                           # a new episode: the row forgets
         self.in_pass &= ~r
         self.on_done &= ~r

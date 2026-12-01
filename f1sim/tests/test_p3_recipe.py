@@ -71,6 +71,10 @@ def test_recipe_is_p1_m1_plus_its_sections():
     assert m3.plan_hit_share == 0.0 and m3.plan_hit_lap is False and m3.hard_contact_ends is False
     assert m3.noise_corr == 0.0 and not m3.noise_corr_steer and m3.noise_corr_box == "" and m3.noise_corr_ramp == ""
     assert m3.steer_std_floor == 0.3 and m3.speed_std_floor == 0.4
+    # (12-01 evening) box laps on, the stop-after-contact lap off (StopLap kept, unused: standing still with no contact costs
+    # 0, so a lap per stop made "don't move" the early optimum -- the smoke's -1.8..-4.8 laps/min against +1.4..1.7 shaping)
+    assert m3.contact_price["box"] == "venue_lap" and m3.contact_price["box_hard_lap"] is True
+    assert m3.contact_price["stop_lap"] is False and m3.contact_price["return_cut"] is False
     # IFAC 2026: s_v = 1, so every scaled constant is p1_m1's; the window is a lap (ceil(1.2 x 41.82 / 3 / 0.1) = 168)
     assert abs(m3.venue_scale - 1.0) < 1e-6 and abs(m3.venue_lap_m - 41.817818) < 1e-3
     for k in ("session", "box_hist"):
@@ -91,6 +95,15 @@ def test_recipe_refuses_the_flags_it_sets():
 
 
 # --------------------------------------------------------------------------------------------------------- 2. another venue
+def test_write_gradient_refuses_term_split():
+    """(12-01 review) --term-split's warm-up rollouts carry the GRU prefix but not the store's write slots: refused with
+    memory.write_grad (measurement mode only)"""
+    from f1sim.learn import plan_rl
+    with pytest.raises(SystemExit, match="memory.write_grad: not with --term-split"):
+        plan_rl.main(["--check-args", "--name", "x", "--recipe", "p3_a", "--world", IFAC, "--envs", "8", "--memory", "128",
+                      "--mem-front", "--mem-chunk-rollout", "--tail-consistency", "1.0", "--term-split", "lap,contact"])
+
+
 def test_venue_constants_scale_with_the_lap(monkeypatch, tmp_path):
     from f1sim.learn import plan_rl as PR
     monkeypatch.setattr(PR, "venue_lap_m", lambda world: 1.5 * 41.817818)
@@ -142,6 +155,25 @@ def test_box_lap_once_per_box_and_pass():
     bl2 = R.BoxLapPrice(1, 1, "cpu")
     on7, _ = bl2.step(torch.tensor([[0.0, 0.0]]), pos, live, one, zero, no)   # no box within reach: still a lap
     assert float(on7) == 1.0 and float(bl2.n_free) == 1.0
+
+
+def test_box_lap_holds_through_a_non_finite_reading():
+    """(12-01 review) one decision whose along-track reading is not finite (the car inside the field's wall margin: every slot
+    not live while its box is present) keeps the slot's last finite reading -- the pass goes on and the same box is not charged
+    again (before: the pass ended and the next contact was a second lap). A box taken away (not present) still forgets"""
+    pos, live = boxes_at(10.0)
+    one, zero, no = torch.ones(1), torch.zeros(1), torch.zeros(1, dtype=torch.bool)
+    present = torch.ones(1, 1, dtype=torch.bool)
+    for held, want in ((True, 0.0), (False, 1.0)):                          # with `present`: held; without: as before
+        bl = R.BoxLapPrice(1, 1, "cpu")
+        kw = {"present": present} if held else {}
+        assert float(bl.step(torch.tensor([[9.7, 0.0]]), pos, live, one, zero, no, **kw)[0]) == 1.0
+        bl.step(torch.tensor([[9.6, 0.0]]), pos, torch.zeros_like(live), zero, zero, no, **kw)    # not finite once
+        assert float(bl.step(torch.tensor([[9.7, 0.0]]), pos, live, one, zero, no, **kw)[0]) == want
+    bl = R.BoxLapPrice(1, 1, "cpu")
+    bl.step(torch.tensor([[9.7, 0.0]]), pos, live, one, zero, no, present=present)
+    bl.step(torch.tensor([[9.6, 0.0]]), pos, torch.zeros_like(live), zero, zero, no, present=~present)   # taken away
+    assert float(bl.step(torch.tensor([[9.7, 0.0]]), pos, live, one, zero, no, present=present)[0]) == 1.0   # a new box
 
 
 def test_stop_lap_is_the_wedged_rule():
@@ -229,9 +261,51 @@ def test_gsde_std_noise_and_start():
     _, l2, _ = g(sc, st, h)
     l2[:, 0].sum().backward()
     assert float(g.gsde_log_sigma.grad.abs().sum()) > 0 and g.trunk[0].weight.grad is None
+    # (12-01 review) the update scores the std with the features the rollout drew it with (`gsde_phi_fixed`): other inputs
+    # (a moved normaliser, a rebuilt memory start) change the mean only
+    g.zero_grad()
+    _, l_roll, _ = g(sc, st, h)
+    phi_roll = g.phi_out.clone()
+    g.norm.update(st * 3.0 + 1.0)                                          # the input normaliser's statistics move
+    _, l_new, _ = g(sc, st, h)
+    assert not torch.allclose(l_new[:, 0], l_roll[:, 0])                   # recomputed features: the std drifts
+    g.gsde_phi_fixed = phi_roll
+    m_fx, l_fx, _ = g(sc, st, h)
+    g.gsde_phi_fixed = None
+    assert torch.equal(l_fx[:, [0, PS.N_STEP]], l_roll[:, [0, PS.N_STEP]])  # stored features: the rollout's std exactly
+    l_fx[:, 0].sum().backward()
+    assert float(g.gsde_log_sigma.grad.abs().sum()) > 0                    # sigma still learns through it
     # a checkpoint with it loads with it
     assert p1_actor_kwargs({"actor": g.state_dict(), "args": {}})["gsde"] is True
     assert "gsde" not in p1_actor_kwargs({"actor": a.state_dict(), "args": {}})
+
+
+def _fit_rank(rank, world, init, out_dir):
+    import torch.distributed as dist
+    from f1sim.learn.plan_rl import gsde_fit_sigma
+    dist.init_process_group("gloo", init_method=init, rank=rank, world_size=world)
+    try:
+        g = Actor2(BEAMS, memory=128, mem_front=True, gsde=True)
+        phi = torch.full((8 + 24 * rank, 4), 1.0 + rank)                  # rank 0: 8 states |phi|^2 4; rank 1: 32 states 16
+        sig, n, m = gsde_fit_sigma(g, phi, 0.6, dist)
+        json.dump({"sig": sig, "n": n, "m": m, "w": float(g.gsde_log_sigma[0, 0].exp())},
+                  open(os.path.join(out_dir, f"r{rank}.json"), "w"))
+    finally:
+        dist.destroy_process_group()
+
+
+def test_gsde_sigma_once_and_the_same_on_every_process(tmp_path):
+    """(12-01 review) sigma is fitted once from the first decision's states; --dist-world: from every process's (one all_reduce),
+    so the processes hold the same sigma (before: each its own after the weights' broadcast)"""
+    import torch.multiprocessing as mp
+    from f1sim.learn.plan_rl import gsde_fit_sigma
+    g = Actor2(BEAMS, memory=128, mem_front=True, gsde=True)
+    sig, n, m = gsde_fit_sigma(g, torch.full((8, 4), 1.0), 0.6)
+    assert (n, m) == (8.0, 4.0) and sig == pytest.approx(0.3) and float(g.gsde_calib) == 1.0
+    mp.spawn(_fit_rank, args=(2, f"file://{tmp_path / 'store'}", str(tmp_path)), nprocs=2, join=True)
+    r0, r1 = (json.load(open(tmp_path / f"r{k}.json")) for k in (0, 1))
+    assert r0 == r1 and r0["n"] == 40.0
+    assert r0["m"] == pytest.approx((8 * 4.0 + 32 * 16.0) / 40.0) and r0["w"] == pytest.approx(0.6 / math.sqrt(r0["m"]), rel=1e-6)
 
 
 # --------------------------------------------------------------------------------------------------- 5. a scene's past
@@ -349,11 +423,12 @@ def test_p1_m1_rollout_unchanged(tmp_path):
 # ------------------------------------------------------------------------------------------ the rules exam's venue (world_of)
 def test_rules_exam_on_the_run_s_own_venue(tmp_path):
     """exam_record rules_ifac2026 without F1SIM_EXAM_WORLD: a single-venue world with its exam bank here is examined as it is (an
-    IFAC 2026 run as before, another venue on its own); several venues, or no exam bank here, fall back to IFAC 2026's"""
+    IFAC 2026 run as before, another venue on its own); several venues fall back to IFAC 2026's; a single venue whose exam bank
+    is not here is an error (12-01 review: it fell back to IFAC silently)"""
     tools = os.path.join(HERE, "..", "..", "docs", "research", "plan-output-2026-11-01", "tools")
     sys.path.insert(0, os.path.abspath(tools))
     try:
-        from world_of import rules_world, venues
+        from world_of import rules_world, venues, ExamBankMissing
     finally:
         sys.path.pop(0)
     bank = tmp_path / "bank"; bank.mkdir()
@@ -368,8 +443,14 @@ def test_rules_exam_on_the_run_s_own_venue(tmp_path):
     nob = mk("nob.json", "real:icra2022+duct+smooth", tmp_path / "missing")
     assert venues(p2) == ["real:icra2022+duct+smooth", "real:iv2026+smooth"]
     assert rules_world(ifac, [ifac]) == ifac and rules_world(iv, [ifac]) == iv
-    assert rules_world(p2, [ifac]) == ifac and rules_world(nob, [ifac]) == ifac
-    assert rules_world(nob, [str(tmp_path / "none.json")]) == ""
-    for n in ("plan_world_iv2026_qual.json", "plan_world_iv2026_qual_d1.json"):     # the second venue's worlds: one venue each
+    assert rules_world(p2, [ifac]) == ifac and rules_world(p2, [str(tmp_path / "none.json")]) == ""
+    with pytest.raises(ExamBankMissing, match="not on this machine"):
+        rules_world(nob, [ifac])
+    for n in ("plan_world_iv2026_qual.json", "plan_world_iv2026_qual_d1.json"):     # IV 2026's worlds (kept, unused): one venue
         w = json.load(open(os.path.join(CONFIGS, n)))
         assert w["tracks"] == "real:iv2026+smooth" and w["warps"] == 0 and w["exam_name"] == "exam3"
+    for n in ("plan_world_icra2022_qual.json", "plan_world_icra2022_qual_d1.json"):  # the second venue (12-01 evening): one
+        w = json.load(open(os.path.join(CONFIGS, n)))                             # venue, IFAC's judged box-bank family
+        assert w["tracks"] == "real:icra2022+duct+smooth" and w["warps"] == 0 and w["exam_name"] == "exam3"
+        assert w["prop_place"] == "pattern" and w["prop_bank"] and w["prop_shapes"] == "real_boxes"
+        assert w["exam_bank"].endswith("prop_banks_exam3_icra2022") and len(venues(os.path.join(CONFIGS, n))) == 1
