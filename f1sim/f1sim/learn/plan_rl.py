@@ -2904,7 +2904,7 @@ def main(argv=None):
         print(f"[plan_rl] 탐색(--recipe explore gsde): 첫 0.1 s 조향·속도에 상태 따라 정해지는 잡음 W·phi(s) (phi = 몸통 마지막 특징 "
               f"{actor.gsde_log_sigma.shape[1]}개, 기울기 끊음), W는 판마다(장면 시작 포함) 새로 뽑아 판 내내 고정; 표준편차 "
               f"sqrt(sum sigma^2 phi^2), 바닥 조향 {args.steer_std_floor:g} 속도 {args.speed_std_floor:g}; 시작 표준편차 {args.std0:g}에 "
-              "맞춰(제곱평균) sigma를 첫 결정의 상태로 한 번 정함; update는 롤아웃 때의 phi로 표준편차를 계산; 이어지는 잡음(noise_corr)·상자 근처 잇는 잡음 없음", flush=True)
+              "맞춰(제곱평균) sigma를 첫 결정의 상태로 정하고 첫 update 뒤 첫 롤아웃의 모든 상태로 한 번 더 맞춤; update는 롤아웃 때의 phi로 표준편차를 계산; 이어지는 잡음(noise_corr)·상자 근처 잇는 잡음 없음", flush=True)
     if intent_on:
         # the intents' start in metres (a checkpoint with intents, --init, keeps its own: `init_actor` loads them over this)
         actor.intent_init(lim, args.intent_lat)
@@ -3305,6 +3305,7 @@ def main(argv=None):
                 "opp_live": drv.opp.live[oi_]}
     tap_rows = torch.tensor([tp_.row for tp_ in taps], dtype=torch.long, device=dev)
     gsde_ready = gsde_on and float(actor.gsde_calib) > 0           # (12-01) a gSDE checkpoint (--init) keeps its sigma
+    gsde_refit = False                                             # (12-01 evening) sigma fitted again after the first update
     prev_epi = None                                                # (12-01) memory.write_grad: the prefix decisions' slots
     t0 = time.time()
     trk = None
@@ -3532,23 +3533,25 @@ def main(argv=None):
                 actor.norm.update(s); critic.norm.update(torch.cat([s, pv_], 1))
                 if gsde_on and not gsde_ready:
                     # (2026-12-01; 12-01 review) gSDE's sigma, every entry the same, so the std is --std0 in root mean square
-                    # over the FIRST decision's states (a forward first) -- fitted once and frozen there (the optimizer moves
-                    # it from the first update on). Until the review it was fitted again before every decision of the first
-                    # rollout (the mean |phi|^2 so far): the first decisions' std was up to 3.8x the rollout's last, and the
-                    # update scored them with the last sigma. The first decision's states (standing at the start, memory and
-                    # last plan empty) have |phi|^2 ~1/3 of the driving ones, so the driving std starts above --std0 (IFAC,
-                    # 128 cars, --std0 0.6: 1.0-1.5 at u1-u6, p90 up to 2.8). --dist-world: the sums over every process (one
-                    # sigma for all). A gSDE checkpoint (--init) keeps its own
+                    # over the FIRST decision's states (a forward first), held through the first rollout and its update (the
+                    # update scores the actions with the sigma that drew them). Until the review it was fitted again before
+                    # every decision of the first rollout (the mean |phi|^2 so far): the first decisions' std was up to 3.8x
+                    # the rollout's last, and the update scored them with the last sigma. The first decision's states
+                    # (standing at the start line, memory and last plan empty) have |phi|^2 ~1/3 of the driving ones, so
+                    # this sigma drives at 1.0-1.5 (IFAC, 128 cars, --std0 0.6; p90 up to 2.8): after the first update it is
+                    # fitted once more on every state of the first rollout (`gsde_refit`, below) -- --std0 from the second
+                    # rollout on. --dist-world: the sums over every process (one sigma for all). A gSDE checkpoint (--init)
+                    # keeps its own
                     with torch.no_grad():
                         if args.memory:
                             actor(sc, s, obs.mem_h)
                         else:
                             actor(sc, s)
                     _gs, _gn, _gm = gsde_fit_sigma(actor, actor.phi_out, args.std0, dist)
-                    gsde_ready = True
-                    print(f"[plan_rl] gSDE sigma = {_gs:.4g} (모든 칸 같게, 첫 결정에서 한 번 맞추고 고정): 첫 결정 상태 {_gn:.0f}개"
-                          f"{'(모든 프로세스)' if dist is not None else ''}의 |phi|^2 평균 {_gm:.3g}에서 표준편차 {args.std0:g}(제곱평균)",
-                          flush=True)
+                    gsde_ready = gsde_refit = True
+                    print(f"[plan_rl] gSDE sigma = {_gs:.4g} (모든 칸 같게, 첫 롤아웃과 그 update 동안): 첫 결정 상태 {_gn:.0f}개"
+                          f"{'(모든 프로세스)' if dist is not None else ''}의 |phi|^2 평균 {_gm:.3g}에서 표준편차 {args.std0:g}(제곱평균); "
+                          "첫 update 뒤 첫 롤아웃의 모든 상태로 한 번 더 맞춤", flush=True)
                 if args.memory:
                     HM.append(obs.mem_h.clone())                  # the state this decision starts from
                     if epi_on:
@@ -5264,6 +5267,17 @@ def main(argv=None):
                     vls.append(float(vl)); els.append(float(el))
         t_upd = time.time() - tu0
         drift_box["on"] = False
+        if gsde_refit:
+            # (12-01 evening, the coordinator's choice) sigma once more, every entry the same, so the std is --std0 in root
+            # mean square over EVERY state of the first rollout (its stored features) instead of the start line's: after the
+            # first update (which scored the first rollout's actions with the sigma that drew them), before the second
+            # rollout (drawn and scored with this one). The first update's own step on sigma is replaced. --dist-world: the
+            # sums over every process
+            _gs, _gn, _gm = gsde_fit_sigma(actor, bPHI, args.std0, dist)
+            gsde_refit = False
+            print(f"[plan_rl] gSDE sigma = {_gs:.4g} (모든 칸 같게, 다시 맞춤 -- 이제 학습만): 첫 롤아웃 상태 {_gn:.0f}개"
+                  f"{'(모든 프로세스)' if dist is not None else ''}의 |phi|^2 평균 {_gm:.3g}에서 표준편차 {args.std0:g}(제곱평균)",
+                  flush=True)
         if pg_on:
             # (11-25) --plan-grad-cost: the measured gradient norms -> the log; auto-LAMBDA moves toward the target ratio (all
             # processes the same LAMBDA: every process takes part in the sum, measured or not)
