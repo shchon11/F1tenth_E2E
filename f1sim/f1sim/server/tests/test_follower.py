@@ -1,5 +1,6 @@
-"""(12-01 밤) 실차 방식의 추종기: 계획 추종(`plan_follow.PlanFollower`)이 기본, MAP은 고를 수 있음. 목록·구성·이름표, 관측 지연
-층(`obs_delay.FollowerDelay`: 계획의 시계를 관측 시각에서), CPU 세션 한 번씩(계획 추종 기본 / MAP)."""
+"""(12-01 밤) 실차 방식의 추종기: MAP이 기본(계획 추종은 닫힌 고리 벽 접촉이 MAP보다 많아 기본이 아님), 계획 추종
+(`plan_follow.PlanFollower`)은 고를 수 있음. 목록·구성·이름표, 관측 지연 층(`obs_delay.FollowerDelay`: 계획의 시계를 관측 시각에서),
+CPU 세션 한 번씩(기본 = MAP / 계획 추종)."""
 import os
 
 import pytest
@@ -11,11 +12,11 @@ from f1sim.server import library as LIB
 CK = os.path.expanduser("~/f1sim_runs/pick_scan31b_u475/state_latest.pt")
 
 
-def test_catalog_lists_followers_plan_follower_default():
+def test_catalog_lists_followers_map_default():
     cat = LIB.Library().catalog()
     f = cat["followers"]
-    assert [x["id"] for x in f] == ["track", "map"]
-    assert [x["name"] for x in f] == ["계획 추종 (기본)", "MAP"]
+    assert [x["id"] for x in f] == ["map", "track"]
+    assert [x["name"] for x in f] == ["MAP (기본)", "계획 추종"]
     assert [x["default"] for x in f] == [True, False]
     real = next(e for e in cat["execs"] if e["id"] == "real")
     assert "계획 추종" in real["summary"] and "MAP" in real["summary"]
@@ -26,9 +27,9 @@ def test_spec_follower_default_choice_and_refusal():
     from f1sim.server import engine as E
     lib = LIB.Library()
     base = {"course": "kr26-hall", "driver": "scan31b-u475", "boxes": {"source": "none"}}
-    assert E.DEFAULT_FOLLOWER == "track" and E.FOLLOWERS == ("track", "map")
-    assert Q.resolve_spec(lib, base)["follower"] == "track"
-    assert Q.resolve_spec(lib, dict(base, follower="map"))["follower"] == "map"
+    assert E.DEFAULT_FOLLOWER == "map" and E.FOLLOWERS == ("map", "track")
+    assert Q.resolve_spec(lib, base)["follower"] == "map"
+    assert Q.resolve_spec(lib, dict(base, follower="track"))["follower"] == "track"
     with pytest.raises(Q.SpecError):
         Q.resolve_spec(lib, dict(base, follower="pure_pursuit"))
     assert LIB.exec_label_of("real", "track") == "실차 · 계획 추종"
@@ -94,10 +95,10 @@ def _session(tmp_path, monkeypatch, **spec):
                                                  "remove_at_s": None, "boxes": {"source": "none"}}, **spec), device="cpu")
 
 
-def test_cpu_session_real_default_is_the_plan_follower(tmp_path, monkeypatch):
+def test_cpu_session_plan_follower_when_chosen(tmp_path, monkeypatch):
     from f1sim.plan_follow import PlanFollower
     from f1sim.server import obs_delay as OD
-    q = _session(tmp_path, monkeypatch)
+    q = _session(tmp_path, monkeypatch, follower="track")
     eng = q.engine
     assert eng.exec_mode == "real" and eng.follower == "track" and eng.facts()["follower"] == "track"
     runner = eng.session["act_fn"]
@@ -120,9 +121,9 @@ def test_cpu_session_real_default_is_the_plan_follower(tmp_path, monkeypatch):
     q.close()
 
 
-def test_cpu_session_map_stays_selectable(tmp_path, monkeypatch):
+def test_cpu_session_real_default_is_map(tmp_path, monkeypatch):
     from f1sim.server import obs_delay as OD
-    q = _session(tmp_path, monkeypatch, follower="map", duration_s=3.0)
+    q = _session(tmp_path, monkeypatch, duration_s=3.0)
     eng = q.engine
     assert eng.follower == "map" and eng.facts()["follower"] == "map"
     runner = getattr(eng.session["act_fn"], "runner", eng.session["act_fn"])     # 관측 지연(MAP 쪽)이 감쌌으면 그 안

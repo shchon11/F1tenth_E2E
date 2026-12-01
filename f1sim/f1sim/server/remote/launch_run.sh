@@ -5,7 +5,7 @@
 #   선택: QUESTION INIT UPDATES(1000) SAVE_EVERY(50) SEED(1) PY(python) ENV_SH(먼저 source) SCORER(채점기 스크립트) SCORER_MAPS SCORER_EVERY
 #         SCORER_FALLBACK_GPU(채점기가 빈 GPU를 못 찾을 때 쓸 GPU; 비우면 채점기 기본값) CHECK_ARGS(0 = 인자 미리 검사 끔, 시험용)
 #         RULES_SCORER(0 = 규칙 시험 채점기 안 띄움) RULES_EVERY(50)
-#   (12-01) 이 파일 옆에 rules_scorer.sh가 있으면 규칙 시험 채점기(IFAC 2026 규칙 시험, 대회 차 물리 + 계획 추종기)도 함께 띄운다:
+#   (12-01) 이 파일 옆에 rules_scorer.sh가 있으면 규칙 시험 채점기(IFAC 2026 규칙 시험, 대회 차 물리 + 고친 저속 조향)도 함께 띄운다:
 #   빈 GPU(학습 GPU 밖, < 2000 MiB) 우선, 없으면 학습 GPU(nice 19). 결과 <RUNS>/<이름>/rules_<차 표시>.tsv(허브·앱이 읽는 자리).
 #   WORLD가 이름만이면 $CODE/f1sim/f1sim/learn/configs/ 안의 파일.
 # 하는 일: 같은 이름이 있으면 거절 -> 인자 미리 검사(plan_rl --check-args: 구성(recipe)이 정하는 인자는 ARGS에서 빼고 "DROPPED <인자>",

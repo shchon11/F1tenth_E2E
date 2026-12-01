@@ -1,14 +1,14 @@
 #!/bin/bash
 # TENTH 규칙 시험 채점기(12-01): IFAC 2026 규칙 그대로의 예선 시험(exam_record rules_ifac2026: Q1 -> 완충 -> Q2 상자 2개 -> 완충 -> Q3
 # 60 s, exam3 은행, 세션 128개 = 차 256대, 상한 600 s, 실차 방식)을 대회 차 물리(F1SIM_EXAM_CAR)로, 실행의 체크포인트마다(EVERY update)
-# 한 번씩. 추종기(MODE)는 12-01 밤부터 계획 추종(track, plan_follow.PlanFollower: 학습 실행기와 같은 지연·속도 앞섬 상수, 차가 재는
-# 바퀴 속도·자이로)이 기본, MAP(map)은 고를 수 있고 그때만 고친 저속 조향(F1SIM_EXAM_MAP_LOWV, LOWV)을 쓴다. 표의 차 표시가 추종기마다
-# 달라(<CAR>_track / <CAR>_lowv05) 두 판의 줄이 섞이지 않는다. ACE의 docs/pm/rules-exam-2026-11-30/ace_rules_scorer.sh
+# 한 번씩. 추종기(MODE)는 MAP(map, 기본: 고친 저속 조향 F1SIM_EXAM_MAP_LOWV = LOWV)이고, 계획 추종(track, plan_follow.PlanFollower)을
+# 고를 수 있다(12-01 밤: 닫힌 고리에서 벽 접촉이 MAP보다 많아 기본이 아님). 표의 차 표시가 추종기마다 달라(<CAR>_lowv05 / <CAR>_track)
+# 두 판의 줄이 섞이지 않는다. ACE의 docs/pm/rules-exam-2026-11-30/ace_rules_scorer.sh
 # (+ rules_queue_lowk.sh의 조건)를 서버·실행에 묶이지 않게 일반화한 것. launch_run.sh가 같은 폴더에 있는 이 파일을 학습과 함께 띄운다.
 #   필수: NAME RUNS CODE(실행의 코드 사본; 시험 도구가 없으면 이 파일 옆 exam_code/F1tenth_E2E -- 아래 capable)
 #   선택: EXAM_CODE(시험 코드를 정함) PY(python) ENV_SH(먼저 source) EVERY(50) EXAM_ENVS(256) SECS(600) CAR(comp_car_map08x23; 비우면
-#         기본 차) MODE(track | map; 기본 track) LOWV(MODE map일 때만, 0.5; 비우면 끔) TAG(결과 표의 차 표시; 기본 track이면
-#         <CAR>_track, map이면 <CAR>_lowv<LOWV의 숫자만>, CAR가 비면 없음)
+#         기본 차) MODE(map | track; 기본 map) LOWV(MODE map일 때만, 0.5; 비우면 끔) TAG(결과 표의 차 표시; 기본 map이면
+#         <CAR>_lowv<LOWV의 숫자만>, track이면 <CAR>_track, CAR가 비면 없음)
 #         EXAM_WORLD(시험 세계를 정함; 기본 = 비움: 체크포인트마다 exam_record가 정함 -- 학습 세계가 대회장 하나이고 그 시험
 #         은행이 이 기계에 있으면 그 대회장(IFAC 2026 실행은 IFAC 그대로, p3x 같은 다른 대회장 실행은 그 대회장), 대회장 여러 곳
 #         (p1b·p2)이면 IFAC 2026 예선 세계 -- world_of.rules_world)
@@ -35,7 +35,7 @@ for v in NAME RUNS CODE; do
 done
 PY=${PY:-python}
 EVERY=${EVERY:-50}; EXAM_ENVS=${EXAM_ENVS:-256}; SECS=${SECS:-600}; CONC=${CONC:-1}
-CAR=${CAR-comp_car_map08x23}; MODE=${MODE:-track}
+CAR=${CAR-comp_car_map08x23}; MODE=${MODE:-map}
 case "$MODE" in
   track) [ -n "${LOWV:-}" ] && echo "$(date +%T) LOWV=$LOWV 무시: 고친 저속 조향은 MAP 추종기에만"; LOWV="";;
   map) LOWV=${LOWV-0.5};;

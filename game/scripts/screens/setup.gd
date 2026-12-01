@@ -9,7 +9,7 @@
 ## 그 줄 값 뒤에 "함께 못 달림", 이유 문장은 아래 알림 줄에, 출발은 막는다. 장면에는 상대 출발선과 상대 차(반 바퀴 앞)가 보인다.
 ## (12-01 사용성) 값 줄은 눌러 고른 뒤에만 휠·끌기로 바뀐다(ValueRow). ‹ › 화살표는 바로 눌러도 된다. 마우스를 올리기만 하면
 ## 아무것도 바뀌지 않는다.
-## (12-01 밤) 추종기 줄: 실차 방식(주행 조건 = 실차)에서 학습된 드라이버의 궤적을 누가 따라가나 -- 계획 추종 (기본) | MAP(서버 목록
+## (12-01 밤) 추종기 줄: 실차 방식(주행 조건 = 실차)에서 학습된 드라이버의 궤적을 누가 따라가나 -- MAP (기본) | 계획 추종(서버 목록
 ## followers). 그때만 보인다. 고른 값은 Prefs("follower")에 남고 구성 follower로 넘어간다.
 ## (12-01) 장애물 놓기: 오른쪽 미리 보기를 누르거나 장애물 줄에서 Enter(두 번 누름) = 배치 상태(BoxPlacer). 위에서 보는 시점으로
 ## 바뀌고, 놓기·옮기기·돌리기·지우기·크기는 BoxPlacer, Esc = 나옴(원래 시점). 고친 배치는 저장 전에도 그 판에 쓰인다
@@ -44,7 +44,7 @@ const DIAG_KEYS := ["steer_table", "plan_limits"]     # 서버 세션 구성의 
 
 var catalog: Dictionary = {}
 var pick := {
-	"course": "", "driver": "", "car": "", "exec": "real", "follower": "track", "physics": "", "rules": "",
+	"course": "", "driver": "", "car": "", "exec": "real", "follower": "map", "physics": "", "rules": "",
 	"duration_s": 90.0, "remove_at_s": 50.0,
 	"boxes": {"source": "random", "seed": 1, "count": 3},
 	"driver_b": "", "car_b": "", "laps": 10,
@@ -345,10 +345,10 @@ func bind_catalog(cat: Dictionary) -> void:
 	var saved_exec := String(Prefs.get_value("exec", ""))
 	if saved_exec in _ids(cat.get("execs", [])):
 		pick.exec = saved_exec
-	# (12-01) 실차 방식의 추종기: 남긴 값이 목록에 있으면 그것, 아니면 목록의 기본(계획 추종)
+	# (12-01) 실차 방식의 추종기: 남긴 값이 목록에 있으면 그것, 아니면 목록의 기본(MAP)
 	var followers: Array = cat.get("followers", [])
 	var saved_f := String(Prefs.get_value("follower", ""))
-	pick.follower = saved_f if saved_f in _ids(followers) else (_default_id(followers) if not followers.is_empty() else "track")
+	pick.follower = saved_f if saved_f in _ids(followers) else (_default_id(followers) if not followers.is_empty() else "map")
 	if pick.rules == "":
 		pick.rules = _default_id(_rules_list())
 		_apply_rule_defaults(_find(_rules_list(), pick.rules))

@@ -131,7 +131,8 @@ class RaceServer:
         first = "first" if self.sessions_built == 0 else "again"
         ex = str(spec.get("exec") or "real")
         if ex == "real":                                       # (12-01) 실차 방식의 추종기
-            ex += ":" + str(spec.get("follower") or "track")
+            from .engine import DEFAULT_FOLLOWER
+            ex += ":" + str(spec.get("follower") or DEFAULT_FOLLOWER)
         return "|".join(["session", fmt, course, driver, rival, ex, boxes, first])
 
     def _session_values(self, spec: dict) -> dict:
@@ -155,7 +156,9 @@ class RaceServer:
         out["시뮬"] = ex.get(str(spec.get("exec") or "real"), str(spec.get("exec") or "real"))
         if str(spec.get("exec") or "real") == "real":            # (12-01) 실차 방식: 추종기까지(실차 · 계획 추종 / 실차 · MAP)
             from .library import FOLLOWER_SHORT
-            out["시뮬"] += " · " + FOLLOWER_SHORT.get(str(spec.get("follower") or "track"), str(spec.get("follower")))
+            from .engine import DEFAULT_FOLLOWER
+            f_ = str(spec.get("follower") or DEFAULT_FOLLOWER)
+            out["시뮬"] += " · " + FOLLOWER_SHORT.get(f_, f_)
         return out
 
     def error(self, text: str, cid=None, op: str = "") -> None:

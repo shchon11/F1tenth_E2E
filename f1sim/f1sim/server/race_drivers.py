@@ -226,7 +226,7 @@ def build_runner(engine, ck_path: str, rows: List[int], tracker=None):
     env = engine.env
     lid = torch.tensor(sorted(int(r) for r in rows), dtype=env.learner_ids.dtype, device=env.learner_ids.device)
     view = RowView(env, lid, tracker)
-    # 실차 방식의 추종기(12-01): 계획 추종(track, 기본) 또는 MAP -- 세션의 것
+    # 실차 방식의 추종기(12-01): MAP(기본) 또는 계획 추종(track) -- 세션의 것
     mode = "ideal" if engine.exec_mode in ("ideal", "response") else (getattr(engine, "follower", None) or "map")
     ck = SP.load(path)
     with engine.runner_patches():

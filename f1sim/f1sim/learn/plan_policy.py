@@ -581,7 +581,7 @@ class PlanRunner:
         self._trk_W = None                      # its plans in the world (x, y, heading, speed) for the viewers
         if mode == "track":
             from ..plan_follow import PlanFollower
-            # (12-01) the simulator app's real-car default and the rules exam's: `plan_follow`'s defaults (exec_response la6's
+            # (12-01) a choice of the simulator app's real-car mode and of the rules exam (MAP stays their default): `plan_follow`'s defaults (exec_response la6's
             # constants, gains tuned in tools/follow_room.py), the car's own steering table (MAP's for this car), its state from
             # what a real car measures (the VESC's wheel speed, the gyro). Diagnosis knobs (11-10), unset = the defaults:
             # F1SIM_TRACK_GAINS="k_v,k_lat,k_head", F1SIM_TRACK_SERVO_TAU (the servo-lag lead; 0 = none), F1SIM_TRACK_NOLUT=1 (the

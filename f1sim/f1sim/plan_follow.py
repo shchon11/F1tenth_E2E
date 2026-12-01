@@ -1,6 +1,5 @@
 """Following a `plan_steps` plan in time (11-08, the user: "제어기를 예측가능하게끔"): the car should be where the plan
-says, when it says. Since 12-01 the default controller of the simulator app's real-car mode and of the rules exam
-(MAP stays selectable).
+says, when it says. A choice of the simulator app's real-car mode and of the rules exam (12-01); MAP is their default.
 
 What a plan is (12-01): every 0.1 s the policy outputs a 1 s plan of 10 time-stamped points and their speeds; RL optimises
 only its first 0.1 s, the rest is the policy's forecast of the path. Training runs the plan's command schedule through the

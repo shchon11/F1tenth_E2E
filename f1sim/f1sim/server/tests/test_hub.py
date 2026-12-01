@@ -354,14 +354,14 @@ def test_rules_car_tag_from_exam_logs_and_low_speed_apart(tmp_path):
     t._hub_sources = lambda: []
     out = [(x["name"], x["condition"], x["car"], x["box"]) for x in t.rules_baselines() if x["name"] == "scan31b u475"]
     assert out == [("scan31b u475", "comp", "comp_car_map08x23_lowv05", 3.29), ("scan31b u475", "comp", "comp_car_map08x23", 3.79)]
-    # (12-01 밤) 계획 추종기로 잰 판(<실행>/rules_comp_car_map08x23_track.tsv, 로그 "[follower] 계획 추종")이 생기면 그 판이 맨 앞
+    # (12-01 밤) 계획 추종기로 잰 판(로그 "[follower] 계획 추종")은 따로 한 줄, 시험 기본(MAP, _lowv) 판 뒤
     d2 = os.path.join(root, "rq_comp_track")
     _rules(d2, [("scan31b_u475", 2.1)])
     _exam_log(os.path.join(root, "rq_comp_track.rules"), "scan31b_u475", "comp_car_map08x23")
     with open(os.path.join(root, "rq_comp_track.rules", "scan31b_u475.log"), "a") as f:
         f.write("[follower] 계획 추종 (plan_follow.PlanFollower): 조향 앞섬 0.0495 s\n")
     out = [(x["car"], x["box"]) for x in t.rules_baselines() if x["name"] == "scan31b u475"]
-    assert out[0] == ("comp_car_map08x23_track", 2.1) and out[1][0] == "comp_car_map08x23_lowv05"
+    assert out[0][0] == "comp_car_map08x23_lowv05" and out[1] == ("comp_car_map08x23_track", 2.1)
 
 
 def _lap_progress(d, upd=40, lap_from=21):

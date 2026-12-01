@@ -9,8 +9,8 @@
    상자마다 놓이는 시각·치우는 시각에 그 슬롯만 살리거나 비운다(빔·접촉·관측이 모두 그 텐서를 읽는다).
 4'. 메모리(M2, 11-29 측정): 실행기는 옛 콘솔에 보낼 3D 메시(`build_geometry`)를 만든다. ICCAS 2025에서 이 단계가 순간
    2.2 GB를 더 써서(최고 4.4 GB) 3 GB 상한에 걸렸다. 새 서버는 그 메시를 쓰지 않으므로 이 인스턴스에서만 빈 것으로 바꾼다.
-4. 실행 방식: 실차 방식 = 추종기가 계획을 따라감 -- 기본 계획 추종(`plan_follower=track`, `plan_follow.PlanFollower`: 계획을
-   시각대로, 학습 실행기와 같은 지연·속도 앞섬 상수, 12-01 책임자 결정) 또는 MAP(`plan_follower=map`, 고를 수 있음; `follower`),
+4. 실행 방식: 실차 방식 = 추종기가 계획을 따라감 -- 기본 MAP(`plan_follower=map`) 또는 계획 추종(`plan_follower=track`,
+   `plan_follow.PlanFollower`, 고를 수 있음; `follower`. 12-01 밤: 규칙 시험에서 벽 접촉이 MAP보다 많아 기본은 MAP으로 둠),
    이상 실행 = 계획대로 정확히(`plan_follower=ideal`),
    차의 응답(M5) = 이상 실행 + 학습 환경과 같은 차의 응답(`exec_response`: 조향·속도 지연과 응답, 속도 앞섬, 관측 지연).
    실행기는 이상 실행에서 `env.enable_ideal()`을 부르므로 세션을 만드는 동안만 그 함수를 감싸 응답 설정을 넘긴다. 설정은
@@ -46,9 +46,10 @@ RESPONSE_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(_
 #: 판마다 뽑는 응답 값의 난수 씨앗(같은 세션을 다시 달리면 같은 값)
 RESPONSE_SEED = 0
 EXECS = ("real", "ideal", "response")
-#: (12-01) 실차 방식의 추종기: track = 계획 추종(기본), map = MAP
-FOLLOWERS = ("track", "map")
-DEFAULT_FOLLOWER = "track"
+#: (12-01) 실차 방식의 추종기: map = MAP(기본), track = 계획 추종. 12-01 밤: 계획 추종은 규칙 시험의 닫힌 고리에서 벽 접촉이
+#: MAP의 3~10배라 기본이 아님(책임자 결정)
+FOLLOWERS = ("map", "track")
+DEFAULT_FOLLOWER = "map"
 
 
 def response_config(ckpt: str) -> dict:

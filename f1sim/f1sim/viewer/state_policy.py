@@ -99,7 +99,7 @@ def describe(ck: dict, kind: str, path: str) -> str:
         # the controller that follows the plan (11-09: the time-indexed follower was the default; 11-15: MAP again -- re-tuned on
         # the policy's plans it hits walls 0.2-0.5 per 90 s session against the time follower's 1.5, and the car drives MAP)
         mode = os.environ.get("F1SIM_PLAN_MODE", "map")
-        follow = {"track": "계획 추종(plan을 시각대로, 학습 실행기의 지연·속도 앞섬; 12-01 앱 실차 방식 기본)", "map": "MAP(11-15 튜닝)", "mpc": "MPC(차 모델 예측 추종)",
+        follow = {"track": "계획 추종(plan을 시각대로, 학습 실행기의 차 응답 기준)", "map": "MAP(11-15 튜닝)", "mpc": "MPC(차 모델 예측 추종)",
                   "ideal": "plan대로 정확히(학습 조건, 제어기 없음)"}.get(mode, mode)
         if ck.get("format") == "plan_steps3":
             return (f"planner(v3, 제어 지연을 앎): {run}/{name} · update {ck.get('update', '?')} · LiDAR 3장 + IMU 원시값 + 직전 명령·plan·서보 각, "

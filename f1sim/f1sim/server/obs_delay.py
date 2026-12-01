@@ -8,7 +8,7 @@
 - 넘어간 계획은 k의 자세를 기준으로 따라간다(그 사이 차가 움직인 만큼 계획이 차 뒤에 남는다 = 실차의 지연과 같음).
 - 지연이 0이면 아무것도 바꿔 끼우지 않는다(지금까지와 같은 동작).
 - 이상 실행(계획대로 정확히)에는 넣지 않는다(추종기가 없음).
-- (12-01) 실차 방식의 기본 추종기(계획 추종, `plan_follow.PlanFollower`)는 `FollowerDelay`: 같은 지연 n 뒤에 계획을 넘기되
+- (12-01) 실차 방식에서 고를 수 있는 계획 추종(`plan_follow.PlanFollower`)은 `FollowerDelay`: 같은 지연 n 뒤에 계획을 넘기되
   계획의 시계를 n에서 시작한다(계획의 t = 0 = 관측 시각). 원점은 관측 시각의 추종기 자신의 추측 항법(바퀴 속도·자이로) 자세.
 
 명령 드라이버(기준선: Follow-the-Gap 등) — 그 주기의 스캔으로 낸 (조향, 속도)를 n 주기 뒤에 적용한다.
@@ -164,7 +164,7 @@ class PlanDelay:
 
 
 class FollowerDelay:
-    """(12-01) 계획 드라이버 + 계획 추종기(실차 방식의 기본, `plan_follow.PlanFollower`): 결정 시각 k의 계획을 지연 n 주기 뒤에
+    """(12-01) 계획 드라이버 + 계획 추종기(실차 방식에서 고를 수 있음, `plan_follow.PlanFollower`): 결정 시각 k의 계획을 지연 n 주기 뒤에
     추종기에 넘긴다. 그 전까지 추종기는 직전 계획을 그 계획의 시계대로 계속 따라간다. 넘어간 계획의 시계는 n에서 시작한다(계획의
     t = 0은 관측 = 정책이 본 스캔의 시각, `set_plan(k0=n)`), 원점은 관측 시각의 추종기 추측 항법 자세(실행기가 결정 때 잡아 둔 것).
     실행기(`PlanRunner`)의 추종기 자리에 넣는다: set_plan은 줄에 넣고, 주기마다 command_dr 앞에서 도착한 것을 넘긴다.
@@ -298,7 +298,7 @@ def install(engine, parts: dict, seed: int = 0):
         return CommandDelay(engine, s)
     if sess.get("state_kind") == "plan" and engine.exec_mode == "real":
         runner = sess.get("act_fn")
-        if getattr(runner, "follower_dr", False):        # (12-01) 계획 추종기(실차 방식의 기본)
+        if getattr(runner, "follower_dr", False):        # (12-01) 계획 추종기
             return FollowerDelay(runner, s)
         if getattr(engine.env, "tracker", None) is not None:
             return PlanDelay(engine, s)

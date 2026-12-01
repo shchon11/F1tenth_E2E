@@ -804,15 +804,18 @@ static func cond_name(c: String) -> String:
 ## 규칙 시험 = rules.tsv(상자 접촉 = Q2 세션당, 멈춘 세션 = 100 - 완전 자율 %, 최고 랩 = Q3 최고 랩 중앙값): 대회 차(comp) = car가
 ## 있는 줄, 기본 차(rules) = car가 빈 줄. 120 s 실차 방식 = scores.tsv의 최고 랩 + scores_extra.tsv의 가벼운 것 포함 상자 접촉·
 ## 5초 넘게 멈춘 세션(기본 차). 재접촉 = 그 지점의 1,024세션 합산 판: 기본 차는 <실행>.rehit/<u>.json, 대회 차는 "<차>:<u>" 열쇠의 판
+## (12-01) 대회 차 판의 차 표시 차례(서버 training.RULES_TAG_ORDER): 시험 기본 추종기(MAP, _lowv)가 먼저
+const RULES_TAG_ORDER := ["_lowv", "_track"]
+
 static func scores_of(r: Dictionary, c: String) -> Array:
 	var out: Array = []
 	var rh: Dictionary = r.get("rehit", {}) if r.get("rehit") is Dictionary else {}
 	if c == "rules" or c == "comp":
-		# (12-01) 대회 차: 한 추종기로 잰 판만(섞지 않음). 계획 추종으로 잰 판(차 표시 끝 _track)이 하나라도 있으면 그 판만, 없으면
-		# 고친 저속 조향 MAP 판(_lowv..)이 있으면 그 판만, 둘 다 없으면 대회 차 판 모두
+		# (12-01) 대회 차: 한 추종기로 잰 판만(섞지 않음). 시험 기본 추종기(MAP + 고친 저속 조향, 차 표시 끝 _lowv..)의 판이 하나라도
+		# 있으면 그 판만, 없으면 계획 추종 판(_track)이 있으면 그 판만, 둘 다 없으면 대회 차 판 모두 (서버 training.RULES_TAG_ORDER와 같은 차례)
 		var pick_tag := ""
 		if c == "comp":
-			for tag in ["_track", "_lowv"]:
+			for tag in RULES_TAG_ORDER:
 				for x in r.get("rules_rows", []):
 					var d0: Dictionary = x
 					var u0 = d0.get("update")

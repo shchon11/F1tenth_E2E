@@ -139,6 +139,11 @@ def mark_past(runs: List[dict]) -> List[dict]:
     return runs
 
 
+#: (12-01) 규칙 시험 대회 차 판의 차 표시 차례: 시험 기본 추종기(MAP, 고친 저속 조향 _lowv)의 판이 먼저, 그다음 계획 추종(_track).
+#: 앱의 대회 차 열(train.gd `RULES_TAG_ORDER`)도 같은 차례
+RULES_TAG_ORDER = ("_lowv", "_track")
+
+
 class HubClient:
     """훈련 허브 읽기(GET만). 주소 = http://<주소>:<포트>(앞의 http://는 없어도 됨)."""
 
@@ -1352,9 +1357,12 @@ class Training:
             out.append({"name": name, "condition": cond, "car": car, "map": "kr26-hall", "box": r.get("q2_box_contacts"),
                         "stall": (100.0 - float(a)) if a is not None else None, "best": r.get("q3_best_lap_med_s"),
                         "sessions": r.get("sessions")})
-        # 앱은 이름·조건이 맞는 첫 줄을 기준으로 쓴다: 계획 추종으로 잰 판(차 표시 _track, 12-01 시험 기본)을 맨 앞, 그다음 고친
-        # 저속 조향 MAP 판(_lowv), 그 이름의 다른 판은 뒤에
-        return sorted(out, key=lambda b: 0 if "_track" in str(b.get("car") or "") else (1 if "_lowv" in str(b.get("car") or "") else 2))
+        # 앱은 이름·조건이 맞는 첫 줄을 기준으로 쓴다: 시험 기본 추종기의 판을 앞에 -- 고친 저속 조향 MAP 판(차 표시 _lowv), 그다음
+        # 계획 추종 판(_track), 그 이름의 다른 판은 뒤에 (`RULES_TAG_ORDER`)
+        def rank(b):
+            car = str(b.get("car") or "")
+            return next((i for i, t in enumerate(RULES_TAG_ORDER) if t in car), len(RULES_TAG_ORDER))
+        return sorted(out, key=rank)
 
     def baselines(self, run: Optional[dict]) -> List[dict]:
         """그 실행의 코스에 맞는 기준선 줄(같은 채점기: 120 s 실차 방식 + 규칙 시험)."""

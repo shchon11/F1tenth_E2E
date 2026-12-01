@@ -113,7 +113,7 @@ def resolve_spec(lib: Library, spec: dict, formats: tuple = ("qualifier",)) -> d
     exec_mode = spec.get("exec", "real")
     if exec_mode not in ("real", "ideal", "response"):
         raise SpecError(f"실행 방식 {exec_mode!r}를 모릅니다(real, ideal, response)")
-    # (12-01) 실차 방식의 추종기: track = 계획 추종(기본), map = MAP. 이상 실행·차의 응답에는 추종기가 없음
+    # (12-01) 실차 방식의 추종기: map = MAP(기본), track = 계획 추종. 이상 실행·차의 응답에는 추종기가 없음
     from .engine import DEFAULT_FOLLOWER, FOLLOWERS
     follower = str(spec.get("follower") or DEFAULT_FOLLOWER)
     if follower not in FOLLOWERS:

@@ -187,8 +187,8 @@ def test_records_list_filter_compare_delete(tmp_path):
 
 # ------------------------------------------------------------------ 차 값이 실제로 시뮬에 들어감(CPU 세션 둘)
 def _session(monkeypatch, tmp_path, driver, values, follower="map"):
-    """(12-01 밤) 실차 방식의 기본 추종기는 계획 추종이 됐다 -- 이 시험은 MAP 쪽 지연 층(PlanDelay)과 외부 명령으로 세우는 제동을
-    보므로 MAP을 고른다(계획 추종 쪽은 test_follower.py)"""
+    """(12-01 밤) 이 시험은 MAP 쪽 지연 층(PlanDelay)과 외부 명령으로 세우는 제동을 보므로 MAP을 고른다(실차 방식의 기본도 MAP;
+    계획 추종 쪽은 test_follower.py)"""
     import os
     from f1sim.server import cars as C
     from f1sim.server import quali as Q

@@ -181,7 +181,7 @@ class RaceDelays:
         runners = getattr(engine.session.get("act_fn"), "runners", None) or {}
         if pr and engine.exec_mode == "real" and engine.session.get("state_kind") == "plan" \
                 and not engine.session.get("policy_idle") and any(getattr(runners.get(r), "follower_dr", False) for r in pr):
-            # (12-01) 계획 추종기(실차 방식의 기본): 행마다 자기 실행기의 추종기에 자기 지연(`obs_delay.FollowerDelay`)
+            # (12-01) 계획 추종기: 행마다 자기 실행기의 추종기에 자기 지연(`obs_delay.FollowerDelay`)
             from .obs_delay import FollowerDelay
             self.follow = {r: FollowerDelay(runners[r], samp[r]) for r in pr if getattr(runners.get(r), "follower_dr", False)}
         elif pr and engine.exec_mode == "real" and engine.session.get("state_kind") == "plan" \

@@ -28,12 +28,12 @@ DATA_ROOT = os.environ.get("TENTH_DATA", "/data/tenth")
 
 #: 실행 방식 이름(주행 준비의 '주행 조건' 값 · 결과·기록의 이름표). 앱 문구 표(docs/pm/sim-copy-2026-11-30/COPY.md)와 같게
 EXEC_NAMES = {"ideal": "궤적 그대로", "response": "차 반응 포함", "real": "실차"}
-#: (12-01) 실차 방식의 추종기 이름(앱 주행 준비의 '추종기' 줄): 계획 추종(기본) | MAP
-FOLLOWER_NAMES = {"track": "계획 추종 (기본)", "map": "MAP"}
+#: (12-01) 실차 방식의 추종기 이름(앱 주행 준비의 '추종기' 줄): MAP(기본) | 계획 추종
+FOLLOWER_NAMES = {"map": "MAP (기본)", "track": "계획 추종"}
 FOLLOWER_SHORT = {"track": "계획 추종", "map": "MAP"}
 
 
-def exec_label_of(exec_mode: str, follower: str = "track") -> str:
+def exec_label_of(exec_mode: str, follower: str = "map") -> str:
     """결과·기록에 적는 실행 방식: 실차 방식이면 추종기까지(실차 · 계획 추종 / 실차 · MAP -- 12-01 전의 '실차' 기록은 MAP)"""
     if exec_mode == "real":
         return f"{EXEC_NAMES['real']} · {FOLLOWER_SHORT.get(follower, follower)}"
@@ -295,14 +295,14 @@ class Library:
             {"id": "response", "name": EXEC_NAMES["response"], "long": EXEC_NAMES["response"], "default": False,
              "summary": "궤적의 명령이 학습 환경과 같은 차의 응답(조향·속도 지연과 응답, 속도 앞섬 0.141 s, 관측 지연)을 거쳐 실행됩니다."},
             {"id": "real", "name": EXEC_NAMES["real"], "long": EXEC_NAMES["real"], "default": True,
-             "summary": "드라이버가 낸 궤적을 추종기(기본: 계획 추종, 또는 MAP)가 따라가고, 차는 타이어·지연·서보가 있는 동역학으로 움직입니다."},
+             "summary": "드라이버가 낸 궤적을 추종기(기본: MAP, 또는 계획 추종)가 따라가고, 차는 타이어·지연·서보가 있는 동역학으로 움직입니다."},
         ]
-        # (12-01) 실차 방식의 추종기(주행 준비의 '추종기' 줄, 구성 follower): 계획 추종이 기본, MAP은 고를 수 있음
+        # (12-01) 실차 방식의 추종기(주행 준비의 '추종기' 줄, 구성 follower): MAP이 기본, 계획 추종은 고를 수 있음
         followers = [
-            {"id": "track", "name": FOLLOWER_NAMES["track"], "default": True,
-             "summary": "궤적을 시각대로 따라갑니다: 학습 때와 같은 지연·속도 앞섬, 차의 조향표, 바퀴 속도·자이로로 잰 자기 움직임."},
-            {"id": "map", "name": FOLLOWER_NAMES["map"], "default": False,
+            {"id": "map", "name": FOLLOWER_NAMES["map"], "default": True,
              "summary": "궤적 위 1~2 m 앞 점을 쫓는 지도 기반 추종(ForzaETH MAP, 시험 설정)."},
+            {"id": "track", "name": FOLLOWER_NAMES["track"], "default": False,
+             "summary": "궤적을 시각대로 따라갑니다: 학습 때와 같은 차의 응답, 차의 조향표, 바퀴 속도·자이로로 잰 자기 움직임."},
         ]
         # 차(M3): 차고의 차 자료 + 드라이버마다 호환(ok | warn | no). 기본 차 파일이 없으면 프로필에서 만든다
         from . import cars as CARS

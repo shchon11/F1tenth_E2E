@@ -18,7 +18,7 @@ M1 추가(레이스 화면: 준비 -> 주행 -> 결과)
               session : {op: start, spec{...}, autostart}  -> stage(만드는 단계) ... session(표기·상자·규칙) + track + state
                         spec.boxes = {source: none | random(seed, count) | layout(id) | list(list[상자], name)}; list = 주행 준비에서
                         직접 놓은 상자(저장 전, 12-01). 기록에는 그 상자가 남는다
-                        spec.follower = track(계획 추종, 기본) | map(MAP): 실차 방식(exec real)의 추종기(12-01)
+                        spec.follower = map(MAP, 기본) | track(계획 추종): 실차 방식(exec real)의 추종기(12-01)
   서버 -> 앱  stage   : 준비 단계 알림(아래 "준비 단계" 형식; 11-30부터 이 형식 하나)
               session : 세션 정보(사람용 이름, 상자, 치우는 시각, 채점 항목, 물리 프로필 적용 확인)
               result  : 세션이 끝나면 대회 채점 결과(바퀴 표, 접촉 목록, 저장 경로)

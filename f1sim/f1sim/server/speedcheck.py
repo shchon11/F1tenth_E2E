@@ -206,7 +206,7 @@ def main(argv=None) -> int:
         p.add_argument("--race", action="store_true")
         p.add_argument("--laps", type=int, default=99)
         p.add_argument("--exec", default="real", choices=("real", "ideal", "response"))
-        p.add_argument("--follower", default="track", choices=("track", "map"))      # (12-01) 실차 방식의 추종기
+        p.add_argument("--follower", default="map", choices=("map", "track"))      # (12-01) 실차 방식의 추종기
         p.add_argument("--duration", type=float, default=30.0)
         p.add_argument("--boxes", type=int, default=3)
         p.add_argument("--seed", type=int, default=3)
